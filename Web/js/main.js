@@ -22,7 +22,7 @@ import { pumpSpots, canopyFootprints, insideCanopy } from './gas-stations.js';
 import { buildParkedCars } from './parked-cars.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
-import { setRoofShapes, setBuildingLooks } from './houses.js';
+import { setRoofShapes, setBuildingLooks, setLidarRoofs, readLidarRoofs } from './houses.js';
 import { buildStreetDetails } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic, freewayLanes, VEHICLE_RADIUS } from './traffic.js';
 import { loadCityClosures } from './city-closures.js';
@@ -472,6 +472,8 @@ async function initApp() {
   // the roof shapes OpenStreetMap's mappers tagged (build-roof-shapes.py), for the houses that have one
   const roofBytes = await asset('data/roof-shapes.json');
   setRoofShapes(roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null);
+  // each house's roof as the USGS's aerial LiDAR measured it (build-lidar-roofs.py): one word per building, if there
+  setLidarRoofs(await readLidarRoofs(await asset('data/lidar-roofs.bin.gz')));
   // how houses and shopfronts really look: the assessor's records and street photos (build-building-looks.py)
   const looksBytes = await asset('data/building-looks.json');
   setBuildingLooks(looksBytes ? JSON.parse(new TextDecoder().decode(looksBytes)) : null);

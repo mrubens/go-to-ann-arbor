@@ -240,7 +240,9 @@ function buildFarCity(scene, farRecords, houseStream) {
       const roof = [...srgb(f.roof), 255];
       const t = tileOf(r.cx, r.cz);
       t.units.add(unit);
-      const ux = fb.ax, uz = fb.az, vx = -fb.az, vz = fb.ax, hl = fb.L / 2, hw = fb.W / 2;
+      // (the box turned a quarter where the LiDAR's ridge runs across it, so the ridge stays along u)
+      const ux = f.across ? -fb.az : fb.ax, uz = f.across ? fb.ax : fb.az, vx = -uz, vz = ux;
+      const hl = (f.across ? fb.W : fb.L) / 2, hw = (f.across ? fb.L : fb.W) / 2;
       const P = (u, v, y) => vert(t, fb.cx + ux * u + vx * v, y, fb.cz + uz * u + vz * v, wall, roof, unit, g, ridge);
       const c = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]];
       const lo = c.map(([u, v]) => P(u, v, base)), hi = c.map(([u, v]) => P(u, v, eave));
@@ -252,10 +254,11 @@ function buildFarCity(scene, farRecords, houseStream) {
         tri(t, hi[i], lo[j], hi[j], hx, 0, hz);
       }
       if (f.rise > 0.05) {
-        // the ridge along the house's length, gable ends at its short sides
-        const r0 = P(-hl, 0, ridge), r1 = P(hl, 0, ridge);
-        tri(t, hi[0], hi[3], r0, -ux, 0, -uz);
-        tri(t, hi[1], hi[2], r1, ux, 0, uz);
+        // the ridge along the house's length, gable ends at its short sides (sloped back where it's hipped)
+        const rl = f.hip ? Math.max(0, hl - hw) : hl, ey = f.hip ? 1 : 0;
+        const r0 = P(-rl, 0, ridge), r1 = P(rl, 0, ridge);
+        tri(t, hi[0], hi[3], r0, -ux, ey, -uz);
+        tri(t, hi[1], hi[2], r1, ux, ey, uz);
         tri(t, hi[0], hi[1], r0, -vx, 1, -vz);
         tri(t, r0, hi[1], r1, -vx, 1, -vz);
         tri(t, hi[3], hi[2], r0, vx, 1, vz);

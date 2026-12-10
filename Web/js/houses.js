@@ -10,6 +10,7 @@ import { historicDistrictAt } from './districts.js';
 import { groundHeight } from './terrain.js';
 import { festive, lightStringMaterial, LightStrings } from './holidays.js';
 import { GEO } from './city-geodata.js';
+import { REAL_BUILDINGS } from './building-geodata.js';
 
 // Ann Arbor's houses, from the city's surveyed footprints and heights. Each footprint is split into its main block and
 // up to three wings (the largest rectangles inside it), so L-shapes, side wings and back additions keep their shape.
@@ -321,6 +322,43 @@ export function setBuildingLooks(data) {
   houseLooks = lookGrid(data && data.houses);
   shopLooks = lookGrid(data && data.shops);
 }
+// Each house's roof as the USGS's 2016 aerial LiDAR measured it (build-lidar-roofs.py, data/lidar-roofs.bin.gz): one
+// Uint32 per survey building, in REAL_BUILDINGS' order (r.id), 0 where the fit wasn't sure. Shape in bits 0-2 (as
+// tagged roofs), the ridge's direction in x, z in 3-9 (1.5° steps), pitch (tan, 0.025 steps) in 10-15 (a skillion's in
+// 10-14, bit 15 set when its high side is left of the ridge), eave and rise (peak - eave) over the ground in dm, 16-23
+// and 24-31. Read straight from the array: nothing per house is kept.
+let lidarRoofs = null;
+export function setLidarRoofs(arr) { lidarRoofs = arr; }
+// The file's words ('LRF1', count, then the count's Uint32s), or null where it's missing or not for these buildings;
+// each survey building with a fit gets its index as r.id, which the house records copied from it carry
+export async function readLidarRoofs(bytes) {
+  if (!bytes) return null;
+  let data = new Uint8Array(bytes);
+  if (data[0] === 0x1f && data[1] === 0x8b) {
+    data = new Uint8Array(await new Response(new Response(data).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  }
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.length < 8 || view.getUint32(0, true) !== 0x3146524c) return null;
+  const count = view.getUint32(4, true);
+  if (count !== REAL_BUILDINGS.length || data.length < 8 + count * 4) return null;
+  const words = new Uint32Array(data.buffer.slice(data.byteOffset + 8, data.byteOffset + 8 + count * 4));
+  // (only those with a fit: an index on all 35,000 would give each a property store of its own)
+  for (let i = 0; i < count; i++) if (words[i]) REAL_BUILDINGS[i].id = i;
+  return words;
+}
+// the fit for record r in the house's frame (its u axis ux, uz; v is (-uz, ux)), or null
+function lidarRoof(r, ux, uz) {
+  const w = lidarRoofs && r.id >= 0 && r.id < lidarRoofs.length ? lidarRoofs[r.id] : 0;
+  if (!w) return null;
+  const shape = w & 7, skillion = shape === 6, a = (w >> 3 & 127) * 1.5 * Math.PI / 180;
+  const rx = Math.cos(a), rz = Math.sin(a);
+  const along = Math.abs(rx * ux + rz * uz) >= Math.abs(rz * ux - rx * uz) ? 'u' : 'v';
+  // a skillion's high side along the axis across its ridge (u or v), +1 or -1
+  const hx = w & 1 << 15 ? -rz : rz, hz = w & 1 << 15 ? rx : -rx;
+  const high = Math.sign(along === 'u' ? hz * ux - hx * uz : hx * ux + hz * uz) || 1;
+  return { shape, along, high, pitch: (w >> 10 & (skillion ? 31 : 63)) * 0.025, eave: (w >>> 16 & 255) / 10, rise: (w >>> 24) / 10 };
+}
+
 export function shopLook(b) {
   for (const p of b.polygons) {
     const code = taggedRoof(p.outer, b.cx, b.cz, shopLooks);
@@ -1111,7 +1149,11 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     }
 
     // The main roof: as mapped, or as the photo shows it, else from the house's shape and age
-    const tag = garage ? 0 : taggedRoof(ring, r.cx, r.cz) || (look >> 15 & 7);
+    const mapped = garage ? 0 : taggedRoof(ring, r.cx, r.cz) || (look >> 15 & 7);
+    // (and the LiDAR's fit: its shape where nothing's mapped, its ridge and heights where it agrees with the map)
+    const lid = garage ? null : lidarRoof(r, fb.ax, fb.az);
+    const lidar = lid && (!mapped || mapped === lid.shape) ? lid : null;
+    const tag = mapped || (lidar ? lidar.shape : 0);
     if (tag) tagged++;
     const mL = M.u1 - M.u0, mW = M.v1 - M.v0;
     const frontAlong = frontSide < 0 ? (mL >= mW ? 'u' : 'v') : frontSide % 2 === 0 ? 'u' : 'v';
@@ -1134,6 +1176,9 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     else if (rr < 0.8) { type = 'hip'; along = longer; }
     else if (rr < 0.86 && !modern && !apt) { type = 'gambrel'; along = frontAlong; }
     else along = deepAlong;
+    // the measured ridge; a skillion a lean-to over the whole house, its high wall up to the roof
+    if (lidar && type !== 'flat') along = lidar.along;
+    if (lidar && tag === 6) type = 'shed';
     // (Lamp: a front over 12 m wide never shows the street one gable end across it, a 5 m triangle over the whole
     // front: a wide house is side-gabled, or hipped where it's as deep as it is wide, unless it's mapped or
     // photographed otherwise)
@@ -1141,11 +1186,16 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
       if (fw <= depth * 1.05) { type = 'hip'; along = longer; } else along = frontAlong;
     }
     // (Lamp: a newer house's roof is a 5/12 or 6/12 one, lower than the old town's, and no gambrel unless mapped)
-    const pitch = garage ? 0.45 : apt ? (type === 'hip' ? 0.33 : 0.36) : type === 'hip' ? (ranch ? 0.4 : modern ? 0.45 : 0.55) : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
-    const mainTop = garage ? g + Math.max(2.4, Math.min(3, h - 1)) : g + fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
+    const pitch = lidar && type !== 'flat' ? Math.min(1.35, Math.max(0.18, lidar.pitch))
+      : garage ? 0.45 : apt ? (type === 'hip' ? 0.33 : 0.36) : type === 'hip' ? (ranch ? 0.4 : modern ? 0.45 : 0.55) : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
+    const mainTop = lidar ? g + Math.min(h - 0.5, Math.max(2.4, lidar.eave))
+      : garage ? g + Math.max(2.4, Math.min(3, h - 1)) : g + fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
     const hbM = (along === 'u' ? mW : mL) / 2;
-    const rhM = type === 'flat' ? 0 : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, hbM * pitch));
-    const roofSpecs = [{ type, along, top: mainTop, rh: rhM, shade: hc.shade }];
+    // (a measured roof rises with its pitch over the main block, no higher than the LiDAR's peak saw it)
+    const rhM = type === 'flat' ? 0 : lidar
+      ? Math.max(0.5, Math.min(6.5, (type === 'shed' ? 2 : 1) * hbM * pitch, lidar.rise > 0 ? lidar.rise * 1.2 + 0.3 : 6.5))
+      : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, hbM * pitch));
+    const roofSpecs = [{ type, along, top: mainTop, rh: rhM, shade: hc.shade, high: type === 'shed' ? lidar.high : undefined }];
 
     // Wings: lower, with their own cross gable, or a lean-to against the house
     const mainSoffitGuess = mainTop - 0.45 * pitch - FASCIA;
@@ -1180,7 +1230,10 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
     rects.forEach((R, k) => {
       const spec = roofSpecs[k], F = frames[k];
       const endSides = spec.type === 'hip' || spec.type === 'flat' ? [] : spec.along === 'u' ? [1, 3] : [0, 2];
+      // (a skillion's high wall, the main block's only: a wing's lean-to leans on the house)
+      const highSide = k === 0 && spec.type === 'shed' ? (spec.along === 'u' ? (spec.high > 0 ? 2 : 0) : (spec.high > 0 ? 1 : 3)) : -1;
       for (let i = 0; i < 4; i++) {
+        const wallTop = i === highSide ? spec.top + spec.rh : spec.top;
         const S = sideOf(R, i);
         // a wing's wall against the main house is inside it
         if (k > 0) {
@@ -1200,9 +1253,9 @@ function buildHouses(records, addresses = null, { quiet = false } = {}) {
             if (t1 - t0 < 0.05) continue;
             const midT = (t0 + t1) / 2;
             const kind = midT > door.t0 && midT < door.t1 ? K_FRONT : door.cov.some(([a, b]) => midT > a && midT < b) ? K_WALL : K_FACADE;
-            pushWall(hc, at(t0), at(t1), base, spec.top, kind, eaveRel);
+            pushWall(hc, at(t0), at(t1), base, wallTop, kind, eaveRel);
           }
-        } else pushWall(hc, A, at(S.L), base, spec.top, kindOf, eaveRel);
+        } else pushWall(hc, A, at(S.L), base, wallTop, kindOf, eaveRel);
         // the gable over an end wall
         if (isEnd && F.ends) {
           const sa = i === 1 || i === 2 ? 1 : -1;
@@ -1754,10 +1807,20 @@ export function houseFarLook(r) {
     : matKind === M_BRICK ? pick(modern ? MODERN_BRICKS : BRICKS, id(3)) : matKind === M_STONE ? pick(STONES, id(3))
     : matKind === M_STUCCO ? pick(STUCCO, id(3)) : matKind === M_SHAKE ? pick(SHAKES, id(3))
     : pick(historic && id(12) < 0.5 ? HERITAGE : modern ? MODERN_SIDING : SIDING, id(3));
-  const tag = garage ? 0 : taggedRoof(ring, r.cx, r.cz) || (look >> 15 & 7);
-  const eave = garage ? Math.max(2.4, Math.min(3, h - 1)) : fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
-  const pitch = garage ? 0.45 : apt ? 0.36 : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
-  const rise = tag === 3 ? 0 : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, fb.W / 2 * pitch));
+  const mapped = garage ? 0 : taggedRoof(ring, r.cx, r.cz) || (look >> 15 & 7);
+  // (the LiDAR's fit as buildHouses takes it: its ridge across the box where it runs so, a hip's ends sloped)
+  const lid = garage ? null : lidarRoof(r, fb.ax, fb.az);
+  const lidar = lid && (!mapped || mapped === lid.shape) ? lid : null;
+  const tag = mapped || (lidar ? lidar.shape : 0);
+  const across = !!lidar && tag !== 3 && lidar.along === 'v';
+  const eave = lidar ? Math.min(h - 0.5, Math.max(2.4, lidar.eave))
+    : garage ? Math.max(2.4, Math.min(3, h - 1)) : fh + (storeys === 1.5 ? 3.25 : Math.floor(storeys) * 2.8 + 0.2);
+  const pitch = lidar ? Math.min(1.35, Math.max(0.18, lidar.pitch))
+    : garage ? 0.45 : apt ? 0.36 : storeys === 1.5 ? 0.95 : ranch ? 0.42 : historic ? 0.85 : modern ? 0.5 : 0.7;
+  const half = (across ? fb.L : fb.W) / 2;
+  const rise = tag === 3 ? 0 : lidar
+    ? Math.max(0.5, Math.min(6.5, (tag === 6 ? 2 : 1) * half * pitch, lidar.rise > 0 ? lidar.rise * 1.2 + 0.3 : 6.5))
+    : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, fb.W / 2 * pitch));
   const key = Math.floor(r.cx / STREAM_CELL) * 100000 + Math.floor(r.cz / STREAM_CELL);
-  return { box: fb, area, garage, wall, roof: pick(SHINGLES, id(5)), eave, rise, key };
+  return { box: fb, area, garage, wall, roof: pick(SHINGLES, id(5)), eave, rise, key, across, hip: !!lidar && tag === 2 };
 }
