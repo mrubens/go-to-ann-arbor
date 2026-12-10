@@ -1228,8 +1228,9 @@ class CityMapSystem {
       // and starts empty next time, so a new search isn't typed onto the last one
       if (this.elSearchInput?.value) { this.elSearchInput.value = ''; this.search(''); }
       // and its two full-screen canvases give their memory back (made again on opening)
-      for (const c of [this.fullCanvas, this.fullStatic]) if (c) { c.width = 0; c.height = 0; }
+      for (const c of [this.fullCanvas, this.fullStatic, this.overviewPic]) if (c) { c.width = 0; c.height = 0; }
       this.fullStaticKey = '';
+      this.overviewKey = ''; // (the overview's picture too)
       this.fullStaticView = null;
     }
     this.showCursor(false);

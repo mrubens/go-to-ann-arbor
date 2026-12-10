@@ -1,5 +1,5 @@
---- three/three.webgpu.js	2026-12-07 12:14:33
-+++ three-fork/three.webgpu.js	2026-12-09 16:46:37
+--- three/three.webgpu.js	2026-10-31 10:53:48
++++ three-fork/three.webgpu.js	2026-12-10 12:51:08
 @@ -5883,6 +5883,8 @@
  		drawParams.instanceCount = instanceCount;
  
@@ -18,11 +18,10 @@
  		this.opaque.length = 0;
  		this.transparentDoublePass.length = 0;
  		this.transparent.length = 0;
-@@ -9379,7 +9383,17 @@
- 		// with a reversed depth buffer the projected z is inverted
+@@ -9380,6 +9384,16 @@
  
  		if ( this.camera.reversedDepth === true ) z = - z;
-+
+ 
 +		// three-fork: a piece of a multi-range mesh adds its range to that mesh's one draw in this list
 +		const multiRange = object.multiRange;
 +
@@ -30,18 +29,16 @@
 +
 +			this.pushMultiRange( object, multiRange, groupOrder, z, clippingContext );
 +			return;
- 
++
 +		}
 +
  		const renderItem = this.getNextRenderItem( object, geometry, material, groupOrder, z, group, clippingContext );
  
  		if ( object.occlusionTest === true && this._lastOcclusionObject !== object ) {
-@@ -9415,8 +9429,61 @@
- 	 * @param {number} groupOrder - The current group order.
- 	 * @param {number} z - Th 3D object's depth value (z value in clip space).
+@@ -9417,6 +9431,59 @@
  	 * @param {?number} group - {?Object} group - Only relevant for objects using multiple materials. This represents a group entry from the respective `BufferGeometry`.
-+	 * @param {ClippingContext} clippingContext - The current clipping context.
-+	 */
+ 	 * @param {ClippingContext} clippingContext - The current clipping context.
+ 	 */
 +	/**
 +	 * three-fork: adds a piece's range (`{ mesh, start, count }`, start in bytes for an indexed geometry, in vertices if
 +	 * not) to its multi-range mesh's draw in this list, the first of its pieces putting that draw in the list. The mesh
@@ -54,8 +51,8 @@
 +	 * @param {{mesh: Mesh, start: number, count: number, instanced: ?boolean}} multiRange - The piece's range.
 +	 * @param {number} groupOrder - The current group order.
 +	 * @param {number} z - The piece's depth value.
- 	 * @param {ClippingContext} clippingContext - The current clipping context.
- 	 */
++	 * @param {ClippingContext} clippingContext - The current clipping context.
++	 */
 +	pushMultiRange( object, multiRange, groupOrder, z, clippingContext ) {
 +
 +		if ( multiRange.instanced === true && object.count === 0 ) return;
@@ -98,16 +95,15 @@
  	unshift( object, geometry, material, groupOrder, z, group, clippingContext ) {
  
  		const renderItem = this.getNextRenderItem( object, geometry, material, groupOrder, z, group, clippingContext );
-@@ -26210,7 +26277,17 @@
- 			}
+@@ -26211,6 +26278,16 @@
  
  			material = overrideMaterial;
-+
+ 
 +			// three-fork: compiled ahead (compileAsync), the pipeline is built later from the material as it is then, when
 +			// the override material has its own nodes back: the build is given a copy holding this object's. (Never drawn
 +			// with: the frame's own draw builds from the override material, to the same shader, made by then.)
 +			if ( this._compilationPromises !== null ) {
- 
++
 +				material = overrideMaterial.clone();
 +				material.isShadowPassMaterial = overrideMaterial.isShadowPassMaterial;
 +
@@ -116,11 +112,10 @@
  		}
  
  		//
-@@ -26328,7 +26405,33 @@
- 		//
+@@ -26329,6 +26406,32 @@
  
  		if ( this._pipelines.isReady( renderObject ) ) {
-+
+ 
 +			// three-fork: a multi-range mesh's ranges in this list, for the backend's multi-draw
 +			if ( group !== null && group.isMultiRanges === true ) {
 +
@@ -136,7 +131,7 @@
 +					for ( let i = 0; i < group.count; i ++ ) {
 +
 +						const member = group.members[ i ];
- 
++
 +						this._attributes.update( member.instanceMatrix, AttributeType.VERTEX );
 +
 +						for ( const name of object.multiRangeInstanced ) this._attributes.update( member.geometry.attributes[ name ], AttributeType.VERTEX );
@@ -150,11 +145,10 @@
  			this.backend.draw( renderObject, this.info );
  
  			if ( refreshType !== RenderObjectRefreshType.NONE ) this._nodes.updateAfter( renderObject );
-@@ -36558,11 +36661,193 @@
- 	 * @param {number} vertexCount - The vertex count.
+@@ -36559,10 +36662,192 @@
  	 * @param {number} instanceCount - The intance count.
  	 * @param {WebGLProgram} programGPU - The raw WebGL shader program.
-+	 */
+ 	 */
 +	/**
 +	 * three-fork: draws each instanced piece of a multi-range mesh in sight, with the merged mesh's program, geometry and
 +	 * bindings, pointing its instanced attributes at the piece's own buffers: one draw of three's for all the pieces, a
@@ -262,7 +256,7 @@
 +	 * @param {Array<WebGLBuffer>} buffers - The piece's buffer for each slot.
 +	 * @param {?WebGLBuffer} indexGPU - The index buffer.
 +	 * @return {WebGLVertexArrayObject} The VAO.
- 	 */
++	 */
 +	_createMultiRangeVAO( attributes, slots, buffers, indexGPU ) {
 +
 +		const { gl } = this;
@@ -345,18 +339,56 @@
  			if ( this.hasFeature( 'WEBGL_multi_draw' ) === false ) {
  
  				const { gl } = this;
-@@ -36715,7 +37000,14 @@
- 		} else {
+@@ -36718,6 +37003,13 @@
  
- 			renderer.index = 0;
-+
-+		}
-+
+ 		}
+ 
 +		if ( object.isMultiRangeMesh === true && object.multiRangeInstanced !== undefined ) { // three-fork
- 
++
 +			this._drawMultiRangeInstances( renderObject, renderer );
 +			return;
 +
++		}
++
+ 		if ( renderObject.camera.isArrayCamera === true && renderObject.camera.cameras.length > 0 && renderObject.camera.isMultiViewCamera === false ) {
+ 
+ 			const cameraData = this.get( renderObject.camera );
+@@ -37050,6 +37342,11 @@
+ 
+ 		const programGPU = gl.createProgram();
+ 
++		// Lamp: a stage whose shader was let go once linked (releaseShaders, below) is compiled again from its code
++		if ( ! this.get( fragmentProgram ).shaderGPU ) this.createProgram( fragmentProgram );
++		if ( ! this.get( vertexProgram ).shaderGPU ) this.createProgram( vertexProgram );
++		if ( this.releaseShaders ) for ( const stage of [ fragmentProgram, vertexProgram ] ) this.get( stage ).linking = ( this.get( stage ).linking || 0 ) + 1;
++
+ 		const fragmentShader = this.get( fragmentProgram ).shaderGPU;
+ 		const vertexShader = this.get( vertexProgram ).shaderGPU;
+ 
+@@ -37249,6 +37546,26 @@
+ 
  		}
  
- 		if ( renderObject.camera.isArrayCamera === true && renderObject.camera.cameras.length > 0 && renderObject.camera.isMultiViewCamera === false ) {
++		// Lamp: where memory is short (`releaseShaders`, set by the game on a phone), the linked program keeps what it
++		// needs and the compiled shaders go: each is taken off the program, and let go once no program still being linked
++		// holds it (ANGLE keeps a shader's translation for as long as it lives). A later pipeline that shares a stage
++		// compiles it again (createRenderPipeline).
++		if ( this.releaseShaders ) {
++
++			for ( const [ stage, shader ] of [ [ pipeline.fragmentProgram, fragmentShader ], [ pipeline.vertexProgram, vertexShader ] ] ) {
++
++				gl.detachShader( programGPU, shader );
++				const stageData = this.get( stage );
++				if ( stageData.shaderGPU !== shader ) continue; // (one compiled again since, and this one already let go)
++				if ( -- stageData.linking > 0 ) continue;
++				gl.deleteShader( shader );
++				stageData.shaderGPU = null;
++				stageData.linking = 0;
++
++			}
++
++		}
++
+ 		state.useProgram( programGPU );
+ 
+ 		// Bindings

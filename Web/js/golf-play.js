@@ -10,7 +10,7 @@
 // Holes: Huron Hills' from golf-holes.js, every other course's from golf-courses.js (OpenStreetMap's numbered holes,
 // each tee to its green as mapped), the tee and pin snapped to the mapped tee box and green nearest each end.
 import * as THREE from 'three/webgpu';
-import { phoneCanvas } from './device-tier.js';
+import { phoneCanvas, uploadOnce } from './device-tier.js';
 import { attribute, float } from 'three/tsl';
 import { hot, log, random, rumble, sound, save, load } from '../lamp-game.js';
 import { setupSceneCulling } from './scene-culling.js';
@@ -342,7 +342,7 @@ export class GolfPlay {
       c.font = '700 44px system-ui, sans-serif'; c.fillText(big, x0 + CW / 2, y0 + 56, CW - 30);
       c.font = '600 24px system-ui, sans-serif'; c.fillText(small, x0 + CW / 2, y0 + 100, CW - 30);
     });
-    const tex = new THREE.CanvasTexture(phoneCanvas(canvas)); // (half its size on a phone)
+    const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(canvas))); // (half its size on a phone)
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     // a face on the back of each board, toward the way players come up to the tee

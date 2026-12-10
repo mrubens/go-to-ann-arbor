@@ -13,7 +13,9 @@ const STAGE_W = 1920, STAGE_H = 1080;
 // to the canvas: on a Mac about a third less of the graphics' time for a picture as sharp, and on a phone, whose city's
 // drawing stays the size it was (`scale`), a sharper picture than the browser's own stretching of it to the screen.
 // Not on the Xbox, whose fixed stage is tuned as it is.
-export const RENDER_SCALE = FILLS ? 0.75 : 1;
+// Not on a phone either: there the city is drawn straight at the canvas's size and the browser stretches it, without
+// FSR's two full-size passes and their targets in the phone's memory.
+export const RENDER_SCALE = FILLS && TIER.name !== 'phone' ? 0.75 : 1;
 
 // the window's size and the size drawn at, for its shape
 export function stageSize() {

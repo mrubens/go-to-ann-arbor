@@ -1,6 +1,6 @@
 import { gpuOnly, dropBuffers } from './gpu-only.js';
 import { createShrubs } from './trees.js';
-import { TIER } from './device-tier.js';
+import { TIER, uploadOnce } from './device-tier.js';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Fn, attribute, float, vec2, vec3, color, fract, floor, abs, clamp, max, min, mix, step, smoothstep, sin, fwidth, uv, texture, pow, mod, dFdx, dFdy, positionWorld, normalWorldGeometry, cameraPosition, normalize, cross, dot, sign, length } from 'three/tsl';
@@ -671,7 +671,7 @@ function createPlateMaterial() {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   for (let d = 0; d < 10; d++) g.fillText(String(d), d * W + W / 2, H * 0.54);
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = uploadOnce(new THREE.CanvasTexture(canvas));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.45, metalness: 0.2 });
@@ -1667,7 +1667,7 @@ function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
       delete m.userData.shadowStandIn;
       m.userData.streamed = true;
     }
-    gpuOnly(made, { bytes: TIER.name === 'phone' });
+    gpuOnly(made, { compact: TIER.name === 'phone', bytes: TIER.name === 'phone' }); // (their shared corners shared on a phone)
     group.add(made);
     made.updateMatrixWorld(true);
     built.set(key, made);

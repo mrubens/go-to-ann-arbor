@@ -22,7 +22,9 @@ const hash = (p) => fract(sin(dot(p, vec2(127.1, 311.7))).mul(43758.5453));
 // tier; the paintings are let go once they're on the GPU. Until it's painted the town is the suburbs' canopy below
 const TOWN_SIZE = Math.max(TOWN_BOUNDS.maxX - TOWN_BOUNDS.minX, TOWN_BOUNDS.maxZ - TOWN_BOUNDS.minZ) + 40;
 const TOWN_X0 = (TOWN_BOUNDS.minX + TOWN_BOUNDS.maxX - TOWN_SIZE) / 2, TOWN_Z0 = (TOWN_BOUNDS.minZ + TOWN_BOUNDS.maxZ - TOWN_SIZE) / 2;
-const TOWN_PX = TIER.name === 'full' || TIER.name === 'light' ? 4096 : 2048;
+// (Lamp: 1024 on a phone, not the Xbox: the far town is a few pixels a block there anyway, and 2048's two paintings
+// were 26 MB of the phone's graphics memory)
+const TOWN_PX = TIER.name === 'full' || TIER.name === 'light' ? 4096 : TIER.name === 'phone' && !XBOX ? 1024 : 2048;
 function townTexture(size) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size; // (blank till it's painted, at its size: the GPU's copy is made once)
@@ -275,7 +277,10 @@ function buildOutskirts(scene) {
   group.name = 'Outskirts';
   const B = TOWN_BOUNDS;
   // a 50 m grid of the real heights out to 6 km beyond the city, with a hole where the city is
-  const STEP = 50, MARGIN = 6000;
+  // (a 100 m grid on a phone, not the Xbox: a quarter the corners, each set at the lowest of the ground round it so the
+  // coarser land stays under the town's own where they meet)
+  const LIGHT = TIER.name === 'phone' && !XBOX;
+  const STEP = LIGHT ? 100 : 50, MARGIN = 6000;
   const x0 = Math.floor((B.minX - MARGIN) / STEP) * STEP, x1 = Math.ceil((B.maxX + MARGIN) / STEP) * STEP;
   const z0 = Math.floor((B.minZ - MARGIN) / STEP) * STEP, z1 = Math.ceil((B.maxZ + MARGIN) / STEP) * STEP;
   const nx = (x1 - x0) / STEP + 1, nz = (z1 - z0) / STEP + 1;
@@ -283,7 +288,9 @@ function buildOutskirts(scene) {
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
       const x = x0 + i * STEP, z = z0 + j * STEP, k = (j * nx + i) * 3;
-      pos[k] = x; pos[k + 1] = groundHeight(x, z) - 0.15; pos[k + 2] = z;
+      let y = groundHeight(x, z);
+      if (LIGHT) for (let u = -STEP / 2; u <= STEP / 2; u += STEP / 4) for (let v = -STEP / 2; v <= STEP / 2; v += STEP / 4) y = Math.min(y, groundHeight(x + u, z + v));
+      pos[k] = x; pos[k + 1] = y - 0.15; pos[k + 2] = z;
     }
   }
   // in PIECES x PIECES pieces of the grid, so those behind the camera or out to the side aren't drawn (one piece on the

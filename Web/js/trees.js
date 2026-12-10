@@ -41,7 +41,8 @@ const smooth = (e0, e1, x) => {
 //    0 London plane · 1 honey locust · 2 American elm · 3 dense far-canopy clump (whole-crown cards of the far level)
 //    Texels: r = leaf brightness, g = per-leaf hue jitter, b = twig / stalk mask, a = coverage
 // =====================================================================================================================
-const ATLAS_SIZE = 1024;
+// (512 on a phone, not the Xbox, where a leaf card is rarely more than a few hundred pixels on the screen)
+const ATLAS_SIZE = TIER.name === 'phone' && !XBOX ? 512 : 1024;
 const TILE = ATLAS_SIZE / 2;
 const GUTTER = 8; // px kept clear round every tile, so mip levels don't bleed between tiles
 const TILE_FAR = 3;
@@ -1012,7 +1013,10 @@ function treeLightsGeometry(sp, variant) {
     if (b.level > 1) continue;
     // the trunk from the ground, the limbs to most of the way out
     const n = b.level === 0 ? b.pts.length : Math.ceil(b.pts.length * 0.8);
-    windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.34 : 0.42, 0);
+    // (on a phone, not the Xbox, wound a little looser and five steps a turn, not seven: downtown's lit trees' strings
+    // were most of the street details' graphics memory there)
+    if (TIER.name === 'phone' && !XBOX) windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.44 : 0.54, 0, 0.05, 5);
+    else windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.34 : 0.42, 0);
   }
   const g = strings.geometry();
   treeLights.set(key, g);
@@ -1428,8 +1432,9 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     return mesh;
   });
 
-  // (the cells' meshes of each kind of tree drawn as one, each cell still culled on its own: multi-range.js)
-  multiRangeInstanced(instanced);
+  // (the cells' meshes of each kind of tree drawn as one, each cell still culled on its own: multi-range.js. Not on a
+  // phone, where each merge's 4096-place stand-in, about half a megabyte, came to 21 MB for draws it saves)
+  if (TIER.name !== 'phone') multiRangeInstanced(instanced);
 
   // Repack only cells whose trees changed level; the meshes and their buffer capacities stay fixed.
   const dirtyCells = new Set();
@@ -1713,7 +1718,10 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   function dispose() {
     seasonFields.delete(retint);
     group.removeFromParent();
-    for (const m of litMeshes) m.geometry.dispose(); // (each square's lights its own)
+    for (const m of litMeshes) { // (each square's lights its own, and out of what waits to be let go after upload)
+      dropBuffers([...Object.values(m.geometry.attributes), m.geometry.index]);
+      m.geometry.dispose();
+    }
     for (const mesh of instanced) {
       dropBuffers([mesh.instanceMatrix, mesh.geometry.attributes.aTreeData, mesh.geometry.attributes.aTreeKind].filter(Boolean));
       for (const type of types) { const k = type.meshes.indexOf(mesh); if (k >= 0) type.meshes.splice(k, 1); }
@@ -1764,7 +1772,10 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   // champion's crown spread, cleared), planted as the camera comes within `stream` of one and let go 400 m further off.
   // The canopy's fill trees (`likeStreet`, most of the sites) are checked against the buildings as they're planted,
   // not all at start-up; the others now, since the street details ask which of their street trees were planted.
-  const PACK = 13, CHUNK = FAR_CELL_SIZE;
+  // (on a phone, not the Xbox, planted in 400 m squares, and let go TIER.keepBeyond past the reach rather than 400 m:
+  // the kilometre squares kept up to 900 m off held about three times the trees there)
+  const SMALL = TIER.name === 'phone' && !XBOX;
+  const PACK = 13, CHUNK = SMALL ? 400 : FAR_CELL_SIZE, KEEP = SMALL ? TIER.keepBeyond ?? 300 : 400;
   const chunkKey = (x, z) => Math.floor(x / CHUNK) * 100000 + Math.floor(z / CHUNK);
   const lists = new Map();
   for (const t of sites) {
@@ -1809,13 +1820,13 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   const reach = (k, x, z, x2, z2) => Number.isFinite(x2) ? Math.min(chunkDistance(k, x, z), chunkDistance(k, x2, z2)) : chunkDistance(k, x, z);
   function letGo(x, z, removed, x2 = NaN, z2 = NaN) {
     for (const [k, field] of planted) {
-      if (reach(k, x, z, x2, z2) < stream + 400) continue;
+      if (reach(k, x, z, x2, z2) < stream + KEEP) continue;
       field.dispose();
       planted.delete(k);
       for (const o of fieldObstacles.get(field)) removed.push(o);
       fieldObstacles.delete(field);
     }
-    if (growing && reach(growing.k, x, z, x2, z2) >= stream + 400) { growing.steps.return(); growing = null; }
+    if (growing && reach(growing.k, x, z, x2, z2) >= stream + KEEP) { growing.steps.return(); growing = null; }
     want = [...chunks.keys()].filter((k) => !planted.has(k) && k !== growing?.k && reach(k, x, z, x2, z2) < stream)
       .sort((a, b) => reach(a, x, z, x2, z2) - reach(b, x, z, x2, z2));
   }

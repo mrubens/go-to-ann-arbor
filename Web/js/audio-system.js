@@ -35,7 +35,8 @@ function motorVoice(context, resources, kind, output, player) {
 // synthesis (a few hundred ms) is not left to the first key press's handler. Made at 48 kHz, which a context at another
 // rate resamples as it plays; the periodic waves (which belong to a context) are made when it is, and the reverb's
 // impulse, which a convolver takes only at the context's own rate, is resampled then (fitResources).
-const PREPARED_RATE = 48000;
+// (24 kHz on a phone, not the Xbox: half the memory for every buffer, its sounds' top above 12 kHz given up)
+const PREPARED_RATE = TIER.name === 'phone' && !XBOX ? 24000 : 48000;
 function prepareResources() {
   if (typeof AudioBuffer !== 'function') return null;
   try {
@@ -163,7 +164,8 @@ class CityAudioSystem {
     this.limits = XBOX ? { motors: 4, sirens: 1, events: 4 } : smallDevice ? { motors: 6, sirens: 1, events: 5 } : { motors: 8, sirens: 2, events: 8 };
     // the buffers made while the city loads, not at the first key (prepareResources)
     this.prepared = null;
-    if (this.supported && this.enabled) setTimeout(() => { if (!this.context && !this.disposed) this.prepared ??= prepareResources(); }, 0);
+    // (on a phone, not the Xbox, at the first touch instead (unlock): not held through the loading's peak)
+    if (this.supported && this.enabled && !(TIER.name === 'phone' && !XBOX)) setTimeout(() => { if (!this.context && !this.disposed) this.prepared ??= prepareResources(); }, 0);
     this.motors = new Map();
     this.sirens = new Map();
     this.events = [];

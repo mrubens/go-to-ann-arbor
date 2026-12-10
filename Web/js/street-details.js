@@ -1133,30 +1133,36 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     };
     // shapes from three.js geometries, placed in the court's frame by `m` (a along x, up y, b along z)
     const frame = new THREE.Matrix4(), place = new THREE.Matrix4(), v3 = new THREE.Vector3();
+    // (each shape's corners laid out once, not again for every placing: a court's net alone is 72 of them)
+    const flats = new Map();
     const shape = (geo, m, hex) => {
       tmpC.set(hex);
-      const flat = geo.index ? geo.toNonIndexed() : geo, P = flat.attributes.position;
+      let flat = flats.get(geo);
+      if (!flat) flats.set(geo, (flat = geo.index ? geo.toNonIndexed() : geo));
+      const P = flat.attributes.position;
       place.multiplyMatrices(frame, m);
       for (let k = 0; k < P.count; k++) {
         v3.fromBufferAttribute(P, k).applyMatrix4(place);
         pos.push(v3.x, v3.y, v3.z); col.push(tmpC.r, tmpC.g, tmpC.b);
       }
-      if (flat !== geo) flat.dispose();
     };
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), T = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), D = new THREE.Vector3();
     // a round bar of radius r from (a0, y0, b0) to (a1, y1, b1) in the court's frame
     const pipeGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
-    const pipe = (a0, y0, b0, a1, y1, b1, r, hex) => {
+    const pipe = (a0, y0, b0, a1, y1, b1, r, hex, geo = pipeGeo) => {
       D.set(a1 - a0, y1 - y0, b1 - b0);
       const len = D.length();
       if (len < 1e-4) return;
       Q.setFromUnitVectors(UP, D.multiplyScalar(1 / len));
       M.compose(T.set((a0 + a1) / 2, FURN_LAWN + (y0 + y1) / 2, (b0 + b1) / 2), Q, S.set(r, len, r));
-      shape(pipeGeo, M, hex);
+      shape(geo, M, hex);
     };
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     const box = (a, y, b, la, h, lb, hex) => { M.compose(T.set(a, FURN_LAWN + y, b), Q.identity(), S.set(la, h, lb)); shape(boxGeo, M, hex); };
-    const rimGeo = new THREE.TorusGeometry(0.2286, 0.011, 6, 28).rotateX(Math.PI / 2);
+    // (on a phone, the rim's tube four-sided and the net's cords square: 2 cm and 6 mm across, they read the same there,
+    // and a hoop's 72 cords at ten sides each were most of the courts' corners)
+    const rimGeo = (TIER.name === 'phone' ? new THREE.TorusGeometry(0.2286, 0.011, 4, 16) : new THREE.TorusGeometry(0.2286, 0.011, 6, 28)).rotateX(Math.PI / 2);
+    const cordGeo = TIER.name === 'phone' ? new THREE.CylinderGeometry(1, 1, 1, 4, 1, true) : pipeGeo;
     const POLE = 0x4d5257, BOARD = 0xeceae4, ORANGE = 0xe0601e, NET = 0xeeeeea;
     // An outdoor hoop at the court's end `base` (e: which way is out): a gooseneck post a little behind the baseline,
     // bent forward over it to the back of the board, braced; a 1.83 x 1.07 m board with its face 1.22 m in from the
@@ -1189,8 +1195,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       for (let lv = 0; lv < 3; lv++) {
         for (let k = 0; k < 12; k++) {
           const p = ring(k, lv), q0 = ring(k, lv + 1), q1 = ring(k - 1, lv + 1);
-          pipe(p[0], p[1], p[2], q0[0], q0[1], q0[2], 0.006, NET);
-          pipe(p[0], p[1], p[2], q1[0], q1[1], q1[2], 0.006, NET);
+          pipe(p[0], p[1], p[2], q0[0], q0[1], q0[2], 0.006, NET, cordGeo);
+          pipe(p[0], p[1], p[2], q1[0], q1[1], q1[2], 0.006, NET, cordGeo);
         }
       }
     };

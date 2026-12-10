@@ -38,6 +38,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LoftGeometry } from 'three/addons/geometries/LoftGeometry.js';
 import { part, mirrorSection, roundedRectShape, roundedBox } from './vehicles.js';
+import { uploadOnce } from './device-tier.js';
 
 // Car geometry and materials, lofted with LoftGeometry and adapted from Three.js CarGenerator. The bus (bus.js) lofts
 // its body with the same machinery; the pieces every vehicle uses are in vehicles.js.
@@ -1911,7 +1912,7 @@ function carPlateTexture() {
     ctx.font = lakes ? 'bold 9px sans-serif' : 'italic bold 10px serif';
     ctx.fillText(lakes ? 'GREAT LAKES' : 'Pure Michigan', 64, y0 + 55);
   }
-  _carPlateTexture = new THREE.CanvasTexture(canvas);
+  _carPlateTexture = uploadOnce(new THREE.CanvasTexture(canvas));
   _carPlateTexture.colorSpace = THREE.SRGBColorSpace;
   _carPlateTexture.anisotropy = 16;
   return _carPlateTexture;
@@ -1946,7 +1947,7 @@ function policeDecalTexture() {
   g.fillText('911', 256, 206);
   g.font = '800 30px Arial, sans-serif';
   g.fillText('EMERGENCY', 256, 246);
-  _policeDecal = new THREE.CanvasTexture(c);
+  _policeDecal = uploadOnce(new THREE.CanvasTexture(c));
   _policeDecal.anisotropy = 8;
   return _policeDecal;
 }
@@ -1997,7 +1998,7 @@ function ambulanceDecalTexture() {
   g.scale(Math.min(1, room / w), 1);
   g.fillText('AMBULANCE', 0, 0);
   g.restore();
-  _ambulanceDecal = new THREE.CanvasTexture(c);
+  _ambulanceDecal = uploadOnce(new THREE.CanvasTexture(c));
   _ambulanceDecal.colorSpace = THREE.SRGBColorSpace;
   _ambulanceDecal.anisotropy = 8;
   return _ambulanceDecal;

@@ -61,6 +61,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TRACTOR, TRAILERS, TRACTOR_WHEELS, TRAILER_GEO, hitchOf, towStep, towStraight, wrap, tractorGeo, wheelGeo, rigMaterial, tinted, setTint, paintFor,
   RUNABOUT, OUTBOARD, runaboutHullGeo, outboardGeo, runaboutFits, boatOff, bunksNear, hullDistance } from './trailers.js';
 import { MOTO_SPECS, HELMET_OF, buildMotoGeometry, buildMotoWheel, buildHelmetGeometry, createMotoMaterial, motoRiderPose } from './motorcycles.js';
+
+// (a mesh made only for one vehicle the player has: its shape, and its material unless `shared`, let go when that
+// vehicle is taken off its root: stripCar)
+function carOwn(mesh, shared = false) {
+  mesh.geometry.userData.carOwned = true;
+  if (!shared) mesh.material.userData.carOwned = true;
+  return mesh;
+}
 // The frames of the pedalled two-wheelers taken from the bike lane (motorcycles.js's bicycle and e-bike): saddle, bars,
 // bottom bracket and crank, in the bike's own space (+Z forward), for the rider's pedalling (PersonRig.ride)
 const PEDALLED = {
@@ -937,7 +945,7 @@ class ThirdPersonControllerManager {
     // Soft Under-Foot Contact Shadow (AO)
     const shadowGeo = new THREE.PlaneGeometry(0.85, 0.85);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const pedShadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial({ round: true }));
+    const pedShadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial({ round: true })));
     pedShadow.position.y = 0.02;
     pedShadow.renderOrder = 998;
     root.add(pedShadow);
@@ -987,7 +995,7 @@ class ThirdPersonControllerManager {
 
     // 1. 3D Lofted SUV Body + Curved Windscreens + Crowned Roof + Side Mirrors + Roof Rails
     const carBodyGeo = buildCarGeometry(spec, false);
-    const carBodyMesh = new THREE.Mesh(carBodyGeo, taxiLoftMat);
+    const carBodyMesh = carOwn(new THREE.Mesh(carBodyGeo, taxiLoftMat), true);
     carBodyMesh.castShadow = true;
     carBodyMesh.receiveShadow = true;
     chassisPivot.add(carBodyMesh);
@@ -997,7 +1005,7 @@ class ThirdPersonControllerManager {
     const nyPlateMat = own ? new THREE.MeshStandardNodeMaterial({ map: nyPlateTex, roughness: 0.28 }) : null;
     for (const front of own ? [false] : []) {
       const y = spec.plates[front ? 0 : 1];
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.008), nyPlateMat);
+      const plate = carOwn(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.008), nyPlateMat));
       plate.position.set(0, y, carTipZ(spec, y, front) + (front ? 0.003 : -0.003));
       plate.rotation.x = Math.atan((carTipZ(spec, y + 0.07, front) - carTipZ(spec, y - 0.07, front)) / 0.14);
       chassisPivot.add(plate);
@@ -1021,7 +1029,7 @@ class ThirdPersonControllerManager {
     for (const wc of wheelCoords) {
       const steerPivot = new THREE.Group();
       steerPivot.position.set(wc.side * spec.wheelX, spec.wheelRadius, wc.z);
-      const tire = new THREE.Mesh(wc.side < 0 ? leftWheelGeo : rightWheelGeo, taxiWheelMat);
+      const tire = carOwn(new THREE.Mesh(wc.side < 0 ? leftWheelGeo : rightWheelGeo, taxiWheelMat), true);
       tire.castShadow = true;
       tire.receiveShadow = true;
       steerPivot.add(tire);
@@ -1032,7 +1040,7 @@ class ThirdPersonControllerManager {
     // 5. Ground contact shadow and paired headlight spotlights
     const carShadowGeo = new THREE.PlaneGeometry(2.22, 5.05);
     carShadowGeo.rotateX(-Math.PI * 0.5);
-    const carShadow = new THREE.Mesh(carShadowGeo, createContactShadowMaterial());
+    const carShadow = carOwn(new THREE.Mesh(carShadowGeo, createContactShadowMaterial()));
     carShadow.position.set(0, 0.02, 0.0);
     carShadow.renderOrder = 998;
     root.add(carShadow);
@@ -1148,7 +1156,7 @@ class ThirdPersonControllerManager {
     }
     const shadowGeo = new THREE.PlaneGeometry(TRACTOR.halfW * 2 + 0.3, TRACTOR.halfL * 2 + 0.4);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
+    const shadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial()));
     shadow.position.set(0, 0.02, 0);
     shadow.renderOrder = 998;
     root.add(shadow);
@@ -1199,7 +1207,7 @@ class ThirdPersonControllerManager {
     }
     const shadowGeo = new THREE.PlaneGeometry(s.halfW * 2 + 0.3, s.halfL * 2 + 0.3);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
+    const shadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial()));
     shadow.position.set(0, 0.02, s.mid);
     shadow.renderOrder = 998;
     mesh.add(shadow);
@@ -1454,7 +1462,7 @@ class ThirdPersonControllerManager {
     }
     const shadowGeo = new THREE.PlaneGeometry(0.8, spec.wb + 0.9);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
+    const shadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial()));
     shadow.position.set(0, 0.02, 0);
     shadow.renderOrder = 998;
     root.add(shadow);
@@ -1557,7 +1565,7 @@ class ThirdPersonControllerManager {
     const [hw, hl] = MACHINE_BOX[look.kind];
     const shadowGeo = new THREE.PlaneGeometry(hw * 2 + 0.3, hl * 2 + 0.4);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
+    const shadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial()));
     shadow.position.set(0, 0.02, truck ? -0.1 : stairs ? 0.3 : 0);
     shadow.renderOrder = 998;
     root.add(shadow);
@@ -1702,7 +1710,7 @@ class ThirdPersonControllerManager {
 
     const bikeShadowGeo = new THREE.PlaneGeometry(0.85, 2.25);
     bikeShadowGeo.rotateX(-Math.PI * 0.5);
-    const bikeShadow = new THREE.Mesh(bikeShadowGeo, createContactShadowMaterial());
+    const bikeShadow = carOwn(new THREE.Mesh(bikeShadowGeo, createContactShadowMaterial()));
     bikeShadow.position.set(0, 0.02, 0.0);
     bikeShadow.renderOrder = 998;
     root.add(bikeShadow);
@@ -1876,6 +1884,14 @@ class ThirdPersonControllerManager {
   // The car's body taken off its root, and what went only with that kind of vehicle forgotten (restyleCar, boardTrain)
   stripCar(car) {
     const root = car.mesh;
+    // (what was made for it alone let go: its body's and wheels' shapes, its shadow, its plate)
+    const gone = new Set();
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      if (o.geometry?.userData.carOwned) gone.add(o.geometry);
+      if (o.material?.userData?.carOwned) gone.add(o.material);
+    });
+    for (const x of gone) x.dispose();
     for (const spot of car.headLights || []) { spot.removeFromParent(); spot.target.removeFromParent(); }
     for (const child of [...root.children]) root.remove(child);
     // what only a bike has goes with it, so a car after a bike neither leans like one nor throws its driver
@@ -2069,7 +2085,7 @@ class ThirdPersonControllerManager {
 
     const kayakShadowGeo = new THREE.PlaneGeometry(0.9, 3.9);
     kayakShadowGeo.rotateX(-Math.PI * 0.5);
-    const kayakShadow = new THREE.Mesh(kayakShadowGeo, createContactShadowMaterial());
+    const kayakShadow = carOwn(new THREE.Mesh(kayakShadowGeo, createContactShadowMaterial()));
     kayakShadow.position.set(0, 0.015, 0);
     kayakShadow.renderOrder = 998;
     root.add(kayakShadow);

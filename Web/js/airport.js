@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { TIER } from './device-tier.js';
+import { TIER, uploadOnce } from './device-tier.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log, save, load } from '../lamp-game.js';
 import { groundHeight, drapeGeometry, drawOver } from './terrain.js';
@@ -768,7 +768,7 @@ function createAirport(group) {
     const c = document.createElement('canvas');
     c.width = w; c.height = hgt;
     draw(c.getContext('2d'));
-    const t = new THREE.CanvasTexture(c);
+    const t = uploadOnce(new THREE.CanvasTexture(c));
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
@@ -801,7 +801,7 @@ function createAirport(group) {
     x2.fillStyle = '#1f3f7a'; x2.fillRect(0, 0, 1024, 128);
     x2.fillStyle = '#ffffff'; x2.font = 'bold 72px Helvetica, Arial, sans-serif'; x2.textAlign = 'center'; x2.textBaseline = 'middle';
     x2.fillText('ANN ARBOR AIRPORT', 512, 68);
-    const tex = new THREE.CanvasTexture(c);
+    const tex = uploadOnce(new THREE.CanvasTexture(c));
     tex.colorSpace = THREE.SRGBColorSpace;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 0.8), new THREE.MeshStandardNodeMaterial({ map: tex, roughness: 0.5 }));
     sign.name = 'AirportSign';
@@ -1215,7 +1215,7 @@ function createAirport(group) {
     c2.strokeStyle = '#ffffff'; c2.lineWidth = 5; c2.strokeRect(8, 8, 240, 80);
     c2.fillStyle = '#ffffff'; c2.font = 'bold 64px Helvetica, Arial, sans-serif'; c2.textAlign = 'center'; c2.textBaseline = 'middle';
     c2.fillText('6-24', 128, 52);
-    const tex = new THREE.CanvasTexture(canvas);
+    const tex = uploadOnce(new THREE.CanvasTexture(canvas));
     tex.colorSpace = THREE.SRGBColorSpace;
     const faces = [], frames = [];
     const [ax, az] = rw.a, [bx, bz] = rw.b, len = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / len, dz = (bz - az) / len;

@@ -20,7 +20,7 @@ import { OVERPASSES } from './overpass-data.js';
 import { carveCascades, cascadeDepth, cascadeLevel } from './cascades.js';
 import { baseHeight, digAt, levelAt, onDeck, BUCKET, bucketKey, drapeLayer, CORE_SOURCE, coreHeight, inCore, splitsOf, CORE_FLOOR } from './ground-core.js';
 import { LIFT } from './ground-lifts.js';
-import { TIER } from './device-tier.js';
+import { TIER, XBOX } from './device-tier.js';
 
 let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 
@@ -114,7 +114,9 @@ function clampUnderDecks(g) {
 // (25 cm in its smallest triangles, about 11 m across and less, which are cut again only at a bank or a street's edge)
 // (ground-core.js), which the ground layers are all cut along, and a coarser one for the ground under the city.
 // (on an Xbox, within TIER.ground: device-tier.js)
-const CORE_TOLERANCE = TIER.ground || 0.1, UNDER_TOLERANCE = TIER.ground ? 0.8 : 0.5, CORE_SMALLEST = 4, SMALL_STRAY = 2.5;
+// (on a phone, not the Xbox, the ground under the city (outskirts.js), only seen past the streamed ground, cut to 2 m:
+// its corners are let down by however far it then strays over the fine ground, so it still never shows through)
+const CORE_TOLERANCE = TIER.ground || 0.1, UNDER_TOLERANCE = TIER.name === 'phone' && !XBOX ? 2 : TIER.ground ? 0.8 : 0.5, CORE_SMALLEST = 4, SMALL_STRAY = 2.5;
 async function readCore(g, url) {
   try {
     const began = performance.now();
@@ -1368,8 +1370,14 @@ const terrainOrigin = uniform(new THREE.Vector2());
 const terrainSize = uniform(new THREE.Vector2(1, 1));
 function terrainTexture() {
   if (groundTexture) return groundTexture;
-  const data = grid ? grid.heights : new Float32Array(1);
-  groundTexture = new THREE.DataTexture(data, grid ? grid.cols : 1, grid ? grid.rows : 1, THREE.RedFormat, THREE.FloatType);
+  let data = grid ? grid.heights : new Float32Array(1), cols = grid ? grid.cols : 1, rows = grid ? grid.rows : 1;
+  // (on a phone every other height each way, a quarter of the texture: what reads it is shading, a few metres apart)
+  if (grid && TIER.name === 'phone' && !XBOX) {
+    const c2 = (cols + 1) >> 1, r2 = (rows + 1) >> 1, half = new Float32Array(c2 * r2);
+    for (let w = 0; w < r2; w++) for (let c = 0; c < c2; c++) half[w * c2 + c] = data[Math.min(rows - 1, w * 2) * cols + Math.min(cols - 1, c * 2)];
+    data = half; cols = c2; rows = r2;
+  }
+  groundTexture = new THREE.DataTexture(data, cols, rows, THREE.RedFormat, THREE.FloatType);
   groundTexture.magFilter = THREE.LinearFilter;
   groundTexture.minFilter = THREE.LinearFilter;
   groundTexture.wrapS = groundTexture.wrapT = THREE.ClampToEdgeWrapping;
@@ -1385,8 +1393,8 @@ function terrainTexture() {
 function groundHeightNode(worldXZ) {
   if (!grid) return float(0);
   const uv = worldXZ.sub(terrainOrigin).div(terrainSize);
-  const half = vec2(0.5 / grid.cols, 0.5 / grid.rows);
-  return texture(terrainTexture(), uv.mul(vec2(1).sub(half.mul(2))).add(half)).r;
+  const tex = terrainTexture(), half = vec2(0.5 / tex.image.width, 0.5 / tex.image.height);
+  return texture(tex, uv.mul(vec2(1).sub(half.mul(2))).add(half)).r;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1807,8 +1815,9 @@ async function writeSaved(part, keys, made) {
 // triangles shared out in many small pieces by how much ground they cover, round and round the workers, so the hills
 // fall to all of them. Answers each job's draped layer, in order.
 async function cutOnCores(ground, jobs, most = 8) {
-  // (each worker gets its own copy of the ground's mesh: a few streamed tiles are cut on fewer)
-  const cores = Math.max(2, Math.min(most, (navigator.hardwareConcurrency || 4) - 1));
+  // (each worker gets its own copy of the ground's mesh: a few streamed tiles are cut on fewer, and a phone's on two at
+  // most, so no more than two copies of the ground are made at once there)
+  const cores = Math.max(2, Math.min(TIER.name === 'phone' ? 2 : most, (navigator.hardwareConcurrency || 4) - 1));
   const pieces = [];
   let total = 0;
   const weights = jobs.map((job) => {
@@ -1911,7 +1920,9 @@ async function cutLayers(part, missing, ground, jobs) {
       j.layer = null;
     });
   }
-  writeSaved(part, jobs.map((j) => j.key), missing.map((j) => [j.key, j.tiles]));
+  // (waited for on a phone, so one batch's copy for the database is gone before the next batch is cut)
+  const saving = writeSaved(part, jobs.map((j) => j.key), missing.map((j) => [j.key, j.tiles]));
+  if (TIER.name === 'phone') await saving;
 }
 
 
@@ -2000,11 +2011,16 @@ async function forgetSavedFlats(layer) {
 // as much again as the phone's browser could spare. This marks one put away.
 const STORED = 'stored';
 const flatName = (layer, k) => `${layer.key}/flat/${k}`;
-async function storeFlats(layer) {
+// (one layer at a time, in the order they're made, and at once: the city grid's are put away while the parts after it
+// are still being built, rather than every layer's held through the start's peak and all written together after it)
+let flatQueue = Promise.resolve();
+function storeFlats(layer) {
+  flatQueue = flatQueue.then(() => storeFlatsNow(layer)).catch(() => {});
+  return flatQueue;
+}
+async function storeFlatsNow(layer) {
   const db = await tileDatabase();
   if (!db) return;
-  // (after the start, when the loading's own peak has passed)
-  await new Promise((done) => setTimeout(done, 20000));
   let there;
   try {
     there = new Set(await asked(db.transaction('tiles').objectStore('tiles').getAllKeys(IDBKeyRange.bound(`${layer.key}/flat/`, `${layer.key}/flat/\uffff`))) || []);
@@ -2318,11 +2334,14 @@ function setOnTerrain(root, tolerance = 0.16) {
         tile.name = obj.name;
         group.add(tile);
       }
-      replace.push([obj, group]);
+      replace.push([obj, group, !job.instances]);
     }
-    for (const [old, draped] of replace) {
+    for (const [old, draped, own] of replace) {
       old.parent.add(draped);
       old.removeFromParent();
+      // (its whole-city shape let go with it, and anything the renderer made for it: not an instanced one's, which is
+      // often a shape other meshes share)
+      if (own) old.geometry?.dispose();
     }
   };
   if (!jobs.length) { finish(); return null; }

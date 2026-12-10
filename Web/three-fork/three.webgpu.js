@@ -37342,6 +37342,11 @@ class WebGLBackend extends Backend {
 
 		const programGPU = gl.createProgram();
 
+		// Lamp: a stage whose shader was let go once linked (releaseShaders, below) is compiled again from its code
+		if ( ! this.get( fragmentProgram ).shaderGPU ) this.createProgram( fragmentProgram );
+		if ( ! this.get( vertexProgram ).shaderGPU ) this.createProgram( vertexProgram );
+		if ( this.releaseShaders ) for ( const stage of [ fragmentProgram, vertexProgram ] ) this.get( stage ).linking = ( this.get( stage ).linking || 0 ) + 1;
+
 		const fragmentShader = this.get( fragmentProgram ).shaderGPU;
 		const vertexShader = this.get( vertexProgram ).shaderGPU;
 
@@ -37538,6 +37543,26 @@ class WebGLBackend extends Backend {
 		if ( gl.getProgramParameter( programGPU, gl.LINK_STATUS ) === false ) {
 
 			this._logProgramError( programGPU, fragmentShader, vertexShader );
+
+		}
+
+		// Lamp: where memory is short (`releaseShaders`, set by the game on a phone), the linked program keeps what it
+		// needs and the compiled shaders go: each is taken off the program, and let go once no program still being linked
+		// holds it (ANGLE keeps a shader's translation for as long as it lives). A later pipeline that shares a stage
+		// compiles it again (createRenderPipeline).
+		if ( this.releaseShaders ) {
+
+			for ( const [ stage, shader ] of [ [ pipeline.fragmentProgram, fragmentShader ], [ pipeline.vertexProgram, vertexShader ] ] ) {
+
+				gl.detachShader( programGPU, shader );
+				const stageData = this.get( stage );
+				if ( stageData.shaderGPU !== shader ) continue; // (one compiled again since, and this one already let go)
+				if ( -- stageData.linking > 0 ) continue;
+				gl.deleteShader( shader );
+				stageData.shaderGPU = null;
+				stageData.linking = 0;
+
+			}
 
 		}
 

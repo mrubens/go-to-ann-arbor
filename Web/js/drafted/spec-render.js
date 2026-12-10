@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { tex, std } from './generator.js';
+import { uploadOnce } from '../device-tier.js';
 
 const MATS = new Map();
 const wallMat = (w) => { const k = w.material + w.color; if (!MATS.has(k)) MATS.set(k, std({ map: tex(w.material), color: w.color })); return MATS.get(k); };
@@ -18,7 +19,7 @@ function numberTexture(n) {
   const size = 128, c = document.createElement('canvas'), ctx = c.getContext('2d'), font = `${n.font === 'script' ? 'italic ' : ''}${n.font === 'sans' ? 600 : 500} ${size}px ${family}`;
   ctx.font = font; const w = Math.ceil(ctx.measureText(n.text).width) + 16, h = Math.round(size * 1.15); c.width = w; c.height = h;
   ctx.font = font; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillStyle = n.color; ctx.fillText(n.text, w / 2, h / 2);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const t = uploadOnce(new THREE.CanvasTexture(c)); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   const out = { texture: t, aspect: w / h }; NUMBERS.set(key, out); return out;
 }
 

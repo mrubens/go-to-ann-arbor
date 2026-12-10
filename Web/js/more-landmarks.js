@@ -6,7 +6,7 @@ import { polygonContains } from './building-collision.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { cityUniforms } from './tsl-materials.js';
-import { XBOX } from './device-tier.js';
+import { XBOX, TIER } from './device-tier.js';
 
 // Lamp: the rest of Ann Arbor's landmark buildings, modelled by hand on the city survey's own outline of each (found by
 // a point inside it, so the model stands exactly where the survey's plain block stood, which it replaces):
@@ -1021,7 +1021,7 @@ function farmersMarket(B, T) {
           if (hash === 9) continue; // an empty stall
           box(c0, c1, Math.min(v0, v1), Math.max(v0, v1), gy + 0.72, gy + 0.78, TABLE);
           box(c0 + 0.02, c1 - 0.02, Math.min(v0, v1) - 0.02, Math.max(v0, v1) + 0.02, gy + 0.3, gy + 0.72, CLOTH[hash % 3]);
-          if (XBOX || hash % 3 === 0) continue;
+          if (XBOX || TIER.name === 'phone' || hash % 3 === 0) continue; // (no produce on a phone or the Xbox)
           for (let cu = c0 + 0.3; cu < c1 - 0.5; cu += 0.75) {
             const crop = CROPS[(hash + Math.round(cu * 3)) % CROPS.length];
             box(cu, cu + 0.55, Math.min(v0, v1) + 0.15, Math.min(v0, v1) + 0.75, gy + 0.78, gy + 0.98, TABLE);

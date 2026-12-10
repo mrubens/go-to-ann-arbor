@@ -4,6 +4,7 @@ import { groundHeight } from './terrain.js';
 import { SIGNAL_TIMING, blockAt, pedTiming } from './city-config.js';
 import { createPedestrianRoutes } from './pedestrian-routes.js';
 import { log } from '../lamp-game.js';
+import { uploadOnce } from './device-tier.js';
 
 // Lamp: the town's pedestrian signals: at each end of every signalised junction's crosswalk, on a short pole at the
 // corner, a traffic-yellow head facing the people waiting at the other end, an LED hand and walking person on its left
@@ -71,7 +72,7 @@ function symbolsTexture() {
   g.beginPath(); g.moveTo(130, 92); g.lineTo(156, 120); g.lineTo(176, 136); g.stroke(); // front arm
   g.restore();
   ledMask(g, 512, 256, 9);
-  const tex = new THREE.CanvasTexture(c);
+  const tex = uploadOnce(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -92,7 +93,7 @@ function digitsTexture() {
     }
   });
   ledMask(g, 640, 128, 6);
-  const tex = new THREE.CanvasTexture(c);
+  const tex = uploadOnce(new THREE.CanvasTexture(c));
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

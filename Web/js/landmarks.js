@@ -8,7 +8,7 @@ import { buildGraffitiAlley } from './graffiti-alley.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { STADIUM, N, radiiAt, bowlSurface, wallTopAt, FIELD_Y, WALL_TOP, SEAT_TOP, RIM_Y, WALL_Y, AISLE_IN, CONCOURSE } from './stadium-shape.js';
 import { mergeStatic, splitByCell } from './merge-static.js';
-import { TIER, phoneCanvas } from './device-tier.js';
+import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 
 // Ann Arbor's landmarks are the city's own surveyed buildings (Burton Tower, Hill Auditorium, the Union...), drawn by
 // buildings.js. What the survey can't give is Michigan Stadium, "the Big House": a bowl dug into the ground, its stands
@@ -128,7 +128,7 @@ function buildBigHouse(group, colliders) {
     g.strokeText('MICHIGAN', 1024, 160, 1960);
     g.fillStyle = '#ffcb05';
     g.fillText('MICHIGAN', 1024, 160, 1960);
-    const tex = new THREE.CanvasTexture(phoneCanvas(cv)); // (half its size on a phone)
+    const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(cv))); // (half its size on a phone)
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     // (cut out, not blended: a blended decal on the field didn't show over the end zone)
@@ -155,7 +155,7 @@ function buildBigHouse(group, colliders) {
       g.font = 'bold 230px "Arial Black", "Helvetica Neue", Arial, sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(String(n), 160, 118, 300);
-      const tex = new THREE.CanvasTexture(cv);
+      const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(cv)));
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
       numberTex.set(n, new THREE.MeshStandardNodeMaterial({ color: 0xf2f2ee, map: tex, transparent: true, depthWrite: false,
@@ -362,7 +362,7 @@ function buildBigHouse(group, colliders) {
   cx2.font = '900 250px "Helvetica Neue", Helvetica, Arial, sans-serif';
   cx2.textAlign = 'center'; cx2.textBaseline = 'middle';
   cx2.fillText('GO BLUE', 620, 212, 1100);
-  const screenTex = new THREE.CanvasTexture(phoneCanvas(cv));
+  const screenTex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(cv)));
   screenTex.colorSpace = THREE.SRGBColorSpace;
   screenTex.anisotropy = 8;
   const screenMat = new THREE.MeshBasicNodeMaterial({ map: screenTex });
@@ -379,7 +379,7 @@ function buildBigHouse(group, colliders) {
     bx.closePath();
     bx.fillStyle = '#ffcb05'; bx.fill();
   }
-  const backTex = new THREE.CanvasTexture(phoneCanvas(bv));
+  const backTex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(bv)));
   backTex.colorSpace = THREE.SRGBColorSpace;
   backTex.anisotropy = 8;
   const backMat = new THREE.MeshStandardNodeMaterial({ map: backTex, roughness: 0.55 });

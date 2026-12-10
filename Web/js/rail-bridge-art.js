@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { phoneCanvas } from './device-tier.js';
-import { piece, handstyle, throwUp, buff, NAMES, CREWS, pick, deck } from './graffiti-letters.js';
+import { TIER, uploadOnce } from './device-tier.js';
+import { piece, handstyle, throwUp, buff, NAMES, CREWS, pick, deck, freeScratch } from './graffiti-letters.js';
 
 // The paint on the Ann Arbor Railroad's bridges over the streets (railways.js, river.js): the murals on their abutments'
 // wing walls, the tags along their girders and their yellow clearance signs, all in one picture.
@@ -299,8 +299,12 @@ let ART = null;
 export function bridgeArt() {
   if (ART) return ART;
   const canvas = document.createElement('canvas');
-  canvas.width = ATLAS; canvas.height = ATLAS_H;
+  // (painted straight at about a third its size on a phone, its drawing scaled down: 4096 x 2816 is about 60 MB drawn,
+  // too much to hold even for a moment there)
+  const K = TIER.name === 'phone' ? 0.35 : 1;
+  canvas.width = Math.round(ATLAS * K); canvas.height = Math.round(ATLAS_H * K);
   const c = canvas.getContext('2d');
+  c.scale(K, K);
   const slots = new Map();
   let n = 0, ax = 0, ay = 0, rowH = 0;
   const alloc = (w, h) => {
@@ -357,8 +361,8 @@ export function bridgeArt() {
     c.restore();
     slots.set('hazard', box(x + 2, y + 2, 508, 124));
   }
-  // (about a third its size on a phone: 4096 x 2816 is about 60 MB drawn)
-  const map = new THREE.CanvasTexture(phoneCanvas(canvas, 0.35));
+  freeScratch();
+  const map = uploadOnce(new THREE.CanvasTexture(canvas));
   map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; map.generateMipmaps = true;
   const material = new THREE.MeshStandardNodeMaterial({ map, roughness: 0.85, metalness: 0, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   // the quads painted from it: position and uv lists, three and two numbers a vertex, two triangles a quad

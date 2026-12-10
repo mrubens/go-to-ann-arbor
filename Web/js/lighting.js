@@ -404,6 +404,11 @@ class LightingSystem {
       renderTarget: this.envRenderTarget
     });
     this.scene.environment = this.envRenderTarget.texture;
+    // (on a phone the sky's cube it was baked from is let go until the next bake, which makes it again)
+    if (TIER.name === 'phone' && this.pmremGenerator._sourceTarget) {
+      this.pmremGenerator._sourceTarget.dispose();
+      this.pmremGenerator._sourceTarget = null;
+    }
     this.sky.showSunDisc.value = this.sunDisc ?? 1;
     this.scene.add(this.sky);
   }

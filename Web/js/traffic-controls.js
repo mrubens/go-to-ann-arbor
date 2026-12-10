@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { groundHeight } from './terrain.js';
 import { attribute, color, float, floor, fract, mix, mod, step, abs, texture, uniform, uv, vec2 } from 'three/tsl';
 import { SIGNAL_TIMING, nearestRoads } from './city-config.js';
+import { phoneCanvas, uploadOnce } from './device-tier.js';
 import { log } from '../lamp-game.js';
 import { corridorsOf } from './safety-corridors.js';
 import { SPAN_WIRES } from './span-wire-data.js';
@@ -814,7 +815,7 @@ function buildTrafficControls(group, network) {
     if (opaque) actx.drawImage(c, x, y, TILE_W + 2 * PAD, TILE_H + 2 * PAD);
     actx.drawImage(c, x + PAD, y + PAD, TILE_W, TILE_H);
   }
-  const atlasTex = new THREE.CanvasTexture(atlas);
+  const atlasTex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(atlas))); // (half its size on a phone)
   atlasTex.colorSpace = THREE.SRGBColorSpace;
   atlasTex.anisotropy = 4;
   const signMat = new THREE.MeshStandardNodeMaterial({ alphaTest: 0.5 });

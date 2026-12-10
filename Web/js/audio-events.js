@@ -1,5 +1,5 @@
 import { setControlRate } from './audio-synthesis.js';
-import { XBOX } from './device-tier.js';
+import { XBOX, TIER } from './device-tier.js';
 
 const TAU = Math.PI * 2;
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
@@ -838,7 +838,7 @@ export function createEventResources(ctx, resources) {
   for (const kind in animals) lazy(out.animals, kind, animals[kind]);
   // (not the old train horn: the railroad's own horns are rail-sounds.js's, and it's made only if ever asked for)
   const warm = [(o) => o.crashes.body, (o) => o.door, (o) => o.splashes, (o) => o.crashes.metal,
-    (o) => o.crashes.debris, ...(XBOX ? [] : [(o) => o.animals.chatter, (o) => o.animals.snort])];
+    (o) => o.crashes.debris, ...(XBOX || TIER.name === 'phone' ? [] : [(o) => o.animals.chatter, (o) => o.animals.snort])];
   const idle = globalThis.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(f, 80);
   const next = () => { if (warm.length) { warm.shift()(out); idle(next); } };
   idle(next);

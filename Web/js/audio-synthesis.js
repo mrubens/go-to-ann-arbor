@@ -1,4 +1,4 @@
-import { XBOX } from './device-tier.js';
+import { XBOX, TIER } from './device-tier.js';
 import { CAR_RATIOS, BUS_RATIOS, FAST_RATIOS, newGearState, shiftGear, engineRPM } from './gearbox.js';
 // Shared procedural audio and continuously running, mono vehicle voices. Spatial placement and overall mixing
 // belong to the caller; every source and processing node created by a voice is released by dispose().
@@ -318,7 +318,8 @@ export function createSynthResources(context) {
   }
   // made ahead, a little at a time, so the first sports car within earshot costs no frame (~30 ms each); not on the
   // Xbox, short of memory, where only those heard are made
-  if (!XBOX) makeAhead(fastJobs);
+  // (nor on a phone, where memory is as short)
+  if (!XBOX && TIER.name !== 'phone') makeAhead(fastJobs);
   return {
     noise,
     impulse,

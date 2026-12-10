@@ -12,6 +12,7 @@ import {
   ROLLBACK, rollbackCab, rollbackGeo, rollbackSpots, piece, box, cyl, rod, merge, lofted, truckTyre, SHINE, PAINT, GLOSS,
   rigMaterial, tinted, setTint, towStep, wrap
 } from './trailers.js';
+import { TIER, XBOX } from './device-tier.js';
 
 // Lamp: three vehicles of their own, parked about the town to be found and driven off (as the road work's machines
 // are, controllers.js `specials`, main.js):
@@ -58,7 +59,9 @@ const PAINTS = {
 };
 const DK = 0x26282a, CH = 0xdfe2e5, STEEL = 0x55595d, AMBER = 0xf09018, RED = 0xb3141b, LAMP = 0xf3efe0, GL = 0x1b2329;
 // a box with its edges and corners rounded (radius `r`)
-const rbox = (w, h, d, r, hex, x, y, z, rx, ry, rz, opt) => piece(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999), hex, x, y, z, rx, ry, rz, opt);
+// (on a phone, not the Xbox, two segments round each edge and fewer round a tyre: still rounded, about half the corners)
+const LIGHT = TIER.name === 'phone' && !XBOX;
+const rbox = (w, h, d, r, hex, x, y, z, rx, ry, rz, opt) => piece(new RoundedBoxGeometry(w, h, d, LIGHT ? 2 : 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999), hex, x, y, z, rx, ry, rz, opt);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The snowplow: what's added to the dump truck (its frame, facing +z, its bumper's face at z 4.75)
@@ -222,7 +225,7 @@ function knobbyGeo(side) {
     const a = -Math.PI / 2 + (i / 14) * Math.PI;
     prof.push(new THREE.Vector2(r * 0.6 + (r * 0.36) * (0.82 + 0.18 * Math.cos(a)), (w / 2) * Math.sin(a)));
   }
-  parts.push(piece(new THREE.LatheGeometry(prof, 28).rotateZ(Math.PI / 2), 0x18191a));
+  parts.push(piece(new THREE.LatheGeometry(prof, LIGHT ? 18 : 28).rotateZ(Math.PI / 2), 0x18191a));
   const N = 22;
   for (let k = 0; k < N; k++) {
     const a = (k / N) * Math.PI * 2;
@@ -770,6 +773,22 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
     for (const w of TRUCK_WHEELS) parts.push(plowWheelGeo(!!w.front, Math.sign(w.x), w.x, 0.54, w.z));
     return merge(parts);
   })();
+  // A parked one's body: its kind's shape shared, its paint one instance's tint (the rigs' material reads it per
+  // instance, as traffic's do) rather than a colour for each of its corners
+  const PAINT_C = new THREE.Color();
+  const parkedBody = (geo, hex) => {
+    const g = new THREE.BufferGeometry();
+    for (const [k, a] of Object.entries(geo.attributes)) if (k !== 'tint') g.setAttribute(k, a);
+    if (geo.index) g.setIndex(geo.index);
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    g.boundingSphere = geo.boundingSphere;
+    PAINT_C.setHex(hex);
+    g.setAttribute('tint', new THREE.InstancedBufferAttribute(new Float32Array([PAINT_C.r, PAINT_C.g, PAINT_C.b]), 3));
+    const m = new THREE.InstancedMesh(g, rigMaterial(), 1);
+    m.setMatrixAt(0, new THREE.Matrix4());
+    m.boundingSphere = geo.boundingSphere.clone();
+    return m;
+  };
   let dumpMat = plowMaterial(null);
   const parked = [], colliders = [];
   let held = null; // (the one the player's in)
@@ -792,7 +811,7 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
     const g = new THREE.Group();
     if (kind === 'bus') g.userData.busState = busParts(hex, g);
     else {
-      const body = new THREE.Mesh(tinted(staticGeo(kind), hex), rigMaterial());
+      const body = parkedBody(staticGeo(kind), hex);
       body.castShadow = body.receiveShadow = true;
       g.add(body);
     }
@@ -1059,7 +1078,8 @@ function* specialsToPrepare() {
 // materials are kept, cached by kind and shared: cars.js createLoftedCarMaterial)
 function dropLifted(t) {
   t.mesh.removeFromParent();
-  t.mesh.traverse((o) => { if (o.isMesh) o.geometry?.dispose(); });
+  // (and the materials made for it alone, its shadow's and its plate's: controllers.js carOwn)
+  t.mesh.traverse((o) => { if (o.isMesh) { o.geometry?.dispose(); if (o.material?.userData?.carOwned) o.material.dispose(); } });
 }
 
 export {

@@ -9,6 +9,7 @@ import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { polygonContains } from './building-collision.js';
+import { phoneCanvas, uploadOnce } from './device-tier.js';
 
 // the alley, between the shops' east wall (x 483.5) and the theater's west wall (x 490.5–491), Liberty's sidewalk to
 // the parking structure's face
@@ -108,7 +109,7 @@ function paintTexture(w, h, seed, floor) {
   for (let k = 0; k < 40 * area; k++) shape();
   for (let k = 0; k < 18 * area; k++) letters();
   for (let k = 0; k < 90 * area; k++) tag();
-  const tex = new THREE.CanvasTexture(c);
+  const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(c)));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;

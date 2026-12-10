@@ -39,9 +39,11 @@ import { createFlyingTrees, TREE_OFF_DV } from './holidays.js';
 import { TouchControls } from './touch-controls.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
-import { gpuOnly, releaseUploaded, useRenderer } from './gpu-only.js';
+import { gpuOnly, releaseUploaded, useRenderer, keepUndrawnArrays } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
+// (no squirrels, deer or their sounds where memory is short, as on the Xbox: their skinned bodies, shaders and calls)
+const NO_ANIMALS = XBOX || TIER.name === 'phone';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { FishingPlay } from './fishing-play.js';
@@ -226,7 +228,10 @@ async function initApp() {
   };
   // Kept through a change: a new one would compile every shader again.
   const renderer = await live.keep('renderer', async () => {
-    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: 'high-performance', reversedDepthBuffer: true, forceWebGL: true });
+    // (on a phone the canvas has no depth buffer of its own: everything is drawn into the passes' targets, each with its
+    // own, and only the finished picture is laid on the canvas)
+    const made = new THREE.WebGPURenderer({ antialias: QUALITY.antialias, powerPreference: 'high-performance', reversedDepthBuffer: true, forceWebGL: true,
+      depth: TIER.name !== 'phone' });
     try {
       await made.init();
     } catch (e) {
@@ -243,6 +248,9 @@ async function initApp() {
   renderer.onDeviceLost = (info) => { renderer._isDeviceLost = true; graphicsGone(info?.message || 'no reason given'); };
   if (renderer._isDeviceLost) graphicsGone('lost before this change');
   useRenderer(renderer); setMultiRangeRenderer(renderer);
+  // (on a phone, each shader's compiled copy let go once its program is linked: three-fork's WebGL backend)
+  if (TIER.name === 'phone') renderer.backend.releaseShaders = true;
+  keepUndrawnArrays(TIER.name === 'phone');
   installNodeFrameIds(renderer);
   // once a page: which GPU WebGL draws with and how fast its JavaScript runs (gpu-probe.js)
   probe(renderer);
@@ -378,7 +386,7 @@ async function initApp() {
   restoreCityGrid(cityGrid.shared);
   markInit('cityGrid');
   // Lamp: the Argo Cascades' rocks and white water, on the steps of their water (cascades.js)
-  const cascadesPart = live.keep('cascades', () => cityPart((g) => buildCascades(g, waterLevel)), { inputs: [heights, grid] });
+  const cascadesPart = live.keep('cascades', () => cityPart((g) => buildCascades(g, waterLevel), { still: true }), { inputs: [heights, grid] });
   // Lamp: kayakers and tubers on their way down the river from the cascades (river-people.js)
   const riverPeoplePart = live.keep('riverPeople', () => cityPart((g) => buildRiverPeople(g)), { inputs: [heights, grid], from: ['js/river-people.js'] });
   // the real aircraft overhead (planes.js)
@@ -652,17 +660,18 @@ async function initApp() {
   // Potholes from the City's 311 reports (potholes.js, build-potholes.py), felt as a jolt through the car
   const potholeBytes = await asset('data/potholes.json');
   const potholeData = potholeBytes ? JSON.parse(new TextDecoder().decode(potholeBytes)) : null;
-  const potholesPart = live.keep('potholes', () => cityPart((g) => buildPotholes(g, potholeData), { cull: setupSceneCulling }), { inputs: [heights, grid], from: ['js/potholes.js', 'data/potholes.json'] });
+  const potholesPart = live.keep('potholes', () => cityPart((g) => buildPotholes(g, potholeData), { cull: setupSceneCulling, still: true }), { inputs: [heights, grid], from: ['js/potholes.js', 'data/potholes.json'] });
   const potholes = potholesPart.made;
   log(`[potholes] ${potholes.count} on the streets`);
   // the speed humps and tables the city's Traffic Calming program built (speed-humps.js): a jolt, or a jump taken fast
   const humpBytes = await asset('data/speed-humps.json');
   const humpData = humpBytes ? JSON.parse(new TextDecoder().decode(humpBytes)) : null;
-  const humpsPart = live.keep('speed-humps', () => cityPart((g) => buildSpeedHumps(g, humpData), { cull: setupSceneCulling }), { inputs: [heights, grid], from: ['js/speed-humps.js', 'data/speed-humps.json'] });
+  const humpsPart = live.keep('speed-humps', () => cityPart((g) => buildSpeedHumps(g, humpData), { cull: setupSceneCulling, still: true }), { inputs: [heights, grid], from: ['js/speed-humps.js', 'data/speed-humps.json'] });
   log(`[humps] ${humpsPart.made.count} speed humps and tables`);
   // trash, recycling and compost carts out at the curb on today's pickup route (curb-carts.js): they fly when hit
   const cartBytes = await asset('data/collection-days.json');
-  const cartData = cartBytes ? JSON.parse(new TextDecoder().decode(cartBytes)) : null;
+  // (none out on a phone, not the Xbox: their bodies, boxes and shaders for a few blocks' worth of carts)
+  const cartData = cartBytes && !(TIER.name === 'phone' && !XBOX) ? JSON.parse(new TextDecoder().decode(cartBytes)) : null;
   const cartsPart = live.keep('curb-carts', () => cityPart((g) => buildCurbCarts(g, cartData, addresses), { cull: setupSceneCulling }), { inputs: [heights, grid], from: ['js/curb-carts.js', 'data/collection-days.json', 'data/addresses.json'] });
   log(`[carts] ${cartsPart.made.count} carts${cartsPart.made.bags ? ` and ${cartsPart.made.bags} bags of leaves` : ''} out for ${cartsPart.made.day || 'no pickup today'}`);
   allColliders.push(...roadWork.colliders);
@@ -839,7 +848,7 @@ async function initApp() {
   }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
-  const animalsPart = live.keep('animals', () => cityPart((g) => (XBOX ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
+  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
@@ -886,8 +895,13 @@ async function initApp() {
   const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
   // Lamp: and only where the map has a tree lawn, grass between the curb and the sidewalk (the yards' lawns, yards.js):
   // where the sidewalk runs to the curb, or the map doesn't say, there's none. Each yard square's lawns read once.
+  // (the last 12 squares read kept, the least lately asked for let go: kept for every square driven through, a long
+  // drive held the whole town's outlines)
   const lawnSquares = new Map();
   const lawnsOf = (key) => {
+    const had = lawnSquares.get(key);
+    if (had) { lawnSquares.delete(key); lawnSquares.set(key, had); return had; }
+    if (lawnSquares.size >= 12) lawnSquares.delete(lawnSquares.keys().next().value);
     if (!lawnSquares.has(key)) lawnSquares.set(key, squareYards(key).then(({ lawns, driveways }) => {
       const box = (rings) => {
         const o = rings[0];
@@ -3096,7 +3110,9 @@ async function initApp() {
 
   // Compile shaders behind the loading screen. Overlapping compileAsync() jobs keep compilation moving
   // while individual jobs yield to the browser.
-  const COMPILE_POOL = 16;
+  // (one at a time on a phone: each compile in flight holds ANGLE's and Metal's working memory for its shader, and
+  // sixteen at once stacked that onto the start's peak)
+  const COMPILE_POOL = TIER.name === 'phone' ? 1 : 16;
   const nextTask = () => (globalThis.scheduler?.yield ? globalThis.scheduler.yield() : new Promise((resolve) => setTimeout(resolve, 0)));
   async function precompileShaders() {
     await showLoadingStage('Preparing reflections and bloom...');
@@ -3195,7 +3211,9 @@ async function initApp() {
     renderer.setMRT(null);
     renderer.setRenderTarget(null);
     for (const o of culled) o.frustumCulled = true;
-    if (later.length) compileLater(later);
+    // (not on a phone: what's farther than LATER_BEYOND compiles as it's first drawn there, rather than all of it held
+    // in memory from the start)
+    if (later.length && TIER.name !== 'phone') compileLater(later);
   }
   const LATER_BEYOND = 450, compileSphere = new THREE.Sphere();
   // The shaders left for later, one at a time between frames: each takes the scene pass's target and every object
@@ -3330,6 +3348,8 @@ async function initApp() {
   // Lamp's preview plays out of sight, frame by frame, with no screen to wait for: the warm-up frame compiles there.
   if (!window.lampPreview && !warmStart) await precompileShaders();
   markInit('compile');
+  // (what the compile just sent up let go now, before the pause that collects it, not a few frames into play)
+  releaseUploaded(renderer);
   await showLoadingStage(LAST_STAGE);
 
   // 6. The frame, which Lamp's runtime calls about 60 times a second (and its preview at exactly 1/60 s)
@@ -3647,7 +3667,7 @@ async function initApp() {
     animalCtx.look = lightingSystem.lookId;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
-    if (!XBOX) animalsPart.made.update(dt, elapsed, animalCtx);
+    if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
     const dialLabel = controllerManager.getActiveEntity()?.label;
@@ -3858,9 +3878,10 @@ async function initApp() {
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
         warm.compiled = true;
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
-        compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
+        // (not on a phone, where each is compiled when the player first gets into one)
+        if (TIER.name !== 'phone') compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
         // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
-        if (!XBOX && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        if (!NO_ANIMALS && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();

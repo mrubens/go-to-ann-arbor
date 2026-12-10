@@ -3812,6 +3812,8 @@ function grassBladeTexture() {
 let _leafLitterTexture = null;
 function leafLitterTexture() {
   if (_leafLitterTexture) return _leafLitterTexture;
+  // (none painted where the lawn leaves its leaves out, below: a stand-in the shader never reads)
+  if (TIER.name === 'phone' || TIER.name === 'slow') return (_leafLitterTexture = new THREE.DataTexture(new Uint8Array(4), 1, 1));
   const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;

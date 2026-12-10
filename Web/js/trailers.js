@@ -8,6 +8,7 @@ import { PARKING_LOTS } from './city-config.js';
 import { GEO } from './city-geodata.js';
 import { curbParking, linkOf } from './curb-parking.js';
 import { polygonContains } from './building-collision.js';
+import { TIER, XBOX } from './device-tier.js';
 
 // Trucks with trailers: semis (a long-nosed sleeper tractor pulling a 53 ft box trailer, or a 48 ft flatbed with
 // lumber on it) and pickups towing a boat on its trailer or an enclosed V-nose cargo trailer. In traffic (traffic.js:
@@ -585,7 +586,7 @@ function truckTyre(parts, x, y, z, r, w, outward, inner = false) {
     prof.push(new THREE.Vector2(r * 0.66 + (r * 0.34) * (0.86 + 0.14 * Math.cos(a)) + (Math.cos(a) > 0.3 ? 0 : -0.01), (w / 2) * Math.sin(a)));
   }
   prof.unshift(new THREE.Vector2(r * 0.64, -w / 2)); prof.push(new THREE.Vector2(r * 0.64, w / 2));
-  parts.push(piece(new THREE.LatheGeometry(prof, 28).rotateZ(Math.PI / 2), TYRE, x, y, z));
+  parts.push(piece(new THREE.LatheGeometry(prof, TIER.name === 'phone' && !XBOX ? 18 : 28).rotateZ(Math.PI / 2), TYRE, x, y, z)); // (fewer round on a phone)
   // the tread's grooves round it
   for (const t of [-0.22, 0.22]) parts.push(piece(new THREE.TorusGeometry(r * 0.995, 0.012, 4, 36).rotateY(Math.PI / 2), 0x0b0b0c, x + t * w, y, z));
   if (inner) return;

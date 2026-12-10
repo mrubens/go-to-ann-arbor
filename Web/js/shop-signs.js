@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { GEO } from './city-geodata.js';
 import { groundHeight } from './terrain.js';
-import { TIER } from './device-tier.js';
+import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 import { SHOP_TYPES, SHOP_CUISINES, signType, signCuisine, signPlace, awningOver } from './shop-types.js';
 
 // Lamp: a sign over each named shop, restaurant, cafe and bar from OpenStreetMap (GEO.signs, placed by the generator on
@@ -205,7 +205,7 @@ function buildShopSigns(group) {
     quad(back, fr.map((p) => [p[0] - nx * 0.004, p[1], p[2] - nz * 0.004]), [nx, 0, nz]);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(canvas, 0.71))); // (half its pixels on a phone)
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   tex.generateMipmaps = true;

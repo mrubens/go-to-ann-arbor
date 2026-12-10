@@ -345,23 +345,40 @@ export function cutToGround(c, layer) {
   for (const size of sizes) { offsets.push(stride); stride += size; }
   const P = offsets[attrs.findIndex((a) => a.name === 'position')];
   const size = c.size, max = size - 1, inv = 1 / c.step;
-  let out = new Float64Array(Math.max(64, count * stride * 2));
+  // (Lamp: the vertices made while a triangle is cut live in one scratch array, `A`, each `stride` numbers at an
+  // offset, and it starts over with each triangle, as what's laid goes into `out` at once: a small typed array for
+  // each vertex was most of a worker's garbage. `out` holds 32-bit floats where every attribute is those, each value
+  // written there once, raised, as it was when it was copied out of the doubles at the end)
+  let A = new Float64Array(64 * stride), aUsed = 0;
+  const newVertex = () => {
+    if (aUsed + stride > A.length) { const grown = new Float64Array(A.length * 2); grown.set(A); A = grown; }
+    const at = aUsed;
+    aUsed += stride;
+    return at;
+  };
+  const Out = attrs.every((a) => a.array instanceof Float32Array) ? Float32Array : Float64Array;
+  let out = new Out(Math.max(64, count * stride * 2));
   let used = 0;
   const leaf = new Int32Array(6);
   const emit = (poly, t) => {
     const n = poly.length;
     if (n < 3) return;
     const need = (n - 2) * 3 * stride;
-    if (used + need > out.length) { const grown = new Float64Array(Math.max(out.length * 2, used + need)); grown.set(out); out = grown; }
+    if (used + need > out.length) { const grown = new Out(Math.max(out.length * 2, used + need)); grown.set(out); out = grown; }
     // (copies raised, never the polygon's own vertices: the piece beside it shares them and is cut after)
     const lift = poly.map((v) => onPlane(c, t, gx(v), gz(v)));
-    const put = (k) => { out.set(poly[k], used); out[used + P + 1] += lift[k]; used += stride; };
+    const put = (k) => {
+      const v = poly[k];
+      for (let j = 0; j < stride; j++) out[used + j] = A[v + j];
+      out[used + P + 1] = A[v + P + 1] + lift[k];
+      used += stride;
+    };
     for (let k = 1; k + 1 < n; k++) { put(0); put(k); put(k + 1); }
   };
-  const gx = (v) => Math.min(max, Math.max(0, (v[P] - c.x0) * inv));
-  const gz = (v) => Math.min(max, Math.max(0, (v[P + 2] - c.z0) * inv));
+  const gx = (v) => Math.min(max, Math.max(0, (A[v + P] - c.x0) * inv));
+  const gz = (v) => Math.min(max, Math.max(0, (A[v + P + 2] - c.z0) * inv));
   const EPS = 1e-7;
-  const lerp = (a, b, t) => { const m = new Float64Array(stride); for (let k = 0; k < stride; k++) m[k] = a[k] + (b[k] - a[k]) * t; return m; };
+  const lerp = (a, b, t) => { const m = newVertex(); for (let k = 0; k < stride; k++) A[m + k] = A[a + k] + (A[b + k] - A[a + k]) * t; return m; };
   // The polygon cut by the line through (px, pz) and (qx, qz): the part on the side `s` (+1/-1) of it and the other
   const cut = (poly, px, pz, qx, qz) => {
     const ex = qx - px, ez = qz - pz, len = Math.hypot(ex, ez);
@@ -394,8 +411,8 @@ export function cutToGround(c, layer) {
     if (withB) walk(withB, bx, bz, cx, cz, mx, mz);
   };
   const vertex = (i) => {
-    const v = new Float64Array(stride);
-    for (let n = 0; n < attrs.length; n++) for (let k = 0; k < sizes[n]; k++) v[offsets[n] + k] = attrs[n].array[i * sizes[n] + k];
+    const v = newVertex();
+    for (let n = 0; n < attrs.length; n++) for (let k = 0; k < sizes[n]; k++) A[v + offsets[n] + k] = attrs[n].array[i * sizes[n] + k];
     return v;
   };
   const inside = (t, fx, fz) => {
@@ -406,6 +423,7 @@ export function cutToGround(c, layer) {
     return (s1 >= -1e-9 && s2 >= -1e-9 && s3 >= -1e-9) || (s1 <= 1e-9 && s2 <= 1e-9 && s3 <= 1e-9);
   };
   for (let i = 0; i < count; i += 3) {
+    aUsed = 0;
     const tri = [vertex(i), vertex(i + 1), vertex(i + 2)];
     // most triangles are small: when the uncut triangle under its middle holds all three corners it's laid whole
     const mx = (gx(tri[0]) + gx(tri[1]) + gx(tri[2])) / 3, mz = (gz(tri[0]) + gz(tri[1]) + gz(tri[2])) / 3;

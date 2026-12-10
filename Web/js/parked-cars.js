@@ -8,7 +8,7 @@ import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles
 import { groundHeight, groundTilt } from './terrain.js';
 import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
-import { TIER } from './device-tier.js';
+import { TIER, XBOX } from './device-tier.js';
 import { decoOf, createCarDecor } from './holidays.js';
 import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
 import { cargoOf, cargoHexOf, createCarCargo } from './car-cargo.js';
@@ -25,7 +25,9 @@ import { OTHER_TUMBLE_DV, createTumble, kickTumble, pushTumble, stepTumble, pose
 
 const STALL_W = 2.7, MODULE = 18;
 const NEAR = 55, FAR = Math.round(320 * (TIER.farCut || 1));
-const CELL = 250, STREAM_R = 550, LET_GO = 750;
+// (on a phone, not the Xbox, made within 350 m and let go past 450: beyond about 60 m they're the light stand-ins anyway)
+const SMALL = TIER.name === 'phone' && !XBOX;
+const CELL = 250, STREAM_R = SMALL ? 350 : 550, LET_GO = SMALL ? 450 : 750;
 const LAWN_Y = LIFT.lawn + 0.004; // Lamp: the driveways' height (city-grid.js, LAWN_Y + 0.004)
 import { LIFT } from './ground-lifts.js';
 
@@ -353,7 +355,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     const spec = specOf(kind);
     // traffic's material; each car's state turns its lamps off (put)
     const mat = spec.moto ? createMotoMaterial() : createLoftedCarMaterial(spec, null);
-    const capacity = (streamed ? (most[kind] || 0) * 2 : cars.length) + SPARE;
+    const capacity = (streamed ? (most[kind] || 0) * (SMALL ? 1 : 2) : cars.length) + SPARE; // (a phone plays alone)
     const make = (geo, shadow = true) => {
       geo.setAttribute('paintColor', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3));
       geo.setAttribute('carState', new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4));
@@ -641,6 +643,17 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     c.tumble = null;
     c.collider.maxY = -Infinity;
     rolling.delete(c);
+    // (out of the cars left by the player too, so the next refresh (lastX) drops it and its box altogether, rather
+    // than a wreck cleared being carried for the rest of the drive)
+    for (const set of sets) {
+      const k = set.left.indexOf(c);
+      if (k < 0) continue;
+      set.left.splice(k, 1);
+      const j = set.cars.indexOf(c);
+      if (j >= 0) set.cars.splice(j, 1);
+      const i = colliders.indexOf(c.collider);
+      if (i >= 0) { colliders.splice(i, 1); onColliders?.([], new Set([c.collider])); }
+    }
     lastX = Infinity;
   }
   // Its tree knocked off its roof (holidays.js): no longer drawn on it; answers its matrix as it was, or null

@@ -123,6 +123,11 @@ function arrowPath(arrows, a, dx, dy, k) {
 
 // two scratch canvases a piece is built on before it goes on the wall
 const SCR = [];
+// (the scratch canvases let go once a wall's painted: they grow to the biggest piece, megabytes each)
+export function freeScratch() {
+  for (const s of SCR) s.width = s.height = 0;
+  SCR.length = 0;
+}
 function scratch(i, w, h) {
   let s = SCR[i];
   if (!s) s = SCR[i] = document.createElement('canvas');

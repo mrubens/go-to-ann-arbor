@@ -81,6 +81,18 @@ export function phoneCanvas(canvas, k = 0.5) {
   return out;
 }
 
+// A texture of such a picture, whose picture is let go once it's on the GPU, on a phone: it's never painted again, and
+// its canvas held as much memory again in the page
+export function uploadOnce(tex) {
+  if (TIER.name !== 'phone') return tex;
+  const image = tex.image, was = tex.onUpdate;
+  tex.onUpdate = (t) => {
+    was?.(t);
+    if (t.image === image && image?.width > 1) image.width = image.height = 1;
+  };
+  return tex;
+}
+
 async function chooseTier() {
   let name = XBOX ? 'xbox' : TOUCH_DEVICE ? 'phone' : 'light';
   let memory = null;

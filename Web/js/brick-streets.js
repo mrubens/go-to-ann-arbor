@@ -9,6 +9,7 @@ import { drawOver } from './terrain.js';
 import { ROAD_LAYER_PULL } from './ground-lifts.js';
 import { GEO } from './city-geodata.js';
 import { BRICK_STREETS, CONCRETE_STREETS } from './brick-streets-data.js';
+import { phoneCanvas, uploadOnce } from './device-tier.js';
 
 const REACH = 420; // drawn out to this far (scene-culling.js)
 
@@ -45,7 +46,7 @@ function brickTexture() {
     g.arc(rnd() * S, rnd() * S, 8 + rnd() * 40, 0, Math.PI * 2);
     g.fill();
   }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(c)));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;
@@ -102,7 +103,7 @@ function concreteTexture() {
     for (let j = 0; j < 8; j++) { x += (rnd() - 0.5) * 60; y += 20 + rnd() * 30; g.lineTo(x, y); }
     g.stroke();
   }
-  const tex = new THREE.CanvasTexture(c);
+  const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(c)));
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.anisotropy = 8;

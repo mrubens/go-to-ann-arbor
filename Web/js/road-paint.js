@@ -4,7 +4,7 @@ import { GEO } from './city-geodata.js';
 import { createRoadPaintMaterial } from './tsl-materials.js';
 import { curbStalls } from './curb-parking.js';
 import { bridgeDecks, groundHeight, drawOver } from './terrain.js';
-import { TIER, phoneCanvas } from './device-tier.js';
+import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 
 // Road markings generated from the drivable road network (js/road-network.js), so the paint matches where traffic
 // actually drives and stops: dashed lane lines, double yellow centre lines on two-way roads (Lamp: not on residential
@@ -225,7 +225,7 @@ function laneMarkCanvas() {
   return c;
 }
 function laneWords(spots) {
-  const tex = new THREE.CanvasTexture(phoneCanvas(laneMarkCanvas())); // (half its size on a phone)
+  const tex = uploadOnce(new THREE.CanvasTexture(phoneCanvas(laneMarkCanvas()))); // (half its size on a phone)
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   const NU = 8, NV = 4;

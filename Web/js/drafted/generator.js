@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { WALL, ROOF, ACCENT } from './palette.js';
+import { phoneCanvas, uploadOnce } from '../device-tier.js';
 
 // ---------------------------------------------------------------- textures (UVs are in metres)
 function rng(seed) {
@@ -20,7 +21,7 @@ function rng(seed) {
 function canvasTex(w, h, draw, ru = 1, rv = ru) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
+  const t = uploadOnce(new THREE.CanvasTexture(phoneCanvas(c)));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   t.repeat.set(ru, rv);
   return t;
