@@ -1,8 +1,8 @@
 // Where the sun's shadows aren't drawn (an Xbox, split screen), what keeps the city from looking flat: a soft dark
-// blob under each tree, bench, lamp post, bin, hydrant, person and parked car near the view (one instanced mesh for
-// the round ones, one for the cars), and a darker band on the ground along the foot of each building. Three draws in
-// all, laid out again when the view has moved REFRESH m, the people every frame. The moving cars and the player
-// already have their own (traffic.js, controllers.js).
+// blob under each tree, bench, lamp post, bin, hydrant and person near the view (one instanced mesh),
+// and a darker band on the ground along the foot of each building. Two draws in
+// all, laid out again when the view has moved REFRESH m, the people every frame. The cars (parked too) and the player
+// already have their own (traffic.js, parked-cars.js, controllers.js).
 import * as THREE from 'three/webgpu';
 import { color, vec4, attribute, mrt, output } from 'three/tsl';
 import { groundHeight, drawOver } from './terrain.js';
@@ -11,7 +11,7 @@ import { blockAt } from './city-config.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
 
 const REACH = 120, REFRESH = 10; // m: what's laid out, and how far the view moves before it's laid out again
-const MAX_ROUND = 1400, MAX_CARS = 260;
+const MAX_ROUND = 1400;
 const BAND = 1.5; // m out from a building's wall
 const MAX_BAND_QUADS = 9000;
 const KEPT_BANDS = 4000; // buildings whose bands are kept made, the latest laid out
@@ -36,8 +36,7 @@ function createGroundShade(group, { colliders, peds, near = null }) {
   const roundMat = createContactShadowMaterial({ round: true });
   drawOver(roundMat, ROAD_LAYER_PULL.shade);
   const round = new THREE.InstancedMesh(plane, roundMat, MAX_ROUND);
-  const cars = new THREE.InstancedMesh(plane, createContactShadowMaterial(), MAX_CARS);
-  for (const m of [round, cars]) { m.count = 0; m.frustumCulled = false; m.renderOrder = 997; m.name = 'GroundShade'; }
+  round.count = 0; round.frustumCulled = false; round.renderOrder = 997; round.name = 'GroundShade';
 
   const bandGeo = new THREE.BufferGeometry();
   const pos = new Float32Array(MAX_BAND_QUADS * 4 * 3), shade = new Float32Array(MAX_BAND_QUADS * 4);
@@ -54,7 +53,7 @@ function createGroundShade(group, { colliders, peds, near = null }) {
   bandGeo.setDrawRange(0, 0);
   const band = new THREE.Mesh(bandGeo, bandMaterial());
   band.frustumCulled = false; band.renderOrder = 996; band.name = 'GroundShade';
-  group.add(band, round, cars);
+  group.add(band, round);
 
   // a point's height on what's there: a block's sidewalk or lawn, else the street
   const lift = (x, z) => groundHeight(x, z) + (blockAt(x, z) ? 0.185 : 0.02);
@@ -93,7 +92,7 @@ function createGroundShade(group, { colliders, peds, near = null }) {
   // the still things and the buildings, near (x, z) and, in split screen, near the second view's (x2, z2)
   function layOut(x, z, x2, z2) {
     cx = x; cz = z; c2x = x2; c2z = z2; seenLength = colliders.length;
-    let n = 0, c = 0, quads = 0;
+    let n = 0, quads = 0;
     const r2 = REACH * REACH;
     const visit = (col) => {
       const k = col.knock;
@@ -102,9 +101,6 @@ function createGroundShade(group, { colliders, peds, near = null }) {
         if (k.kind === 'tree') rad = Math.min(3.4, Math.max(1.2, (k.height || 8) * 0.24));
         if (rad == null) rad = Math.min(0.9, Math.max(0.3, k.r || 0.4));
         if (n < MAX_ROUND) blob(round, n++, k.x, lift(k.x, k.z), k.z, rad * 2, (k.kind === 'bench' ? rad * 1.1 : rad * 2), k.yaw || 0);
-      } else if (col.parked && col.obb) {
-        const o = col.obb;
-        if (c < MAX_CARS) blob(cars, c++, o.cx, groundHeight(o.cx, o.cz) + 0.03, o.cz, o.hx * 2 + 0.3, o.hz * 2 + 0.3, Math.atan2(o.sn, o.cs));
       } else if (col.polygon?.outer && col.maxX - col.minX < 300 && col.maxZ - col.minZ < 300 && quads < MAX_BAND_QUADS) {
         // along the foot of the walls, outward
         const made = bandOf(col);
@@ -126,12 +122,6 @@ function createGroundShade(group, { colliders, peds, near = null }) {
     }
     still = n;
     laid = true;
-    cars.count = c;
-    if (c) {
-      cars.instanceMatrix.clearUpdateRanges();
-      cars.instanceMatrix.addUpdateRange(0, c * 16);
-      cars.instanceMatrix.needsUpdate = true;
-    }
     if (quads) {
       for (const attr of [bandGeo.attributes.position, bandGeo.attributes.shade]) {
         attr.clearUpdateRanges();
@@ -170,7 +160,7 @@ function createGroundShade(group, { colliders, peds, near = null }) {
     laid = false;
   }
 
-  return { group, update, dispose() { plane.dispose(); bandGeo.dispose(); round.material.dispose(); cars.material.dispose(); band.material.dispose(); } };
+  return { group, update, dispose() { plane.dispose(); bandGeo.dispose(); round.material.dispose(); band.material.dispose(); } };
 }
 
 export { createGroundShade };

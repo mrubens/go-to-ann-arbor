@@ -27,8 +27,17 @@ import {
   frontFacing,
   cameraPosition,
   cameraProjectionMatrix,
+  cameraNear,
+  cameraFar,
+  getScreenPosition,
+  perspectiveDepthToViewZ,
+  viewportDepthTexture,
+  viewportTexture,
+  Loop,
+  Break,
   cameraViewMatrix,
   screenSize,
+  screenUV,
   uv,
   time,
   sin,
@@ -78,7 +87,7 @@ import { ROAD_LAYER_PULL } from './ground-lifts.js';
 import { CASCADE_WAVES } from './cascades.js';
 import { hot } from '../lamp-game.js';
 import { onSeason } from './seasons.js';
-import { TIER } from './device-tier.js';
+import { TIER, richLights } from './device-tier.js';
 import { SHOP, SHOP_TYPES, SHOP_CUISINES, SHOP_LOOK_TABLES, shopBayMap, SHOP_BAY_COLS, SHOP_BAY_ROWS, BAY_WIDTH, shopOpenShares, noteShopHour } from './shop-types.js';
 
 // Procedural city materials: facades and interiors, vegetation, roads, water and lighting effects.
@@ -2317,7 +2326,10 @@ function createParkLampPoolMaterial() {
     const night = smoothstep(0.35, 1.3, cityUniforms.uInteriorGlow);
     const r = length(uv().sub(0.5)).mul(2.0);
     const falloff = pow(clamp(float(1.0).sub(r), 0.0, 1.0), 2.2);
-    return color(0xffc890).mul(falloff.mul(night).mul(0.32));
+    // Nearby streetlights now light these surfaces directly. Keep the full
+    // painted pool outside their range and on the simpler graphics tiers.
+    const scale = richLights() ? mix(0.09, 0.32, smoothstep(38, 95, length(positionView))) : 0.32;
+    return color(0xffc890).mul(falloff.mul(night).mul(scale));
   })();
   mat.opacityNode = float(1.0);
   mat.mrtNode = _transparentEffectMRT; // SSR keeps seeing the walks & lawns underneath
@@ -2542,6 +2554,35 @@ const roadTarSnakes = Fn(([wxz, px]) => {
   return snake;
 });
 
+// Fine gravel embedded in the asphalt. One signed grain field for colour and relief,
+// mipmapped along the street so the small stones merge smoothly toward the horizon.
+// Two octaves of larger grains break up the fine speckle near the wheels.
+function asphaltGrain() {
+  const size = TIER.name === 'phone' ? 256 : 512;
+  const data = new Uint8Array(size * size);
+  let seed = 941;
+  const random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  for (let i = 0; i < data.length; i++) data[i] = 44 + random() * 168;
+  for (let scale = 2; scale <= 4; scale *= 2) {
+    for (let i = 0; i < data.length / (scale * scale); i++) {
+      const x = random() * size | 0, y = random() * size | 0;
+      const shift = (random() - 0.5) * 180 / scale;
+      for (let j = 0; j < scale; j++) for (let k = 0; k < scale; k++) {
+        const t = ((y + j) % size) * size + (x + k) % size;
+        data[t] = Math.min(255, Math.max(0, data[t] + shift));
+      }
+    }
+  }
+  const map = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.magFilter = THREE.LinearFilter;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.anisotropy = 4;
+  map.needsUpdate = true;
+  return texture(map, positionWorld.xz.mul(100 / size)).r.sub(0.5);
+}
+
 /**
  * Unified Manhattan Roadway Asphalt, Footprint-Filtered Aggregate `bumpNormal`, Scattered Manholes, Wear & Repairs
  * (block cracking, tar-sealed utility-cut patches & trenches, potholes, tar snakes, oil drips, exposed stone chips, a
@@ -2561,10 +2602,11 @@ function createRoadSurfaceMaterial() {
 
   // Weathered, oxidised asphalt (fresh blacktop only in the newer patches): sun-bleached to a light, slightly warm
   // grey, as Michigan's roads are a few summers after they're laid
-  const cAsphaltDark = color(0x4b4b4b);
-  const cAsphaltLight = color(0x7d7c79);
+  const cAsphaltDark = color(0x393c40);
+  const cAsphaltLight = color(0x616263);
   const cManhole = color(0x4a433c);
-  const cOldPatch = color(0x77787a);
+  const cOldPatch = color(0x5d5e61);
+  const grain = asphaltGrain();
 
   // World size of a pixel: fine texture settles to its mean before it can alias at grazing angles or from the air
   const pixelSize = length(fwidth(positionWorld.xz));
@@ -2644,17 +2686,17 @@ function createRoadSurfaceMaterial() {
     const baseAsphalt = mix(
       cAsphaltDark,
       cAsphaltLight,
-      fineGrain.mul(0.3).add(microAggregate.mul(0.22)).add(patchNoise.mul(0.22)).add(mottle.mul(0.12)).add(0.03)
+      fineGrain.mul(0.11).add(microAggregate.mul(0.13)).add(patchNoise.mul(0.20)).add(mottle.mul(0.09)).add(0.22)
     )
-      .mul(float(1.0).sub(oilyStain.mul(0.32)))
+      .mul(float(1.0).sub(oilyStain.mul(0.18)))
       .mul(float(1.0).sub(tarSeam));
 
     // Utility-cut patches with their tar-sealed edges, stone chips, tar snakes, oil drips, cracks & potholes
     // (a fresh patch a little darker and bluer than the weathered road round it, not a black box)
-    const patchCol = mix(mix(baseAsphalt, cOldPatch, 0.45).mul(1.08), mix(baseAsphalt, color(0x3a3c40), 0.25), patchFresh);
+    const patchCol = mix(mix(baseAsphalt, cOldPatch, 0.45).mul(1.08), mix(baseAsphalt, color(0x25272a), 0.45), patchFresh);
     const repaired = mix(baseAsphalt, patchCol, patchCover)
       .mul(float(1.0).sub(patchSeal.mul(0.5)))
-      .add(chips.mul(0.08).mul(float(1.0).sub(patchCover.mul(patchFresh))))
+      .add(chips.mul(0.037).mul(float(1.0).sub(patchCover.mul(patchFresh))))
       .mul(float(1.0).sub(tarSnake.mul(0.42)))
       .mul(float(1.0).sub(oilDrip.mul(0.45)))
       .mul(float(1.0).sub(crack.mul(0.65)))
@@ -2665,7 +2707,8 @@ function createRoadSurfaceMaterial() {
 
     // Water filling the pores darkens the surface: damp stains & pools most, the overall wet film a little
     const wetDarkening = mix(mix(float(1.0), float(0.76), damp.mul(float(1.0).sub(film.mul(0.4)))), float(0.62), puddle).mul(mix(float(1.0), float(0.78), film));
-    return mix(repaired, cManhole.mul(mhRings), isManhole).mul(wetDarkening);
+    const exposed = repaired.mul(grain.mul(0.74).add(1.0));
+    return mix(exposed, cManhole.mul(mhRings), isManhole).mul(wetDarkening);
   })();
 
   mat.roughnessNode = Fn(() => {
@@ -2713,8 +2756,7 @@ function createRoadSurfaceMaterial() {
       noise2D(vec2(wx.mul(8.5), wz.mul(8.5))).sub(0.5).mul(0.006).mul(coarseFade));
     const midGrit = fadedDetail(px.lessThan(0.035), 0.0, () =>
       noise2D(vec2(wx.mul(19.0), wz.mul(19.0)).add(3.0)).sub(0.5).mul(0.0022).mul(midFade));
-    const fineGrit = fadedDetail(px.lessThan(0.02), 0.0, () =>
-      noise2D(vec2(wx.mul(36.0), wz.mul(36.0))).sub(0.5).mul(0.0016).mul(fineFade));
+    const fineGrit = grain.mul(0.0011).mul(fineFade);
     const chipRelief = chips.mul(0.0015).mul(midFade);
     const snakeBead = tarSnake.mul(0.0018);
     const crackGroove = crack.mul(0.003).mul(smoothstep(0.012, 0.004, px));
@@ -3641,6 +3683,65 @@ const rapidsField = Fn(([p]) => {
   return vec4(sx, sz, white, lift);
 });
 
+// Trace only visible water pixels against the opaque scene. Grow the stride out to
+// the far bank, then bisect the first crossing. Reject silhouettes in front of the
+// water and fade back to the sky at screen edges or when no surface is found.
+function waterReflection(waterNormal, viewDir, fresnel, foam) {
+  const frame = new THREE.FramebufferTexture();
+  frame.minFilter = frame.magFilter = THREE.LinearFilter;
+  const scene = viewportTexture(undefined, null, frame);
+  return Fn(({ renderer }) => {
+    // A WebGL depth blit needs the same format as the scene pass, including
+    // on hardware without EXT_clip_control where reversed depth is unavailable.
+    const type = renderer.reversedDepthBuffer ? THREE.FloatType : THREE.UnsignedIntType;
+    const depth = viewportDepthTexture(undefined, null, new THREE.DepthTexture(1, 1, type));
+    const result = vec3(output.rgb).toVar(), alpha = float(output.a).toVar();
+    If(frontFacing.and(positionView.z.greaterThan(-180)).and(viewDir.y.greaterThan(0)), () => {
+      // Look through the shallows, losing sight of the bottom in deeper water.
+      // Points along this view ray scale with their view-space depth.
+      const bedZ = perspectiveDepthToViewZ(depth.sample(screenUV).level(0).r, cameraNear, cameraFar);
+      const depthBelow = cameraPosition.y.sub(positionWorld.y).mul(bedZ.div(positionView.z).sub(1));
+      const near = smoothstep(-180, -100, positionView.z);
+      alpha.assign(mix(alpha, 1, smoothstep(0.12, 0.85, depthBelow).mul(0.80).mul(near)));
+      const normal = normalize(mix(vec3(0, 1, 0), waterNormal, 0.17));
+      const ray = cameraViewMatrix.transformDirection(reflect(viewDir.negate(), normal)).toVar();
+      const lo = float(0).toVar(), hi = float(0).toVar(), t = float(0.35).toVar();
+      const hit = vec2(0).toVar(), gap = float(0).toVar();
+      Loop(16, () => {
+        const point = positionView.add(ray.mul(t)).toVar();
+        const at = getScreenPosition(point, cameraProjectionMatrix).toVar();
+        const edge = abs(at.sub(0.5));
+        If(point.z.greaterThan(-0.1).or(max(edge.x, edge.y).greaterThan(0.498)).or(t.greaterThan(145)), () => { Break(); });
+        const z = perspectiveDepthToViewZ(depth.sample(at).level(0).r, cameraNear, cameraFar).toVar();
+        If(z.greaterThan(point.z).and(z.lessThan(positionView.z)), () => {
+          hi.assign(t);
+          hit.assign(at);
+          gap.assign(z.sub(point.z));
+        }).Else(() => { lo.assign(t); });
+        If(hi.greaterThan(0), () => {
+          If(hi.sub(lo).lessThan(hi.mul(0.02).add(0.035)), () => { Break(); });
+          t.assign(hi.add(lo).mul(0.5));
+        }).Else(() => { t.assign(t.mul(1.65).add(0.35)); });
+      });
+      If(hi.greaterThan(0), () => {
+        const border = abs(hit.sub(0.5));
+        const edgeFade = smoothstep(0.0, 0.08, float(0.5).sub(max(border.x, border.y)));
+        const contact = float(1).sub(smoothstep(0.45, 2.0, gap.div(hi.mul(0.055).add(1))));
+        const strength = fresnel.mul(0.60).add(0.23).mul(foam.oneMinus()).mul(edgeFade).mul(contact)
+          .mul(smoothstep(0, 0.12, float(1).sub(viewDir.y))).mul(near);
+        // A ripple breaks up a reflection horizontally. Filter the narrow
+        // highlights between branches before they turn into single-pixel flashes.
+        const offset = vec2(1.35, 0.45).div(screenSize);
+        const light = scene.sample(hit).level(0).rgb.mul(0.40)
+          .add(scene.sample(hit.sub(offset)).level(0).rgb.mul(0.30))
+          .add(scene.sample(hit.add(offset)).level(0).rgb.mul(0.30));
+        result.assign(mix(result, light.mul(vec3(0.79, 0.9, 0.95)), strength));
+      });
+    });
+    return vec4(result, alpha);
+  })();
+}
+
 function createWaterMaterial() {
   const mat = new THREE.MeshStandardNodeMaterial({
     metalness: 0.0,
@@ -3648,6 +3749,9 @@ function createWaterMaterial() {
   });
   // both faces, so a camera under the river sees its surface overhead
   mat.side = THREE.DoubleSide;
+  // The map and the channel infill meet in overlapping, coplanar triangles.
+  // Blend a given depth once, even where two river polygons coincide.
+  mat.depthFunc = THREE.LessDepth;
 
   const waveTex = getWaterWaveTexture();
   const harbourY = TOWN_BOUNDS ? TOWN_BOUNDS.waterLevel : -2.2;
@@ -3733,22 +3837,21 @@ function createWaterMaterial() {
   mat.transparent = true;
   // (two passes, back faces then front: in one, a both-sided see-through surface draws its two sides in whatever order
   // its triangles come, and the cascades' raised waves flickered between them)
-  mat.opacityNode = mix(clamp(max(float(0.58).add(fresnel.mul(0.9)), foam), 0.0, 1.0), float(0.7), float(1).sub(float(frontFacing)));
+  mat.opacityNode = mix(clamp(max(float(0.70).add(fresnel.mul(0.8)), foam), 0.0, 1.0), float(0.7), float(1).sub(float(frontFacing)));
 
   // The Huron's tea-coloured water (tannins from the wetlands upstream) over silt: dark olive-brown where it runs,
   // a little greener on the still ponds behind the dams; thin sunlit crests transmit a lighter tint
   mat.colorNode = Fn(() => {
     const silt = noise2D(positionWorld.xz.mul(0.0031).add(7.3));
-    const body = mix(color(0x29271a), color(0x3d3a25), smoothstep(0.25, 0.85, silt));
-    const lake = mix(color(0x2e3626), color(0x434630), silt);
+    const body = mix(color(0x192721), color(0x32341e), smoothstep(0.25, 0.85, silt));
+    const lake = mix(color(0x142e28), color(0x304432), silt);
     const crestTint = smoothstep(0.6, 2.4, waves.w).mul(0.35).add(1.0);
     // white water bluish-white, PFAS froth a creamy off-white
     const froth = mix(color(0xdfe8e4), color(0xe9e3d2), smoothstep(rapids.z, rapids.z.add(0.2), pfasFoam));
     return mix(mix(body, lake, pond).mul(crestTint), froth, foam);
   })();
 
-  // No analytic night skyline on the water: New York's (a lit wall of towers round a park's lake, rows of them across
-  // the rivers) stood, here, 60 m off round the Huron's every reach and in the countryside beyond town
+  if (richLights()) mat.outputNode = waterReflection(waterNormal, viewDir, fresnel, foam);
 
   mat.userData.snow = 0; // open water (snow-cover.js)
   return mat;
@@ -3913,13 +4016,16 @@ function createParkLawnMaterial(isMeadow = false, mown = null) {
     const bend = slow.mul(2.6);
     const b1 = texture(bladeTex, wp.mul(fine).add(bend)).r;
     const b2 = texture(bladeTex, vec2(wp.x.mul(0.53).add(wp.y.mul(0.36)), wp.y.mul(0.53).sub(wp.x.mul(0.36))).add(0.37).sub(bend)).r;
-    const blades = b1.mul(0.6).add(b2.mul(0.4)).div(0.42); // about 1 on average
+    const blades = b1.mul(0.32).add(b2.mul(0.68)).div(0.42); // about 1 on average
     const bladeAmt = mown && mown.width < 4 ? 1.0 : 1.8;
-    const green = greenSoft.mul(mix(float(1), blades, bladeAmt));
+    // Keep the blade relief on dormant turf too. Give the longer blades more weight
+    // so the fibres survive mip filtering at the walking camera's distance.
+    const relief = mix(float(1), blades, bladeAmt).clamp(0.28, 1.8);
     // Lamp: dormant in winter (cityUniforms.uLawnDormant, seasons.js): straw tan, in patches, a little green left in
     // the low spots (snow-cover.js whitens it over, as it does a green lawn)
-    const straw = mix(color(0x7a6a45), color(0xa89466), macroPatch.mul(0.5).add(microBlade.mul(0.5)));
-    const lawn = mix(green, straw, cityUniforms.uLawnDormant.mul(smoothstep(0.1, 0.45, midClover.add(macroPatch.mul(0.4))).mul(0.25).add(0.75)));
+    const straw = mix(color(0x706038), color(0xb6a66a), macroPatch.mul(0.55).add(microBlade.mul(0.22)).add(midClover.mul(0.23)));
+    const dormant = cityUniforms.uLawnDormant.mul(smoothstep(0.28, 0.83, midClover.add(macroPatch.mul(0.32))).mul(0.48).add(0.52));
+    const lawn = mix(greenSoft, straw, dormant).mul(relief);
     // Lamp: fallen leaves under the trees in late fall (cityUniforms.uLitter, litterMap): drifts thickest under the
     // crowns, broken up leaf by leaf, rust, ochre and brown, raked away or under the snow by mid December
     // (not on the phone/Xbox or slow tiers: a texture read and three noises on every lawn pixel, all year, for a
@@ -3936,7 +4042,9 @@ function createParkLawnMaterial(isMeadow = false, mown = null) {
     // so a drift thins out leaf by leaf at its edge rather than in a smear
     // (patchy, not an even carpet: blown into drifts and thinned between them)
     const drift = slow.y.add(0.5).mul(0.6).add(noise2D(wp.mul(0.57).add(11.9)).mul(0.4)).add(midClover.mul(0.2)).sub(0.6);
-    const density = under.mul(cityUniforms.uLitter).mul(1.15).add(drift.mul(0.55));
+    // Follow the seasonal cleanup ramp, fading out the drift variation with the last leaves.
+    const cover = cityUniforms.uLitter;
+    const density = under.mul(cover).mul(1.15).add(drift.mul(0.55).mul(smoothstep(0, 0.25, cover)));
     const leafTex = leafLitterTexture();
     // the tile's grid hidden: its coordinates bent by slow noise, each layer its own way, so no row of repeats lines up
     // never the same tile twice: each patch of ground (a few metres, by a slow noise) reads the tile at its own
@@ -3968,7 +4076,8 @@ function createParkLawnMaterial(isMeadow = false, mown = null) {
     // and shaded out into a darker floor of leaf mould, moss and bare earth; not a golf course's watered turf
     const shaded = mown ? lawn : mix(lawn, mix(color(0x3b3826), color(0x2d3f21), midClover).mul(macroPatch.mul(0.3).add(0.85)),
       smoothstep(0.4, 1.0, under).mul(0.62));
-    const grass = TIER.name === 'phone' || TIER.name === 'slow' ? lawn : mix(shaded, leafCol, litter.mul(step(0.001, cityUniforms.uLitter)));
+    // (even the densest drifts thinned as the last leaves are raked up)
+    const grass = TIER.name === 'phone' || TIER.name === 'slow' ? lawn : mix(shaded, leafCol, litter.mul(smoothstep(0.0, 0.72, cover)));
     if (!mown) return grass;
     const angle = attribute('mow', 'float');
     const v = dot(wp, vec2(angle.sin().negate(), angle.cos())).div(mown.width);
@@ -4233,7 +4342,7 @@ function createGodRayMaterial() {
  * Soft Rounded-Rectangle Under-Vehicle Contact Shadow (Ambient Occlusion) TSL Material
  */
 // `round`: a soft round darkening under someone's feet, faint at its edge, instead of a vehicle's rounded box
-function createContactShadowMaterial({ round = false } = {}) {
+function createContactShadowMaterial({ round = false, foot = false } = {}) {
   const mat = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
@@ -4242,7 +4351,7 @@ function createContactShadowMaterial({ round = false } = {}) {
 
   const shadowOpacity = round ? Fn(() => {
     const r = length(uv().sub(vec2(0.5, 0.5)).mul(2.0));
-    return smoothstep(1.0, 0.0, r).pow(1.6).mul(0.55);
+    return smoothstep(1.0, 0.0, r).pow(foot ? 1.35 : 1.6).mul(foot ? 0.68 : 0.55);
   })() : Fn(() => {
     const uvCentered = uv().sub(vec2(0.5, 0.5)).mul(2.0);
     const p = abs(uvCentered);

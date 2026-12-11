@@ -69,8 +69,9 @@ import { buildGolf, buildTrails } from './golf.js';
 import { buildRiver } from './river.js';
 import { riverDepth, drawOver, streamFromSquares, riverGaps } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
+import { DIAG_M } from './diag-m.js';
 import { nearFootballField } from './football-fields.js';
-import { cascadeGaps } from './cascades.js';
+import { addCascadeBanks, cascadeGaps } from './cascades.js';
 
 // Live construction data consumed by the building and street-detail builders after buildCityGrid().
 let bigParkClearings;
@@ -1511,7 +1512,7 @@ function buildWaterfrontPiers(group) {
 
 // `yards`: the whole city's lawns, driveways and curb cuts (yards.js allYards), or none to stream them square by square
 // (a change to how the yards are sorted into their looks raises YARDS_LOOK, so the tiles a play saved are made again)
-const YARDS_LOOK = 2; // 2: big paved yards and lots round their islands and buildings are blacktop
+const YARDS_LOOK = 4; // 4: the Diag's stone square and its walks
 function buildCityGrid(scene, yards = null) {
   streetGroundSurfaces = [];
   const group = new THREE.Group();
@@ -2014,7 +2015,11 @@ function buildCityGrid(scene, yards = null) {
       // 3,000 m² is a lot round its buildings and islands, as the strip malls' and plants' are)
       const mx0 = lx / r[0].length, mz0 = lz / r[0].length;
       const campus = (mx0 > -600 && mx0 < 1800 && mz0 > -700 && mz0 < 1100) || (mx0 > 2300 && mx0 < 4300 && mz0 > -2900 && mz0 < -1300);
-      const lot = r.length > 1 && !byBigHouse && (net / edge >= 4.5 && Math.abs(area) / 2 > 800 || !campus && Math.abs(area) / 2 > 3000);
+      // The broad walks around the block M pass the parking-lot width test.
+      // Identify that plaza from the inlay, keeping nearby lots on blacktop.
+      const diag = campus && r.length > 1 && pointInPolygonXZ(r[0], DIAG_M.x, DIAG_M.z)
+        && !r.some((ring, i) => i && pointInPolygonXZ(ring, DIAG_M.x, DIAG_M.z));
+      const lot = r.length > 1 && !diag && !byBigHouse && (net / edge >= 4.5 && Math.abs(area) / 2 > 800 || !campus && Math.abs(area) / 2 > 3000);
       const big = Math.abs(area) / 2 > 120, web = r.length > 1 && !lot, wide = net / edge >= 7;
       // (a solid paved yard over 800 m² is a parking lot, blacktop as Ann Arbor's lots nearly all are)
       const asphalt = big ? (wide || lot || Math.abs(area) / 2 > 800) && !web || (!web && hashDrive(r[0][0].x, r[0][0].z) < 0.25)
@@ -2026,7 +2031,10 @@ function buildCityGrid(scene, yards = null) {
       let mx = 0, mz = 0;
       for (const p of r[0]) { mx += p.x; mz += p.z; }
       const stadium = web && nearFootballField(mx / r[0].length, mz / r[0].length);
-      if (web && !stadium && Math.abs(area) / 2 > 5000) { out.plaza.push(setPavingStyle(dg, 1)); continue; }
+      if (web && !stadium && Math.abs(area) / 2 > 5000) {
+        out.plaza.push(setPavingStyle(dg, diag ? 2 : 1)); // square stone on the Diag
+        continue;
+      }
       if (stadium) { out.blacktop.push(dg); continue; }
       (asphalt ? out.blacktop : out.concrete).push(dg);
     }
@@ -2058,6 +2066,7 @@ function buildCityGrid(scene, yards = null) {
     return out;
   };
   // the lawn down the river's banks (river.js), drawn whole
+  addCascadeBanks(bankLawn, LIFT.bank);
   if (bankLawn.length) {
     // (Lamp: each triangle turned to face up, whichever way its block's outline runs: along a freeway some were laid
     // face down, unseen, and the town's road deck showed through as a grey strip like a sidewalk)
@@ -2134,7 +2143,7 @@ function buildCityGrid(scene, yards = null) {
   const playgrounds = buildPlaygrounds(group, GEO.playgrounds, flatGeo, toRing, LAWN_Y + 0.01);
   // Golf courses' fairways, greens, tees, bunkers, cart paths and pins (golf.js, GEO.golf)
   buildGolf(group, GEO.golf, flatGeo, toRing, LAWN_Y + 0.006);
-  buildTrails(group, GEO.trails, LAWN_Y + 0.03);
+  buildTrails(group, GEO.trails, LAWN_Y);
 
   // Instanced plaza & park furniture: NYC Parks slatted benches (seat facing +z) & cast-iron lampposts with globes
   if (benchMatrices.length) {

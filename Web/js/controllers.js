@@ -945,7 +945,7 @@ class ThirdPersonControllerManager {
     // Soft Under-Foot Contact Shadow (AO)
     const shadowGeo = new THREE.PlaneGeometry(0.85, 0.85);
     shadowGeo.rotateX(-Math.PI * 0.5);
-    const pedShadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial({ round: true })));
+    const pedShadow = carOwn(new THREE.Mesh(shadowGeo, createContactShadowMaterial({ round: true, foot: true })));
     pedShadow.position.y = 0.02;
     pedShadow.renderOrder = 998;
     root.add(pedShadow);
@@ -1892,7 +1892,9 @@ class ThirdPersonControllerManager {
       if (o.material?.userData?.carOwned) gone.add(o.material);
     });
     for (const x of gone) x.dispose();
-    for (const spot of car.headLights || []) { spot.removeFromParent(); spot.target.removeFromParent(); }
+    // The old chassis comes off with its lamps. The next chassis reparents the pair
+    // only if they were attached (lower tiers and the second player remove them).
+    for (const spot of car.headLights || []) if (!spot.parent) spot.target.removeFromParent();
     for (const child of [...root.children]) root.remove(child);
     // what only a bike has goes with it, so a car after a bike neither leans like one nor throws its driver
     car.riderMesh?.removeFromParent();
@@ -1924,6 +1926,12 @@ class ThirdPersonControllerManager {
     this.stripCar(car);
     const chassisPivot = new THREE.Group();
     car.mesh.add(chassisPivot);
+    // Keep the enabled pair with the cab, dark, so the discarded chassis can
+    // be freed and a later car can reuse the lights without changing the scene's light count.
+    for (const spot of car.headLights || []) if (spot.parent) {
+      spot.intensity = 0;
+      chassisPivot.add(spot, spot.target);
+    }
     rail.take(t, back);
     Object.assign(car, { train: t, label: t.label.replace(/\b\w/g, (ch) => ch.toUpperCase()), chassisPivot, wheels: [], carState: null, contactShadow: null, nos: null, nosFlames: null, drive: null,
       gears: false, boxW: 1.55, boxL: 3, wheelRadius: 0.46, mass: 120000, airborne: false, vy: 0, flightTime: 0, coasting: false, tumble: null,
@@ -3490,7 +3498,7 @@ class ThirdPersonControllerManager {
       const lamps = !car.bike ? 2 : this.carLook?.kind === 'hoverboard' ? 0 : 1;
       car.headLights.forEach((spot, i) => {
         // Accelerating does not change the headlamp output or range.
-        spot.intensity = i < lamps ? HEADLIGHTS.intensity * beamScale : 0;
+        spot.intensity = this.activeMode === 'car' && !car.train && i < lamps ? HEADLIGHTS.intensity * beamScale : 0;
       });
     }
     const bike = this.entities.cyclist;
@@ -3719,9 +3727,31 @@ class ThirdPersonControllerManager {
     const sh = p._footShadow ??= p.mesh.children.find((c) => c.renderOrder === 998);
     if (!sh) return;
     const up = Math.max(0, p.position.y - groundY);
-    sh.position.y = 0.02 - up;
+    if (up < 6) {
+      const { x, z } = p.position;
+      // Cache the world normal within 5 cm, but still rotate it when turning in place.
+      const sample = this._shadowSample ??= new THREE.Vector3(Infinity, Infinity, Infinity);
+      const normal = this._shadowNormal ??= new THREE.Vector3();
+      if ((x - sample.x) ** 2 + (z - sample.z) ** 2 > 0.05 ** 2 || Math.abs(groundY - sample.y) > 0.05) {
+        sample.set(x, groundY, z);
+        // Keep the span shorter than a typical stair tread. Unequal rises on
+        // either axis indicate a step or corner, so flatten the whole patch.
+        const r = 0.12;
+        const left = groundY - this.personFloor(x - r, z);
+        const right = this.personFloor(x + r, z) - groundY;
+        const back = groundY - this.personFloor(x, z - r);
+        const front = this.personFloor(x, z + r) - groundY;
+        if (Math.abs(left - right) <= 0.05 && Math.abs(back - front) <= 0.05) {
+          normal.set(-left - right, 2 * r, -back - front).normalize();
+        } else normal.set(0, 1, 0);
+      }
+      const vertical = this._shadowUp ??= new THREE.Vector3(0, 1, 0);
+      const local = this._shadowLocal ??= new THREE.Vector3();
+      sh.quaternion.setFromUnitVectors(vertical, local.copy(normal).applyAxisAngle(vertical, -p.heading));
+    }
+    sh.position.y = groundY - p.position.y + 0.035;
     sh.visible = up < 6;
-    sh.scale.setScalar(1 + up * 0.15);
+    sh.scale.setScalar(1.26 + up * 0.15);
     sh.material.opacity = 1;
     sh.updateMatrixWorld(true);
   }

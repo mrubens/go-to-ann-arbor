@@ -12,6 +12,7 @@ import {
   cameraPosition,
   length,
   normalize,
+  smoothstep,
   max,
   exp,
   abs,
@@ -62,8 +63,8 @@ const TIME_PRESETS = {
     rayleigh: 2.8,
     mieCoefficient: 0.008,
     mieDirectionalG: 0.88,
-    cloudCoverage: 0.36,
-    cloudDensity: 0.38,
+    cloudCoverage: 0.43,
+    cloudDensity: 0.54,
     skyExposure: 0.148,
     nightFactor: 0.0
   },
@@ -91,8 +92,8 @@ const TIME_PRESETS = {
     rayleigh: 2.0,
     mieCoefficient: 0.0055,
     mieDirectionalG: 0.86,
-    cloudCoverage: 0.32,
-    cloudDensity: 0.35,
+    cloudCoverage: 0.43,
+    cloudDensity: 0.55,
     skyExposure: 0.142,
     nightFactor: 0.0
   },
@@ -121,8 +122,8 @@ const TIME_PRESETS = {
     rayleigh: 3.4,
     mieCoefficient: 0.010,
     mieDirectionalG: 0.90,
-    cloudCoverage: 0.40,
-    cloudDensity: 0.42,
+    cloudCoverage: 0.45,
+    cloudDensity: 0.53,
     skyExposure: 0.1,
     nightFactor: 0.5
   },
@@ -300,7 +301,7 @@ class LightingSystem {
     this.sky.rayleigh.value = 2.8;
     this.sky.mieCoefficient.value = 0.008;
     this.sky.mieDirectionalG.value = 0.88;
-    this.sky.cloudScale.value = 0.00018;
+    this.sky.cloudScale.value = 0.00044;
     this.sky.cloudSpeed.value = 0.000015;
     this.sky.cloudCoverage.value = 0.36;
     this.sky.cloudDensity.value = 0.38;
@@ -312,9 +313,12 @@ class LightingSystem {
     this.uNightSkyColor = uniform(new THREE.Color(0x0b1528));
     const rawSkyNode = this.sky.material.colorNode;
     this.sky.material.colorNode = Fn(() => {
-      const raw = rawSkyNode;
-      const dayCol = raw.rgb.mul(this.uSkyExposure);
-      const finalSky = mix(dayCol, this.uNightSkyColor, this.uNightFactor);
+      const altitude = normalize(positionWorld.sub(cameraPosition)).y;
+      const horizon = smoothstep(0.0, 0.38, altitude).oneMinus();
+      const dayCol = rawSkyNode.rgb.mul(this.uSkyExposure).mul(mix(vec3(0.74, 0.87, 1.0), vec3(1.0), horizon));
+      // Use the preset's twilight colour low in the sky. It fades up into a darker zenith.
+      const dusk = mix(this.uNightSkyColor, cityUniforms.uSkyHorizonColor.mul(0.58), horizon.mul(horizon));
+      const finalSky = mix(dayCol, dusk, this.uNightFactor);
       return vec4(finalSky, float(1.0));
     })();
 

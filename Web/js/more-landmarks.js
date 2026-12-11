@@ -526,13 +526,28 @@ function hatcher(B, T) {
   T.band(r, Y(15.6), Y(17), LIME, 0.3);
   // the stone centre on the Diag (north): five tall arched windows between pilasters, over the doors
   const e = edgeFacing(r, 0, -1), c = e.L / 2;
+  const K = ktTools(B, T);
   T.ebox(e, c - 15, c + 15, Y(0), Y(16), 0, 0.6, LIME);
   for (let k = 0; k < 5; k++) {
     const u = c - 12 + k * 6;
-    T.earch(e, u, Y(5), Y(14.2), 3.4, 0.62, GLASS);
+    // Stone reveals and a projecting sill frame the tall reading-room windows.
+    T.earch(e, u, Y(4.9), Y(14.5), 4.0, 0.61, LIME_DARK, B.stone);
+    T.earch(e, u, Y(5), Y(14.2), 3.4, 0.68, GLASS);
+    T.ebox(e, u - 2.05, u + 2.05, Y(4.72), Y(5.02), 0.6, 1.01, LIME);
+    for (const dx of [-0.86, 0, 0.86]) K.face(e, u + dx - 0.065, u + dx + 0.065, Y(5), Y(12.5), 0.76, BRONZE);
+    for (const y of [6.8, 8.7, 10.6, 12.5]) K.face(e, u - 1.7, u + 1.7, Y(y - 0.075), Y(y + 0.075), 0.78, BRONZE);
+    for (let j = 1; j <= 5; j++) {
+      const a = j * Math.PI / 6;
+      K.beam(K.P(e, u, Y(12.5), 0.76), K.P(e, u + 1.7 * Math.cos(a), Y(12.5 + 1.7 * Math.sin(a)), 0.76), 0.1, BRONZE);
+    }
     T.ebox(e, u - 1.3, u + 1.3, Y(0.4), Y(3.6), 0.62, 0.66, BRONZE);
+    for (const dx of [-0.6, 0.6]) K.face(e, u + dx - 0.47, u + dx + 0.47, Y(1.6), Y(3.35), 0.68, GLASS, B.glass);
   }
-  for (let k = 0; k <= 5; k++) T.ebox(e, c - 15 + k * 6 - 0.5, c - 15 + k * 6 + 0.5, Y(0), Y(15.4), 0.6, 0.95, LIME_DARK);
+  for (let k = 0; k <= 5; k++) {
+    const u = c - 15 + k * 6;
+    T.ebox(e, u - 0.5, u + 0.5, Y(0), Y(15.4), 0.6, 0.95, LIME_DARK);
+    T.ebox(e, u - 0.78, u + 0.78, Y(15.15), Y(15.65), 0.6, 1.25, LIME);
+  }
   T.ebox(e, c - 15.3, c + 15.3, Y(16), Y(17.4), -0.1, 1.1, LIME_DARK);
   const out = [{ s: front, maxY: Y(17.4) }];
   if (stacks) {

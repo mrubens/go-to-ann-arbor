@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { mix, smoothstep, positionGeometry, positionWorld, mx_noise_float } from 'three/tsl';
 
 // The Argo Cascades: the old millrace beside Argo Dam, rebuilt in 2012 as a channel of nine drops of about a foot each
 // between rock weirs and pools, carrying paddlers from Argo Pond down to the Huron below the dam (OpenStreetMap's
@@ -208,6 +209,17 @@ function cascadeGaps() {
   });
 }
 
+// The carved channel extends beyond several mapped parks. Continue their turf
+// down both banks on the same terrain mesh so the road deck can't show between.
+function addCascadeBanks(lawn, lift) {
+  for (const g of SEGS) for (const side of [-1, 1]) {
+    const corner = (s, d) => [g.ax + g.tx * s - side * g.tz * d, lift, g.az + g.tz * s + side * g.tx * d];
+    const a = corner(-5, HALF - 3.5), b = corner(g.len + 5, HALF - 3.5);
+    const c = corner(g.len + 5, HALF + 3.5), d = corner(-5, HALF + 3.5);
+    lawn.push(...a, ...b, ...c, ...a, ...c, ...d);
+  }
+}
+
 // Each drop for the water's shader (tsl-materials.js): where its chute is, which way the channel runs there, and how
 // far its rocks reach either side of the chute
 const CASCADE_WAVES = DROPS.map((p) => {
@@ -275,7 +287,7 @@ function onWeirRocks(x, z) {
 // What's drawn: the weirs' rocks (the white water and its waves are the water's own, tsl-materials.js). `waterLevel` is terrain.js's, with the steps in it.
 // ---------------------------------------------------------------------------------------------------------------------
 
-function buildCascades(group, waterLevel) {
+function buildCascades(group, waterLevel, riverbedHeight, onTrail) {
   let seed = 20120525; // the same rocks every time
   const random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const root = new THREE.Group();
@@ -307,7 +319,30 @@ function buildCascades(group, waterLevel) {
       if (random() < 0.6) places.push([x + h.tx * 0.9, up - STEP - 0.5 * r, z + h.tz * 0.9, r * 0.85, random() * Math.PI * 2]);
     }
   }
+  // Low clusters of riprap at the actual waterline. Reuse the weir instances
+  // and stay outside the navigable centre, including on the inside of bends.
+  for (const side of [-1, 1]) {
+    for (let s = 8; s < LENGTH - 4; s += 1 + random() * 2.5) {
+      const [cx, cz] = along(s), g = segAt(s), level = profile(s);
+      const nx = -side * g.tz, nz = side * g.tx;
+      let d = HALF - 3;
+      while (d < HALF + 2 && riverbedHeight(cx + nx * d, cz + nz * d) < level - 0.12) d += 0.4;
+      for (let j = 0; j < 3; j++) {
+        const u = d + random() - 0.45, v = j * 0.48;
+        const x = cx + nx * u + g.tx * v, z = cz + nz * u + g.tz * v;
+        const y = riverbedHeight(x, z);
+        if (y < level - 0.35 || y > level + 0.55 || onTrail(x, z, 0.8)) continue;
+        places.push([x, y + 0.08, z, 0.18 + random() * 0.42, random() * Math.PI * 2]);
+      }
+    }
+  }
   const rockMat = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 });
+  // Darker wet stone near the water, with a paler, rough limestone cap.
+  const dry = smoothstep(0.05, 0.54, positionGeometry.y);
+  const flecks = mx_noise_float(positionWorld.mul(18)).mul(0.34);
+  const bands = mx_noise_float(positionWorld.mul(3.1)).mul(0.45);
+  rockMat.colorNode = flecks.add(bands).add(1).mul(mix(0.36, 1.0, dry));
+  rockMat.roughnessNode = mix(0.32, 0.92, dry);
   const rocks = new THREE.InstancedMesh(rockGeo, rockMat, places.length);
   rocks.name = 'CascadeRocks';
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
@@ -315,7 +350,7 @@ function buildCascades(group, waterLevel) {
     q.setFromEuler(e.set((random() - 0.5) * 0.4, yaw, (random() - 0.5) * 0.4));
     m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(r * (1 + random() * 0.4), r, r));
     rocks.setMatrixAt(i, m);
-    rocks.setColorAt(i, c.setHSL(0.09 + random() * 0.03, 0.08 + random() * 0.08, 0.24 + random() * 0.12));
+    rocks.setColorAt(i, c.setHSL(0.09 + random() * 0.03, 0.08 + random() * 0.08, 0.085 + random() * 0.082));
   });
   rocks.castShadow = rocks.receiveShadow = true;
   root.add(rocks);
@@ -342,4 +377,4 @@ function buildCascades(group, waterLevel) {
   return { rocks: places.length, wall: wall.length };
 }
 
-export { buildCascades, carveCascades, inCascades, pondDraw, chuteNear, CASCADE_ENTRY, CASCADE_START, CASCADE_FOOT, cascadeGaps, cascadeLevel, cascadeDepth, cascadeCurrent, cascadeWaveLift, nearDrop, onWeirRocks, DROPS as CASCADE_DROPS, CASCADE_WAVES };
+export { addCascadeBanks, buildCascades, carveCascades, inCascades, pondDraw, chuteNear, CASCADE_ENTRY, CASCADE_START, CASCADE_FOOT, cascadeGaps, cascadeLevel, cascadeDepth, cascadeCurrent, cascadeWaveLift, nearDrop, onWeirRocks, DROPS as CASCADE_DROPS, CASCADE_WAVES };

@@ -54,7 +54,7 @@ function meshOf(pos, material, name, colors = null, wet = null, smooth = false) 
 // The banks' colors, and under the water a river bottom of dirt: dark brown silt, mottled with lighter and darker
 // mud a few meters across, faint ripples the current leaves in it, and now and then a small stone sunk in it
 function riverbedMaterial() {
-  const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.98 });
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.98 });
   // pushed back a hair in depth, so along the flat shallows, where the bank lies within centimetres of the water's
   // surface, the water wins cleanly instead of the two flickering through each other
   mat.polygonOffset = true;
@@ -76,7 +76,8 @@ function riverbedMaterial() {
     const pick = mx_noise_float(p.mul(1.9).floor().add(3.1)).mul(0.5).add(0.5);
     const pebble = smoothstep(0.82, 0.9, pick).mul(float(1).sub(smoothstep(0.18, 0.3, cells)));
     const bed = mix(ridged, color(0x5e5648), pebble.mul(0.8));
-    return mix(vertexColor(), bed, wet);
+    // Read the bank colour once. A second multiplication also darkened the bed.
+    return mix(vertexColor().rgb.mul(grain.mul(0.36).add(0.82)), bed, wet);
   })();
   return mat;
 }
@@ -117,7 +118,9 @@ function buildRiver(group, geos, waterMat) {
         };
         if (byCascades(a, b, k) && high(a) && high(b) && high(k)) { i += 6; continue; }
       }
-      bankPos.push(x, y, z);
+      // Keep the bank just over the town-wide asphalt at the same terrain height; eased to nothing at the waterline,
+      // so the flat shallows, within centimetres of the surface, stay under the water
+      bankPos.push(x, y + (lv === y ? 0.045 : 0.045 * Math.min(1, Math.max(0, (y - lv) / 0.3))), z); // (no water here: the full lift)
       const above = y - lv;
       if (above > 1.0) c.copy(grass).lerp(lawn, Math.min(1, (above - 1.0) / 0.4));
       else if (above > 0.25) c.copy(grass);

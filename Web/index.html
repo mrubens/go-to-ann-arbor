@@ -6,15 +6,27 @@
   <title>Go To Ann Arbor</title>
   <link rel="icon" href="data:," />
   <meta name="description" content="A 3D drive, ride, walk and fly around Ann Arbor, Michigan, built from its real streets, buildings, trees and hills. Remixed from Mr.doob's Slop New York." />
-  <!-- Lamp's building blocks for the page (LampAI, LampStore, LampNative), then three.js as Lamp ships it (Web/three) -->
+  <!-- Lamp's building blocks for the page (LampAI, LampStore, LampNative). -->
   <script src="lamp.js"></script>
+  <!-- Page modules resolve the names in the ./ scope. Lamp rewrites live edits
+       to absolute URLs using imports, so map those URLs to the same fork too.
+       A kept renderer and new materials must use one copy of the TSL stack. -->
   <script type="importmap">
     {
       "imports": {
-        "three": "./three-fork/three.webgpu.js",
-        "three/webgpu": "./three-fork/three.webgpu.js",
-        "three/tsl": "./three-fork/three.tsl.js",
+        "three": "./three/three.webgpu.js",
+        "three/webgpu": "./three/three.webgpu.js",
+        "three/tsl": "./three/three.tsl.js",
+        "./three/three.webgpu.js": "./three-fork/three.webgpu.js",
+        "./three/three.tsl.js": "./three-fork/three.tsl.js",
         "three/addons/": "./three/addons/"
+      },
+      "scopes": {
+        "./": {
+          "three": "./three-fork/three.webgpu.js",
+          "three/webgpu": "./three-fork/three.webgpu.js",
+          "three/tsl": "./three-fork/three.tsl.js"
+        }
       }
     }
   </script>

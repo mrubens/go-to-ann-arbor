@@ -328,9 +328,10 @@ function buildB2BTrail(group) {
     let geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(part.pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
-    // laid on the ground, cut where it bends (terrain.js drapeGeometry), the ground under a street's bridge where it
-    // passes beneath one (Broadway), not the street's deck
-    geo = tessellate(geo, 0.04);
+    // The default 5 m cutoff skips the entire width of this trail. Let the strip
+    // follow steep banks across its width so the older path underneath stays covered.
+    geo = tessellate(geo, 0.04, 0.75);
+    // Follow the ground beneath street bridges such as Broadway.
     { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + groundUnderStreets(p.getX(i), p.getZ(i))); geo.computeBoundingSphere(); }
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
     // drawn in front of the trail ribbon it covers (golf.js: 0.07), as if 9 cm over it

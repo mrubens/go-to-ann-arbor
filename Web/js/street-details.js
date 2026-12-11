@@ -1921,8 +1921,8 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
     // without the clustered lighting main.js takes every small light out of the scene: nothing left to place
     if (!streetlightSpotPool[0]?.parent && !streetPointPool[0]?.parent) return;
     const glow = cityUniforms.uInteriorGlow.value;
-    // Increase streetlight intensity toward dusk.
-    const lampScale = Math.min(1.25, Math.max(0.0, (glow - 0.36) * 1.15));
+    // The pavement already has soft pools. Add a smaller contribution on nearby walls and cars.
+    const lampScale = 0.16 * smoothFade(glow, 1.55, 0.55);
     if (lampScale <= 0.001) {
       for (let i = 0; i < STREETLIGHT_SPOT_POOL; i++) {
         streetlightSpotPool[i].intensity = 0;

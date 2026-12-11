@@ -41,7 +41,7 @@ import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
 import { gpuOnly, releaseUploaded, useRenderer, keepUndrawnArrays } from './gpu-only.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
-import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice } from './device-tier.js';
+import { TIER, XBOX, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, richLights } from './device-tier.js';
 // (no squirrels, deer or their sounds where memory is short, as on the Xbox: their skinned bodies, shaders and calls)
 const NO_ANIMALS = XBOX || TIER.name === 'phone';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
@@ -61,7 +61,7 @@ import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
 import { installNodeFrameIds } from './node-frame-ids.js';
-import { loadTerrain, setPools, setOnTerrain, groundHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter } from './terrain.js';
+import { loadTerrain, setPools, setOnTerrain, groundHeight, riverbedHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter } from './terrain.js';
 import { loadYardData, allYards, squareYards } from './yards.js';
 import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
@@ -212,15 +212,15 @@ async function initApp() {
 
   // 1. Initialize Three.js WebGPURenderer with 32-bit float reversedDepthBuffer
   // Lamp: what a Mac draws. WebKit compiles the WebGPU path's shaders for 20-50 s before the first frame, and the
-  // WebGL 2 one in a few, so it draws with WebGL 2. The clustered street, shop and car lights and the reflections
-  // add ~8 s more to the start and are left off. Lamp's runtime draws it at 1920x1080 wherever it's played.
+  // WebGL 2 one in a few, so it draws with WebGL 2. On the full setting the street, shop and car lights light what's
+  // near them (device-tier.js richLights); the screen-wide reflection pass stays off (the water traces its own).
   // On a phone or tablet (device-tier.js) it draws without shadows or the glow, smaller, and builds less of the city.
   const QUALITY = {
     tier: TIER.name,
     phone: TIER.name === 'phone',
     antialias: TIER.antialias,
     shadows: TIER.shadows,
-    streetLights: false,
+    streetLights: richLights(),
     reflections: false,
     bloom: TIER.bloom,
     ao: !!TIER.ao,
@@ -282,7 +282,8 @@ async function initApp() {
     };
     drawing.isCulled.skipsEmpty = true;
   }
-  if (QUALITY.streetLights) renderer.lighting = new ClusteredLighting(256, 32, 28, 48);
+  // (its tiles bounded, for the cost of building the light lists and shading busy intersections)
+  if (QUALITY.streetLights) renderer.lighting = new ClusteredLighting(256, 56, 24, 20);
 
   // Start-up phase timings (logged once as "[init] ...") to keep load-time regressions traceable
   // with ?memory in the address, each stage of the start logs what the city holds then (memory-report.js), to find the start's peak
@@ -386,7 +387,7 @@ async function initApp() {
   restoreCityGrid(cityGrid.shared);
   markInit('cityGrid');
   // Lamp: the Argo Cascades' rocks and white water, on the steps of their water (cascades.js)
-  const cascadesPart = live.keep('cascades', () => cityPart((g) => buildCascades(g, waterLevel), { still: true }), { inputs: [heights, grid] });
+  const cascadesPart = live.keep('cascades', () => cityPart((g) => buildCascades(g, waterLevel, riverbedHeight, onB2B), { still: true }), { inputs: [heights, grid] });
   // Lamp: kayakers and tubers on their way down the river from the cascades (river-people.js)
   const riverPeoplePart = live.keep('riverPeople', () => cityPart((g) => buildRiverPeople(g)), { inputs: [heights, grid], from: ['js/river-people.js'] });
   // the real aircraft overhead (planes.js)
@@ -3706,6 +3707,7 @@ async function initApp() {
     // (the trees near the second player's camera too in split screen, each at the level of the nearer: trees.js)
     if (streetDetails.update) streetDetails.update(cameraSystem.camera, split.drawn ? split.second.camera : null, dt);
     groundShade.update(cameraSystem.camera, !renderer.shadowMap.enabled, split.drawn ? split.second.camera : null);
+    parkedCars.shade(!renderer.shadowMap.enabled);
     mark('street details');
     lightingSystem.update(cameraSystem.currentPos);
     colorGrade.update();

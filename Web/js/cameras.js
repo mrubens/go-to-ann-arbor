@@ -703,10 +703,13 @@ class CameraSystem {
         );
 
         const lookUpBias = entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
+        // On foot the look-ahead must orbit with the camera. A fixed target
+        // 5.2 m ahead of the walker can end up behind the 4.8 m camera.
+        const viewYaw = entity.type === 'person' ? totalYaw : ahead;
         desiredLook.set(
-          entity.position.x + Math.sin(ahead) * 5.2,
+          entity.position.x + Math.sin(viewYaw) * 5.2,
           entity.position.y + entity.cameraTargetOffset.y + lookUpBias + (this.lookUp || 0),
-          entity.position.z + Math.cos(ahead) * 5.2
+          entity.position.z + Math.cos(viewYaw) * 5.2
         );
         break;
       }

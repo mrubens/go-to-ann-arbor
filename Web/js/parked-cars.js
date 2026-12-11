@@ -8,6 +8,7 @@ import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles
 import { groundHeight, groundTilt } from './terrain.js';
 import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
+import { createContactShadowMaterial } from './tsl-materials.js';
 import { TIER, XBOX } from './device-tier.js';
 import { decoOf, createCarDecor } from './holidays.js';
 import { rackOf, bikeHexOf, createCarBikes } from './car-bikes.js';
@@ -389,6 +390,23 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     return m;
   };
   const wheelL = wheelMesh(-1), wheelR = wheelMesh(1);
+  // A single draw for the soft contact patches. Carry each one on its car's
+  // transform so it follows the grade, the garage floor and a car shoved out of place.
+  // (only where the sun's shadows aren't drawn, an Xbox, a phone, split screen: main.js shade(), as ground-shade.js's
+  // blobs; over the sun's own shadow it darkened a parked car's underside twice)
+  const patches = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), createContactShadowMaterial(), 320);
+  patches.name = 'ParkedCarShade';
+  patches.count = 0;
+  patches.renderOrder = 997;
+  patches.frustumCulled = false;
+  patches.visible = false;
+  group.add(patches);
+  const patch = new THREE.Matrix4();
+  function placePatch(c) {
+    if (c.tumble) patch.makeScale(0, 0, 0);
+    else patch.makeScale(c.halfW * 2 + 0.42, 1, c.halfL * 2 + 0.45).setPosition(0, 0.032, c.mid).premultiply(c.mat);
+    patches.setMatrixAt(c.patch, patch);
+  }
   const decor = createCarDecor(group, 120), DECOR_FAR = 200;
   const carBikes = createCarBikes(group, 60);
   const carCargo = createCarCargo(group, 40);
@@ -538,7 +556,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     const at = camera2 ? [[px, pz], [qx, qz]] : [[px, pz]];
     if (streamed) streamCells(at);
     const far2 = FAR * FAR, near2 = NEAR * NEAR;
-    wheelL.count = 0; wheelR.count = 0;
+    wheelL.count = 0; wheelR.count = 0; patches.count = 0;
     decor.begin();
     carBikes.begin();
     carCargo.begin();
@@ -547,13 +565,17 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       set.near.count = 0; set.far.count = 0;
       for (let k = 0; k < set.cars.length; k++) {
         const c = set.cars[k];
-        c.slot = null; c.wn = -1; c.set = set; c.k = k;
+        c.slot = null; c.wn = -1; c.patch = -1; c.set = set; c.k = k;
         // (the box stays on the wall when the car's taken)
         if (c.charge && Math.min((c.charge.x - px) ** 2 + (c.charge.z - pz) ** 2, (c.charge.x - qx) ** 2 + (c.charge.z - qz) ** 2) < CHARGE_FAR * CHARGE_FAR) drawCharge(c);
         if (c.gone) continue;
         const d2 = camera2 ? Math.min((c.x - px) ** 2 + (c.z - pz) ** 2, (c.x - qx) ** 2 + (c.z - qz) ** 2) : (c.x - px) ** 2 + (c.z - pz) ** 2;
         if (d2 > far2) continue;
         put(d2 < near2 ? set.near : set.far, 0, set, k);
+        if (d2 < 115 * 115 && patches.count < patches.instanceMatrix.count) {
+          c.patch = patches.count++;
+          placePatch(c);
+        }
         if (c.deco && d2 < DECOR_FAR * DECOR_FAR) decor.add(c.kind, c.deco, c.mat);
         if (c.rack && d2 < near2) carBikes.add(c.kind, c.rack, c.bikeHex, c.mat, c.bike);
         if (c.cargo && !c.rack && !c.deco && d2 < near2) carCargo.add(c.kind, c.cargo, c.cargoHex, c.mat, c.cargoOn);
@@ -579,6 +601,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     carBikes.end();
     carCargo.end();
     for (const m of [boxes, lamps, cords]) { m.visible = m.count > 0; if (m.count) m.instanceMatrix.needsUpdate = true; }
+    if (patches.count) flagRange(patches.instanceMatrix, patches.count);
     wheelL.visible = wheelR.visible = wheelL.count > 0;
     if (wheelL.count) {
       flagRange(wheelL.instanceMatrix, wheelL.count);
@@ -822,6 +845,11 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         c.slot.setMatrixAt(c.n, c.mat);
         c.slot.instanceMatrix.needsUpdate = true;
       }
+      if (c.patch >= 0) {
+        placePatch(c);
+        patches.instanceMatrix.addUpdateRange(c.patch * 16, 16);
+        patches.instanceMatrix.needsUpdate = true;
+      }
       if (c.wn >= 0) {
         const w = c.wheelMats;
         wheelL.setMatrixAt(c.wn, w[0]); wheelL.setMatrixAt(c.wn + 1, w[1]);
@@ -941,7 +969,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   }
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
-  return { group, colliders, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+  const shade = (on) => { patches.visible = on; };
+  return { group, colliders, shade, update, step, wake, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set near(fn) { near = fn; } };
 }
 

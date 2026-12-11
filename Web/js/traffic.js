@@ -3121,14 +3121,18 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         if (fade <= 0.001) continue;
         const spec = v.bus ? BUS_SPEC : specOf(v.bodyType);
         const fullReach = HEADLIGHTS.distance;
-        let maxReach = fullReach;
+        let maxReach = fullReach, beam = beamScale;
         if (player.active && v.pAhead > 0 && v.pAhead < 30) {
           const latWeight = smoothDistFade(Math.abs(v.pRight), 2.2, 5.5);
           const clampedReach = Math.max(4.5, v.pAhead - player.halfL - 1.5);
           maxReach = fullReach + (clampedReach - fullReach) * latWeight;
+          // A short range still leaves a bright hotspot at bumper distance.
+          // Fade the pair as the gap closes, keeping adjacent lanes lit.
+          const gap = v.pAhead - player.halfL - v.half;
+          beam *= 1 - latWeight * smoothDistFade(gap, 0, 6);
         }
 
-        const baseInt = (v.bus ? HEADLIGHTS.busIntensity : HEADLIGHTS.intensity) * beamScale * fade;
+        const baseInt = (v.bus ? HEADLIGHTS.busIntensity : HEADLIGHTS.intensity) * beam * fade;
         // Match the body instance, including suspension and impact rotation.
         dummy.position.set(v.x, v._gy ?? 0, v.z);
         dummy.rotation.set(v.pitch - (v._tp ?? 0), v.yaw + v.yawOffset, v.roll - (v._tr ?? 0), 'YXZ');

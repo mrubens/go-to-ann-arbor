@@ -20,7 +20,7 @@ function buildDiagM(group) {
   for (let a = 0; a < 6.28; a += 0.785) g = Math.max(g, groundHeight(AT.x + Math.cos(a) * 2, AT.z + Math.sin(a) * 2));
   g = Math.max(g, groundHeight(AT.x, AT.z));
   // the paving is laid a lawn's lift over the ground: the inlay sits just over it
-  const top = g + LIFT.lawn + 0.02;
+  const top = g + LIFT.lawn + LIFT.over + 0.02;
 
   // the granite disc, flush with the paving, and a bronze rim around it
   const disc = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.2, 48),
@@ -50,4 +50,4 @@ function buildDiagM(group) {
   return true;
 }
 
-export { buildDiagM };
+export { AT as DIAG_M, buildDiagM };

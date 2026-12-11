@@ -293,9 +293,10 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     height, the 5 m of sidewalk beside them level too (`WALK`), with a short bank to the ground behind it, by build-ground.py; a street's ends are pinned to the
     surveyed height at each crossing. The layers' normals and colours are packed to bytes, so the finer cut costs no
     more memory than the old one. Driveway aprons (small, four
-    corners) are always concrete, so the sidewalk never shows a blacktop patch. Pavings with holes (the walk webs of the Diag and the quads) are
-    concrete too; only wide paved yards are always blacktop. The map's footpaths (golf.js `buildTrails`) are the same concrete and draw over the lawn but
-    under that paving (`drawOver` 3 cm vs 6 cm), since they run a little off the surveyed walks. The preview has no lasting
+    corners) are always concrete, so the sidewalk never shows a blacktop patch. On campus, the plaza around the bronze
+    M (`DIAG_M`) uses square stone paving even though its width would classify it as a parking lot. The map's concrete
+    footpaths (golf.js `buildTrails`) draw over the lawn and under the surveyed paving: 4 mm above the lawn with 4 cm
+    of `drawOver`, 4.4 cm in all, under the paving's 6 cm. The preview has no lasting
     database, so it always cuts. Start times (the open game, cold → saved): street level ~11.5 s → 3.7 s → 2.7 s.
     Cars, bikes, people, the helicopter's skids and the cameras follow it each frame; cars tilt with the slope
     (`groundTilt`). Something new that stands on the street: build it at y = 0 as before, and add
@@ -349,9 +350,10 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   once from the tree sites, trees.js `bakeLitter`, also read for the falling leaves by `litterAt`). Downtown parking
   has no public live feed.
 
-- three.js is Lamp's (`Web/three`), older than the one Mr.doob now pins: the tree and sign materials keep
-  alpha-test nodes (`alphaTestNode`/`maskShadowNode`) rather than `alphaTest`, the workaround he dropped in his commit
-  c9c1900 once three.js fixed shadow casters re-checking their shaders every frame.
+- The web game uses the local fork of Lamp's three.js (`Web/three-fork`) with Lamp's addons from `Web/three`.
+  The import map in `Web/index.html` keeps the renderer and TSL modules shared across live edits. See
+  `Web/three-fork/README.md` before changing the map. Tree and sign materials keep alpha-test nodes
+  (`alphaTestNode`/`maskShadowNode`) to avoid rechecking shadow shaders every frame on this release.
 
 ## How the world is made, and growing or moving it
 
@@ -849,7 +851,9 @@ and the spawn points in `controllers.js`.
 - Place name and street signs at the top left (main.js renderLocation): a new place or corner shows once it has held 0.7 s; signs already shown stay put and only new ones fade in.
 - Traffic Safety Corridors (`safety-corridors.js`: the three the city and AAPD named in December 2024, Washtenaw Ave Geddes to Huron Pkwy, Packard Fifth Ave to Turnberry Ln with the watching spot at Platt Rd, Jackson Ave Burwood to Gralake, found on the road graph by street name: the junctions where each meets its end streets (Turnberry's mouth from GEO.roads, as the graph leaves it out), and the street's own shortest way between them, both directions; `[safety corridor]` logs each one's length and roads): a plain TRAFFIC SAFETY CORRIDOR sign on the right where each begins, both ways in (traffic-controls.js `corridorFace`; Packard's Fifth Ave end finds no road in). One cruiser outside traffic's share (traffic.js `trap`, the slot after NUM_CARS, the game's own generic police car, no names) waits at the curb about 350 m ahead of a player driving along a corridor (within 60 m of its roads), facing their way, on Packard nearer Platt (`speedTrap`, `trapPlace`, placed out of sight). Pass it in a car at more than 10 over the posted limit (speedLimitAt) and it pulls out, lights and siren on, each turn the one toward the player (`chaseMove`). Stop near it and 3 s later the one plain notice, where the place label sits: 'Warning: 47 in a 35' (main.js `setNotice` to showNotice); then it drives off. Outrun it (250 m), leave the roads or the car, or keep going 40 s, and it gives up. Nothing is lost either way; the corridors rest 90 s after.
 - The HUD: `index.html` and `css/style.css`.
-- What's drawn: `QUALITY` in `main.js`. Street lights and reflections add several seconds to the start and are off.
+- The full preset alone (`richLights` in `device-tier.js`) uses clustered street, shop and vehicle lights
+  (`QUALITY.streetLights` in `main.js`), and its water traces reflections against the scene colour and depth
+  (`waterReflection` in `tsl-materials.js`). The full-screen reflection pass stays off. Every other preset skips both.
 
 Keep it smooth: the log's `[frame]` line (every 10 s) gives each part of a frame's milliseconds, draws and triangles;
 measured on campus (M4 Max): game logic under 1.5 ms, the drawing ~13 ms for ~1,380 draws and 11.4M triangles
@@ -885,7 +889,11 @@ Electric cars: Tesla (fastback sedan), Ioniq 5 (boxy hatch) and Cybertruck (stai
 Rivian R1S (from the SUV) and R1T (from the pickup) join them: oval corner headlamps, full-width tail bar, Rivian colors.
 
 - Xbox (device-tier.js `xbox`): its processor is the limit (each draw's setup), not its graphics or the screen size. Before (Nov 2026, the person's figures): about 30 frames a second in one view and under 20 split, 650-990 draws a frame. What it gets now, the Mac unchanged:
-  - No sun shadows (their two cascades were ~40% of a frame); ground-shade.js lays soft blobs under trees, benches, lamps, bins, hydrants, people and parked cars (one instanced draw, one for the cars) and a dark band along the foot of buildings, within 120 m, laid out again every 10 m. Split screen draws no sun shadows on any tier (showSplit), and the split views' targets name their color 'output' so the materials writing several outputs draw into them.
+  - No sun shadows (their two cascades were ~40% of a frame). `ground-shade.js` lays soft shadows under trees, benches,
+    lamps, bins, hydrants and people and a dark band along the foot of buildings within 120 m, laid out again every 10 m.
+    `parked-cars.js` draws the nearby parked cars' contact shadows in one instanced draw, on the cars' own positions
+    and slopes, wherever the sun's shadows aren't drawn (main.js `parkedCars.shade`). Split screen draws no sun shadows on any tier (showSplit), and the split views' targets name
+    their color 'output' so the materials writing several outputs draw into them.
   - Trees (`mergeTrees`): a level's 14 species and variant shapes are one geometry (`aKind`), each tree its shape (`aTreeKind`), the material folding the rest to a point: one draw a level a cell, where that level's merged triangles stay under 60k (the log says which). Trees cast no shadow without shadows.
   - Landmarks (`landmarkReach`): same-looking materials shared before merging (merge-static.js `share`, e.g. the stadium field's planes and boxes), the town-wide campus and more-landmarks meshes cut into 300 m squares (`splitByCell`), each hidden beyond ~1 km; the airport's whole field hidden from over 1 km past its edge (but airstairs left elsewhere).
   - Camera far plane 14 km (`far`) instead of 60, where the haze at street level already hides the rest; drawn at 1920x1080 (`scale: 1`), not 1440x810 stretched up.
