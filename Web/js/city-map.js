@@ -544,6 +544,24 @@ function drawFishSign(ctx, x, y, r) {
   ctx.beginPath(); ctx.arc(x + r * 0.36, y - r * 0.06, Math.max(0.6, r * 0.07), 0, Math.PI * 2); ctx.fill();
 }
 
+// the hook game on Blank Slate's porch (hook-game.js): a red disc with a white hook and a ring hung on it
+function drawHookSign(ctx, x, y, r) {
+  ctx.fillStyle = MAP.halo;
+  ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e8405a';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineCap = 'round';
+  ctx.lineWidth = Math.max(1, r * 0.16);
+  // the hook: a short shank from the top, curling up at its foot
+  ctx.beginPath(); ctx.moveTo(x - r * 0.08, y - r * 0.7); ctx.lineTo(x - r * 0.08, y - r * 0.28);
+  ctx.arc(x + r * 0.08, y - r * 0.28, r * 0.16, Math.PI, 0, true); ctx.lineTo(x + r * 0.24, y - r * 0.42); ctx.stroke();
+  // the ring, hanging from the curl
+  ctx.lineWidth = Math.max(1, r * 0.13);
+  ctx.beginPath(); ctx.arc(x + r * 0.04, y + r * 0.24, r * 0.34, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
 // Lamp: the cruiser chasing the player (main.js sets `pursuer` from traffic.js): a dot flashing red and blue in a dark ring
 function drawPolice(ctx, x, y, r) {
   const red = Math.floor(performance.now() / 250) % 2 === 0;
@@ -1083,11 +1101,12 @@ class CityMapSystem {
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
-    // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water)
+    // a fishing spot's sign tapped: right onto the spot (main.js stands you there on foot, facing the water); the hook
+    // game's, beside its post
     const r = 12 / this.viewZoom;
     let spot = null, best = r;
     for (const l of LANDMARKS) {
-      if (l.art !== 'fish') continue;
+      if (l.art !== 'fish' && l.art !== 'hook') continue;
       const d = Math.hypot(l.x - (this.viewCenterX + (mx - w * 0.5) / this.viewZoom), l.z - (this.viewCenterZ + (my - h * 0.5) / this.viewZoom));
       if (d < best) { best = d; spot = l; }
     }
@@ -1710,6 +1729,7 @@ class CityMapSystem {
         if (lm.art === 'tree') { drawTreeSign(ctx, lx, ly, 5); continue; }
         if (lm.art === 'golf') { drawGolfSign(ctx, lx, ly, 6); continue; }
         if (lm.art === 'fish') { drawFishSign(ctx, lx, ly, 5); continue; }
+        if (lm.art === 'hook') { drawHookSign(ctx, lx, ly, 5); continue; }
         const r = lm.art ? 0.7 : 1;
         ctx.fillStyle = MAP.halo;
         ctx.beginPath();
@@ -2000,7 +2020,7 @@ class CityMapSystem {
     const pins = [];
     // the big landmarks first, then the murals and sculptures, whose names show only once zoomed in
     // (the champion trees' badges show at every zoom, their names only zoomed in)
-    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish'))];
+    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'hook'))];
     for (const lm of ordered) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
@@ -2121,6 +2141,7 @@ class CityMapSystem {
       const r = (lm.art ? 0.7 : 1) * ik;
       if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
+      else if (lm.art === 'hook') drawHookSign(ctx, lx, ly, 7 * ik); // the same
       else if (s < DOTS_UNDER) drawDot(ctx, lx, ly, lm.art === 'tree' ? '#43d17f' : ART_PIN[lm.art] || '#ffffff', lm.art ? 2.2 : 3);
       else if (lm.art === 'tree') drawTreeSign(ctx, lx, ly, 7 * ik);
       else {
