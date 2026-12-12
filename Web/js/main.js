@@ -2051,9 +2051,59 @@ async function initApp() {
     // (just above the controls at the bottom: their hint line and the mode switch, wherever this layout puts them)
     const controls = document.querySelector('.hud-bottom-center')?.getBoundingClientRect();
     noticeEl.style.bottom = controls?.height ? `${Math.max(16, window.innerHeight - controls.top + 14)}px` : '';
-    noticeEl.textContent = text;
+    if (kind === 'citation') noticeEl.replaceChildren(citationTicket(text));
+    else noticeEl.textContent = text;
     noticeEl.classList.add('show');
     noticeTimer = secs;
+  }
+  // The police's citation set out as a ticket off an officer's pad: the department, its number, when and where, the
+  // vehicle, each charge with the law it's under, the most it could come to, the warning ticked, the officer's badge and
+  // initials, and a barcode. (`text` as wanted.js writes it: a heading, a line a charge as "what — law", the maximum
+  // penalty, and the officer's word last.)
+  var shownTimeId = 'now'; // (var: selectTime may run before this line has)
+  function citationTicket(text) {
+    const lines = text.split('\n'), word = lines.length > 1 ? lines.pop() : '';
+    const max = lines.findIndex((l) => l.startsWith('Maximum penalty:'));
+    const penalty = max >= 0 ? lines.splice(max, 1)[0].replace('Maximum penalty: ', '') : '';
+    const charges = lines.slice(1).map((l) => { const i = l.lastIndexOf(' — '); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 3)]; });
+    const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const field = (label, value, cls = '') => { const f = el('div', 'tk-field ' + cls); f.append(el('span', 'tk-label', label), el('span', 'tk-fill', value || '—')); return f; };
+    const t = townTime(shownTimeId);
+    const [y, mo, d] = t.date.split('-');
+    const h = Math.floor(t.hour), m = Math.round((t.hour - h) * 60) % 60;
+    const time = `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+    const where = [...(elLocation?.querySelectorAll('.street-sign') || [])].map((s) => s.textContent).slice(0, 2).join(' & ');
+    const vehicle = controllerManager.getActiveEntity()?.label || '';
+    const rnd = (n) => Math.floor(Math.random() * n);
+    const ticket = el('div', 'tk');
+    const head = el('div', 'tk-head');
+    const who = el('div', 'tk-who');
+    who.append(el('div', 'tk-city', 'City of Ann Arbor'), el('div', 'tk-dept', 'Police Department'), el('div', 'tk-kind', 'Traffic Citation'));
+    head.append(who, el('div', 'tk-no', `No. ${String(1e6 + rnd(9e6))}`));
+    const row1 = el('div', 'tk-row');
+    row1.append(field('Date', `${mo}/${d}/${y}`), field('Time', time));
+    const sheet = el('div', 'tk-charges');
+    const top = el('div', 'tk-charge tk-th');
+    top.append(el('span', null, 'Violation'), el('span', null, 'Statute / Ordinance'));
+    sheet.append(top);
+    for (const [what, law] of charges) { const c = el('div', 'tk-charge'); c.append(el('span', 'tk-fill', what), el('span', 'tk-fill tk-law', law)); sheet.append(c); }
+    const box = (label, on) => { const b = el('span', 'tk-box' + (on ? ' on' : '')); b.append(el('i', null, on ? '✕' : ''), document.createTextNode(label)); return b; };
+    const disp = el('div', 'tk-field tk-disp');
+    disp.append(el('span', 'tk-label', 'Disposition'), box('Warning', true), box('Civil infraction', false), box('Court', false));
+    const foot = el('div', 'tk-row tk-foot');
+    const sign = el('div', 'tk-field');
+    sign.append(el('span', 'tk-label', 'Officer'), el('span', 'tk-fill', `Badge ${100 + rnd(900)}`), el('span', 'tk-sig', ['R.K.', 'J.M.', 'D.L.', 'A.T.', 'S.W.'][rnd(5)]));
+    const bars = el('div', 'tk-bars');
+    let g = '';
+    for (let x = 0; x < 120;) { const w = 1 + rnd(3); if (rnd(2)) g += `<rect x="${x}" width="${w}" height="20"/>`; x += w; }
+    bars.innerHTML = `<svg viewBox="0 0 120 20" preserveAspectRatio="none">${g}</svg>`;
+    foot.append(sign, bars);
+    ticket.append(head, row1, field('Location', where), field('Vehicle', vehicle), sheet);
+    if (penalty) ticket.append(field('Maximum penalty', penalty, 'tk-wide'));
+    ticket.append(disp);
+    if (word) ticket.append(el('div', 'tk-note', word));
+    ticket.append(foot);
+    return ticket;
   }
   function tickNotice(dt) {
     // (Lamp: the police's citation is up long enough to read it through, but goes 3 s after the player drives off)
@@ -2571,6 +2621,7 @@ async function initApp() {
 
   // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
   function selectTime(timeId, seconds = 0) {
+    shownTimeId = timeId;
     lightingSystem.applyPreset(timeId, timeId === 'now', seconds);
     setStreetLife(timeId, lightingSystem.weather); // the hour, date and weather the people go by (street-life.js)
     setShopHour(townTime(timeId).hour); // which kinds of business are open (shop-types.js)

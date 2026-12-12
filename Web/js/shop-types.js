@@ -2,6 +2,17 @@ import * as THREE from 'three/webgpu';
 import { GEO } from './city-geodata.js';
 import { hot } from '../lamp-game.js';
 
+// Signs the survey put on the wrong wall of their building, moved to the side the door is on: [name, x, z, degrees]
+// (Blank Slate Creamery is 300 W Liberty: its door and windows face Liberty, where its porch is, not S First St)
+const MOVED = [['Blank Slate Creamery', -244.6, -2.1, 0]];
+if (GEO.signs?.list) {
+  const { names, list } = GEO.signs;
+  for (const [name, x, z, deg] of MOVED) {
+    const k = names.indexOf(name);
+    for (let i = 0; i < list.length / 7; i++) if (list[i * 7 + 5] === k) { list[i * 7] = x; list[i * 7 + 1] = z; list[i * 7 + 2] = deg; }
+  }
+}
+
 // Lamp: what kind of business each named storefront is, and which shopfront bays are its own.
 //
 // The kinds (data/shop-types.json, Assets/Tools/build-shop-types.py: OpenStreetMap's amenity / shop / cuisine tags of
