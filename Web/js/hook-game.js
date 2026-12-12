@@ -2,13 +2,13 @@
 // end: a ring on a string tied to the porch ceiling, and across from where you stand, a plain black post with a
 // screw hook at chest height. Walk up on foot and get-in says Play Hook Game.
 //
-// Five tries. Swing is held to draw the ring back and up beside the shoulder (it rises and falls back as it's held,
+// As many tries as you like, the hooks counted against them. Swing is held to draw the ring back and up beside the shoulder (it rises and falls back as it's held,
 // as the golf and fishing meters do) and let go to drop it: it swings on its string as a real pendulum does, under
 // gravity, losing a little to the air on the way, so let go from too low and it falls short of the hook, too high and
-// it arrives fast and clanks off. The turn keys or the stick move the hand a little to the side (the swing goes the
-// other way of the string's tie). A ring that comes through square onto the hook's shank slowly enough stays on with a
-// clink; otherwise it bounces off the hook or the post and swings back to the player's hand. After the fifth, the
-// verdict in the notice box.
+// it arrives fast and clanks off (the top third of the pull is all too hard). The turn keys, the stick or a drag across
+// the view move the hand a little to the side. A ring that comes through square onto the hook's shank slowly enough stays on with a
+// clink; otherwise it bounces off the hook or the post and swings back to the player, who reaches out and takes
+// it. Stopping, the tally in the notice box.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hot, log, random, sound } from '../lamp-game.js';
@@ -18,7 +18,8 @@ import { TIER, XBOX } from './device-tier.js';
 
 const G = 9.81;
 const DAMP = 0.12;          // 1/s: the air on a steel ring and its cord
-const TRIES = 5;
+const PULL = 0.5;          // rad: the most the ring is drawn back past where it's let go from at the bottom of the meter
+const SWEEP = 1.4;         // s: the meter from empty to full
 const RING_R = 0.05;        // to the middle of the ring's wire
 const WIRE = 0.0055;
 const SHANK = 0.0045;       // the hook's wire
@@ -42,8 +43,13 @@ const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3
 const _top = new THREE.Vector3(), _one = new THREE.Vector3(); // the cord's end at the ring; a segment's scale
 const gauss = () => { let u = 0, v = 0; while (!u) u = random(); while (!v) v = random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
 
-const VERDICT = ['No hooks out of five · Try again', 'One hook out of five · Try again', "Two hooks · You've got skill",
-  "Three hooks · You're a star", "Four hooks · You're a champion!", "Five for five · You're an official Master!"];
+// the tally as you stop: how many hooked of how many tries, and a word on it once there have been a few
+function verdict(hooks, tries) {
+  const line = `${hooks} hooked out of ${tries} ${tries === 1 ? 'try' : 'tries'}`;
+  if (tries < 5) return line;
+  const r = hooks / tries;
+  return `${line} · ${r === 0 ? 'Try again' : r < 0.2 ? 'Keep at it' : r < 0.4 ? "You've got skill" : r < 0.6 ? "You're a star" : r < 0.8 ? "You're a champion!" : "You're an official Master!"}`;
+}
 
 // a square post with its edges eased (a rounded square extruded up), its foot at 0
 function postGeometry(w, h, r = 0.012) {
@@ -297,7 +303,7 @@ export class HookGame {
 
   // where the hand lets go at pull p (0..1) and aim a (m to the side): on the cord's sphere, back toward the player
   drop(p, a) {
-    const A = this.anchor, th = this.thetaR - 0.07 + 0.3 * p, ph = Math.max(-0.2, Math.min(0.2, a / this.len));
+    const A = this.anchor, th = this.thetaR - 0.07 + PULL * p, ph = Math.max(-0.2, Math.min(0.2, a / this.len));
     return { u: A.u + this.len * Math.sin(ph), s: A.s - this.len * Math.sin(th) * Math.cos(ph), y: A.y - this.len * Math.cos(th) * Math.cos(ph), vu: 0, vs: 0, vy: 0 };
   }
 
@@ -336,7 +342,8 @@ export class HookGame {
     for (const m of this.mats || []) m.dispose();
     for (const t of this.tex || []) t.dispose();
     this.box?.remove();
-    if (this.on) this.quit();
+    this.unbindDrag?.();
+    if (this.on) this.quit(null);
   }
 
   get active() { return !!this.on; }
@@ -359,13 +366,17 @@ export class HookGame {
     p.hookGame = { pose: { hip: [0, 0.95, 0], shoulder: [0, 1.45, 0.03], hand: [0, 1.0, 0.3], foot: [0.16, 0.07, 0], standing: true, hands: [[0.2, 0.92, 0.02], [-0.2, 1.3, 0.35]] } };
     this.camHook = this.camHook || ((dt, pos, look) => this.camera(dt, pos, look));
     this.cameraSystem.override = this.camHook;
-    log('[hook-game] playing: five tries');
+    this.bindDrag();
+    log('[hook-game] playing');
     this.ready();
     this.onChange?.();
   }
 
+  // stopping says the tally, unless told otherwise (null: nothing)
   quit(words) {
     if (!this.on) return;
+    if (words === undefined && this.on.tries) words = verdict(this.on.hooks, this.on.tries);
+    this.unbindDrag?.();
     const p = this.cm.entities.person;
     p.hookGame = null;
     if (p.rig) p.rig.placed = false;
@@ -381,7 +392,7 @@ export class HookGame {
   // the ring brought back to the hand for the next try
   ready() {
     const o = this.on;
-    o.phase = 'ready'; o.t = 0; o.power = 0; o.through = false; o.hold = 0; o.yaw = 0; o.yawV = 0; o.maxS = null;
+    o.phase = 'ready'; o.t = 0; o.power = 0; o.drag = false; o.through = false; o.hold = 0; o.yaw = 0; o.yawV = 0; o.maxS = null;
     o.from = o.r ? { u: o.r.u, s: o.r.s, y: o.r.y } : null;
     // the hand never comes back to quite the same place: a few cm to one side or the other, to be aimed again
     o.aim = Math.max(-0.12, Math.min(0.12, o.aim + gauss() * 0.045));
@@ -389,7 +400,7 @@ export class HookGame {
     o.r = this.drop(0, o.aim);
     this.box.classList.add('show');
     this.box.classList.remove('swinging');
-    this.say(`Try ${o.tries + 1} of ${TRIES} · Hold to swing`);
+    this.say(o.tries ? `${o.hooks} of ${o.tries} hooked` : 'Hold to swing, or drag down and let go');
   }
 
   say(words) { if (this.text.textContent !== words) this.text.textContent = words; }
@@ -433,15 +444,18 @@ export class HookGame {
       if (this.box.style.bottom !== bottom) this.box.style.bottom = bottom;
     }
     if (o.phase === 'ready' || o.phase === 'load') {
-      // (left moves the hand toward the wall; the aim kept to a hand's width either way)
-      if (turn) o.aim = Math.max(-0.12, Math.min(0.12, o.aim + turn * dt * 0.12));
+      // (left moves the hand toward the wall, on your left; the aim kept to a hand's width either way)
+      if (turn) o.aim = Math.max(-0.12, Math.min(0.12, o.aim - turn * dt * 0.12));
       if (o.phase === 'ready' && pressed) { o.phase = 'load'; o.t = 0; }
       if (o.phase === 'load') {
-        const u = (o.t / 0.95) % 2;
-        o.power = u < 1 ? u : 2 - u;
+        // (drawn back by a drag, the pull is how far down the view it's dragged, and letting go lets go)
+        if (!o.drag) {
+          const u = (o.t / SWEEP) % 2;
+          o.power = u < 1 ? u : 2 - u;
+        }
         this.box.classList.add('swinging');
         this.meter.style.transform = `scaleX(${o.power.toFixed(3)})`;
-        if (!swing) this.release();
+        if (!swing && !o.drag) this.release();
       }
       if (o.phase !== 'swing') {
         // and it wavers a little while it's held, more the further it's drawn back
@@ -461,7 +475,9 @@ export class HookGame {
       if (o.t > 1.6 || (pressed && o.t > 0.4)) this.next();
     } else if (o.phase === 'missed') {
       for (let i = 0; i < 6; i++) this.step(o.r, dt / 6);
-      if (o.t > 1.1 || (pressed && o.t > 0.3)) this.next();
+      // swinging back: taken in the hand once it's in reach (or, come to rest short, fetched)
+      const reach = this.reachOf(o.r);
+      if ((o.t > 0.25 && reach < 0.68) || o.t > 2.4 || (pressed && o.t > 0.3)) this.next();
     }
     this.pose();
     this.draw(o.r, o.phase === 'hooked');
@@ -557,7 +573,6 @@ export class HookGame {
 
   next() {
     const o = this.on;
-    if (o.tries >= TRIES) return this.quit(VERDICT[o.hooks]);
     this.ready();
   }
 
@@ -576,12 +591,86 @@ export class HookGame {
       const w = this.world(o.r.u, o.r.s, o.r.y + RING_R + 0.02, _w);
       const dx = w.x - p.position.x, dz = w.z - p.position.z;
       R[0] = dx * X.x + dz * X.z; R[1] = w.y - p.position.y; R[2] = dx * Fw.x + dz * Fw.z;
+    } else if (o.phase === 'missed') {
+      // reaching out for the ring as it swings back: toward it, as far as an arm goes, easing there
+      const w = this.world(o.r.u, o.r.s, o.r.y + RING_R + 0.02, _w), sh = this.shoulder(_s);
+      let dx = w.x - sh.x, dy = w.y - sh.y, dz = w.z - sh.z;
+      const d = Math.hypot(dx, dy, dz), k = d > 0.62 ? 0.62 / d : 1;
+      dx = sh.x + dx * k - p.position.x; dy = sh.y + dy * k - p.position.y; dz = sh.z + dz * k - p.position.z;
+      const tx = dx * X.x + dz * X.z, tz = dx * Fw.x + dz * Fw.z, e = Math.min(1, 0.25 + o.t * 1.5) * 0.25;
+      R[0] += (tx - R[0]) * e; R[1] += (dy - R[1]) * e; R[2] += (tz - R[2]) * e;
     } else {
       // the follow-through: the hand carried on forward and down a little, then let fall
       const e = Math.min(1, o.t / 0.6);
       const tx = -0.22, ty = 1.0 + (1 - e) * 0.25, tz = 0.18 + (1 - e) * 0.25;
       R[0] += (tx - R[0]) * Math.min(1, 0.15 + e * 0.2); R[1] += (ty - R[1]) * 0.2; R[2] += (tz - R[2]) * 0.2;
     }
+  }
+
+  // the player's right shoulder in the world
+  shoulder(out) {
+    const p = this.cm.entities.person, h = p.heading;
+    out.set(p.position.x - Math.cos(h) * 0.2 + Math.sin(h) * 0.03, p.position.y + 1.42, p.position.z + Math.sin(h) * 0.2 + Math.cos(h) * 0.03);
+    return out;
+  }
+
+  // how far the ring is from the player's right shoulder
+  reachOf(r) {
+    const w = this.world(r.u, r.s, r.y + RING_R, _w), sh = this.shoulder(_s);
+    return Math.hypot(w.x - sh.x, w.y - sh.y, w.z - sh.z);
+  }
+
+  // the mouse or a finger plays it too (and not the camera, which is the game's): pressed on the view and dragged down,
+  // the ring is drawn back, further the further down; across, the hand moves to the side; let go, and so does the hand
+  bindDrag() {
+    if (this.unbindDrag) return;
+    const canvas = this.cameraSystem.domElement;
+    if (!canvas) return;
+    let id = null, x = 0, y0 = 0;
+    const down = (e) => {
+      if (e.target !== canvas || e.button !== 0 || !this.on) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      id = e.pointerId; x = e.clientX; y0 = e.clientY;
+      canvas.setPointerCapture?.(id);
+      const o = this.on;
+      if (o.phase === 'ready') { o.phase = 'load'; o.t = 0; o.power = 0; o.drag = true; }
+      else if (o.phase === 'hooked' && o.t > 0.4) this.next();
+      else if (o.phase === 'missed' && o.t > 0.3) this.next();
+    };
+    const move = (e) => {
+      if (e.pointerId !== id) return;
+      e.stopImmediatePropagation(); e.preventDefault();
+      const o = this.on, dx = e.clientX - x;
+      x = e.clientX;
+      if (!o || (o.phase !== 'ready' && o.phase !== 'load')) return;
+      // (the hand's whole range across about a third of the view, dragging right moving it to your right; all the
+      // way back two fifths of the view's height down)
+      o.aim = Math.max(-0.12, Math.min(0.12, o.aim + dx * 0.24 / Math.max(300, innerWidth * 0.33)));
+      if (o.drag) o.power = Math.max(0, Math.min(1, (e.clientY - y0) / Math.max(200, innerHeight * 0.4)));
+    };
+    const up = (e) => {
+      if (e.pointerId !== id) return;
+      e.stopImmediatePropagation();
+      if (canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      id = null;
+      const o = this.on;
+      if (o?.drag && o.phase === 'load') {
+        o.drag = false;
+        // (barely drawn back is no throw: the ring stays in the hand)
+        if (o.power > 0.03) this.release();
+        else { o.phase = 'ready'; o.power = 0; this.box.classList.remove('swinging'); }
+      }
+    };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointermove', move, true);
+    for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, up, true);
+    this.unbindDrag = () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointermove', move, true);
+      for (const t of ['pointerup', 'pointercancel']) window.removeEventListener(t, up, true);
+      if (id != null && canvas.hasPointerCapture?.(id)) canvas.releasePointerCapture(id);
+      this.unbindDrag = null;
+    };
   }
 
   // the ring and its cord in the world: the cord straight while taut, sagging when the ring is on the hook

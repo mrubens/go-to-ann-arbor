@@ -272,7 +272,7 @@ const LOOKS = {
   bakery: { wall: 0xe9dfcc, floor: 0x9a8c78, light: 0xfff0d8, day: 1.1, night: 0.8, ceil: [0, 1, 1.4, 0.2],
     back: [0.34, 0.42, 1.25, 2.3], fill: 0.8, low: 0.45, hue: 0.1, a: 0xc8914e, b: 0xe2c08a, some: 0.85, shelf: 1,
     mid: ['counter', 0, 1.2, 0.72, 0], midColor: 0xd9d2c4, top: [9, 0.4, 0.3, 0.3], open: 1 },
-  ice_cream: { wall: 0xf3dfe2, floor: 0xd8d0c4, light: 0xfff4ea, day: 1.15, night: 0.95, ceil: [0, 1, 1.3, 0.2],
+  ice_cream: { wall: 0xfbd0dc, floor: 0xd8d0c4, light: 0xfff4ea, day: 1.15, night: 0.95, ceil: [0, 1, 1.3, 0.2],
     back: [1.2, 0.7, 1.6, 2.4], fill: 0.9, low: 0.95, hue: 0.15, glow: 0.4, a: 0xfdf6ea, b: 0xf6d9e0, some: 1, shelf: 0, lines: 1,
     mid: ['counter', 0, 1.15, 0.5, 0], midColor: 0xf2eee6, top: [9, 0.5, 0.3, 0.3], pendant: 1.6, open: 1 },
   bar: { wall: 0x241a16, floor: 0x18120e, light: 0xffa860, day: 0.5, night: 0.6, ceil: [0, 0, 0, 0],
