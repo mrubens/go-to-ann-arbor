@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { riverDepth, waterLevel } from './terrain.js';
 import { random } from '../lamp-game.js';
+import { transparentEffectMRT } from './tsl-materials.js';
 import { float, vec3, uv, time, sin, positionLocal, normalView, positionViewDirection, dot, abs, smoothstep, clamp, attribute, uniform, mx_noise_float } from 'three/tsl';
 
 // The player's car, sport bike or bicycle meeting the river (main.js): going in, a crown of water thrown up and out
@@ -60,6 +61,9 @@ function createWaterSplash(scene) {
   rings.frustumCulled = false;
   rings.count = 0;
   rings.renderOrder = 2;
+  // (see-through, so none of it writes the normals the ambient occlusion reads: a ring's clear corners showed as a
+  // pale square on the water round whoever made it)
+  for (const m of [dropMat, mistMat, ringMat]) m.mrtNode = transparentEffectMRT;
   group.add(drops, mist, rings);
 
   // the crown: a glassy sheet of water thrown up in a ring around where it went in, flaring out as it rises and
@@ -69,6 +73,7 @@ function createWaterSplash(scene) {
     const fadeU = uniform(0), seedU = uniform(0);
     const mat = new THREE.MeshStandardNodeMaterial({ color: 0xdce8ef, roughness: 0.04, metalness: 0, transparent: true,
       depthWrite: false, side: THREE.DoubleSide });
+    mat.mrtNode = transparentEffectMRT;
     const y = uv().y, ang = uv().x.mul(Math.PI * 2);
     const flare = float(1).add(y.mul(y).mul(0.9));
     mat.positionNode = vec3(positionLocal.x.mul(flare), positionLocal.y, positionLocal.z.mul(flare));
@@ -168,29 +173,33 @@ function createWaterSplash(scene) {
   }
 
   // driving through: a bow wave peeling off both sides and churned foam behind, as often as it moves
+  // (`soft`: someone wading, not a vehicle: a few drops kicked up low, small faint rings round their legs and no spray
+  // puff; a car's wake, scaled down, left a white smear and a glowing ball behind them, and its drops and overlapping
+  // rings over the whole view slowed the frame)
   let wakeCarry = 0, ringCarry = 0;
-  function wade(x, level, z, vx, vz, size, length, depth, dt) {
+  function wade(x, level, z, vx, vz, size, length, depth, dt, soft = false) {
     const sp = Math.hypot(vx, vz);
     if (sp < 1.2) return;
     const ux = vx / sp, uz = vz / sp, s = Math.min(1.4, sp / 12) * Math.min(1, depth / 0.5);
-    wakeCarry += dt * (60 + 520 * s) * (0.5 + size * 0.5);
+    wakeCarry += dt * (60 + 520 * s) * (0.5 + size * 0.5) * (soft ? 0.15 : 1);
     while (wakeCarry >= 1) {
       wakeCarry--;
       const d = drop(), side = random() < 0.5 ? -1 : 1;
       d.x = x + ux * length * 0.9 - uz * side * size * (0.7 + random() * 0.4);
       d.z = z + uz * length * 0.9 + ux * side * size * (0.7 + random() * 0.4);
       d.y = level + 0.05;
-      const out = (1.2 + random() * 2.5) * (0.4 + s);
+      const out = (1.2 + random() * 2.5) * (0.4 + s) * (soft ? 0.4 : 1);
       d.vx = vx * (0.55 + random() * 0.25) - uz * side * out; d.vz = vz * (0.55 + random() * 0.25) + ux * side * out;
-      d.vy = (1.5 + random() * 3.2) * (0.4 + s * 0.8);
+      d.vy = (1.5 + random() * 3.2) * (0.4 + s * 0.8) * (soft ? 0.4 : 1);
       d.r = 0.004 + random() * 0.009; d.age = 0; d.life = 2.5; d.floor = level;
     }
-    ringCarry += dt * (2 + sp * 0.35);
+    ringCarry += dt * (soft ? 1 + sp * 0.15 : 2 + sp * 0.35);
     while (ringCarry >= 1) {
       ringCarry--;
-      ring(x - ux * length * 0.6, level, z - uz * length * 0.6, size * 0.9, 0.8 + s, 2.6, 0.6);
+      if (soft) ring(x - ux * length * 0.3, level, z - uz * length * 0.3, size * 0.8, 0.35 + s * 0.5, 1.6, 0.3);
+      else ring(x - ux * length * 0.6, level, z - uz * length * 0.6, size * 0.9, 0.8 + s, 2.6, 0.6);
     }
-    if (random() < dt * 6 * s) puff(x + ux * length, level + 0.4, z + uz * length, 0.6 + random() * 0.6, 1 + random() * 0.8, vx * 0.4, 0.3, vz * 0.4);
+    if (!soft && random() < dt * 6 * s) puff(x + ux * length, level + 0.4, z + uz * length, 0.6 + random() * 0.6, 1 + random() * 0.8, vx * 0.4, 0.3, vz * 0.4);
   }
 
   // white water thrown up off a kayak's bow in the Argo Cascades (controllers.js kayakSpray): a fan of drops up and
@@ -240,7 +249,7 @@ function createWaterSplash(scene) {
     }
     was.inside = inside;
     // the body breaks the surface: spray off the bow and a wake
-    if (inside && depth < (kind === 'car' ? 1.5 : kind === 'person' ? 1.4 : 1.1)) wade(p.x, level, p.z, vx, vz, size, length, depth, dt);
+    if (inside && depth < (kind === 'car' ? 1.5 : kind === 'person' ? 1.4 : 1.1)) wade(p.x, level, p.z, vx, vz, size, length, depth, dt, kind === 'person');
     return event;
   }
 

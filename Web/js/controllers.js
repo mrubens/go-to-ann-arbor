@@ -3497,8 +3497,9 @@ class ThirdPersonControllerManager {
       // (a bike, a scooter or a board taken: one lamp, the pair's second dark; a hoverboard none)
       const lamps = !car.bike ? 2 : this.carLook?.kind === 'hoverboard' ? 0 : 1;
       car.headLights.forEach((spot, i) => {
-        // Accelerating does not change the headlamp output or range.
-        spot.intensity = this.activeMode === 'car' && !car.train && i < lamps ? HEADLIGHTS.intensity * beamScale : 0;
+        // Accelerating does not change the headlamp output or range; a car left standing keeps its beams with its
+        // lamps, which stay lit (only a train taken has none of its own)
+        spot.intensity = !car.train && i < lamps ? HEADLIGHTS.intensity * beamScale : 0;
       });
     }
     const bike = this.entities.cyclist;
