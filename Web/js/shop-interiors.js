@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, vec2, vec3, vec4, attribute, varying, positionGeometry, positionWorld, cameraPosition, Discard, uniform, normalWorld, floor, fract, mod, abs, min, max,
   clamp, mix, step, smoothstep, dot, sin, pow, exp, normalize, reflect, fwidth, If } from 'three/tsl';
 import { log } from '../lamp-game.js';
+import { groundHeight } from './terrain.js';
 import { TIER } from './device-tier.js';
 import { cityUniforms } from './tsl-materials.js';
 import { polygonContains, polygonBoxOverlaps } from './building-collision.js';
@@ -81,6 +82,15 @@ function prepare() {
     const d0 = 0.15, d1 = depth + 0.05, mid = (d0 + d1) / 2;
     return list.some((poly) => polygonBoxOverlaps(poly, r.x + r.nx * mid, r.z + r.nz * mid, r.halfW - 0.12, (d1 - d0) / 2, r.ux, -r.uz));
   };
+  // The ground in front of a shop's own glass, the higher end of its bay: the storefront is drawn from the ground under
+  // it (tsl-materials.js), so the room behind sits on the same grade. A building's own ground is its highest anywhere
+  // round its outline, and on a hill (W Liberty's Evergreen Downtown) that put the room and its diners a storey up,
+  // over the shop's own windows
+  const frontGround = (bay, halfW, rec) => {
+    if (rec.ground == null) return 0;
+    const a = groundHeight(bay.x - bay.ux * halfW, bay.z - bay.uz * halfW), b = groundHeight(bay.x + bay.ux * halfW, bay.z + bay.uz * halfW);
+    return Math.min(rec.ground, Math.max(a, b) + 0.08);
+  };
   for (const bay of bays) {
     markBayRoom(bay, false);
     const rec = bay.record, name = SHOP_TYPES[bay.type];
@@ -92,7 +102,7 @@ function prepare() {
     const height = Math.min(HT, rec.height - 0.45);
     if (height < 2.5) { skipped.low++; continue; }
     const r = { bay, type: bay.type, name, kit, x: bay.x, z: bay.z, ux: bay.ux, uz: bay.uz, nx: bay.uz, nz: -bay.ux, halfW, height,
-      y: (rec.ground ?? 0) + FLOOR_Y, wallRow: bay.row, col: bay.col };
+      y: frontGround(bay, halfW, rec) + FLOOR_Y, wallRow: bay.row, col: bay.col };
     // as deep as the building is behind it, across the whole bay
     let depth = 0;
     const inside = (a, d) => polygonContains(bay.polygon, r.x + r.ux * a + r.nx * d, r.z + r.uz * a + r.nz * d);

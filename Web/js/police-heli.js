@@ -74,7 +74,9 @@ function createPoliceHeli(scene) {
   shaftMat.blending = THREE.AdditiveBlending;
   shaftMat.toneMapped = false;
   // (uv.y 1 at the light, 0 at the ground)
-  shaftMat.colorNode = vec3(1.0, 0.96, 0.88).mul(float(0.004).add(uv().y.pow(6).mul(0.04)));
+  // (as bright down its whole length as by the lamp, and brighter again where it meets the pool, so the beam reads as
+  // one line from the helicopter to the lit ground rather than a glow round the helicopter)
+  shaftMat.colorNode = vec3(1.0, 0.96, 0.88).mul(float(0.014).add(uv().y.pow(5).mul(0.03)).add(float(1).sub(uv().y).pow(10).mul(0.03)));
   const shaft = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 24, 1, true).translate(0, -0.5, 0), shaftMat);
   shaft.name = 'PoliceSearchlightShaft';
   shaft.frustumCulled = false;
@@ -102,9 +104,12 @@ function createPoliceHeli(scene) {
   glareMat.toneMapped = false;
   const gr = length(uv().sub(0.5)).mul(2);
   const core = exp(gr.div(0.06).pow(2).negate()).mul(3);
-  const halo = exp(gr.div(0.18).negate()).mul(0.7);
-  const haze = exp(gr.div(0.55).pow(2).negate()).mul(0.12);
-  glareMat.colorNode = vec3(1.0, 0.96, 0.9).mul(core.add(halo.add(haze).mul(blaze))).mul(float(1).sub(smoothstep(0.8, 1.0, gr)));
+  const halo = exp(gr.div(0.12).negate()).mul(0.45);
+  const haze = exp(gr.div(0.4).pow(2).negate()).mul(0.04);
+  // looking up the beam, the faint coloured ring the eye's own lens makes round a bright light (red outside, blue in)
+  const ringAt = (r) => exp(gr.sub(r).div(0.03).pow(2).negate());
+  const ring = vec3(ringAt(0.62), ringAt(0.6), ringAt(0.57)).mul(0.16);
+  glareMat.colorNode = vec3(1.0, 0.96, 0.9).mul(core.add(halo.add(haze).mul(blaze))).add(ring.mul(blaze)).mul(float(1).sub(smoothstep(0.8, 1.0, gr)));
   const glare = new THREE.Sprite(glareMat);
   glare.name = 'PoliceSearchlightGlare';
   glare.frustumCulled = false;
@@ -233,7 +238,10 @@ function createPoliceHeli(scene) {
 
     // the searchlight, after dark, on the player
     const lit = state.night && !state.leaving && target;
-    spot.intensity = lit ? 9000 : 0;
+    // (the painted pool always marks where the beam lands; where the small lights are drawn, the full setting, the
+    // light itself adds a little to the cars and walls in it: at the 9000 it had when it was never drawn, it and the
+    // pool together whited out the street round the player)
+    spot.intensity = lit && spot.parent ? 300 : 0;
     shaft.visible = pool.visible = glare.visible = !!lit;
     if (lit) {
       const gy = groundHeight(target.x, target.z);
@@ -262,7 +270,7 @@ function createPoliceHeli(scene) {
       }
       blaze.value = on;
       glare.position.copy(_light).addScaledVector(_dir, 0.4);
-      const gs = 3 + on * 34;
+      const gs = 2.5 + on * 16;
       glare.scale.set(gs, gs, 1);
       glare.updateMatrixWorld(true);
     }

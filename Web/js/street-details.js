@@ -1735,7 +1735,9 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
   const streetlightSpotPool = [];
   for (let i = 0; i < STREETLIGHT_SPOT_POOL; i++) {
     // Cobra-head LED luminaire: wide downward spread (0.96 rad half-angle) illuminating both road and sidewalk
-    const spot = new THREE.SpotLight(0xffe8c2, 0, 25, 0.96, 0.82, 1.25);
+    // (a gentle falloff, 0.8: as bright on the pavement, but a wall or a car a metre or two from the head isn't lit
+    // several times brighter than the street, the hard white patch a lamp by a shopfront threw on its wall)
+    const spot = new THREE.SpotLight(0xffe8c2, 0, 25, 0.96, 0.82, 0.8);
     spot.position.set(0, -1000, 0);
     spot.target.position.set(0, -1001, 0);
     streetLightsGroup.add(spot, spot.target);
@@ -1744,7 +1746,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
 
   const streetPointPool = [];
   for (let i = 0; i < STREET_POINT_POOL; i++) {
-    const pt = new THREE.PointLight(0xffe4b4, 0, 12, 1.35);
+    const pt = new THREE.PointLight(0xffe4b4, 0, 12, 0.8); // (as the spots' falloff)
     pt.position.set(0, -1000, 0);
     streetLightsGroup.add(pt);
     streetPointPool.push(pt);
@@ -1949,7 +1951,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       spot.position.set(s.x, s.g + s.y, s.z);
       spot.target.position.set(s.tx, s.g, s.tz);
       spot.target.updateMatrixWorld();
-      spot.intensity = 88.0 * lampScale * fade * s._dim;
+      spot.intensity = 34.0 * lampScale * fade * s._dim;
     }
     for (let i = spotUsed; i < STREETLIGHT_SPOT_POOL; i++) {
       streetlightSpotPool[i].intensity = 0;
@@ -1970,7 +1972,7 @@ function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStr
       s.g ??= groundHeight(s.x, s.z);
       pt.position.set(s.x, s.g + s.y, s.z);
       pt.distance = s.dist;
-      pt.intensity = s.intensity * lampScale * fade * s._dim;
+      pt.intensity = s.intensity * 0.42 * lampScale * fade * s._dim;
     }
     for (let i = ptUsed; i < STREET_POINT_POOL; i++) {
       streetPointPool[i].intensity = 0;

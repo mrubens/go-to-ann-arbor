@@ -349,7 +349,12 @@ function buildCityBlocks(scene, landmarkColliders = [], addresses = null, gasSta
   const reshaped = new Map(landmarkColliders.filter((c) => c.reshapes).map((c) => [c.reshapes.from, c.reshapes.to]));
   // (only the few landmark colliders without keepsSurvey clear the blocks under them: tested alone, not all thousands)
   const clearers = landmarkColliders.filter((c) => !c.keepsSurvey);
-  const surveyedBuildings = REAL_BUILDINGS.filter((b) => !replaced.has(b)
+  // (outlines the survey has that aren't buildings to draw, by a point inside each: the ramp down to the underground
+  // Library Lane garage on S Fifth Ave's east curb, which stood at the curb as a small brick building with a door)
+  const NOT_BUILDINGS = [[196.75, 107.75]];
+  const notBuilding = (b) => NOT_BUILDINGS.some(([x, z]) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ
+    && b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, x, z)));
+  const surveyedBuildings = REAL_BUILDINGS.filter((b) => !replaced.has(b) && !notBuilding(b)
     && !GRANDSTANDS.some(([x, z]) => b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, x, z)))).map((b) => reshaped.get(b) || b).filter((b) => !LANDMARK_RESERVE.some((h) =>
     b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, h.x, h.z)))
     && !clearers.some((c) => b.minX < c.maxX && b.maxX > c.minX && b.minZ < c.maxZ && b.maxZ > c.minZ
