@@ -17,7 +17,7 @@ import { hot } from '../lamp-game.js';
 // the texel at (bay, row). The signs then hang centred over their own bays (`signPlace`, shop-signs.js).
 
 export const SHOP_TYPES = ['unknown', 'restaurant', 'fast_food', 'cafe', 'bakery', 'bar', 'books', 'apparel',
-  'jewelry_gift', 'grocery', 'salon', 'bank', 'medical', 'bike_sports', 'dispensary', 'gallery', 'theatre', 'retail', 'service'];
+  'jewelry_gift', 'grocery', 'salon', 'bank', 'medical', 'bike_sports', 'dispensary', 'gallery', 'theatre', 'retail', 'service', 'ice_cream'];
 export const SHOP = Object.fromEntries(SHOP_TYPES.map((n, i) => [n, i]));
 // the kinds of restaurant (and of fast food place): data/shop-types.json `cuisine`, one per sign, 0 what's neither
 export const SHOP_CUISINES = ['generic', 'pizza', 'mexican', 'chinese', 'japanese', 'korean', 'noodles', 'indian', 'mediterranean',
@@ -224,7 +224,7 @@ const HOURS = {
   unknown: [9, 21, 2], restaurant: [11, 22.5, 1.5], fast_food: [10, 25.5, 2.5], cafe: [6.5, 19.5, 2], bakery: [6.5, 19, 2],
   bar: [15, 26.2, 1], books: [10, 20.5, 1.5], apparel: [10, 20, 1.5], jewelry_gift: [10, 18.5, 1.5], grocery: [7, 23.5, 2.5],
   salon: [9, 19.5, 1.5], bank: [9, 17.2, 0.6], medical: [8, 19, 2.5], bike_sports: [10, 19.5, 1.5], dispensary: [9, 21.2, 1],
-  gallery: [10.5, 18, 1.5], theatre: [12, 24.3, 1], retail: [10, 20, 2], service: [8.5, 18, 1.5]
+  gallery: [10.5, 18, 1.5], theatre: [12, 24.3, 1], retail: [10, 20, 2], service: [8.5, 18, 1.5], ice_cream: [12, 22.5, 1.5]
 };
 export function shopOpenShares(hour) {
   return SHOP_TYPES.map((name) => {
@@ -272,6 +272,9 @@ const LOOKS = {
   bakery: { wall: 0xe9dfcc, floor: 0x9a8c78, light: 0xfff0d8, day: 1.1, night: 0.8, ceil: [0, 1, 1.4, 0.2],
     back: [0.34, 0.42, 1.25, 2.3], fill: 0.8, low: 0.45, hue: 0.1, a: 0xc8914e, b: 0xe2c08a, some: 0.85, shelf: 1,
     mid: ['counter', 0, 1.2, 0.72, 0], midColor: 0xd9d2c4, top: [9, 0.4, 0.3, 0.3], open: 1 },
+  ice_cream: { wall: 0xf3dfe2, floor: 0xd8d0c4, light: 0xfff4ea, day: 1.15, night: 0.95, ceil: [0, 1, 1.3, 0.2],
+    back: [1.2, 0.7, 1.6, 2.4], fill: 0.9, low: 0.95, hue: 0.15, glow: 0.4, a: 0xfdf6ea, b: 0xf6d9e0, some: 1, shelf: 0, lines: 1,
+    mid: ['counter', 0, 1.15, 0.5, 0], midColor: 0xf2eee6, top: [9, 0.5, 0.3, 0.3], pendant: 1.6, open: 1 },
   bar: { wall: 0x241a16, floor: 0x18120e, light: 0xffa860, day: 0.5, night: 0.6, ceil: [0, 0, 0, 0],
     back: [0.105, 0.36, 1.08, 2.16], fill: 0.5, low: 0.5, hue: 0.4, a: 0x5a3414, b: 0x2c4a26, some: 0.92, shelf: 1, bandGlow: 0.4,
     mid: ['counter', 0, 1.08, 0, 1], midColor: 0x2e1c12, pendant: 2.4, neon: 1, open: 1, windows: 2, frame: 0x1d1e21 },

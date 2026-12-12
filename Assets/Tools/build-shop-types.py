@@ -24,17 +24,17 @@ KY = math.pi / 180 * A * (1 - E2) / (1 - E2 * math.sin(phi) ** 2) ** 1.5
 xz = lambda lon, lat: ((lon - LON0) * KX, -(lat - LAT0) * KY)
 
 TYPES = ['unknown', 'restaurant', 'fast_food', 'cafe', 'bakery', 'bar', 'books', 'apparel', 'jewelry_gift', 'grocery',
-         'salon', 'bank', 'medical', 'bike_sports', 'dispensary', 'gallery', 'theatre', 'retail', 'service']
+         'salon', 'bank', 'medical', 'bike_sports', 'dispensary', 'gallery', 'theatre', 'retail', 'service', 'ice_cream']
 T = {n: i for i, n in enumerate(TYPES)}
 AMENITY = {
     'restaurant': 'restaurant', 'food_court': 'fast_food', 'fast_food': 'fast_food', 'cafe': 'cafe',
-    'ice_cream': 'bakery', 'bar': 'bar', 'pub': 'bar', 'biergarten': 'bar', 'nightclub': 'bar', 'bank': 'bank',
+    'ice_cream': 'ice_cream', 'bar': 'bar', 'pub': 'bar', 'biergarten': 'bar', 'nightclub': 'bar', 'bank': 'bank',
     'pharmacy': 'medical', 'dentist': 'medical', 'clinic': 'medical', 'doctors': 'medical', 'veterinary': 'medical',
     'post_office': 'service', 'theatre': 'theatre', 'cinema': 'theatre', 'library': 'gallery',
     'arts_centre': 'gallery', 'museum': 'gallery', 'gallery': 'gallery',
 }
 SHOP = {
-    'bakery': 'bakery', 'pastry': 'bakery', 'confectionery': 'bakery', 'chocolate': 'bakery', 'ice_cream': 'bakery',
+    'bakery': 'bakery', 'pastry': 'bakery', 'confectionery': 'bakery', 'chocolate': 'bakery', 'ice_cream': 'ice_cream', 'frozen_yogurt': 'ice_cream',
     'coffee': 'cafe', 'tea': 'cafe',
     'books': 'books',
     'clothes': 'apparel', 'shoes': 'apparel', 'boutique': 'apparel', 'fashion_accessories': 'apparel',
@@ -114,7 +114,9 @@ def kind(t):
         cuisine = t.get('cuisine', '')
         # an ice cream, doughnut or bagel counter mapped as fast food or a cafe; a coffee counter mapped as fast food
         if k in ('fast_food', 'cafe', 'restaurant'):
-            if any(c in cuisine for c in ('ice_cream', 'frozen_yogurt', 'donut', 'bagel', 'dessert', 'cake', 'pastry', 'cookie')):
+            if any(c in cuisine for c in ('ice_cream', 'frozen_yogurt', 'gelato')):
+                return 'ice_cream'
+            if any(c in cuisine for c in ('donut', 'bagel', 'dessert', 'cake', 'pastry', 'cookie')):
                 return 'bakery'
             if k == 'fast_food' and any(c in cuisine for c in ('coffee', 'bubble_tea', 'tea')):
                 return 'cafe'

@@ -27,6 +27,7 @@ export const STYLES = {
   fast_food: { floor: 'checker', wall: 'band', walls: [0xd8d2c2, 0xe6dfcf, 0xcfd6d2], floors: [0x9a9286, 0xa69c8c], accents: [0xb6382c, 0xd9862a, 0x2a7a4a, 0x2a5aa6, 0xc9a227] },
   cafe: { floor: 'wood', wall: 'brick', walls: [0x8a6f52, 0xa8805c, 0x9a7a5a, 0x7a6a56], floors: [0x6a4a30, 0x7d5a3a, 0x4a3a2c], accents: [0x2f5a4a, 0x8a3a24, 0x2a3a52, 0xc9a227] },
   bakery: { floor: 'checker', wall: 'panel', walls: [0xe9dfcc, 0xf0d9d6, 0xd6e4dc, 0xf2e6b8], floors: [0xb0a28c, 0xa89a88], accents: [0xd98a9a, 0x7fb4a8, 0xe0b05a, 0x9ab0d8] },
+  ice_cream: { floor: 'checker', wall: 'band', walls: [0xf3dfe2, 0xdff0ea, 0xfbeed2, 0xe2e8f6], floors: [0xd8d0c4, 0xe2dcd2], accents: [0xf2b8c6, 0x9ad0c0, 0xf4d27a, 0xa8b8e8, 0xe8806a] },
   bar: { floor: 'wood', wall: 'brick', walls: [0x3a2a24, 0x2a2a30, 0x33291f, 0x2f3a36], floors: [0x241a14, 0x2c2018], accents: [0xff5aa0, 0x4ad8ff, 0xffa63a, 0x9a6aff, 0x5aff9a] },
   books: { floor: 'wood', wall: 'plain', walls: [0x5a4632, 0x4a5246, 0x6a5a48, 0x3f4a56], floors: [0x6e5238, 0x5a4632], accents: [0x7a2a2a, 0x2f4a3a, 0x2a3a5a, 0x8a6a2a] },
   apparel: { floor: 'wood', wall: 'plain', walls: [0xe6e2da, 0xd9d4c8, 0xcfd3d6, 0xe8ddd2], floors: [0xb09c80, 0x9a8e7c, 0xc0b49c], accents: [0x1c1c1e, 0x8a6a4a, 0x2c3e50, 0x6a2a34] },
@@ -584,6 +585,133 @@ function bakery(K) {
   K.spot(1.9, 3.1, N, 'lean', { prio: 2 });
 }
 
+// An ice cream parlour: a long dipping cabinet of tubs under curved glass, cones and toppings on the back counter, a
+// soft-serve machine, the flavours on a board, a chest freezer of pints, little round tables in the window
+function ice_cream(K) {
+  K.shell({ skirting: 0x9a8a8a });
+  const FLAVOURS = [0xf6efe0, 0x6a3a22, 0xf2b8c6, 0xa8d8a0, 0xfbe39a, 0x8a5a9a, 0xd9a05a, 0xf4f1ea, 0xe86a6a, 0x9ad0e8,
+    0x4a2a1c, 0xe8c8a8, 0xc8e0a0, 0xf0a060, 0xb0d8c8, 0xe0d0f0];
+  // a scoop's worth heaped in a tub, its top worked into ridges by the scoop
+  const heap = (x, y, z, col, k) => {
+    K.sph(x, y, z, 0.105, col, { ws: 14, hs: 6, half: true, sy: 0.42 });
+    for (let i = 0; i < 4; i++) {
+      const a = k * 1.7 + i * 1.57, r = 0.045 + (i % 2) * 0.02;
+      K.sph(x + Math.cos(a) * r, y + 0.03, z + Math.sin(a) * r, 0.04, shadeHex(col, 0.94), { ws: 8, hs: 4, sy: 0.6 });
+    }
+  };
+  // the dipping cabinet: a rim round the well of tubs, open to look down into, and a curved glass front (drawn as its
+  // chrome ribs and a thin top edge, the glass itself clear)
+  K.group(0, 0, 0, () => {
+    K.box(0.9, 0, 4.0, 4.2, 0.78, 0.72, 0xffffff, { slot: SLOT.accent });
+    K.box(0.9, 0, 3.66, 4.2, 0.1, 0.04, C.chrome, { faces: 'ft' });
+    K.box(0.9, 0.78, 3.67, 4.24, 0.11, 0.06, C.chrome);
+    K.box(0.9, 0.78, 4.33, 4.24, 0.11, 0.06, C.chrome);
+    K.box(0.9, 0.7, 4.0, 4.1, 0.012, 0.62, 0xb8bec2, { faces: 't' });
+    K.box(0.9, 1.3, 4.18, 4.2, 0.015, 0.2, 0xdcecee);
+    K.box(0.9, 1.315, 4.08, 4.2, 0.012, 0.012, C.chrome);
+  }, { stretch: true });
+  for (const x of [-1.18, 0.22, 1.58, 2.98]) {
+    const r = 0.42;
+    let py = 0.9, pz = 3.66;
+    for (let i = 1; i <= 6; i++) {
+      const a = i / 6 * 1.25, y = 0.9 + Math.sin(a) * r, z = 3.66 + (1 - Math.cos(a)) * r;
+      K.rod(x, py, pz, x, y, z, 0.01, C.chrome, { seg: 6 });
+      py = y; pz = z;
+    }
+    K.rod(x, py, pz, x, 1.3, 4.18, 0.01, C.chrome, { seg: 6 });
+  }
+  for (let row = 0; row < 2; row++) {
+    for (let i = 0; i < 8; i++) {
+      const x = -0.85 + i * 0.5, z = 3.86 + row * 0.27, col = FLAVOURS[(i * 2 + row * 5) % FLAVOURS.length];
+      K.group(x, z, 0, () => {
+        K.box(0, 0.8, 0, 0.27, 0.1, 0.25, 0xc4c8cc, { faces: 'fbrl' });
+        K.box(0, 0.79, 0, 0.25, 0.012, 0.23, col);
+        heap(0, 0.89, 0, col, i + row * 8);
+        if ((i + row) % 3 === 0) K.rod(0.06, 0.95, 0.02, 0.13, 1.08, 0.08, 0.008, C.chrome, { seg: 5 });
+        if (row === 0) K.plane(0, 0.97, -0.25, 0.16, 0.05, 'S', 0xfdfaf2);
+      });
+    }
+  }
+  // the back counter: cones, cups, toppings, a soft-serve machine and a shake mixer
+  K.group(0, 0, 0, () => { K.box(0.9, 0, D0 - 0.3, 4.4, 0.9, 0.6, 0xffffff, { slot: SLOT.accent }); K.box(0.9, 0.9, D0 - 0.3, 4.46, 0.03, 0.64, 0xf2eee6); }, { stretch: true });
+  K.group(-0.75, D0 - 0.32, 0, () => {
+    // a glass jar of waffle cones, stacked
+    K.cyl(0, 0.93, 0, 0.1, 0.36, 0xdfeeee, { seg: 12, open: true });
+    for (const [dx, dz] of [[-0.03, 0], [0.035, 0.02], [0, -0.035]]) for (let j = 0; j < 4; j++) K.cyl(dx, 1.0 + j * 0.05, dz, 0.004, 0.16, 0xd9a35a, { seg: 9, r2: 0.04 });
+    for (let i = 0; i < 2; i++) K.group(0.3 + i * 0.2, 0, 0, () => { for (let j = 0; j < 7; j++) K.cyl(0, 0.93 + j * 0.035, 0, 0.032, 0.07, 0xf6f1ea, { seg: 10, r2: 0.045, open: true }); });
+  });
+  K.group(1.0, D0 - 0.3, 0, () => {
+    // toppings in a row of jars
+    const tops = [0xe84a6a, 0x4a2a1c, 0xf2e6c8, 0x6ac0e8, 0xf0c040, 0x8a5a2a, 0xe8e0d0];
+    for (let i = 0; i < 7; i++) {
+      K.cyl(-0.45 + i * 0.15, 0.93, 0.05, 0.05, 0.11, 0xdfeeee, { seg: 10 });
+      K.cyl(-0.45 + i * 0.15, 0.935, 0.05, 0.045, 0.07, tops[i], { seg: 10 });
+    }
+    K.box(0.65, 0.93, 0, 0.3, 0.05, 0.22, 0xc4c8cc);
+    K.cyl(0.6, 0.96, 0.0, 0.07, 0.04, 0x9ad0e8, { seg: 10 });
+    for (const dx of [-0.02, 0.03]) K.rod(0.6 + dx, 0.97, 0, 0.62 + dx, 1.12, -0.05, 0.008, C.chrome, { seg: 5 });
+  });
+  // the soft-serve machine
+  K.group(2.55, D0 - 0.34, 0, () => {
+    K.box(0, 0.93, 0, 0.55, 0.75, 0.5, 0xe4e6e8);
+    K.box(0, 1.68, 0.02, 0.5, 0.06, 0.42, 0xcfd2d4);
+    K.box(0, 1.2, -0.27, 0.42, 0.14, 0.06, 0xd4d7d9);
+    for (const dx of [-0.13, 0, 0.13]) {
+      K.cyl(dx, 1.12, -0.28, 0.025, 0.08, C.chrome, { seg: 8, r2: 0.012 });
+      K.rod(dx, 1.27, -0.3, dx, 1.42, -0.36, 0.012, 0x161618, { seg: 6 });
+      K.sph(dx, 1.43, -0.365, 0.02, 0x161618, { ws: 6, hs: 4 });
+    }
+    K.box(0, 0.93, -0.27, 0.46, 0.02, 0.12, 0xc4c8cc);
+    K.plane(0.17, 1.55, -0.252, 0.08, 0.04, 'S', 0x8affa0, { glow: 1 });
+  });
+  K.group(3.1, D0 - 0.3, 0, () => {
+    K.box(0, 0.93, 0, 0.18, 0.06, 0.18, 0x9ad0e8);
+    K.cyl(0, 0.99, 0, 0.02, 0.36, 0x9ad0e8, { seg: 8 });
+    K.box(0, 1.33, -0.08, 0.12, 0.1, 0.24, 0x9ad0e8);
+    K.cyl(0, 1.0, -0.12, 0.05, 0.18, C.chrome, { seg: 10, r2: 0.06, open: true });
+  });
+  // the flavours on a board, and a big painted cone over it
+  K.group(0.9, D0, 0, () => {
+    K.box(0, 1.72, -0.03, 3.0, 0.9, 0.04, 0x2e2a2c);
+    K.box(0, 1.7, -0.03, 3.08, 0.04, 0.05, 0xf2b8c6); K.box(0, 2.62, -0.03, 3.08, 0.04, 0.05, 0xf2b8c6);
+    writing(K, 0, 2.17, -0.052, 2.8, 0.8, 'S', { rows: 6, cols: 3 });
+    K.cyl(1.8, 2.15, -0.12, 0.01, 0.42, 0xd9a35a, { seg: 12, r2: 0.13 });
+    for (let i = 0; i < 6; i++) K.rod(1.8 - 0.1 + i * 0.04, 2.32, -0.25, 1.8 - 0.14 + i * 0.06, 2.55, -0.02, 0.004, 0xb07a3a, { seg: 4 });
+    K.sph(1.8, 2.66, -0.12, 0.15, 0xf2b8c6, { ws: 14, hs: 8 });
+    K.sph(1.8, 2.82, -0.12, 0.12, 0xf6efe0, { ws: 14, hs: 8 });
+    K.sph(1.8, 2.95, -0.1, 0.035, 0xd0283c, { ws: 8, hs: 5 });
+  }, { anchor: [0.4, 1] });
+  // a chest freezer of pints at the back, on the door's side
+  K.group(-2.6, 4.9, 0, () => {
+    K.box(0, 0, 0, 1.2, 0.82, 0.62, 0xf4f4f2);
+    K.box(0, 0.82, 0, 1.22, 0.03, 0.64, 0xdfe2e4);
+    K.box(0, 0.85, 0, 1.14, 0.012, 0.56, 0xcfe4e6);
+    for (let i = 0; i < 6; i++) for (const dz of [-0.12, 0.12]) K.cyl(-0.45 + i * 0.18, 0.7, dz, 0.055, 0.11, FLAVOURS[(i * 3 + (dz > 0 ? 7 : 0)) % FLAVOURS.length], { seg: 10 });
+    K.plane(0, 0.84, 0, 1.1, 0.5, 'U', 0xeaf6ff, { glow: 0.4 });
+    K.shadow(0, 0, 1.4, 0.8);
+  });
+  // little round tables in the window, chairs in the business's color
+  for (const [x, z] of [[1.0, 1.4], [2.6, 1.4]]) {
+    pinned(K, x, z, (at) => {
+      tableRound(K, x, z, 0.32, 0.74, { top: 0xf6f2ea, leg: C.chrome });
+      K.group(x, z, 0, () => {
+        K.cyl(0.08, 0.74, 0.04, 0.04, 0.08, 0xf6f1ea, { seg: 10, r2: 0.05, open: true });
+        K.sph(0.08, 0.83, 0.04, 0.045, FLAVOURS[(x * 3) % 16 | 0], { ws: 10, hs: 6 });
+      });
+      chair(K, x - 0.52, z, E, { frame: C.chrome, seat: 'accent', spot: { table: true, ...at } });
+      chair(K, x + 0.52, z, W, { frame: C.chrome, seat: 'accent', spot: { table: true, ...at } });
+    });
+  }
+  K.group(H0 - 0.27, 2.9, W, () => { bench(K, 1.3, { col: 0xf2b8c6, depth: 0.42, back: 0.9 }); K.spot(-0.3, 0.05, 0, 'sit', { h: 0.45 }); K.spot(0.35, 0.05, 0, 'sit', { h: 0.45 }); });
+  for (const x of [-0.3, 0.9, 2.1]) pendant(K, x, 3.75, 2.1, { shade: 0xf2b8c6, r: 0.18 });
+  ceilingPanel(K, 1.2, 1.6, 1.2, 0.6);
+  K.spot(0.4, 4.75, S, 'counter', { role: 'staff', h: 1.0, roam: 0.8 });
+  K.spot(2.2, 4.75, S, 'counter', { role: 'staff', h: 1.0, roam: 0.3 });
+  K.spot(0.2, 3.15, N, 'lean', { prio: 1 });
+  K.spot(1.3, 3.15, N, 'lean', { prio: 2 });
+  K.spot(2.4, 3.15, N, 'lean', { prio: 3 });
+}
+
 // A bar. 0: the bar down a side wall, high tables; 1: a long bar along the back, booths on a side wall, a rail of
 // stools at the window; 2: the bar out into the room from the back wall, stools on three sides, a pool table
 function bar(K, v = 0) {
@@ -985,7 +1113,7 @@ function retail(K, v = 0) {
   }
 }
 
-const KITS = { restaurant, fast_food, cafe, bakery, bar, books: bookshop, retail, ...KITS_B };
+const KITS = { restaurant, fast_food, cafe, bakery, ice_cream, bar, books: bookshop, retail, ...KITS_B };
 // (and the kinds of restaurant, shop-kits-c.js: 'c_pizza' and the rest)
 for (const name in KITS_C) { KITS['c_' + name] = KITS_C[name]; STYLES['c_' + name] = STYLES_C[name]; }
 // How many different layouts a kind has: its function is called with (K, v), v from 0 to one less than this, and

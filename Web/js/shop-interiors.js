@@ -379,6 +379,7 @@ function busyAt(name, h, weekend) {
     case 'fast_food': return Math.max(0.3, bump(11.3, 13.8), 0.85 * bump(17, 20), 0.6 * bump(21.5, 25));
     case 'cafe': return Math.max(0.35, bump(7.3, 10.5), 0.7 * bump(13, 16.5));
     case 'bakery': return Math.max(0.25, bump(7, 10), 0.6 * bump(12, 14), 0.5 * bump(16, 18));
+    case 'ice_cream': return Math.max(0.15, 0.6 * bump(13, 16), bump(18.5, 21.8, 1), weekend ? 0.8 * bump(14, 18) : 0);
     case 'bar': return Math.max(0.2, 0.5 * bump(16.5, 19), h >= 19 || h < 2.5 ? (weekend ? 1 : 0.8) : 0);
     case 'theatre': return Math.max(0.15, bump(18.3, 22.5), weekend ? 0.6 * bump(13, 17) : 0);
     case 'bank': case 'medical': case 'service': return Math.max(0.3, 0.8 * bump(11.5, 13.5), 0.6 * bump(15, 17));

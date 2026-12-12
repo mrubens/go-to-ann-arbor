@@ -1,5 +1,5 @@
 // Hook Game on Blank Slate Creamery's porch (W Liberty at S First St), on the building's south side toward its west
-// end: a ring on a string tied to the porch ceiling, and across from the post you stand at, a plain black post with a
+// end: a ring on a string tied to the porch ceiling, and across from where you stand, a plain black post with a
 // screw hook at chest height. Walk up on foot and get-in says Play Hook Game.
 //
 // Five tries. Swing is held to draw the ring back and up beside the shoulder (it rises and falls back as it's held,
@@ -26,8 +26,9 @@ const HOLE = RING_R - WIRE - SHANK; // how far the ring's middle can be from the
 const CATCH_V = 0.5;        // m/s: faster than this onto the hook and it clanks off
 const TWIST_W = 4.2;        // 1/s: the ring turning back and forth on its cord as it twists and untwists
 const POST = 0.36;          // the hook's post, square
-const POST_B = 0.15;        // the post you stand at
+const POST_B = 0.15;        // the plain porch post
 const SPAN = 1.45;          // each post from the middle of the porch
+const CORNER_U = 2.13, CORNER_S = -1.81; // the plain post: the porch's outer corner on the player's end, out of their way
 const LINE_U = 1.85;        // the posts and the ring's swing, out from the wall
 const DEPTH = 2.25, HALF = 1.95, CEIL = 2.64; // the porch roof
 const HOOK_Y = 1.42;
@@ -130,7 +131,7 @@ export class HookGame {
   }
 
   // the porch's frame on the shop's south wall: o on the wall, n out to the street, f along the wall from the
-  // post you stand at toward the hook, picked so the ring is on your right hand
+  // player's end toward the hook, picked so the ring is on your right hand
   layOut() {
     // the wall's outward normal (south), and the porch's middle FROM_WEST m in from the west corner
     const [[ex, ez], [wx, wz]] = WALL, wl = Math.hypot(wx - ex, wz - ez);
@@ -198,12 +199,12 @@ export class HookGame {
     };
     const H = CEIL;
     // (x out from the wall = u, z along it = s)
-    // the hook's post, and the plain porch post you stand at, on a little plinth with a cap under the ceiling
+    // the hook's post, and the plain porch post at the outer corner behind you, on a little plinth with a cap under the ceiling
     add(postGeometry(POST, H).translate(LINE_U, 0, SPAN), black);
-    const plain = [postGeometry(POST_B, H).translate(LINE_U, 0, -SPAN),
-      postGeometry(POST_B + 0.05, 0.16, 0.008).translate(LINE_U, 0, -SPAN),
-      postGeometry(POST_B + 0.04, 0.09, 0.008).translate(LINE_U, H - 0.09, -SPAN),
-      new THREE.TorusGeometry(POST_B * 0.6, 0.012, 8, 4).rotateX(Math.PI / 2).rotateY(Math.PI / 4).translate(LINE_U, 0.17, -SPAN)];
+    const plain = [postGeometry(POST_B, H).translate(CORNER_U, 0, CORNER_S),
+      postGeometry(POST_B + 0.05, 0.16, 0.008).translate(CORNER_U, 0, CORNER_S),
+      postGeometry(POST_B + 0.04, 0.09, 0.008).translate(CORNER_U, H - 0.09, CORNER_S),
+      new THREE.TorusGeometry(POST_B * 0.6, 0.012, 8, 4).rotateX(Math.PI / 2).rotateY(Math.PI / 4).translate(CORNER_U, 0.17, CORNER_S)];
     add(merge(plain), trim);
     // a concrete pad under the porch, 2 cm proud of the lot, so its paint doesn't run under the posts
     const pad = new THREE.MeshStandardNodeMaterial({ color: 0xb4b1a8, roughness: 0.9 });
@@ -268,7 +269,7 @@ export class HookGame {
       return { minX: c.x - ex, maxX: c.x + ex, minZ: c.z - ez, maxZ: c.z + ez, minY: F.y - 0.2, maxY: F.y + y1,
         obb: { cx: c.x, cz: c.z, hx: half, hz: half, cs: ux, sn: -uz }, keepsSurvey: true };
     };
-    this.colliders = [box(LINE_U, SPAN, POST / 2, CEIL), box(LINE_U, -SPAN, POST_B / 2 + 0.03, CEIL)];
+    this.colliders = [box(LINE_U, SPAN, POST / 2, CEIL), box(CORNER_U, CORNER_S, POST_B / 2 + 0.03, CEIL)];
     // the ring hanging still under its eye while nobody plays
     this.rest();
     // the words over the key hints and the meter, as golf's and fishing's
@@ -620,12 +621,12 @@ export class HookGame {
     this.cord.instanceMatrix.needsUpdate = true;
   }
 
-  // behind the player's shoulder, looking down the line of the swing to the post and its hook
+  // straight behind the player, a little over their shoulder toward the ring, looking down the swing to the hook
   camera(dt, pos, look) {
     const o = this.on;
     if (!o) return false;
     const close = o.phase === 'hooked' ? Math.min(1, o.t / 0.5) : 0;
-    this.world(LINE_U - 1.2 + close * 0.65, -SPAN - 1.5 + close * 2.6, 2.25 - close * 0.6, pos);
+    this.world(LINE_U - 0.32 + close * 0.2, -SPAN - 1.9 + close * 3.0, 2.15 - close * 0.5, pos);
     const lookAt = this.world(LINE_U, this.faceS - 0.6 + close * 0.55, HOOK_Y + 0.15 - close * 0.05, { x: 0, y: 0, z: 0 });
     look.set(lookAt.x, lookAt.y, lookAt.z);
     return 4;

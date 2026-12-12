@@ -29,6 +29,7 @@ const STYLES = {
   fast_food: { boards: ['#c2261c', '#d98a12', '#1c6a3a', '#b8321e'], ink: '#fff8e8', font: SANS, weight: 800, caps: true, line: 'none' },
   cafe: { boards: ['#3e2a1c', '#28362e', '#4a3526'], font: SERIF, italic: true },
   bakery: { boards: ['#d9c8ae', '#dcc6be', '#cdd5c0'], ink: '#4a2a1e', font: SERIF, italic: true, line: '#4a2a1e55' },
+  ice_cream: { boards: ['#f6d7de', '#cfe8e0', '#fbe9c6', '#d9e2f4'], ink: '#7a2e45', font: SERIF, italic: true, script: true, line: '#7a2e4555' },
   bar: { boards: ['#141414', '#1a1420', '#101a18'], ink: '#ffe9c4', font: SLAB, neon: ['#ff4f9a', '#3ad8ff', '#ffb02e', '#57f287'] },
   books: { boards: ['#243a2c', '#3a2c1c', '#1f2f45'], ink: '#e9d7a4', font: SERIF },
   apparel: { boards: ['#111111', '#d8d4cc', '#2a2a2e', '#d2ccbf'], font: SANS, weight: 500, caps: true, line: 'none' },
