@@ -382,6 +382,9 @@ export class HookGame {
     const o = this.on;
     o.phase = 'ready'; o.t = 0; o.power = 0; o.through = false; o.hold = 0; o.yaw = 0; o.yawV = 0; o.maxS = null;
     o.from = o.r ? { u: o.r.u, s: o.r.s, y: o.r.y } : null;
+    // the hand never comes back to quite the same place: a few cm to one side or the other, to be aimed again
+    o.aim = Math.max(-0.12, Math.min(0.12, o.aim + gauss() * 0.045));
+    o.waver = random() * 6.28;
     o.r = this.drop(0, o.aim);
     this.box.classList.add('show');
     this.box.classList.remove('swinging');
@@ -440,7 +443,10 @@ export class HookGame {
         if (!swing) this.release();
       }
       if (o.phase !== 'swing') {
-        const want = this.drop(o.power, o.aim);
+        // and it wavers a little while it's held, more the further it's drawn back
+        o.waver = (o.waver || 0) + dt;
+        const sway = (Math.sin(o.waver * 1.7) + 0.6 * Math.sin(o.waver * 2.9 + 1.3)) * (0.006 + 0.012 * o.power);
+        const want = this.drop(o.power, Math.max(-0.14, Math.min(0.14, o.aim + sway)));
         // brought back in from where it was, then held
         if (o.from && o.t < 0.5 && o.phase === 'ready') {
           const e = Math.min(1, o.t / 0.5), s = e * e * (3 - 2 * e);
