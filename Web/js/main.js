@@ -111,6 +111,7 @@ import { setSitSpots } from './pedestrian-system.js';
 import { PlayerDog } from './player-dog.js';
 import { buildDogParks } from './dog-parks.js';
 import { buildBallDiamonds } from './ball-diamonds.js';
+import { tennisCourts, CourtBalls } from './tennis-courts.js';
 import { buildFootballFields } from './football-fields.js';
 import { equipmentBox, raisedBars } from './sports-posts.js';
 import { buildBleachers } from './bleachers.js';
@@ -1481,6 +1482,8 @@ async function initApp() {
     select: selectMode, notice: showNotice, sound: (kind, at, strength, breed) => audioSystem.dog?.(kind, at, strength, breed) });
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   dog.hasContacts = !!shoeContacts && !shoeContacts.marksOnly;
+  const courts = tennisCourts(streetFurniture?.courts || []);
+  if (courts.length) dog.fetch.strays = new CourtBalls(scene,courts,dog.fetch);
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
@@ -4657,6 +4660,7 @@ async function initApp() {
     // more each run, until the browser runs out and the sound cuts out)
     dispose() {
       dog.scents.dispose();
+      dog.fetch.strays?.dispose();
       avatarCreator.dispose();
       opening?.draws.dispose();
       controllerManager._dashboard?.mirrors.rear?.target.dispose();

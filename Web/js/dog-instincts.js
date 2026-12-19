@@ -41,7 +41,7 @@ export class DogNose {
   get canSniff() {
     const g = this.game;
     return this.onPaws && !g.airborne && !g.swim && !g.shake && !this.mark &&
-      (g.owner.led || g.owner.loose || !!g.park);
+      (g.owner.led || g.owner.loose || g.owner.playing);
   }
 
   // Movement cancels the automatic turn, but you can still follow the scent.
@@ -248,7 +248,15 @@ export class DogNose {
       return;
     }
     this.orbit *= Math.exp(-dt*(keys.forward || keys.backward || keys.left || keys.right ? 5 : 1.2));
-    if (g.park || g.shake || g.owner.state === 'clip' || g.owner.state === 'approach') {
+    if (g.fetch.field && !keys.forward && !keys.backward && !keys.left && !keys.right && !g.airborne &&
+        (g.fetch.throwing || (g.fetch.carrying && g.owner.distance < 3 && g.owner.canReach()))) {
+      // Offer the ball nose-first, then watch the throw even when the
+      // human has to turn back in from the edge of the court.
+      const aim = g.fetch.carrying ? g.owner.position : g.fetch.aim;
+      const angle = wrap(Math.atan2(aim.x-p.x,aim.z-p.z)-g.heading);
+      this.tug = clamp(angle*6,-4,4);
+    }
+    if (g.owner.playing || g.fetch.busy || g.shake || g.owner.state === 'clip' || g.owner.state === 'approach') {
       this.prey = this.scent = this.friend = null;
       this.next = this.pause = this.focus = 0;
       return;

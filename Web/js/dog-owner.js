@@ -160,6 +160,7 @@ export class DogOwner {
   get side() { return this.game.walk?.side ?? -1; }
   get loose() { return this.state === 'loose' || this.state === 'slip'; }
   get led() { return this.state === 'led'; }
+  get playing() { return this.state === 'park' || this.state === 'fetch'; }
   get distance() {
     const a = this.position, b = this.game.position;
     return Math.hypot(a.x-b.x, a.z-b.z);
@@ -172,7 +173,7 @@ export class DogOwner {
     this.from = Math.max(0, this.game.trail.end-14);
     this.direct = true;
     this.sampleIn = 0;
-    if (state === 'park') {
+    if (this.playing) {
       this.clip = 0;
       this.game.rig.play.slip = this.game.rig.play.tension = this.effort = 0;
     }
@@ -225,6 +226,11 @@ export class DogOwner {
     this.t += dt;
     const distance = this.distance;
     if (game.park && this.state !== 'park') this.change('park');
+    // Only G starts a round away from a dog park. Resume the ordinary
+    // walk or pursuit if the dog leaves the play area.
+    if (this.state === 'fetch' && !game.fetch.nearField) {
+      this.change(distance < 2.35 && this.canReach() ? 'approach' : 'loose');
+    }
     if (!game.park && this.state === 'park') {
       // Only walking through the opening is a handoff. A dog bounding
       // out keeps its momentum, stamina and normal off-leash chase.
@@ -266,7 +272,11 @@ export class DogOwner {
     const sin = Math.sin(game.heading), cos = Math.cos(game.heading);
     let to = this.goal.copy(pet), pace, turnToDog = false;
     const fetching = game.fetch.busy;
-    if (this.state === 'park') {
+    if (this.led && game.fetch.returning && distance < 3 && Math.abs(game.speed) < 3 && this.canReach()) {
+      // Stop circling behind a dog that has just brought a ball to us.
+      pace = clamp((distance-1.08)*3,0,1.6);
+      turnToDog = true;
+    } else if (this.playing) {
       // Stroll near the dog; hold the throwing spot until a retrieve.
       const a = this.age*.39;
       to.x += 2.3*Math.cos(a); to.z += 2.3*Math.sin(a);
@@ -277,7 +287,14 @@ export class DogOwner {
         pace = Math.min(1.35, Math.max(0,distance-1.24)*2.6);
       }
       if (game.fetch.throwing) {
-        to.copy(game.fetch.aim); pace = 0; turnToDog = false;
+        if (game.fetch.field) {
+          to.copy(game.fetch.throwFrom);
+          pace = Math.min(2.1,7*pos.distanceTo(to));
+        } else {
+          to.copy(game.fetch.aim);
+          pace = 0;
+        }
+        turnToDog = false;
       }
       if (distance > 8 && !fetching) to = game.trail.follow(this, pet, dt);
     } else if (this.state === 'clip') {
@@ -315,7 +332,8 @@ export class DogOwner {
     const tx = to.x-pos.x, tz = to.z-pos.z, dist = Math.max(.001, Math.hypot(tx,tz));
     this.speed += (pace-this.speed) * (1-Math.exp(-dt*9));
     const step = Math.min(dist, dt*this.speed);
-    const want = turnToDog ? Math.atan2(pet.x-pos.x, pet.z-pos.z) : Math.atan2(tx,tz);
+    const face = game.fetch.throwing ? game.fetch.aim : turnToDog ? pet : to;
+    const want = Math.atan2(face.x-pos.x,face.z-pos.z);
     p.heading += wrap(want-p.heading)*(1-Math.exp(-dt*10));
     const ox = pos.x, oz = pos.z;
     pos.x += step * tx/dist; pos.z += step * tz/dist;

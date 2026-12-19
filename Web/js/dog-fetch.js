@@ -29,6 +29,7 @@ export function tennisBall() {
 export class Fetch {
   constructor(game, scene) {
     this.game = game;
+    this.strays = this.field = null;
     this.ball = tennisBall();
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.3, .3).rotateX(-Math.PI/2),
       createContactShadowMaterial({ round: true }));
@@ -38,6 +39,7 @@ export class Fetch {
     this.v = new THREE.Vector3();
     this.start = new THREE.Vector3();
     this.aim = new THREE.Vector3();
+    this.throwFrom = new THREE.Vector3();
     this.test = new THREE.Vector3();
     this.mouth = new THREE.Vector3();
     this.state = REST;
@@ -56,15 +58,34 @@ export class Fetch {
   get busy() { return this.state !== REST; }
   get throwing() { return this.state === WINDUP || (this.state === FLYING && this.t < .5); }
   get carrying() { return this.state === CARRY; }
+  get returning() { return this.state === CARRY || this.state === GIVE; }
   get chasing() { return this.state >= WINDUP && this.state <= TAKE; }
   get inPlay() { return this.state === FLYING || this.state === LOOSE; }
   get airborne() { return this.state === FLYING && !this.bounces; }
+  get nearField() {
+    const p = this.game.position;
+    return this.field && this.field.contains(p.x,p.z,this.busy ? 7 : 2);
+  }
+  get here() {
+    const g = this.game;
+    return g.park || (this.nearField && (g.owner.led || g.owner.playing));
+  }
+  get scent() {
+    if (this.inPlay && this.ball.visible) return this.ball.position;
+    return this.canPickUp ? this.strays?.nearest : null;
+  }
+  get canPickUp() {
+    const g = this.game;
+    return !this.busy && !this.field && !g.park && !g.swim && !g.airborne && !g.shake &&
+      !g.nose.mark && !g.owner.reuniting && (g.owner.led || g.owner.loose);
+  }
   get cue() {
     if (this.state === REST) return 'Fetch';
     if (this.state === LOOSE || this.state === FLYING) return 'Throw again';
     return '';
   }
-  clear() {
+  clear(returned = false) {
+    if (!returned || !this.nearField) this.field = null;
     this.state = REST;
     this.t = this.idle = 0;
     this.ball.visible = this.shadow.visible = false;
@@ -72,29 +93,72 @@ export class Fetch {
     this.game.owner.pose.toss = this.game.owner.pose.hold = this.game.rig.play.grab = 0;
   }
 
+  // The same pick-up, carry and handoff as an ordinary loose ball.
+  collect(at,field) {
+    this.field = field;
+    this.pos.set(at.x,at.y,at.z);
+    this.state = TAKE;
+    this.t = this.bounces = 0;
+    this.ball.visible = true;
+    this.ball.scale.setScalar(1);
+  }
+
+  floor(x,z) {
+    const y = this.game.ground(x,z);
+    return this.field ? Math.max(y,this.field.floor(x,z)) : y;
+  }
+
+  // After a handoff the handler can be standing directly between the
+  // dog and the landing spot. Step clear of that sight line on the windup.
+  stepAside() {
+    const g = this.game, p = g.position, owner = g.owner.position;
+    this.throwFrom.copy(owner);
+    const dx = this.aim.x-p.x, dz = this.aim.z-p.z, dist = Math.hypot(dx,dz);
+    if (dist < 1 || dx*(owner.x-p.x)+dz*(owner.z-p.z) < 0) return;
+    const across = (dz*(owner.x-p.x)-dx*(owner.z-p.z))/dist;
+    if (Math.abs(across) > .94) return;
+    for (let i=0; i<2; i++) {
+      const offset = (i ? -1 : 1)*(across < 0 ? -1 : 1)*.94-across;
+      const x = owner.x+dz*offset/dist, z = owner.z-dx*offset/dist;
+      if (Math.abs(offset)>1.18 || !this.field.canThrow(owner,x,z)) continue;
+      this.test.set(x,this.floor(x,z),z);
+      if (g.trail.clear(owner,this.test,.25) && !g.cm.dogContact(this.test,.25,1.7,true)) {
+        this.throwFrom.copy(this.test);
+        break;
+      }
+    }
+  }
+
   // Try along the player's heading first. Keep a little space beyond
   // the landing spot for the bounces, even at the narrow Broadway gate.
   startThrow() {
     const g = this.game, p = g.position, site = g.park, owner = g.owner.position;
-    if (!site || !this.cue || g.swim || owner.distanceToSquared(p) > 32**2) return;
+    if (!this.here || !this.cue || g.swim || owner.distanceToSquared(p) > 32**2) return;
+    const origin = site ? p : owner;
     let score = -Infinity;
     for (let i = 0; i < 18; i++) {
       const a = g.heading + (i&1 ? -1 : 1) * Math.ceil(i*.5) * Math.PI/9;
       const sx = Math.sin(a), sz = Math.cos(a);
       let n = 1;
       for (; n <= 16; n++) {
-        const x = p.x+n*sx, z = p.z+n*sz;
-        if (dogParkAt(x,z) !== site) break;
-        this.test.set(x,g.ground(x,z)+.81,z);
+        const x = origin.x+n*sx, z = origin.z+n*sz;
+        if (site ? dogParkAt(x,z) !== site : !this.field.canThrow(owner,x,z)) break;
+        this.test.set(x,this.floor(x,z)+.81,z);
         if (g.cm.dogContact(this.test,.55,.93,true)) break;
       }
-      const reach = Math.max(1, n - 4), quality = reach - .6*i;
+      if (!site && n < 4) continue;
+      const reach = Math.max(1, site ? n-4 : (n-1)*.8), quality = reach - .6*i;
       if (quality <= score) continue;
       score = quality;
-      this.aim.set(p.x + reach*sx, 0, p.z + reach*sz);
+      this.aim.set(origin.x + reach*sx, 0, origin.z + reach*sz);
       if (reach >= 12) break;
     }
-    this.aim.y = g.ground(this.aim.x,this.aim.z)+RADIUS;
+    if (score === -Infinity) return;
+    if (!site) {
+      this.stepAside();
+      g.owner.change('fetch');
+    }
+    this.aim.y = this.floor(this.aim.x,this.aim.z)+RADIUS;
     this.t = this.idle = this.bounces = 0;
     this.state = WINDUP;
     this.ball.visible = true;
@@ -104,7 +168,21 @@ export class Fetch {
 
   prepare(dt) {
     const g = this.game, pose = g.owner.pose;
-    if (!g.park) { if (this.busy) this.clear(); return; }
+    if (g.park && this.field) this.clear();
+    if (!g.park) {
+      const b = this.strays?.nearest, p = g.position;
+      if (b && this.canPickUp && (b.x-p.x)**2+(b.z-p.z)**2 < 1.08**2 &&
+          Math.abs(b.y-p.y) < .56 && g.cm.dogSight(p,b,false) === 1) {
+        this.strays.take(b);
+        this.collect(b,b.court);
+      }
+      // A dog can run off with its prize. A loose ball stays in bounds.
+      if (!this.field || g.swim || (!this.nearField && this.state < TAKE)) {
+        if (this.busy || this.field) this.clear();
+        return;
+      }
+      if (!this.busy) return;
+    }
     this.t += dt;
     if (!this.busy) {
       this.idle = Math.abs(g.speed) < .12 && !g.airborne ? this.idle + dt : 0;
@@ -130,7 +208,11 @@ export class Fetch {
       // the distant model a little more size, keeping the bottom on the
       // ground and the real trajectory, catches and hand positions intact.
       const extra = this.shadow.visible ? .85*THREE.MathUtils.smoothstep(this.pos.distanceTo(this.game.position), 3, 15) : 0;
-      this.ball.scale.setScalar(1+extra);
+      // The dog camera sits just behind the teeth. Keep a glimpse of
+      // the ball at the bottom without filling the lens of a small dog.
+      const atMouth = this.game.nose.pov && this.state >= TAKE;
+      const scale = atMouth ? 1 - .46*clamp(1-this.pos.distanceTo(this.mouth)/.21) : 1;
+      this.ball.scale.setScalar(scale+extra);
       this.ball.position.copy(this.pos);
       if (extra) {
         this.ball.position.y = Math.max(this.pos.y, this.shadow.position.y-.019+RADIUS*(1+extra));
@@ -150,12 +232,12 @@ export class Fetch {
     if (this.state === WINDUP) {
       rig.handAt(1,p);
       if (this.t < .54) return;
-      const time = 1.56;
+      const time = this.field ? .82+.047*Math.min(14,p.distanceTo(this.aim)) : 1.56;
       v.subVectors(this.aim, p).multiplyScalar(1/time);
       v.y += GRAVITY * time * .5;
       this.state = FLYING;
       this.t = 0;
-      g.friends.joinFetch(this.aim,p);
+      if (g.park) g.friends.joinFetch(this.aim,p);
       g.sound('toss', p, 1);
       return;
     }
@@ -164,13 +246,14 @@ export class Fetch {
       p.lerpVectors(this.start, this.test, clamp(this.t/.42));
       if (this.t > .84) {
         this.returns++;
-        this.clear();
+        this.clear(true);
       }
       return;
     }
     if (this.state === CARRY) {
       p.copy(mouth);
-      if (owner.distance < 1.56 && this.t > .42 && !g.airborne) {
+      if (owner.distance < 1.56 && this.t > .42 && !g.airborne &&
+          (!this.field || (Math.abs(g.speed) < 3 && mouth.distanceToSquared(owner.position) < 1.42**2 && owner.canReach()))) {
         this.start.copy(p);
         this.t = 0; this.state = GIVE; r.grab = 0;
         g.sound('praise', owner.position, 1);
@@ -184,27 +267,30 @@ export class Fetch {
         this.test.copy(p);
         p.addScaledVector(v,step);
         v.y -= GRAVITY*step;
-        if (dogParkAt(p.x,p.z) !== g.park || g.cm.dogContact(p,RADIUS,.11,true)) {
+        const outside = this.field ? this.t>.35 && !this.field.canThrow(this.aim,p.x,p.z) : dogParkAt(p.x,p.z) !== g.park;
+        if (outside || g.cm.dogContact(p,RADIUS,.11,true)) {
           p.copy(this.test);
           v.x *= -.42; v.z *= -.42;
         }
-        const y = g.ground(p.x,p.z) + RADIUS;
+        const y = this.floor(p.x,p.z) + RADIUS;
         if (p.y <= y) {
           p.y = y;
           v.y = Math.abs(v.y)*.48; v.x *= .29; v.z *= .29;
           if (++this.bounces <= 2) g.sound('bounce', p, v.y*.21);
           if (v.y < .45 || this.bounces > 4) { this.t = 0; this.state = LOOSE; break; }
         }
-        if (this.t > .26 && mouth.distanceToSquared(p) < (g.airborne ? .87 : .52)**2) {
+        if (this.t > .26 && mouth.distanceToSquared(p) < (g.airborne ? .87 : .52)**2 &&
+            (!this.field || g.cm.dogSight(g.position,p,false) === 1)) {
           caught = true;
           this.catches++;
           break;
         }
       }
       this.ball.rotation.x += dt*11; this.ball.rotation.z += dt*4;
-      if (this.t > 5) { p.y = g.ground(p.x,p.z)+RADIUS; this.state = LOOSE; }
+      if (this.t > 5) { p.y = this.floor(p.x,p.z)+RADIUS; this.state = LOOSE; }
     }
-    if (this.state === LOOSE && !g.airborne && (g.position.x-p.x)**2+(g.position.z-p.z)**2 < 1.08**2) {
+    if (this.state === LOOSE && !g.airborne && (g.position.x-p.x)**2+(g.position.z-p.z)**2 < 1.08**2 &&
+        (!this.field || g.cm.dogSight(g.position,p,false) === 1)) {
       this.state = TAKE;
       this.t = 0;
     }
@@ -221,7 +307,7 @@ export class Fetch {
       return;
     }
     this.shadow.visible = true;
-    this.shadow.position.set(p.x,g.ground(p.x,p.z)+.019,p.z);
+    this.shadow.position.set(p.x,this.floor(p.x,p.z)+.019,p.z);
     this.shadow.scale.setScalar(1 + (p.y-this.shadow.position.y)*.21);
   }
 }

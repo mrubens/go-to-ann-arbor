@@ -78,7 +78,7 @@ export class PlayerDog {
 
   get action() {
     if (this.passenger.exiting) return '';
-    if (this.park) return this.fetch.cue;
+    if (this.fetch.here) return this.fetch.cue;
     return this.owner.action;
   }
 
@@ -216,7 +216,7 @@ export class PlayerDog {
 
   actionKey() {
     if (this.passenger.exiting) return;
-    if (this.park) this.fetch.startThrow();
+    if (this.fetch.here) this.fetch.startThrow();
     else this.owner.slip();
   }
 
@@ -393,7 +393,7 @@ export class PlayerDog {
     this.trail.record(p);
     this.owner.update(dt, fromPark, inAir);
     const reset = this.control.update(dt);
-    this.overShoulder = smooth(this.overShoulder, this.park || this.owner.loose ? 0 : 1, 6, dt);
+    this.overShoulder = smooth(this.overShoulder, this.owner.playing || this.owner.loose ? 0 : 1, 6, dt);
     this.fetch.prepare(dt);
     // Lead a rising throw by a fraction of a second. Ease back to the
     // horizon on the descent, without following every bounce or carry.
@@ -444,7 +444,9 @@ export class PlayerDog {
     else if (this.active) this.fetch.update(dt);
     // The unpersisted dog isn't in the scene's list of vehicle roots.
     if (this.mesh.visible) this.mesh.updateMatrixWorld();
-    this.friends.update(dt,this.cm.getActiveEntity().position,this.active ? this.rig : null,this.sound);
+    const eye = this.cm.getActiveEntity().position;
+    this.fetch.strays?.update(dt,eye,this.cm);
+    this.friends.update(dt,eye,this.active ? this.rig : null,this.sound);
   }
 
   drawDogs(batch) {

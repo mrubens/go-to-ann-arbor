@@ -94,8 +94,9 @@ export class DogScents {
     const g = this.game, p = g.position;
     this.fx = Math.sin(g.heading); this.fz = Math.cos(g.heading);
     this.count = 0;
-    if (g.fetch.inPlay && g.fetch.ball.visible) this.add(g.fetch.ball.position,'ball',0,35,4.6);
-    if ((g.owner.loose || g.park) && g.owner.distance > 3 && !g.owner.human.swimming) {
+    const ball = g.fetch.scent;
+    if (ball) this.add(ball,'ball',0,35,4.6);
+    if ((g.owner.loose || g.owner.playing || g.fetch.carrying) && g.owner.distance > 3 && !g.owner.human.swimming) {
       this.add(g.owner.position,'human',.83,44,g.owner.loose || g.fetch.carrying ? 3.1 : .96);
     }
     const tracking = g.nose.target;
@@ -204,7 +205,7 @@ export class DogScents {
     }
     for (let i=0; i<this.count; i++) {
       const s = this.sources[i], a = s.at;
-      if (a.down || a.mode === 'gone' || a.active === false || (s.kind === 'ball' && !g.fetch.inPlay)) continue;
+      if (a.down || a.mode === 'gone' || a.active === false || (s.kind === 'ball' && a !== g.fetch.scent)) continue;
       this.ink.wisp(s,amount,!!nose.watch && a === nose.target);
     }
     this.ink.finish();

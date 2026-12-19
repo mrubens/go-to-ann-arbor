@@ -55,7 +55,7 @@ export class DogControl {
   }
 
   reset() {
-    if (this.onFoot) this.game.fetch.ball.visible = false;
+    if (this.onFoot && !this.game.fetch.busy) this.game.fetch.ball.visible = false;
     this.service.van = this.service.officer = this.service.owner = null;
     this.van.beacon.visible = false;
     this.onFoot = this.barked = this.marked = this.paddling = false;
@@ -239,7 +239,8 @@ export class DogControl {
   submit(crowd) {
     if (!this.onFoot) return;
     crowd.add(this.officer, this.range);
-    // Fetch and pursuit are mutually exclusive. Borrow the actual tennis ball.
+    // Leave a found ball in the dog's mouth during a pursuit.
+    if (this.game.fetch.busy) return;
     const ball = this.game.fetch.ball;
     this.officer.handAt(1,ball.position);
     ball.visible = true;
