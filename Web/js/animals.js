@@ -18,8 +18,6 @@
 import * as THREE from 'three/webgpu';
 import { groundHeight } from './terrain.js';
 import { GEO } from './city-geodata.js';
-import { HIKING_PATHS } from './hiking-trails.js';
-import { trailGrid } from './trail-grid.js';
 import { blockLift } from './wheel-support.js';
 import { TIER } from './device-tier.js';
 import { log } from '../lamp-game.js';
@@ -928,13 +926,7 @@ function buildAnimals(group) {
     // previous neighbourhood. Refresh the ordinary local population
     // during the sniff, without spawning an animal just for the dog.
     refreshHabitat() { treesAt = populatedAt = -10; },
-    inWoods(x, z) {
-      // Several trailheads start just outside the park polygon.
-      // The path is known even before the local trees stream in.
-      if (trailGrid(HIKING_PATHS).clearance(x,z) < 5) return true;
-      const count = treesNear(x,z,17,live).length;
-      return count >= 8 || (count >= 3 && !!habitat.parkAt(x,z));
-    },
+    get squirrels() { return order; },
     get count() { return alive.size; },
     riverBirds,
     deer,

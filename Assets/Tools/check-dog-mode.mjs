@@ -231,10 +231,9 @@ assert.equal(dog.fetch.returns, 1);
 assert.ok(!dog.fetch.carrying);
 assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
 
-// A trailhead can sit outside the park boundary while its trees load.
+// A new neighbourhood has no stale wildlife before the first update.
 {
   const { buildAnimals } = await import('../../Web/js/animals.js');
-  const { HIKES } = await import('../../Web/js/city-config.js');
   const animals = buildAnimals(new THREE.Group());
   const { createSquirrelKit } = await import('../../Web/js/animal-models.js');
   const kit = createSquirrelKit({ farCount:1 });
@@ -242,28 +241,23 @@ assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
     assert(m.geometry.attributes.uv.array.every(Number.isFinite), 'squirrel fur UVs');
   }
   kit.dispose();
-  for (const {id,x,z} of HIKES) assert(animals.inWoods(x,z), id);
-  assert(!animals.inWoods(-23,228), 'no woodland prompt on Main');
+  assert.equal(animals.squirrels.length,0);
   animals.dispose();
 }
 
-// Finding a squirrel works only on paws in wooded areas. The dog
-// follows a real climber without forcing the player to run after it.
+// A sniff can follow a real climber anywhere, without forcing a chase.
 {
   const squirrel = {x:468, y:.05, z:2304, mode:'ground'};
   const eye = v(), look = v(), origin = v(465,0,2312);
-  let woods = false, found = squirrel;
+  let found = squirrel;
   const saved = dog.animals;
-  dog.animals = { inWoods:()=>woods, nearestSquirrel:(x,z,fx,fz,r,seek)=>seek ? found : null };
+  dog.animals = { nearestSquirrel:(x,z,fx,fz,r,seek)=>seek ? found : null };
   dog.position.copy(origin);
   dog.heading = -.01;
   dog.teleported();
   step(12);
-  dog.nose.findSquirrel();
-  assert(!dog.nose.search);
-  woods = true;
-  step(10);
-  dog.nose.findSquirrel();
+  assert(dog.nose.canSniff);
+  dog.nose.sniffAir();
   step(6);
   assert(dog.rig.play.sniff > .6);
   step(44);
@@ -287,7 +281,7 @@ assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
   dog.camera.isDragging = false;
   found = null;
   step(24);
-  dog.nose.findSquirrel();
+  dog.nose.sniffAir();
   step(24);
   assert(dog.rig.play.tilt > .2 && !dog.nose.target);
   cm.keys.forward = 1;

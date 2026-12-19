@@ -1936,14 +1936,14 @@ async function initApp() {
   ];
   // Getting out of a car on the move or the helicopter in the air is a jump, and its hint says so
   controlHints.dog = [
-    { pad: [STICK.LEFT], keys: ['KeyW','KeyS'], does: 'Trot' }, { keys: ['KeyA','KeyD'], does: 'Turn' },
+    { pad: [STICK.LEFT], keys: ['KeyW','KeyS'], does: 'Trot', basic: true }, { keys: ['KeyA','KeyD'], does: 'Turn', basic: true },
     { keys: ['ShiftLeft'], pad: [TRIGGER.RT], does: 'Zoomies', land: true },
     { keys: ['Space'], pad: [BUTTON.A], does: 'Jump', land: true }, { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bark' },
-    { keys: ['KeyQ'], pad: [TRIGGER.LT], does: 'Find squirrel', woods: true },
+    { keys: ['KeyQ'], pad: [TRIGGER.LT], does: 'Sniff', sniff: true },
     { keys: ['KeyG'], pad: [BUTTON.UP], dog: true }, { keys: ['KeyF'], pad: [BUTTON.X], getIn: true },
-    { keys: ['Digit1'], does: 'Return to human', human: true }
+    { keys: ['Digit1'], does: 'Return to human', human: true, basic: true }
   ];
-  let dogWords = '', dogHintIn = 0, swimHint = false, squirrelHint = false;
+  let dogWords = '', dogHintIn = 0, swimHint = false, sniffHint = false;
   let jumpOut = false, skydiving = false;
   // On foot, what F would do now. No text hides it when nothing is near.
   let getInWords = '';
@@ -1976,7 +1976,7 @@ async function initApp() {
     const jumping = !!controllerManager.exitJump();
     const getIn = getInNow();
     const action = paws ? dog.action : '';
-    const woods = paws && dog.nose.canSearch;
+    const sniff = paws && dog.nose.canSniff;
     // Changing from a fall to a glide also changes the steering hints.
     const diving = mode === 'person' && (controllerManager.entities.person.chute ? 'glide' : controllerManager.canParachute() && 'fall');
     if (diving !== skydiving) {
@@ -1984,9 +1984,9 @@ async function initApp() {
       skydiving = diving;
       force = true;
     }
-    if (!force && jumping === jumpOut && getIn === getInWords && action === dogWords && swimming === swimHint && woods === squirrelHint) return;
-    squirrelHint = woods;
-    if (paws) touchControls.setSquirrel(woods);
+    if (!force && jumping === jumpOut && getIn === getInWords && action === dogWords && swimming === swimHint && sniff === sniffHint) return;
+    sniffHint = sniff;
+    if (paws) touchControls.setSniff(sniff);
     dogWords = action;
     swimHint = swimming;
     if (paws) touchControls.setTow(action);
@@ -2087,12 +2087,13 @@ async function initApp() {
     if (mode === 'person' && controllerManager.entities.person.chute) mode = 'skydive';
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.dog && !dogWords)
-      && !(hint.woods && !squirrelHint)
+      && !(hint.sniff && !sniffHint)
       && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.nos && !controllerManager.entities.car.nos)
       && !(hint.passenger && !dog.riding) && !(hint.human && getInWords === hint.does) && !(hint.land && dog.swim)
       && !(hint.run && !controllerManager.entities.person.stamina?.available)).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
+      if (hint.basic) item.classList.add('dog-basics');
       for (const what of pad ? hint.pad : hint.keys) {
         if (pad) {
           const badge = glyph(what, on);
@@ -2117,14 +2118,21 @@ async function initApp() {
   // the key hints stay on one row: hidden where that row would reach the place signs and map or the speed panel
   function fitHints() {
     if (!elControlsHint) return;
-    elControlsHint.classList.remove('hints-off');
-    const r = elControlsHint.getBoundingClientRect();
+    elControlsHint.classList.remove('hints-off','dog-compact');
+    let r = elControlsHint.getBoundingClientRect();
     if (!r.width) return;
     const hits = (sel) => {
       const b = document.querySelector(sel)?.getBoundingClientRect();
       return b && b.width > 0 && b.right > r.left - 12 && b.left < r.right + 12 && b.bottom > r.top && b.top < r.bottom;
     };
-    elControlsHint.classList.toggle('hints-off', hits('.hud-bottom-left') || hits('.hud-bottom-right') || r.left < 0 || r.right > window.innerWidth);
+    const crowded = () => hits('.hud-bottom-left') || hits('.hud-bottom-right') || r.left < 0 || r.right > window.innerWidth;
+    // On laptops keep the special actions visible before giving up the
+    // entire row. Human / 1 is already present on the mode switcher.
+    if (controllerManager.activeMode === 'dog' && crowded()) {
+      elControlsHint.classList.add('dog-compact');
+      r = elControlsHint.getBoundingClientRect();
+    }
+    elControlsHint.classList.toggle('hints-off', crowded());
   }
 
   // The keys named on the HUD's buttons (data-key, a key's code) and, with a controller, the button that does the same
@@ -3590,7 +3598,7 @@ async function initApp() {
         honk();
         break;
       case 'KeyQ':
-        if (!e.repeat && controllerManager.activeMode === 'dog') dog.nose.findSquirrel();
+        if (!e.repeat && controllerManager.activeMode === 'dog') dog.nose.sniffAir();
         break;
       case 'KeyG':
         // (the key's own repeat isn't another press: held, the car just lifted would be set down again at once)
@@ -4255,7 +4263,8 @@ async function initApp() {
     parkedCars.shade(!renderer.shadowMap.enabled);
     mark('street details');
     lightingSystem.update(cameraSystem.currentPos);
-    colorGrade.update();
+    dog.scents.update(dt, cameraSystem.camera);
+    colorGrade.update(dog.nose.pov, dog.nose.strength);
     // (the radar every other frame on the Xbox, where each redraw of it costs a few tenths of a millisecond)
     radarTick = !radarTick;
     mapSystem.setPursuer?.(trafficSystem.pursuer?.());
@@ -4647,6 +4656,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() {
+      dog.scents.dispose();
       avatarCreator.dispose();
       opening?.draws.dispose();
       controllerManager._dashboard?.mirrors.rear?.target.dispose();

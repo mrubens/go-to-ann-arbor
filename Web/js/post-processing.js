@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
   uniform,
   float,
   vec2,
@@ -80,6 +81,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
   const contrast = uniform(1.0);
   const saturation = uniform(1.0);
   const balance = uniform(new THREE.Vector3(1, 1, 1));
+  const dogEye = uniform(new THREE.Vector2());
   const lit = max(sceneColor.rgb.add(reflections.rgb), vec3(0)).mul(exposure).mul(balance);
   // Attenuate skylight before bloom, leaving sunlit surfaces brighter.
   let exposed = lit;
@@ -123,6 +125,14 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     const vibrance = float(0.10).mul(float(1).sub(chroma.div(max(max(max(color.r, color.g), color.b), 0.0001))));
     color.assign(max(mix(vec3(gray), color, saturation.add(vibrance)), vec3(0)));
 
+    // Ease red and green toward a shared yellow of the same luminance.
+    // Leave blue and neutral surfaces intact, including snow at dusk.
+    If(dogEye.x.greaterThan(0), () => {
+      const yellow = dot(color.rg, vec2(.229, .771));
+      const spectrum = mix(vec3(yellow, yellow, color.b), vec3(gray), .17);
+      color.assign(mix(color, spectrum, dogEye.x));
+    });
+
     // Ease sunlit paint, stone and snow into ACES together, retaining their
     // colour as the brightest channel rolls off. Leave the toe and middle grey
     // alone. Highlights still light the bloom pass at their original energy.
@@ -132,7 +142,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     // Normalize by the corner radius so the lens falloff remains subtle in portrait and landscape.
     const aspect = screenSize.x.div(screenSize.y);
     const radius = length(screenUV.sub(0.5).mul(vec2(aspect, 1))).div(length(vec2(aspect, 1).mul(0.5)));
-    const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(0.12));
+    const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(dogEye.y.mul(.21).add(.12)));
     return vec4(color.mul(vignette), 1.0);
   })();
 
@@ -168,7 +178,8 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     Object.assign(shown, look);
     show(shown);
   }
-  function update() {
+  function update(dogView = false, sniff = 0) {
+    dogEye.value.set(dogView ? .58 + .34*sniff : 0, dogView ? sniff : 0);
     if (!to) return;
     const t = Math.min(1, (performance.now() - start) / duration), e = t * t * (3 - 2 * t);
     for (const k of ['exposure', 'contrast', 'saturation', 'bloom', 'threshold']) shown[k] = from[k] + (to[k] - from[k]) * e;

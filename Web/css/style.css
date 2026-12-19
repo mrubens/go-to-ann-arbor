@@ -1855,7 +1855,7 @@ body.touch-enabled .pop-item { min-height: 44px; }
 .champion-card.flying .champion-kicker { display: none; }
 .location-view { margin-left: 10px; font-weight: 600; letter-spacing: 0.06em; opacity: 0.75; display: inline-flex; align-items: center; gap: 4px; }
 
-.controls-hint.hints-off { display: none; }
+.controls-hint.hints-off, .dog-compact .dog-basics { display: none; }
 
 /* Narrow windows on the Mac and the link's page (the city fills any shape now): the brand goes under the toolbar
    instead of beside it, the toolbar wraps to two rows where one won't fit, and the place signs sit above the bar */

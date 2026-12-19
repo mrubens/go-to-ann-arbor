@@ -859,9 +859,9 @@ class CameraSystem {
       entity.position.z + (this.currentPos.z - entity.position.z) * k
     );
     // When the handler crosses the shot, the elevated, shortened
-    // boom would point down at the dog just as it spots a squirrel.
+    // boom would point down at the dog as it picks up a scent.
     if (entity.type === 'dog' && entity.nose?.watch) {
-      entity.nose.watchSquirrel(this.currentPos, this.currentLookAt, 1 - k*k);
+      entity.nose.watchScent(this.currentPos, this.currentLookAt, 1 - k*k);
     }
   }
 
@@ -1507,8 +1507,8 @@ class CameraSystem {
     // (and a few degrees more with the nitrous open, as it eases open and shut: none for reduced motion)
     const nos = follow && riding && !reducedMotion?.matches ? entity.nos?.on || 0 : 0;
     const visor = cm.viewInside && entity.bike && (!entity.quiet || entity.bmx) && !this._back;
-    // Wait for the dog to turn before narrowing the lens on the squirrel.
-    const focus = entity.type === 'dog' && !reducedMotion?.matches ? entity.nose?.watch || 0 : 0;
+    // Wait for the dog to turn before narrowing the lens on the scent.
+    const focus = entity.type === 'dog' && !reducedMotion?.matches ? entity.nose?.zoom || 0 : 0;
     // An impact has its own clock. During hit-stop the city clock stands still
     // while the camera continues to move. Keep the lens on the normal speed
     // curve, briefly squeezing at contact and widening as the cars separate.

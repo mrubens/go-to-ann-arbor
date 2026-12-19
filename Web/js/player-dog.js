@@ -12,9 +12,11 @@ import { DogPassenger } from './dog-passenger.js';
 import { DogCompanion } from './dog-companion.js';
 import { DogControl } from './dog-control.js';
 import { DogNose } from './dog-instincts.js';
+import { DogScents } from './dog-scents.js';
 import { Fetch } from './dog-fetch.js';
 import { DogOwner, ScentTrail } from './dog-owner.js';
 
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const clamp = (x, a, b) => Math.max(a, Math.min(b,x));
 const smooth = (x, y, rate, dt) => x + (y-x)*(1-Math.exp(-dt*rate));
 
@@ -43,6 +45,7 @@ export class PlayerDog {
     this.owner = new DogOwner(this);
     this.fetch = new Fetch(this, scene);
     this.animals = animals; this.findScent = findScent;
+    this.scents = new DogScents(this, scene);
     this.nose = new DogNose(this);
     this.control = new DogControl(this, scene);
     this.people = new DogPeople(this);
@@ -187,6 +190,7 @@ export class PlayerDog {
 
   stop() {
     if (!this.active) return;
+    this.nose.clear();
     this.fetch.clear();
     this.control.reset();
     this.people.reset();
@@ -381,6 +385,7 @@ export class PlayerDog {
       r.up = clamp(Math.atan2(ball.y-p.y-.58, Math.hypot(dx,dz)), -.37, .52);
     }
     this.nose.update(dt);
+    if (this.nose.dip) r.sniff = Math.max(r.sniff,this.nose.dip/(1+Math.abs(this.speed)));
     const sprint = this.cm.wantsRun(this.stamina) && !this.swim;
     const fromPark = this.park, inAir = this.airborne;
     this.people.collect();
@@ -462,10 +467,12 @@ export class PlayerDog {
     const h = this.swim ? .29 : (.73+.389*(this.rig.breed.leg-1))*size;
     const face = clamp((Math.cos(yaw-this.heading)-.6)*2.5,0,1);
     if (pov) {
-      const height = this.swim ? .28 : h - this.rig.play.sniff*.4*size;
+      const dip = reducedMotion?.matches ? 0 : this.nose.dip;
+      const lower = this.nose.dip ? .22*dip : .4*this.rig.play.sniff;
+      const height = this.swim ? .28 : h - lower*size;
       out.set(p.x+.32*size*sx,p.y+height,p.z+.32*size*sz);
-      look.set(out.x + 6*sx, out.y + 6*Math.tan(this.watchBall*face) - 6*Math.sin(pitch) - .31, out.z + 6*sz);
-      this.nose.watchSquirrel(out,look);
+      look.set(out.x + 6*sx, out.y + 6*Math.tan(this.watchBall*face) - 6*Math.sin(pitch) - .31 - .85*dip, out.z + 6*sz);
+      this.nose.watchScent(out,look);
       return;
     }
     const line = this.overShoulder;
@@ -499,6 +506,6 @@ export class PlayerDog {
     const ahead = (1.9 - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
     const rise = this.fetch.airborne ? clamp((this.fetch.pos.y-p.y-.73)*.51,0,1.5) : 0;
     look.set(p.x+sx*ahead, p.y + h*.68 + rise*chase, p.z+sz*ahead);
-    this.nose.watchSquirrel(out,look);
+    this.nose.watchScent(out,look);
   }
 }

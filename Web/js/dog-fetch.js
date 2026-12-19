@@ -44,6 +44,15 @@ export class Fetch {
     this.idle = this.t = this.bounces = this.returns = this.catches = 0;
   }
 
+  // Preserve the normal felt and seam outside the first-person dog view.
+  dogColors(on) {
+    if (this.bright === on) return;
+    this.bright = on;
+    this.ball.material.color.setHex(on ? 0xfffa20 : 0xff4307);
+    this.ball.material.emissive.setHex(on ? 0xb3a300 : 0x971700);
+    this.ball.children[0].material.color.setHex(on ? 0x17366c : 0xffef74);
+  }
+
   get busy() { return this.state !== REST; }
   get throwing() { return this.state === WINDUP || (this.state === FLYING && this.t < .5); }
   get carrying() { return this.state === CARRY; }

@@ -74,7 +74,7 @@ class TouchControls {
         event.preventDefault();
         event.stopPropagation();
         this.buttonPointers.set(event.pointerId, { button, action });
-        if (action === 'down' && this.mode === 'dog') this.controller.dog.nose.findSquirrel();
+        if (action === 'down' && this.mode === 'dog') this.controller.dog.nose.sniffAir();
         button.setPointerCapture(event.pointerId);
         this.updateButton(button, action);
       });
@@ -231,12 +231,12 @@ class TouchControls {
     this.setIcon('up', diving ? 'i-parachute' : 'i-jump');
   }
 
-  setSquirrel(available) {
+  setSniff(available) {
     const button = this.root?.querySelector('[data-touch-action="down"]');
     if (!button || this.mode !== 'dog') return;
     button.hidden = !available;
-    button.setAttribute('aria-label','Find squirrel');
-    this.setIcon('down','i-sniff');
+    button.setAttribute('aria-label','Sniff');
+    this.setIcon('down','i-scent');
   }
 
   // what the tow button would do now, in words; '' hides it

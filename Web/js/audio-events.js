@@ -466,6 +466,25 @@ function dogCall(ctx, good) {
   }, .48, rate);
 }
 
+// Two short intakes of air. The nasal resonance rises as each breath
+// draws in, then the airflow closes quickly. Built on first sniff only.
+function dogSniff(ctx) {
+  const random = randomSource(873);
+  let low = 0, band = 0, air = 0;
+  return makeBuffer(ctx, .46, t => {
+    const second = t > .214;
+    const u = second ? (t-.214)/.213 : t/.168;
+    if (u >= 1) return 0;
+    const noise = random()*2-1;
+    const f = .18 + .16*u + (second ? .022 : 0);
+    low += f*band;
+    band += f*(noise-low-.48*band);
+    air += .64*(noise-air);
+    const breath = smoothstep(u/.23)*smoothstep((1-u)/.41);
+    return (second ? 1 : .83)*breath*(.7*band + .46*air);
+  }, .71, 24000);
+}
+
 function tennisImpulse(ctx) {
   const random = randomSource(872);
   let dull = 0;
@@ -956,6 +975,7 @@ export function createEventResources(ctx, resources) {
                  makeBuffer(ctx, .32, dogVoice(24000, 3802), .82, 24000)],
     whistle: () => dogCall(ctx, false),
     praise: () => dogCall(ctx, true),
+    sniff: () => dogSniff(ctx),
     tennis: () => tennisImpulse(ctx),
     chatter: () => [chatter(ctx, 1301), chatter(ctx, 1302)],
     quack: () => [quack(ctx, 1401), quack(ctx, 1402)],
@@ -1001,7 +1021,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
-    bark: .46, whistle: .18, praise: .13, bounce: .26, toss: .12, catch: .18 };
+    bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   const heavy = kind === 'crash' ? clamp(options.heavy) : 0;
@@ -1153,7 +1173,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     } else {
       play(resources.animals.bark[random() < .5 ? 0 : 1],start,1 + (.9-size)*.53);
     }
-  } else if (kind === 'whistle' || kind === 'praise') {
+  } else if (kind === 'whistle' || kind === 'praise' || kind === 'sniff') {
     play(resources.animals[kind], start, .97 + .06*random());
   } else if (kind === 'bounce' || kind === 'catch' || kind === 'toss') {
     play(resources.animals.tennis, start, (kind === 'catch' ? .66 : kind === 'toss' ? 1.65 : .96) + .082*random());

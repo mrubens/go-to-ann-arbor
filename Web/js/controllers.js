@@ -5584,7 +5584,7 @@ class ThirdPersonControllerManager {
   // A nose-height camera gets lost behind parked cars and fences that
   // the normal walking camera looks right over. Sweep one local list for
   // the lens rather than doing a sorted grid query for every sample.
-  dogSight(p, eye) {
+  dogSight(p, eye, includeHandler = true) {
     const dx = eye.x-p.x, dz = eye.z-p.z, dy = eye.y-p.y-.39;
     const len = Math.hypot(dx,dz);
     const list = this.nearColliders(p.x,p.z,len+.16,false);
@@ -5608,6 +5608,7 @@ class ThirdPersonControllerManager {
       }
     }
     let reach = count ? clear/count : 1;
+    if (!includeHandler) return reach;
     // The ragdoll's ground position can be directly between the
     // airborne dog and the lens. There is no standing handler there.
     const person = this.entities.person;

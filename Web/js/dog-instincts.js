@@ -11,8 +11,6 @@ const signal = (t,a,b) => ease((t-a)/.2) * ease((b-t)/.2);
 export class DogNose {
   constructor(game) {
     this.game = game;
-    // The last few centimetres can touch the bark on a visible climber.
-    this.visible = a => game.cm.dogSight(game.position,a) >= (a.mode === 'trunk' ? .97 : 1);
     this.clear();
   }
 
@@ -21,33 +19,51 @@ export class DogNose {
     this.t = this.pause = this.cool = this.next = this.social = this.greet = this.focus = 0;
     this.look = this.up = this.tug = this.step = 0;
     this.side = this.yaw = this.orbit = this.breath = 0;
-    this.wooded = false;
     this.target = null;
-    this.search = this.scanIn = this.watch = 0;
+    this.search = this.watch = this.height = 0;
+    this.trace = this.strength = this.dip = 0;
+    this.game.scents.reset();
     this.game.rig.play.tilt = 0;
   }
 
-  get canSearch() {
+  get onPaws() {
     const g = this.game;
-    return this.wooded && g.cm.activeMode === 'dog' && !g.park && !g.airborne && !g.swim &&
-      !g.shake && !g.riding && !this.mark && (g.owner.led || g.owner.loose);
+    return g.active && g.cm.activeMode === 'dog' && !g.riding && !g.passenger.exiting;
   }
 
-  findSquirrel() {
-    if (!this.canSearch || this.search) return;
+  // A nearby hydrant needs much less magnification than a distant animal.
+  get zoom() {
+    return this.target && this.watch ? this.watch*ease(Math.sqrt(reach(this.target,this.game.position))/14) : 0;
+  }
+
+  get pov() { return this.onPaws && !!this.game.cm.viewInside; }
+
+  get canSniff() {
     const g = this.game;
-    g.animals.refreshHabitat?.();
+    return this.onPaws && !g.airborne && !g.swim && !g.shake && !this.mark &&
+      (g.owner.led || g.owner.loose || !!g.park);
+  }
+
+  // Movement cancels the automatic turn, but you can still follow the scent.
+  sniffAir() {
+    if (!this.canSniff || this.trace > 3.8) return;
+    const g = this.game;
+    g.sound('sniff', g.position, 1);
+    // The destination's trees stream in after the teleport itself.
+    if (g.age < 4) g.animals?.refreshHabitat?.();
+    this.trace = 5;
     this.search = .001;
     this.target = null;
+    this.watch = 0;
     this.startYaw = g.camera.orbitYawOffset;
     this.startPitch = g.camera.orbitPitchOffset;
-    this.breath = 4;
+    this.breath = Math.max(this.breath, this.trace);
     this.pause = 0;
   }
 
   track(dt) {
     const g = this.game, p = g.position, keys = g.cm.keys, cam = g.camera, r = g.rig.play;
-    if (!this.canSearch || keys.forward || keys.backward || keys.left || keys.right || keys.up || keys.lookBack ||
+    if (!this.canSniff || g.fetch.throwing || keys.forward || keys.backward || keys.left || keys.right || keys.up || keys.lookBack ||
         cam.isDragging || Math.abs(cam.orbitYawOffset-this.startYaw) > .01 ||
         Math.abs(cam.orbitPitchOffset-this.startPitch) > .01) {
       this.search = 0;
@@ -56,12 +72,14 @@ export class DogNose {
     const t = this.search;
     this.search += dt;
     r.interest = 1;
-    r.sniff = signal(t,0,.61)*(.85+.12*Math.sin(25*t));
     if (t < .46 && this.search >= .46) {
-      this.target = g.animals.nearestSquirrel(p.x,p.z,Math.sin(g.heading),Math.cos(g.heading),32,this.visible);
+      const found = g.scents.strongest();
+      this.target = found?.at;
+      this.height = found?.height ?? 0;
     }
     const a = this.target;
-    if (a?.mode === 'gone') {
+    if (a && (a.mode === 'gone' || a.down || a.active === false || reach(a,p) > 48*48 ||
+        (a === g.fetch.ball.position && !g.fetch.inPlay))) {
       this.search = 0;
       return;
     }
@@ -75,18 +93,23 @@ export class DogNose {
     const alert = ease((t-.46)/.36);
     this.tug = clamp(5.5*turn,-3.36,3.36)*alert;
     r.look = clamp(turn,-.74,.74)*alert;
-    r.up = clamp(Math.atan2(a.y-p.y-.45,Math.hypot(dx,dz)),-.4,.78)*alert;
+    r.up = clamp(Math.atan2(this.aimY()-p.y-.45,Math.hypot(dx,dz)),-.4,.78)*alert;
     this.watch = ease((t-.53)/.91)*ease((3.7-t)/.61);
     if (t >= 3.7) this.search = 0;
   }
 
-  // Aim partway from the normal sight line toward the live animal.
-  // Keep the usual look distance so a distant squirrel can't yank
+  aimY() {
+    const a = this.target;
+    return (a.y ?? this.game.ground(a.x,a.z)) + this.height;
+  }
+
+  // Aim partway from the normal sight line toward the live source.
+  // Keep the usual look distance so a distant animal can't yank
   // the camera around as the dog turns, or on release.
-  watchSquirrel(eye, look, blend = 1) {
+  watchScent(eye, look, blend = 1) {
     const a = this.target;
     if (!a || !this.watch) return;
-    const dx = a.x-eye.x, dy = a.y+.14-eye.y, dz = a.z-eye.z;
+    const dx = a.x-eye.x, dy = this.aimY()-eye.y, dz = a.z-eye.z;
     const k = look.distanceTo(eye)/Math.max(.5,Math.hypot(dx,dy,dz));
     const weight = .96*this.watch*blend;
     look.x += (eye.x + k*dx - look.x)*weight;
@@ -95,13 +118,15 @@ export class DogNose {
   }
 
   get cue() {
-    if (!this.scent || this.search || this.mark || this.game.airborne || this.game.swim) return '';
+    if (!this.scent || this.mark || this.game.airborne || this.game.swim) return '';
     return this.scent.kind === 'hydrant' ? 'Sniff hydrant' : this.scent.kind === 'tree' ? 'Sniff tree' : 'Sniff lamppost';
   }
 
   sniff() {
     const g = this.game, p = g.position, o = this.scent;
     if (!this.cue || !o || o.down || reach(p,o) > 3.6**2) return;
+    this.target = null;
+    this.search = this.watch = this.dip = 0;
     this.mark = o;
     this.side = (o.x-p.x)*Math.cos(g.heading) - (o.z-p.z)*Math.sin(g.heading) > 0 ? 1 : -1;
     this.yaw = Math.atan2(o.x-p.x, o.z-p.z);
@@ -165,6 +190,7 @@ export class DogNose {
       }
       q.py = g.ground(q.px,q.pz);
       q.pending = true;
+      g.scents.remember(o, g.rig.breed.index);
       g.control.nuisance('mark');
     }
     if (t >= 2.5) this.finish();
@@ -204,9 +230,11 @@ export class DogNose {
     this.cool -= dt; this.social -= dt; this.greet -= dt; this.focus -= dt;
     this.breath -= dt;
     r.tilt = 0;
-    if ((this.scanIn -= dt) <= 0) {
-      this.scanIn = .36;
-      this.wooded = !g.park && !!g.animals?.inWoods?.(p.x,p.z);
+    if (this.trace > 0) {
+      this.trace = g.swim ? 0 : Math.max(0,this.trace-dt);
+      const age = 5-this.trace;
+      this.strength = ease(age/.35)*ease(this.trace/1.55);
+      this.dip = this.canSniff ? signal(age,0,.61)*(.85+.12*Math.sin(25*age)) : 0;
     }
     if (this.search) {
       this.track(dt);
@@ -245,7 +273,7 @@ export class DogNose {
     const steering = Math.abs(keys.left-keys.right);
     const appeal = target === post ? post.kind === 'hydrant' ? 1.26 : .58 : greeting ? 1.08 : 1.54;
     const chase = target === prey, beyond = chase && (target.mode === 'trunk' || target.mode === 'air' || target.mode === 'wire');
-    const canPull = Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
+    const canPull = !this.trace && Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
     // Even the strongest chase leaves room to countersteer at a sprint.
     if (canPull && (keys.forward || (this.breath <= 0 && this.pause > .22 && !chase && !keys.boost && Math.abs(g.speed)<1))) {
       this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
