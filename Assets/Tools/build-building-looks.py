@@ -8,8 +8,11 @@
 #                               addresses are not downloaded)
 #   mapillary/                  Mapillary street photos (API v4, CC BY-SA 4.0, "Mapillary contributors"): the tile
 #                               listings, and each chosen photo cropped to its building
-#   looks/answers.json          Jev's raw answers (TypeSafe System One), one request per building, kept so the
+#   looks/answers.jsonl         Jev's raw answers (TypeSafe System One), one request per photo, kept so the
 #                               thresholds can change without asking again
+#   parcel-photos/ (--parcel-photos, any folder)  the City Assessor's own front photos of parcels, named by PIN or
+#                               address or listed in a --pin-map table: each the right building for sure, so its
+#                               answers come before a street photo's
 # Keys: TYPESAFE_API_KEY and MAPILLARY_TOKEN, from the environment or a KEY=value file (--keys, default
 # ~/.lamp/reference/keys.env). They are never printed or written anywhere else.
 #
@@ -19,8 +22,14 @@
 # material and color (from the game's own palette), porch, shutters, dormers and roof (houses) or facade, awning,
 # display windows and color (storefronts). An answer below the threshold keeps the game's generated look.
 #
+# Houses are also asked their trim, door and shingle colors (houses.js's own palettes), porch and dormer styles,
+# chimney, whether a gable faces the street, and any second wall material (kept, not yet drawn).
+#
 # Run: .lamp/reference/venv/bin/python -I Assets/Tools/build-building-looks.py <app folder> --area main --area ows
 #      [--classify] [--pack] [--cache DIR] [--limit N]
+#      ... <app folder> --parcel-photos .lamp/reference/aa/parcel-photos [--pin-map pins.csv] [--dry-run]
+#      [--force-assessor] [--classify] [--pack]   (only the photos' buildings; no Mapillary token needed)
+#      Assets/Tools/check-parcel-photos.py tests the matching and packing without asking anything.
 import argparse, base64, collections, concurrent.futures, threading, gzip, io, json, math, os, struct, sys, time, urllib.error, urllib.parse, urllib.request, uuid
 
 import numpy as np
@@ -46,7 +55,17 @@ ap.add_argument('--box', action='store_true', help='find each building in a wide
                 'question first, then ask about the cut to that box (two requests a photo)')
 ap.add_argument('--tries', type=int, default=3, help="photos tried per building; raised later, a building whose "
                 'earlier photos all failed is tried on the next ones')
+ap.add_argument('--parcel-photos', metavar='DIR', help="a folder of the City Assessor's parcel photos (searched through), "
+                "each asked about as its parcel's main building's front")
+ap.add_argument('--pin-map', metavar='PATH', help='a CSV or JSON table of photo file name -> parcel PIN, for photos '
+                'not named by PIN or address')
+ap.add_argument('--force-assessor', action='store_true', help='ask about matched parcel photos again even where '
+                'answers.jsonl already has a good answer for the building')
+ap.add_argument('--dry-run', action='store_true', help='only report the parcel photos matched, to which PIN, address '
+                'and building, and the sketches skipped: nothing is asked of Jev or written')
 args = ap.parse_args()
+if args.dry_run:
+    args.classify = args.pack = False
 ROOT = args.root
 CACHE = args.cache or os.path.join(ROOT, '.lamp/reference/aa')
 UA = {'User-Agent': 'go-to-ann-arbor-build/1.0'}
@@ -282,6 +301,8 @@ def attach_assessor(bs):
         group.sort(key=lambda b: -b['area'])
         for b in group[1:]:
             b['assessor'] = {**b['assessor'], 'storeys': None, 'style': None}
+    # (each parcel's buildings, its main one first)
+    return by_parcel
 
 
 # --- Mapillary -----------------------------------------------------------------------------------------------------------
@@ -540,6 +561,16 @@ COLORS = {
 MATERIALS = {'clapboard': (1, SIDING + HERITAGE), 'brick': (2, BRICKS), 'stone': (3, STONES), 'stucco': (4, STUCCO),
              'shingle': (5, SHAKES)}
 ROOFS = {'gabled': 1, 'hipped': 2, 'flat': 3, 'gambrel': 4}
+# houses.js TRIM, ACCENT (front door and shutters) and SHINGLES, in its order, by name
+TRIMS = {'white': 0xf3f0e8, 'cream': 0xe6dcc3, 'dark_green': 0x2e3b2f, 'black': 0x202226, 'burgundy': 0x5c2328,
+         'navy': 0x28354a, 'tan': 0xb39a70, 'gray': 0x6b6f70}
+ACCENTS = {'red': 0x962a22, 'black': 0x1d1e21, 'navy': 0x223152, 'dark_green': 0x264230, 'brown': 0x6b4426,
+           'yellow': 0xd6a63a, 'teal': 0x2d5d5f, 'maroon': 0x5a1e27}
+ROOF_COLORS = {'charcoal': 0x3b3b3e, 'brown': 0x4e4038, 'light_gray': 0x5b5e63, 'weathered_green': 0x3e4a40,
+               'reddish_brown': 0x5a3e33, 'black': 0x2e2f33}
+PORCH_STYLES = {'partial': 1, 'full': 2}
+DORMER_STYLES = {'gabled': 1, 'shed': 2}
+CHIMNEYS = {'none': 1, 'roof': 2, 'exterior': 3}
 # storefronts (tsl-materials.js / buildings.js): the facade's material bucket and the shopfront's frame paint
 SHOP_MATERIALS = {'red_brick': 1, 'tan_brick': 1, 'stone': 0, 'painted': 3, 'glass_metal': 2}
 SHOP_COLORS = {'dark_green': 0x263831, 'brown': 0x463b30, 'charcoal': 0x242a32, 'black': 0x1d1e21, 'white': 0xe9e4d6,
@@ -582,6 +613,42 @@ def house_questions(b, ask_roof):
         'dormers': {'type': 'noul', 'instructions':
                     f'Does the roof of {target} have one or more dormers: windows set in their own small roofed '
                     'structures that project from the roof slope?'},
+        'trim_color': {'type': 'choice', 'instructions':
+                       f'Which color is closest to the trim of {target}: its window and door casings, corner boards '
+                       'and the boards under its eaves (not the walls, door or shutters)?',
+                       'criteria': color_options(TRIMS)},
+        'accent_color': {'type': 'choice', 'instructions':
+                         f'Which color is closest to the front door of {target}, or its shutters where the door '
+                         'cannot be seen?', 'criteria': color_options(ACCENTS)},
+        'roof_color': {'type': 'choice', 'instructions': f'Which color is closest to the roof shingles of {target}?',
+                       'criteria': color_options(ROOF_COLORS)},
+        'porch_style': {'type': 'choice', 'instructions': f'What kind of front porch does {target} have?', 'criteria': {
+            'none': 'No roofed porch: a bare stoop or steps at most.',
+            'partial': 'A small roofed entry: a portico or a porch only around the front door, much narrower than the front.',
+            'full': 'A wide front porch running across most or all of the front.',
+            'cant_tell': 'The front of the house cannot be seen well enough to tell.'}},
+        'dormer_style': {'type': 'choice', 'instructions': f'What kind of dormers are on the roof of {target}?',
+                         'criteria': {
+                             'none': 'No dormers.',
+                             'gabled': 'One or more small dormers each with its own peaked, gabled roof.',
+                             'shed': 'A wide dormer with a single flat or gently sloped roof (a shed dormer).',
+                             'cant_tell': 'The roof cannot be seen well enough to tell.'}},
+        'chimney': {'type': 'choice', 'instructions': f'Does {target} have a chimney, and where?', 'criteria': {
+            'none': 'No chimney can be seen.',
+            'roof': 'A chimney stack coming up through the roof.',
+            'exterior': 'A brick or stone chimney running up the outside of a wall.',
+            'cant_tell': 'The roof and walls cannot be seen well enough to tell.'}},
+        'front_gable': {'type': 'noul', 'instructions':
+                        f'Does {target} show a triangular gable end facing the street, rather than the horizontal '
+                        'eaves of a roof that slopes down toward the street?'},
+        'secondary_material': {'type': 'choice', 'instructions':
+                               f'Besides its main wall covering, is a clear part of the walls of {target} (a lower '
+                               'storey, a band or a wing) covered with something else? Which?', 'criteria': {
+                                   'none': 'No: the walls are all one material.',
+                                   'brick': 'Brick.', 'stone': 'Stone or fieldstone.',
+                                   'clapboard': 'Horizontal lap siding.', 'shingle': 'Wood shingles or cedar shakes.',
+                                   'stucco': 'Stucco.',
+                                   'cant_tell': 'The walls cannot be made out clearly enough to tell.'}},
     }
     if ask_roof:
         q['roof'] = {'type': 'choice', 'instructions': f'What shape is the main roof of {target}?', 'criteria': {
@@ -790,21 +857,343 @@ for area in args.area:
     report['areas'][area] = stats
     report['areas'][area]['keys'] = [b['key'] for b in bs]
 
+
+# --- The City Assessor's parcel photos (--parcel-photos) -----------------------------------------------------------------
+# Each photo is the front of one parcel's building, found by --pin-map, by the PIN in its name (any punctuation, an
+# _1 after it), or by a house number and street (918-hutchins.jpg, 918_hutchins_ave.jpg). It goes to the parcel's main
+# building (attach_assessor's largest that isn't a garage) and is sent as it is, with no street-photo crop. The Apex
+# floor plan sketches that come with them are skipped. A building's photos are tried in name order, up to --tries,
+# until one clearly shows it; each try is kept in answers.jsonl as 'source': 'assessor'.
+PHOTO_TYPES = ('.jpg', '.jpeg', '.png', '.webp')
+STREET_TYPES = {'ST', 'STREET', 'AVE', 'AV', 'AVENUE', 'DR', 'DRIVE', 'RD', 'ROAD', 'CT', 'COURT', 'BLVD', 'BOULEVARD',
+                'CIR', 'CIRCLE', 'LN', 'LANE', 'PL', 'PLACE', 'WAY', 'PKWY', 'PARKWAY', 'CRES', 'TRL', 'TRAIL', 'HTS',
+                'HWY', 'TER', 'TERRACE', 'RDG', 'SQ', 'ALY', 'XING'}
+DIRECTIONS = {'N': 'N', 'NORTH': 'N', 'S': 'S', 'SOUTH': 'S', 'E': 'E', 'EAST': 'E', 'W': 'W', 'WEST': 'W'}
+ASSESSOR_ABOUT = 'An assessor front-elevation photo of one building in Ann Arbor, Michigan.'
+
+
+def natural(s):
+    import re
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', s)]
+
+
+def digits(s):
+    return ''.join(c for c in str(s or '') if c.isdigit())
+
+
+def street_words(s):
+    """A street's name as words, without its direction or its type (AVE, ST, DR...)."""
+    import re
+    w = [t for t in re.split(r'[^A-Z0-9]+', str(s or '').upper()) if t]
+    d = DIRECTIONS.get(w[0]) if len(w) > 1 and w[0] in DIRECTIONS else None
+    if d:
+        w = w[1:]
+    while len(w) > 1 and w[-1] in STREET_TYPES:
+        w = w[:-1]
+    return d, tuple(w)
+
+
+def is_sketch(path):
+    """An Apex floor plan: 'sketch' in its name, or line drawing on white (mostly near-white and colorless)."""
+    if 'sketch' in path.lower():
+        return True
+    try:
+        with Image.open(path) as im:
+            im.draft('RGB', (256, 256))
+            a = np.asarray(im.convert('RGB').resize((128, 128)), float)
+    except Exception:
+        return False
+    white = (a.min(axis=2) > 225).mean()
+    colorful = ((a.max(axis=2) - a.min(axis=2)) > 40).mean()
+    return white > 0.85 and colorful < 0.02
+
+
+def read_pin_map(path):
+    import csv
+    out = {}
+    if path.lower().endswith('.json'):
+        d = json.load(open(path))
+        rows = d.items() if isinstance(d, dict) else [
+            (next((r[k] for k in r if k.lower() in ('filename', 'file', 'image', 'photo', 'path', 'name')), None),
+             next((r[k] for k in r if k.lower() in ('pin', 'parcel', 'parcel_id', 'parcelid')), None)) for r in d]
+    else:
+        with open(path, newline='') as f:
+            rows = list(csv.reader(f))
+        head = [h.strip().lower() for h in rows[0]] if rows else []
+        fi = next((i for i, h in enumerate(head) if h in ('filename', 'file', 'image', 'photo', 'path', 'name')), None)
+        pi = next((i for i, h in enumerate(head) if h in ('pin', 'parcel', 'parcel_id', 'parcelid')), None)
+        if fi is None or pi is None:
+            fi, pi = 0, 1
+        else:
+            rows = rows[1:]
+        rows = [(r[fi], r[pi]) for r in rows if len(r) > max(fi, pi)]
+    for name, pin in rows:
+        if name and pin:
+            out[str(name).strip().replace('\\', '/')] = str(pin).strip()
+    return out
+
+
+def parcel_photo_files(folder):
+    found = []
+    for dirpath, dirs, files in os.walk(folder):
+        dirs.sort(key=natural)
+        for f in files:
+            if f.lower().endswith(PHOTO_TYPES) and not f.startswith('.'):
+                found.append(os.path.relpath(os.path.join(dirpath, f), folder).replace(os.sep, '/'))
+    return sorted(found, key=natural)
+
+
+def match_parcel_photos(folder, pin_map=None):
+    """{parcel index: [relative path, ...]} and what happened to each file."""
+    import re
+    by_pin, by_addr = {}, {}
+    for i, p in enumerate(P_PROPS):
+        if digits(p.get('PIN')):
+            by_pin.setdefault(digits(p.get('PIN')), []).append(i)
+        if p.get('PRPANUMB') and p.get('PRPASTRT'):
+            d, w = street_words(p['PRPASTRT'])
+            by_addr.setdefault((int(p['PRPANUMB']), w), []).append((i, (p.get('PRPADIR') or '').strip().upper() or d))
+    lengths = sorted({len(k) for k in by_pin}, reverse=True)
+    files = {'photos': 0, 'sketches': [], 'unmatched': [], 'ambiguous': [], 'matched': []}
+    parcels_of = collections.defaultdict(list)
+    for rel in parcel_photo_files(folder):
+        files['photos'] += 1
+        if is_sketch(os.path.join(folder, rel)):
+            files['sketches'].append(rel)
+            continue
+        stem = os.path.splitext(os.path.basename(rel))[0]
+        hit, how = None, None
+        # the table, by path then name
+        if pin_map:
+            pin = pin_map.get(rel) or pin_map.get(os.path.basename(rel)) or pin_map.get(stem)
+            if pin and digits(pin) in by_pin:
+                hit, how = by_pin[digits(pin)], 'pin-map'
+        # the PIN in its name, with or without an _1 or (2) after it, or its first digits
+        if not hit:
+            ds = [digits(stem), digits(re.sub(r'[\s_\-(]+\d{1,3}\)?$', '', stem))]
+            ds += [ds[0][:n] for n in lengths if len(ds[0]) > n]
+            for d in ds:
+                if len(d) >= 9 and d in by_pin:
+                    hit, how = by_pin[d], 'pin'
+                    break
+        # a house number and street
+        if not hit:
+            m = re.match(r'^\s*(\d+)[\s_\-.,]+(.*)$', stem)
+            if m:
+                words = [t for t in re.split(r'[^A-Za-z0-9]+', m.group(2).upper()) if t]
+                while words and words[-1].isdigit():
+                    words.pop()
+                d, w = street_words(' '.join(words))
+                cands = by_addr.get((int(m.group(1)), w), [])
+                if d and len({c[1] for c in cands}) > 1:
+                    cands = [c for c in cands if c[1] == d]
+                if len({c[1] for c in cands}) > 1:
+                    files['ambiguous'].append(rel)
+                    continue
+                if cands:
+                    hit, how = [c[0] for c in cands], 'address'
+        if not hit:
+            files['unmatched'].append(rel)
+            continue
+        parcels_of[tuple(hit)].append(rel)
+        files['matched'].append({'file': rel, 'how': how, 'parcels': list(hit)})
+    return parcels_of, files
+
+
+def address_of(p):
+    return ' '.join(str(x).strip() for x in (p.get('PRPANUMB'), p.get('PRPADIR'), p.get('PRPASTRT')) if x and str(x).strip())
+
+
+def parcel_buildings(parcel_sets):
+    """The main building of each matched parcel: attach_assessor's largest on it that isn't a garage."""
+    want = {i for s in parcel_sets for i in s}
+    near = {int(j) for i in want for j in TREE.query(P_GEOMS[i])}
+    bs = [B[j] for j in sorted(near) if (B[j]['house'] and not B[j]['garage']) or B[j]['shop'] or B[j]['campus']]
+    by_parcel = attach_assessor(bs)
+    out = {}
+    for s in parcel_sets:
+        groups = [by_parcel[i] for i in s if by_parcel.get(i)]
+        if groups:
+            # (a PIN on more than one parcel: the largest main building of them)
+            out[s] = max((g[0] for g in groups), key=lambda b: b['area'])
+    return out
+
+
+def classify_assessor(b, photos, folder, tries=()):
+    a = b['assessor'] or {}
+    if b['house']:
+        state = {'assessor': {k: a.get(k) for k in ('year_built', 'style', 'historic_district') if a.get(k)}}
+        qs = house_questions(b, not has_roof_tag(b))
+    else:
+        state = {'assessor': {k: a.get(k) for k in ('year_built', 'land_use') if a.get(k)}}
+        qs = campus_questions(b) if b['campus'] else shop_questions(b)
+    state['about'] = ASSESSOR_ABOUT
+    tries = list(tries)
+    d = {}
+    for n, rel in enumerate(photos):
+        from PIL import ImageOps
+        with Image.open(os.path.join(folder, rel)) as im:
+            img = ImageOps.exif_transpose(im).convert('RGB')
+        jpeg, size = encode(img, f"{b['key']}_assessor_{n}")
+        d = ask_jev(state, qs, jpeg)
+        seen = d['answers']['visible']['noul'] >= VISIBLE
+        last = n == len(photos) - 1
+        tries.append({'source': 'assessor', 'image': rel, 'pin': a.get('pin'), 'size': size, 'usage': d.get('usage'),
+                      'seconds': d.get('seconds'),
+                      'answers': d['answers'] if seen or last else {'visible': d['answers']['visible']}})
+        if seen:
+            break
+    e = {'key': b['key'], 'kind': 'house' if b['house'] else 'campus' if b['campus'] else 'shop', 'area': 'assessor',
+         'model': d.get('model'), 'tries': tries}
+    with _answers_lock:
+        with open(ANSWERS, 'a') as f:
+            f.write(json.dumps(e, separators=(',', ':')) + '\n')
+        answers[b['key']] = e
+    return e
+
+
+def parcel_photo_summary(b, rel, e):
+    """One line: the photo, its address and PIN, the building, and what Jev saw."""
+    a = b['assessor'] or {}
+    p = P_PROPS[a['parcel']] if a.get('parcel') is not None else {}
+    head = f"  {rel} -> {address_of(p) or '?'} ({a.get('pin')}) -> {b['key']}"
+    if not e:
+        return head
+    t = next((t for t in reversed(e['tries']) if t.get('source') == 'assessor'), e['tries'][-1])
+    ans, tok = t['answers'], (t.get('usage') or {}).get('input_tokens', 0)
+    vis = ans['visible']['noul']
+    if vis < VISIBLE:
+        return f"{head} -> not clearly shown (visible {vis:.2f}), {tok:,} tokens"
+    c = lambda q: (f"{ans[q]['choice']} {ans[q]['confidence']:.2f}" if q in ans else '-')
+    y = lambda q: (f"{ans[q]['noul']:.2f}" if q in ans else '-')
+    if b['house']:
+        mat, col = (ans.get('material') or {}).get('choice'), (ans.get('color') or {}).get('choice')
+        hexs = f" #{MATERIALS[mat][1][nearest(COLORS[col], MATERIALS[mat][1])]:06x}" if mat in MATERIALS and col in COLORS else ''
+        body = (f"material {c('material')}, color {c('color')}{hexs}, trim {c('trim_color')}, accent {c('accent_color')}, "
+                f"roof {c('roof')} / {c('roof_color')}, porch {y('porch')} ({c('porch_style')}), shutters {y('shutters')}, "
+                f"dormers {y('dormers')} ({c('dormer_style')}), chimney {c('chimney')}, front gable {y('front_gable')}, "
+                f"second material {c('secondary_material')}")
+    else:
+        body = f"facade {c('facade')}" + (f", awning {y('awning')}, windows {c('windows')}, frame {c('frame')}"
+                                          if not b['campus'] else '')
+    return f"{head} -> visible {vis:.2f}: {body}; {tok:,} tokens (${tok * 0.042e-6:.4f})"
+
+
+if args.parcel_photos:
+    folder = args.parcel_photos
+    if not os.path.isdir(folder):
+        raise SystemExit(f'no folder {folder}')
+    parcels_of, files = match_parcel_photos(folder, read_pin_map(args.pin_map) if args.pin_map else None)
+    mains = parcel_buildings(list(parcels_of))
+    # each building's photos, in name order (a building can be the main one of more than one matched parcel)
+    photos_of, bmap = collections.defaultdict(list), {}
+    for s, rels in parcels_of.items():
+        b = mains.get(s)
+        if b is None:
+            for rel in rels:
+                files['unmatched'].append(rel)
+            continue
+        bmap[b['key']] = b
+        photos_of[b['key']].extend(rels)
+    for k in photos_of:
+        photos_of[k].sort(key=natural)
+    todo, plan = [], {}
+    for k, rels in photos_of.items():
+        b = bmap[k]
+        e = answers.get(k)
+        prior = list(e['tries']) if e else []
+        mine = [t for t in prior if t.get('source') == 'assessor']
+        tried = {t['image'] for t in mine}
+        if args.force_assessor:
+            plan[k] = 'ask'
+            todo.append((b, rels[:args.tries], prior))
+            continue
+        left = [r for r in rels if r not in tried][:max(0, args.tries - len(mine))]
+        seen = [t for t in mine if t['answers']['visible']['noul'] >= VISIBLE]
+        if any(not b['house'] or 'trim_color' in t['answers'] for t in seen):
+            plan[k] = 'skip: its parcel photo already answered'
+        elif seen:
+            # (a house's answer from before the trim, door, shingle, porch, dormer and chimney questions: asked again,
+            # its photo that showed it first)
+            plan[k] = 'ask'
+            first = [t['image'] for t in seen if t['image'] in rels][-1:]
+            todo.append((b, (first + [r for r in rels if r not in first])[:args.tries], prior))
+        elif not left:
+            plan[k] = 'skip: its parcel photos all tried'
+        else:
+            plan[k] = 'ask'
+            todo.append((b, left, prior))
+    print(f"parcel photos: {files['photos']} files, {len(files['sketches'])} sketches skipped, "
+          f"{len(files['matched'])} matched to {len(parcels_of)} parcels and {len(photos_of)} buildings, "
+          f"{len(files['unmatched'])} unmatched, {len(files['ambiguous'])} ambiguous, {len(todo)} to ask", flush=True)
+    small = len(photos_of) <= 30
+    if small or args.dry_run:
+        for rel in files['sketches'][:30]:
+            print(f'  {rel}: a sketch, skipped')
+        for rel in (files['unmatched'] + files['ambiguous'])[:30]:
+            print(f"  {rel}: {'more than one parcel has that address' if rel in files['ambiguous'] else 'no parcel or building'}")
+    if args.dry_run and small:
+        for k, rels in photos_of.items():
+            print(parcel_photo_summary(bmap[k], ', '.join(rels), None) + f' ({plan[k]})')
+    stats = {'photos': files['photos'], 'sketches': len(files['sketches']), 'matched': len(files['matched']),
+             'unmatched': len(files['unmatched']), 'ambiguous': len(files['ambiguous']), 'buildings': len(photos_of),
+             'asked': 0, 'errors': 0}
+    if args.limit:
+        todo = todo[:args.limit]
+    if args.classify and todo:
+        if 'TYPESAFE_API_KEY' not in KEYS:
+            raise SystemExit('no TYPESAFE_API_KEY')
+        t0, tokens, done = time.time(), 0, 0
+        before = {b['key']: len(prior) for b, _, prior in todo}
+        with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
+            futures = {pool.submit(classify_assessor, b, rels, folder, prior): b for b, rels, prior in todo}
+            for fut in concurrent.futures.as_completed(futures):
+                b = futures[fut]
+                try:
+                    e = fut.result()
+                    tokens += sum((t.get('usage') or {}).get('input_tokens', 0) for t in e['tries'][before[b['key']]:])
+                    stats['asked'] += 1
+                    if small:
+                        rel = next((t['image'] for t in reversed(e['tries']) if t.get('source') == 'assessor'), '?')
+                        print(parcel_photo_summary(b, rel, e), flush=True)
+                except Exception as ex:
+                    stats['errors'] += 1
+                    print(f"  {b['key']}: {type(ex).__name__} {str(ex)[:200]}", flush=True)
+                done += 1
+                if done % 200 == 0 or done == len(todo):
+                    el = time.time() - t0
+                    print(f'  {done}/{len(todo)} in {el / 60:.1f} min, {tokens:,} tokens (${tokens * 0.042e-6:.2f}), '
+                          f'{stats["errors"]} errors, about {(len(todo) - done) * el / done / 60:.0f} min left', flush=True)
+    report['parcel_photos'] = {**stats, 'sketch_files': files['sketches'], 'unmatched_files': files['unmatched'],
+                               'ambiguous_files': files['ambiguous'],
+                               'buildings_matched': [{'key': k, 'photos': photos_of[k], 'plan': plan[k],
+                                                      'pin': (bmap[k]['assessor'] or {}).get('pin'),
+                                                      'address': address_of(P_PROPS[bmap[k]['assessor']['parcel']]),
+                                                      'how': sorted({m['how'] for m in files['matched'] if m['file'] in photos_of[k]})}
+                                                     for k in photos_of]}
+
 if args.report:
     json.dump(report, open(args.report, 'w'), indent=1)
 
 
 # --- Pack ----------------------------------------------------------------------------------------------------------------
-# Web/data/building-looks.json: {"v": 1, "houses": [x, z, code, ...], "shops": [x, z, code, ...]}. (x, z) is a point
-# inside the footprint (0.1 m); the game gives a building the code whose point its footprint holds, and draws its
-# generated look for anything a code leaves at 0.
+# Web/data/building-looks.json: {"v": 2, "houses": [x, z, code, extra, ...], "shops": [x, z, code, ...]}. (x, z) is a
+# point inside the footprint (0.1 m); the game gives a building the code whose point its footprint holds, and draws its
+# generated look for anything a code leaves at 0. (v 1 had no extra: houses were [x, z, code, ...].)
 # House code, from bit 0: wall material 3 bits (1 clapboard, 2 brick, 3 stone, 4 stucco, 5 shingle), wall color 6
 # (1 + index into that material's palette in houses.js, SIDING then HERITAGE for clapboard), porch 2, shutters 2,
 # dormers 2 (1 no, 2 yes), roof 3 (as roof-shapes.json: 1 gabled, 2 hipped, 3 flat, 4 gambrel), storeys 3 (from the
 # assessor: 1 one, 2 one and a half, 3 two, 4 split level), year built 7 ((year - 1800) / 2, the assessor's).
+# House extra, from bit 0: trim 4 (1 + index into houses.js TRIM), accent 4 (1 + ACCENT index: front door and
+# shutters), shingles 3 (1 + SHINGLES index), porch style 2 (1 partial, 2 full), dormer style 2 (1 gabled, 2 shed),
+# chimney 2 (1 none, 2 through the roof, 3 up an outside wall), front 2 (1 eaves to the street, 2 a gable end).
 # Shop code: facade 3 bits (1 red brick, 2 tan brick, 3 stone, 4 painted, 5 glass and metal), awning 2 (1 no, 2 yes),
 # display windows 2 (1 small, 2 medium, 3 large), shopfront frame color 4 (1 + index into SHOP_FRAMES), year built 7.
-CONFIDENT = {'material': 0.5, 'color': 0.4, 'roof': 0.55, 'facade': 0.5, 'windows': 0.5, 'frame': 0.5}
+# A building with answers from more than one photo takes each field from its parcel photo (the right building for
+# sure) where that's sure of it, else from its street photo.
+CONFIDENT = {'material': 0.5, 'color': 0.4, 'roof': 0.55, 'facade': 0.5, 'windows': 0.5, 'frame': 0.5,
+             'trim_color': 0.4, 'accent_color': 0.4, 'roof_color': 0.4, 'porch_style': 0.5, 'dormer_style': 0.5,
+             'chimney': 0.5, 'secondary_material': 0.5}
 YES, NO = 0.7, 0.3
 SHOP_FACADES = ['red_brick', 'tan_brick', 'stone', 'painted', 'glass_metal']
 SHOP_WINDOWS = ['small', 'medium', 'large']
@@ -817,54 +1206,99 @@ def year_code(a):
     return max(1, min(127, (int(y) - 1800) // 2)) if y and 1800 <= int(y) <= 2060 else 0
 
 
+def best_tries(e):
+    """The answers to read, best first: the last parcel photo that clearly shows the building, then the last street
+    photo that does. (A street-photo-only entry is read as before: its last try, when that shows the building.)"""
+    if not e:
+        return []
+    seen = [t for t in e['tries'] if t['answers'].get('visible', {}).get('noul', 0) >= VISIBLE]
+    mine = [t for t in seen if t.get('source') == 'assessor']
+    street = [t for t in seen if t.get('source') != 'assessor']
+    return [t['answers'] for t in mine[-1:] + street[-1:]]
+
+
+def pick_choice(ans, q):
+    x = ans.get(q)
+    if not x or x['choice'] == 'cant_tell' or x['confidence'] < CONFIDENT[q]:
+        return None
+    return x['choice']
+
+
+def pick_noul(ans, q):
+    x = ans.get(q)
+    return 0 if not x else 2 if x['noul'] >= YES else 1 if x['noul'] <= NO else 0
+
+
+def house_code(best, a):
+    """A house's code and extra (above) from its best answers and its assessor's record."""
+    choice = lambda q: next((c for c in (pick_choice(x, q) for x in best) if c), None)
+    noul = lambda q: next((c for c in (pick_noul(x, q) for x in best) if c), 0)
+    code = extra = 0
+    mat = choice('material')
+    if mat:
+        kind, palette = MATERIALS[mat]
+        code |= kind
+        col = choice('color')
+        if col:
+            code |= (1 + nearest(COLORS[col], palette)) << 3
+    porch, dormers = noul('porch'), noul('dormers')
+    ps, ds = choice('porch_style'), choice('dormer_style')
+    # (a porch or dormers of some style are there; a style of none says they aren't, where the yes or no wasn't sure)
+    porch = porch or (2 if ps in PORCH_STYLES else 1 if ps == 'none' else 0)
+    dormers = dormers or (2 if ds in DORMER_STYLES else 1 if ds == 'none' else 0)
+    code |= porch << 9 | noul('shutters') << 11 | dormers << 13
+    roof = choice('roof')
+    if roof:
+        code |= ROOFS[roof] << 15
+    code |= STOREY_CODE.get(a and a.get('storeys'), 0) << 18 | year_code(a) << 21
+    for q, names, shift in (('trim_color', TRIMS, 0), ('accent_color', ACCENTS, 4), ('roof_color', ROOF_COLORS, 8)):
+        c = choice(q)
+        if c in names:
+            extra |= (1 + list(names).index(c)) << shift
+    if ps in PORCH_STYLES and porch == 2:
+        extra |= PORCH_STYLES[ps] << 11
+    if ds in DORMER_STYLES and dormers == 2:
+        extra |= DORMER_STYLES[ds] << 13
+    ch = choice('chimney')
+    if ch in CHIMNEYS:
+        extra |= CHIMNEYS[ch] << 15
+    extra |= noul('front_gable') << 17
+    return code, extra
+
+
+def unpack_extra(extra):
+    """The extra's fields by name, 0 where it says nothing (check-parcel-photos.py reads it back with this)."""
+    return {'trim': extra & 15, 'accent': extra >> 4 & 15, 'shingles': extra >> 8 & 7, 'porch_style': extra >> 11 & 3,
+            'dormer_style': extra >> 13 & 3, 'chimney': extra >> 15 & 3, 'front_gable': extra >> 17 & 3}
+
+
 def pack():
-    def choice(ans, q):
-        x = ans.get(q)
-        if not x or x['choice'] == 'cant_tell' or x['confidence'] < CONFIDENT[q]:
-            return None
-        return x['choice']
-
-    def noul(ans, q):
-        x = ans.get(q)
-        return 0 if not x else 2 if x['noul'] >= YES else 1 if x['noul'] <= NO else 0
-
     houses, shops = [], []
     n = collections.Counter()
     for b in B:
         if not ((b['house'] and not b['garage']) or b['shop'] or b['campus']):
             continue
         a = b.get('assessor')
-        e = answers.get(b['key'])
-        ans = e['tries'][-1]['answers'] if e else {}
-        if ans and ans['visible']['noul'] < VISIBLE:
-            ans = {}
+        best = best_tries(answers.get(b['key']))
         code = 0
         if b['house']:
-            mat = choice(ans, 'material')
-            if mat:
-                kind, palette = MATERIALS[mat]
-                code |= kind
-                col = choice(ans, 'color')
-                if col:
-                    code |= (1 + nearest(COLORS[col], palette)) << 3
-            code |= noul(ans, 'porch') << 9 | noul(ans, 'shutters') << 11 | noul(ans, 'dormers') << 13
-            roof = choice(ans, 'roof')
-            if roof:
-                code |= ROOFS[roof] << 15
-            code |= STOREY_CODE.get(a and a.get('storeys'), 0) << 18 | year_code(a) << 21
-            if code:
-                houses += [b['px'], b['pz'], code]
+            code, extra = house_code(best, a)
+            if code or extra:
+                houses += [b['px'], b['pz'], code, extra]
                 n['houses'] += 1
                 n['houses_from_photo'] += bool(code & ((1 << 18) - 1))
+                n['houses_with_extra'] += bool(extra)
         else:
-            f = choice(ans, 'facade')
+            choice = lambda q: next((c for c in (pick_choice(x, q) for x in best) if c), None)
+            noul = lambda q: next((c for c in (pick_noul(x, q) for x in best) if c), 0)
+            f = choice('facade')
             if f:
                 code |= 1 + SHOP_FACADES.index(f)
-            code |= noul(ans, 'awning') << 3
-            w = choice(ans, 'windows')
+            code |= noul('awning') << 3
+            w = choice('windows')
             if w:
                 code |= (1 + SHOP_WINDOWS.index(w)) << 5
-            fr = choice(ans, 'frame')
+            fr = choice('frame')
             if fr:
                 code |= (1 + SHOP_FRAMES.index(fr)) << 7
             code |= year_code(a) << 11
@@ -874,14 +1308,14 @@ def pack():
                 n['shops_from_photo'] += bool(code & ((1 << 11) - 1))
     out = args.out or os.path.join(ROOT, 'Web/data/building-looks.json')
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    json.dump({'v': 1, 'houses': houses, 'shops': shops}, open(out, 'w'), separators=(',', ':'))
+    json.dump({'v': 2, 'houses': houses, 'shops': shops}, open(out, 'w'), separators=(',', ':'))
     print(f'{out}: {dict(n)}, {os.path.getsize(out) // 1024} KB, '
           f'{len(gzip.compress(open(out, "rb").read())) // 1024} KB gzipped')
 
 
 if args.pack:
     everyone = area_buildings('all')
-    if not args.area:
+    if not args.area or args.parcel_photos:
         attach_assessor(everyone)
     else:
         missing = [b for b in everyone if 'assessor' not in b]

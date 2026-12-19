@@ -253,7 +253,7 @@ function createBallDiamonds(group, data) {
 
   const lifted = setOnTerrain(group);
   log(`[ball diamonds] ${D.length / 6} diamonds, ${placed.tall.length + placed.low.length} fence panels, ${placed.benches.length} benches, ${pos.length / 9} ground triangles`);
-  return Promise.resolve(lifted).then(() => ({ seats, colliders, count: D.length / 6 }));
+  return Promise.resolve(lifted).then(() => ({ seats, colliders, diamonds: D, count: D.length / 6 }));
 }
 
 async function buildBallDiamonds(group) {

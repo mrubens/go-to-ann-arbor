@@ -111,7 +111,8 @@ import { setSitSpots } from './pedestrian-system.js';
 import { PlayerDog } from './player-dog.js';
 import { buildDogParks } from './dog-parks.js';
 import { buildBallDiamonds } from './ball-diamonds.js';
-import { tennisCourts, CourtBalls } from './tennis-courts.js';
+import { tennisCourts, tennisSurface, CourtBalls } from './tennis-courts.js';
+import { ParkGames } from './park-games.js';
 import { buildFootballFields } from './football-fields.js';
 import { equipmentBox, raisedBars } from './sports-posts.js';
 import { buildBleachers } from './bleachers.js';
@@ -1483,7 +1484,11 @@ async function initApp() {
   // golf on the courses: from a tee on foot, Play golf (golf-play.js)
   dog.hasContacts = !!shoeContacts && !shoeContacts.marksOnly;
   const courts = tennisCourts(streetFurniture?.courts || []);
-  if (courts.length) dog.fetch.strays = new CourtBalls(scene,courts,dog.fetch);
+  if (courts.length) {
+    controllerManager.tennisTop = tennisSurface(courts);
+    dog.fetch.strays = new CourtBalls(scene,courts,dog.fetch);
+  }
+  dog.games = new ParkGames(scene,dog,courts,diamondsPart.made.diamonds || []);
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
@@ -4661,6 +4666,7 @@ async function initApp() {
     dispose() {
       dog.scents.dispose();
       dog.fetch.strays?.dispose();
+      dog.games.dispose();
       avatarCreator.dispose();
       opening?.draws.dispose();
       controllerManager._dashboard?.mirrors.rear?.target.dispose();

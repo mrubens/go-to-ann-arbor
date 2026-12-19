@@ -383,7 +383,10 @@ function pose(d, dt, s, move) {
   d.snap.copy(snap).applyMatrix4(d.torso);
   a.copy(hinge).applyMatrix4(d.head);
   let open = (.198 + .143 * move + (.051 + .019*move) * Math.sin(t * 8.77 + seed)) * (1 - sniff);
-  if (r) open = Math.max(open + r.bark * .45 + r.wind * (.247 + .071 * Math.sin(t*15)), r.grab*.44);
+  // Hold the same ball steady between the teeth. A smaller jaw needs
+  // to open farther, and panting would push the tongue through the felt.
+  if (r?.grab) open = .30 + .4*(1-d.breed.scale);
+  else if (r) open += r.bark * .45 + r.wind * (.247 + .071 * Math.sin(t*15));
   else if (d.reply) open += d.reply * .42;
   const jaw = delta.setFromAxisAngle(X, open).premultiply(q);
   write(d, JAW, anchor(matrix, jaw, b.set(width,s,s), hinge, a));

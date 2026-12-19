@@ -12,6 +12,7 @@ import { b2bTop } from './b2b-trail.js';
 import { createPedestrianRoutes } from './pedestrian-routes.js';
 import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_STYLE } from './pedestrians.js';
 import { groundHeight, groundUnderStreets, walkTop, footbridgeTop } from './terrain.js';
+import { GAME_PLAYERS } from './park-games.js';
 import { LIFE, patiosOpen, mild, nearHangout } from './street-life.js';
 import { createUmbrellas, createDogs, createHeadlamps } from './crowd-props.js';
 import { cityUniforms } from './tsl-materials.js';
@@ -160,7 +161,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
 
   // One instanced draw per level of detail; every pedestrian has a PersonRig that plants its footsteps on the
   // sidewalk (no sliding), with their own build, height, sex, hair, clothes and gait
-  const pedCrowd = new PersonCrowd(NUM_PEDS);
+  const pedCrowd = new PersonCrowd(NUM_PEDS + GAME_PLAYERS);
   // Lamp: umbrellas in the rain (near people only) and dogs on the leash (none on the Xbox, where animals are left out)
   const UMBRELLA_RANGE = 70, DOG_RANGE = 90;
   const umbrellas = createUmbrellas(Math.max(8, Math.min(160, Math.round(NUM_PEDS * 0.4))), !LEAN && !XBOX);
@@ -1824,6 +1825,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       renderPed(p, dt);
     }
     outing?.wait(dt,pedCrowd,x,z);
+    dogs.play?.games?.update(dt,x,z,pedCrowd);
     pedCrowd.end();
     umbrellas.end();
     headlamps.end();

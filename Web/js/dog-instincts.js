@@ -248,7 +248,7 @@ export class DogNose {
       return;
     }
     this.orbit *= Math.exp(-dt*(keys.forward || keys.backward || keys.left || keys.right ? 5 : 1.2));
-    if (g.fetch.field && !keys.forward && !keys.backward && !keys.left && !keys.right && !g.airborne &&
+    if (g.fetch.field && !g.fetch.snow && !keys.forward && !keys.backward && !keys.left && !keys.right && !g.airborne &&
         (g.fetch.throwing || (g.fetch.carrying && g.owner.distance < 3 && g.owner.canReach()))) {
       // Offer the ball nose-first, then watch the throw even when the
       // human has to turn back in from the edge of the court.

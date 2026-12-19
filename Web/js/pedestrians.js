@@ -1551,6 +1551,7 @@ class PersonRig {
     this.pose.set([seed, this.female, girth, hair], (STRIDE - 1) * 4);
     this.leash = 0;
     this.glanceTime = this.glanceYaw = this.smile = 0;
+    this.sport = null; // optional two-hand targets for park games
     this.pet = null; // arm + posture channels shared by the leash holder and Animal Control
     this.hold = 0; // Lamp: 1 holds an umbrella up in the right hand (solve)
   }
@@ -2843,7 +2844,9 @@ class PersonRig {
     const fwdLean = 1 - 1.15 * this.back;
     this.setPelvisRotation();
     const pet = this.pet;
-    const squat = pet ? (.385*pet.kneel + .045*pet.brace) * s : 0;
+    const sport = this.sport;
+    if (sport?.fold) _qPelvis.multiply(qX(_q,sport.fold));
+    const squat = pet ? (.385*pet.kneel + .045*pet.brace) * s : (sport?.drop || 0)*s;
     const sitBack = squat * (pet?.target ? .05 : .41);
     _pelvis.set(this.x + cosY*this.sway - sinY*sitBack, this.pelvisY - squat,
       this.z - sinY*this.sway - cosY*sitBack);
@@ -2864,7 +2867,13 @@ class PersonRig {
       // can flip across the body on a steep climb.
       const clearance = this.stepLength ? .13 : ANKLE_REACH_UP;
       const ankleCap = _hip.y - lerp(clearance, this.soleFloor && airB < .05 ? .18 : 0, run) * s;
-      let ankle = this.solveLeg(i, _hip, _target.set(foot.ax, Math.min(foot.ay, ankleCap), foot.az), footYaw);
+      _target.set(foot.ax, Math.min(foot.ay, ankleCap), foot.az);
+      if (sport) {
+        const spread = SIDES[i] * sport.spread * idle * s;
+        _target.x += cosY * spread;
+        _target.z -= sinY * spread;
+      }
+      let ankle = this.solveLeg(i, _hip, _target, footYaw);
       let pitch = foot.pitch;
       const toe = foot.toe;
       if (foot.swing || (this.wasAirborne && airB > 0.05)) {
@@ -2910,14 +2919,15 @@ class PersonRig {
     const chestLean = 0.012 + (0.018 * g + (0.065 + 0.035 * sprint) * run) * fwdLean
       + 0.2 * prepSquat * (1 - 0.5 * run) - 0.07 * airB * clamp01(vyNorm) + 1.15 * landNorm;
     _qChest.copy(_qPelvis)
-      .multiply(qY(_q, -1.75 * this.pelvisYaw))
-      .multiply(qX(_q, chestLean + breathe + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
+      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0)))
+      .multiply(qX(_q, chestLean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
       .multiply(qZ(_q, -0.8 * this.pelvisRoll));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = this.portraitPose ? 0 : (Math.sin(this.time * 0.37 + this.seed) * 0.22 + this.crossingLook) * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
     qY(_qa, yaw + this.headTurn + look + this.smile*this.glanceYaw)
       .multiply(qX(_q, headPitch + this.smile*.24 + (pet ? .22 + .17*pet.brace + (pet.target ? .31*pet.pat : 0) : 0)));
+    if (sport) qY(_qa,yaw+sport.look).multiply(qX(_q,sport.pitch));
     this.writeBone(BONE.HEAD, _qa, this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v));
 
     // Arms: relaxed symmetric pendulum in walk; energetic "cheek-to-hip-pocket" pump in run; backswing -> upward punch
@@ -2991,7 +3001,16 @@ class PersonRig {
       }
       this.jointFrom(LIMB.upperArm[i], LIMB.forearm[i], _qUpper, _shoulder, _v);
       this.writeBone(LIMB.forearm[i], _q2.copy(_qUpper).multiply(qX(_q, -elbow)), _v);
-      if (gesture && pet.target && pet.pat > 0) {
+      if (sport) {
+        // Both hands grip the same swinging bat. A racket leaves the
+        // opposite arm free for balance, a glove follows the open palm.
+        _pole.set(side*.83,-.48,-.69).applyQuaternion(_qPelvis);
+        _fwd.set(sinY,0,cosY);
+        const hand = sport.hands[i];
+        this.limb(LIMB.upperArm[i],LIMB.forearm[i],_shoulder,hand,
+          UPPER_ARM*s,(FOREARM+.06)*s,_pole,_fwd,side*ARM_BIND_ABDUCTION);
+        if (sport.grips > 1-i) this.grip(i,hand,sport.axis);
+      } else if (gesture && pet.target && pet.pat > 0) {
         // Blend the resting palm onto the moving crown. The same two-bone
         // solve used for the handlebars limits the reach of a short arm.
         this.handAt(i,_target).lerp(pet.target,pet.pat);

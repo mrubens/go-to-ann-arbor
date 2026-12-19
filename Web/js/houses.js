@@ -481,24 +481,45 @@ function taggedRoof(ring, cx, cz, grid = roofGrid) {
 }
 
 // How each house and shopfront really looks (data/building-looks.json, build-building-looks.py): the assessor's year
-// built and storeys, and what Jev saw in a Mapillary street photo. [x, z, code] with (x, z) inside the footprint, in
+// built and storeys, and what Jev saw in a Mapillary street photo or the assessor's own photo of the parcel. [x, z,
+// code] for shops and in version 1's houses, [x, z, code, extra] in version 2's, with (x, z) inside the footprint, in
 // the roof shapes' 20 m cells; a field left 0 keeps the generated look.
 // House code, from bit 0: material 3 (1 clapboard … 5 shakes), color 6 (1 + index into that material's palette),
 // porch 2, shutters 2, dormers 2 (1 no, 2 yes), roof 3 (as tagged roofs), storeys 3 (1, 1.5, 2, split level), year 7
-// ((year - 1800) / 2). Shop code: facade 3, awning 2, display windows 2 (1 small, 2 medium, 3 large), frame color 4.
+// ((year - 1800) / 2). House extra: trim 4 (1 + TRIM index), accent 4 (1 + ACCENT index: the door and shutters),
+// shingles 3 (1 + SHINGLES index), porch style 2 (1 partial, 2 full), dormer style 2 (1 gabled, 2 shed), chimney 2
+// (1 none, 2 through the roof, 3 up an outside wall), front 2 (1 eaves to the street, 2 a gable end). Shop code:
+// facade 3, awning 2, display windows 2 (1 small, 2 medium, 3 large), frame color 4.
 let houseLooks = new Map(), shopLooks = new Map();
-function lookGrid(data) {
+// (every house entry is kept as four numbers, a version 1 file's extra 0)
+function lookGrid(data, stride = 3, keep = 3) {
   const grid = new Map();
-  for (let i = 0; data && i + 2 < data.length; i += 3) {
+  for (let i = 0; data && i + stride - 1 < data.length; i += stride) {
     const k = Math.floor(data[i] / ROOF_CELL) * 100000 + Math.floor(data[i + 1] / ROOF_CELL);
     if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(data[i], data[i + 1], data[i + 2]);
+    const list = grid.get(k);
+    list.push(data[i], data[i + 1], data[i + 2]);
+    if (keep === 4) list.push(stride === 4 ? data[i + 3] : 0);
   }
   return grid;
 }
 export function setBuildingLooks(data) {
-  houseLooks = lookGrid(data && data.houses);
+  houseLooks = lookGrid(data && data.houses, data && data.v >= 2 ? 4 : 3, 4);
   shopLooks = lookGrid(data && data.shops);
+}
+// A house's code and extra (above), 0 where nothing's known. The extra is left in houseExtra for the caller to read
+// straight away
+let houseExtra = 0;
+function houseLook(ring, cx, cz) {
+  houseExtra = 0;
+  const ix = Math.floor(cx / ROOF_CELL), iz = Math.floor(cz / ROOF_CELL);
+  for (let a = ix - 1; a <= ix + 1; a++) for (let b = iz - 1; b <= iz + 1; b++) {
+    const list = houseLooks.get(a * 100000 + b);
+    for (let i = 0; list && i < list.length; i += 4) {
+      if (insideRing(ring, list[i], list[i + 1])) { houseExtra = list[i + 3]; return list[i + 2]; }
+    }
+  }
+  return 0;
 }
 // Each house's roof as the USGS's 2016 aerial LiDAR measured it (build-lidar-roofs.py, data/lidar-roofs.bin.gz): one
 // Uint32 per survey building, in REAL_BUILDINGS' order (r.id), 0 where the fit wasn't sure. Shape in bits 0-2 (as
@@ -1608,7 +1629,8 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     const garage = detached || r.garage || area < 45;
     const id = (k) => hash(r.cx, r.cz, k);
     // what the assessor and a street photo say about it, where they do
-    const look = garage ? 0 : taggedRoof(ring, r.cx, r.cz, houseLooks);
+    const look = garage ? 0 : houseLook(ring, r.cx, r.cz);
+    const extra = garage ? 0 : houseExtra;
     const year = look >> 21 & 127 ? (look >> 21 & 127) * 2 + 1800 : 0;
     // the historic districts' look, and that of any house the assessor says was built before 1915
     const historic = !garage && (historicDistrictAt(r.cx, r.cz) !== null || (year > 0 && year < 1915));
@@ -1690,8 +1712,10 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     if (historic && matKind === M_CLAP) trim = tr < 0.4 ? 0 : tr < 0.6 ? 1 : pick([2, 4, 6, 3], (tr - 0.6) / 0.4);
     else if (light && matKind === M_CLAP) trim = tr < 0.6 ? 0 : pick([2, 3, 5, 7], (tr - 0.6) / 0.4);
     else trim = tr < 0.72 ? 0 : tr < 0.92 ? 1 : 6;
+    if (extra & 15) trim = (extra & 15) - 1;
     if (homeLook) trim = homeLook.trim;
-    const accent = Math.floor(id(10) * ACCENT.length);
+    // (the door and shutters, and the shingles, as the photo shows them)
+    const accent = extra >> 4 & 15 ? (extra >> 4 & 15) - 1 : Math.floor(id(10) * ACCENT.length);
     const trimRGB = lin(TRIM[trim]);
     // the wall shader gives shutters to houses whose seed's fract(seed * 2.713) is 0.68 or more: nudge the seed until
     // that agrees with the photo
@@ -1703,7 +1727,7 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     const hc = {
       c: cellOf(r.cx, r.cz), g, P, seed, sc: lin(sidingHex), style: [matKind, trim, accent, fh],
       doors: doorsNear(r.cx, r.cz), modern, uDir: { x: fb.ax, z: fb.az }, vDir: { x: vx, z: vz },
-      trimRGB, soffitRGB: trimRGB.map((x) => x * 0.8), shade: lin(pick(SHINGLES, id(5)))
+      trimRGB, soffitRGB: trimRGB.map((x) => x * 0.8), shade: lin(extra >> 8 & 7 ? SHINGLES[(extra >> 8 & 7) - 1] : pick(SHINGLES, id(5)))
     };
     const c = hc.c;
     const wn = (S) => ({ x: fb.ax * S.nu + vx * S.nv, z: fb.az * S.nu + vz * S.nv });
@@ -1769,13 +1793,19 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     else if (rr < 0.8) { type = 'hip'; along = longer; }
     else if (rr < 0.86 && !modern && !apt) { type = 'gambrel'; along = frontAlong; }
     else along = deepAlong;
+    // (where nothing measured says which way the ridge runs, the photo's gable end to the street or eaves along it)
+    const frontGable = extra >> 17 & 3;
+    if (frontGable && !lidar && !garage && frontSide >= 0 && type !== 'flat') {
+      if (frontGable === 2 && type !== 'gambrel' && tag !== 2) { type = 'gable'; along = deepAlong; }
+      else if (frontGable === 1 && type !== 'hip') along = frontAlong;
+    }
     // the measured ridge; a skillion a lean-to over the whole house, its high wall up to the roof
     if (lidar && type !== 'flat') along = lidar.along;
     if (lidar && tag === 6) type = 'shed';
     // (Lamp: a front over 12 m wide never shows the street one gable end across it, a 5 m triangle over the whole
     // front: a wide house is side-gabled, or hipped where it's as deep as it is wide, unless it's mapped or
     // photographed otherwise)
-    if (!garage && !tag && type === 'gable' && along === deepAlong && fw > 12) {
+    if (!garage && !tag && frontGable !== 2 && type === 'gable' && along === deepAlong && fw > 12) {
       if (fw <= depth * 1.05) { type = 'hip'; along = longer; } else along = frontAlong;
     }
     // (Lamp: a newer house's roof is a 5/12 or 6/12 one, lower than the old town's, and no gambrel unless mapped)
@@ -1845,7 +1875,7 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
         const blockTop = roofSpecs[kR].top, blockSoffit = frames[kR].soffit;
         const onEnd = endSidesOf(roofSpecs[kR]).includes(dr.side);
         const craftsman = storeys === 1.5 || (!historic && storeys === 1 && id(17) < 0.3);
-        const porchSeen = look >> 9 & 3;
+        const porchSeen = look >> 9 & 3, porchStyle = extra >> 11 & 3;
         // (Lamp: how much yard there is in front of the door before the sidewalk's back edge, 4.6 m in from the curb:
         // a house set right up to the street (N Main at Summit) has no room for a porch, and a shallow yard a shallower
         // one, so it never stands out over the sidewalk or the street; a metre is kept for the steps down)
@@ -1856,8 +1886,9 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
         // can't clear the door, as under a low eave, the door has a stoop)
         let porch = null;
         if (allowPorch && yard >= 2.6 && (porchSeen ? porchSeen === 2 && segLen >= 2.6 : segLen >= 3.4 && id(8) < (historic ? 0.85 : ranch ? 0.3 : 0.65))) {
-          const full = (historic && id(18) < 0.6) || (craftsman && id(18) < 0.7);
-          const pw = full ? segLen - 0.2 : Math.min(segLen - 0.4, 3.6 + id(19) * 1.8);
+          // (the photo's porch across the front, or a small one round the door)
+          const full = porchStyle ? porchStyle === 2 : (historic && id(18) < 0.6) || (craftsman && id(18) < 0.7);
+          const pw = full ? segLen - 0.2 : porchStyle === 1 ? Math.min(segLen - 0.4, 2.4 + id(19) * 0.8) : Math.min(segLen - 0.4, 3.6 + id(19) * 1.8);
           const pd = Math.min(historic ? 2.5 + id(20) * 0.5 : 2.1 + id(20) * 0.6, yard - 1, pdMax);
           const edge = Math.abs(doorT - S.L / 2) + pw / 2 + 0.3;
           const attach = onEnd ? Math.max(blockTop - 0.02, blockTop - 0.12 + gableAt(kR, dr.side, edge)) : Math.min(blockSoffit, blockTop - 0.05) - 0.05;
@@ -2269,8 +2300,10 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
         // the front slope: one wide shed dormer, or one or two gabled ones
         const sb = Math.sign(dotB);
         const ridgeLen = 2 * MF.ha;
-        if (type === 'gable' && id(14) < 0.45 && ridgeLen > 6) { if (addDormer(hc, MF, sb, 0, ridgeLen * 0.5, true)) dormers++; }
-        else if (type === 'gable' && ridgeLen > 9 && id(14) < 0.75) {
+        // (the photo's shed or gabled ones)
+        const dormerStyle = extra >> 13 & 3;
+        if (type === 'gable' && (dormerStyle ? dormerStyle === 2 : id(14) < 0.45) && ridgeLen > 6) { if (addDormer(hc, MF, sb, 0, ridgeLen * 0.5, true)) dormers++; }
+        else if (type === 'gable' && ridgeLen > 9 && (dormerStyle === 1 || (!dormerStyle && id(14) < 0.75))) {
           for (const s of [-1, 1]) if (addDormer(hc, MF, sb, s * ridgeLen * 0.22, 1.9, false)) dormers++;
         } else if (addDormer(hc, MF, sb, 0, Math.min(2.4, ridgeLen * 0.35), false)) dormers++;
       } else if (type === 'gable' && storeys === 1.5 && MF.ha > 3.5) {
@@ -2280,7 +2313,9 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     }
 
     // A chimney: up the outside of a side gable, else through the roof near the ridge
-    if (!garage && type !== 'flat' && id(6) < (historic ? 0.7 : 0.45)) {
+    // (or as the photo shows it: none, through the roof, or up the outside of a gable end)
+    const chimneySeen = extra >> 15 & 3;
+    if (!garage && type !== 'flat' && (chimneySeen ? chimneySeen > 1 : id(6) < (historic ? 0.7 : 0.45))) {
       const chim = matKind === M_BRICK ? hc.sc : lin(CHIMNEY);
       const cap = (p, axis, height) => {
         const { x, z } = axis;
@@ -2298,8 +2333,10 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
       const ridgeY = MF.top + MF.rh;
       const fN = frontSide >= 0 ? wn(sideOf(M, frontSide)) : { x: 0, z: 0 };
       const endFacesFront = Math.abs(fN.x * MF.aDir.x + fN.z * MF.aDir.z) > 0.7;
-      const sgn = id(7) < 0.5 ? -1 : 1;
-      if ((type === 'gable' || type === 'gambrel') && !endFacesFront) {
+      const endward = fN.x * MF.aDir.x + fN.z * MF.aDir.z;
+      // (an outside chimney seen on a front-gabled house goes up its back gable end)
+      const sgn = chimneySeen === 3 && endFacesFront ? -Math.sign(endward) : id(7) < 0.5 ? -1 : 1;
+      if ((type === 'gable' || type === 'gambrel') && (chimneySeen === 3 || (!endFacesFront && chimneySeen !== 2))) {
         const b = MF.hb * 0.3 * (id(16) < 0.5 ? -1 : 1);
         const p3 = MF.W(sgn * (MF.ha + 0.32), b, 0), p = { x: p3[0], z: p3[2] };
         addBox(c, p, MF.bDir.x, MF.bDir.z, 1.1, 0.62, base, MF.top - 0.4, chim, BRICK);
@@ -2959,7 +2996,7 @@ function homeWalls(r) {
   const ring = ringArea(ring0) < 0 ? [...ring0].reverse() : ring0;
   const area = Math.abs(ringArea(ring));
   const id = (k) => hash(r.cx, r.cz, k);
-  const look = taggedRoof(ring, r.cx, r.cz, houseLooks);
+  const look = houseLook(ring, r.cx, r.cz), extra = houseExtra;
   const year = look >> 21 & 127 ? (look >> 21 & 127) * 2 + 1800 : 0;
   const historic = historicDistrictAt(r.cx, r.cz) !== null || (year > 0 && year < 1915);
   const h = Math.max(3, r.height);
@@ -2982,7 +3019,9 @@ function homeWalls(r) {
     : matKind === M_STUCCO ? pick(STUCCO, id(3)) : matKind === M_SHAKE ? pick(SHAKES, id(3))
     : pick(historic && id(12) < 0.5 ? HERITAGE : modern ? MODERN_SIDING : SIDING_PICK, id(3));
   const tr = id(9), light = luma(hex) > 0.7;
-  const trim = historic && matKind === M_CLAP ? (tr < 0.4 ? 0 : tr < 0.6 ? 1 : pick([2, 4, 6, 3], (tr - 0.6) / 0.4))
+  // (its garage takes the house's trim as the photo shows it too)
+  const trim = extra & 15 ? (extra & 15) - 1
+    : historic && matKind === M_CLAP ? (tr < 0.4 ? 0 : tr < 0.6 ? 1 : pick([2, 4, 6, 3], (tr - 0.6) / 0.4))
     : light && matKind === M_CLAP ? (tr < 0.6 ? 0 : pick([2, 3, 5, 7], (tr - 0.6) / 0.4))
     : tr < 0.72 ? 0 : tr < 0.92 ? 1 : 6;
   return (r.homeWalls = { matKind, hex, trim });
@@ -3001,7 +3040,8 @@ export function houseFarLook(r) {
   const detached = detachedGarage(r);
   const garage = detached || r.garage || area < 45;
   const id = (k) => hash(r.cx, r.cz, k);
-  const look = garage ? 0 : taggedRoof(ring, r.cx, r.cz, houseLooks);
+  const look = garage ? 0 : houseLook(ring, r.cx, r.cz);
+  const extra = garage ? 0 : houseExtra;
   const year = look >> 21 & 127 ? (look >> 21 & 127) * 2 + 1800 : 0;
   const historic = !garage && (historicDistrictAt(r.cx, r.cz) !== null || (year > 0 && year < 1915));
   const h = Math.max(3, r.height);
@@ -3042,5 +3082,6 @@ export function houseFarLook(r) {
     ? Math.max(0.5, Math.min(6.5, (tag === 6 ? 2 : 1) * half * pitch, lidar.rise > 0 ? lidar.rise * 1.2 + 0.3 : 6.5))
     : Math.max(0.9, Math.min(garage ? 2 : apt ? 2.6 : 6.5, fb.W / 2 * pitch));
   const key = Math.floor(r.cx / STREAM_CELL) * 100000 + Math.floor(r.cz / STREAM_CELL);
-  return { box: fb, area, garage, wall, roof: pick(SHINGLES, id(5)), eave, rise, key, across, hip: !!lidar && tag === 2 };
+  const roof = extra >> 8 & 7 ? SHINGLES[(extra >> 8 & 7) - 1] : pick(SHINGLES, id(5));
+  return { box: fb, area, garage, wall, roof, eave, rise, key, across, hip: !!lidar && tag === 2 };
 }

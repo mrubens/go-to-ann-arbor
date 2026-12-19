@@ -1,6 +1,7 @@
 // Foot-level contacts and a short greeting use the same nearby walkers.
 // No new scene objects. The walker keeps their own route and skeleton.
 import { Vector3 } from 'three/webgpu';
+import { GAME_PLAYERS } from './park-games.js';
 
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
 const feet = p => (p.rig.feet[0].py+p.rig.feet[1].py)*.5;
@@ -8,7 +9,7 @@ const feet = p => (p.rig.feet[0].py+p.rig.feet[1].py)*.5;
 export class DogPeople {
   constructor(game) {
     this.game = game;
-    this.near = new Array(game.traffic.peds.length + 1);
+    this.near = new Array(game.traffic.peds.length + GAME_PLAYERS + 1);
     this.spot = new Vector3();
     this.pose = { brace:0, wave:0, kneel:0, hold:0, toss:0, pat:0, target:new Vector3(), yaw:0 };
     this.reset();
@@ -57,6 +58,11 @@ export class DogPeople {
       if (dy > 1.85*q.rig.s || dy < -1.15) continue;
       this.near[n++] = q;
     }
+    const games = g.games;
+    if (games) for (let i=0; i<games.peopleCount; i++) {
+      const q = games.people[i];
+      if (Math.abs(q.x-p.x)<2.6 && Math.abs(q.z-p.z)<2.6) this.near[n++] = q;
+    }
     this.count = n;
   }
 
@@ -91,7 +97,7 @@ export class DogPeople {
           at.copy(this.spot);
           continue;
         }
-      } else if (q !== g.walk && !q.seat && !q.node && q !== this.walker) {
+      } else if (q !== g.walk && !q.rig.sport && !q.seat && !q.node && q !== this.walker) {
         const share = push*.32, ax = nx*share, az = nz*share;
         const bx = (q.bx || 0)+ax, bz = (q.bz || 0)+az;
         this.spot.set(q.x+ax,y,q.z+az);

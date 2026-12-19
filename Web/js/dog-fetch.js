@@ -4,22 +4,28 @@ import * as THREE from 'three/webgpu';
 import { dogParkAt } from './dog-park-sites.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
 
-const GRAVITY = 9.81, RADIUS = .068;
+const GRAVITY = 9.81;
+export const BALL_RADIUS = .042;
+// Keep the same size in a hand, a jaw or on the turf. At distance give
+// the silhouette a modest boost without changing reach or trajectories.
+export function ballScale(distance) {
+  return 1 + .55*THREE.MathUtils.smoothstep(distance,5,18);
+}
 const REST = 0, WINDUP = 1, FLYING = 2, LOOSE = 3, TAKE = 4, CARRY = 5, GIVE = 6;
 const clamp = v => Math.max(0, Math.min(1, v));
 const TAU = Math.PI*2;
 
 export function tennisBall() {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 22, 14),
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 22, 14),
     new THREE.MeshStandardNodeMaterial({ color: 0xff4307, roughness: .96, emissive: 0x971700 }));
   mesh.name = 'Tennis ball';
   mesh.castShadow = mesh.receiveShadow = true;
   const ring = [];
   for (let i = 0; i < 48; i++) {
     const a = i * TAU / 48, b = Math.cos(2*a)*.82;
-    ring.push(new THREE.Vector3(Math.cos(b)*Math.sin(a), Math.sin(b), Math.cos(b)*Math.cos(a)).multiplyScalar(RADIUS));
+    ring.push(new THREE.Vector3(Math.cos(b)*Math.sin(a), Math.sin(b), Math.cos(b)*Math.cos(a)).multiplyScalar(BALL_RADIUS));
   }
-  const seam = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring,true), 58, .0042, 5, true),
+  const seam = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring,true), 58, BALL_RADIUS/16, 5, true),
     new THREE.MeshStandardNodeMaterial({ color: 0xffef74, roughness: .87 }));
   mesh.add(seam);
   mesh.visible = false;
@@ -31,7 +37,10 @@ export class Fetch {
     this.game = game;
     this.strays = this.field = null;
     this.ball = tennisBall();
-    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(.3, .3).rotateX(-Math.PI/2),
+    this.felt = this.ball.material;
+    this.seam = this.ball.children[0].material;
+    this.snow = this.snatch = false;
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(BALL_RADIUS*4.5, BALL_RADIUS*4.5).rotateX(-Math.PI/2),
       createContactShadowMaterial({ round: true }));
     this.shadow.visible = false;
     scene.add(this.ball, this.shadow);
@@ -50,9 +59,9 @@ export class Fetch {
   dogColors(on) {
     if (this.bright === on) return;
     this.bright = on;
-    this.ball.material.color.setHex(on ? 0xfffa20 : 0xff4307);
-    this.ball.material.emissive.setHex(on ? 0xb3a300 : 0x971700);
-    this.ball.children[0].material.color.setHex(on ? 0x17366c : 0xffef74);
+    this.felt.color.setHex(on ? 0xfffa20 : 0xff4307);
+    this.felt.emissive.setHex(on ? 0xb3a300 : 0x971700);
+    this.seam.color.setHex(on ? 0x17366c : 0xffef74);
   }
 
   get busy() { return this.state !== REST; }
@@ -72,12 +81,19 @@ export class Fetch {
   }
   get scent() {
     if (this.inPlay && this.ball.visible) return this.ball.position;
-    return this.canPickUp ? this.strays?.nearest : null;
+    const stray = this.canPickUp ? this.strays?.nearest : null;
+    const live = this.canCatch ? this.game.games?.scent : null;
+    if (!stray || !live) return live || stray;
+    const p = this.game.position;
+    return p.distanceToSquared(live) < p.distanceToSquared(stray) ? live : stray;
+  }
+  get canCatch() {
+    const g = this.game;
+    return g.nose.onPaws && !this.busy && !g.park && !g.swim && !g.shake &&
+      !g.nose.mark && !g.owner.reuniting && (g.owner.led || g.owner.loose || g.owner.playing);
   }
   get canPickUp() {
-    const g = this.game;
-    return !this.busy && !this.field && !g.park && !g.swim && !g.airborne && !g.shake &&
-      !g.nose.mark && !g.owner.reuniting && (g.owner.led || g.owner.loose);
+    return this.canCatch && !this.field && !this.game.airborne;
   }
   get cue() {
     if (this.state === REST) return 'Fetch';
@@ -85,8 +101,15 @@ export class Fetch {
     return '';
   }
   clear(returned = false) {
-    if (!returned || !this.nearField) this.field = null;
+    if (!returned || !this.nearField) {
+      this.field = null;
+      this.snow = false;
+      this.ball.material = this.felt;
+      this.ball.children[0].material = this.seam;
+      this.ball.children[0].visible = true;
+    }
     this.state = REST;
+    this.snatch = false;
     this.t = this.idle = 0;
     this.ball.visible = this.shadow.visible = false;
     this.ball.scale.setScalar(1);
@@ -101,6 +124,58 @@ export class Fetch {
     this.t = this.bounces = 0;
     this.ball.visible = true;
     this.ball.scale.setScalar(1);
+  }
+
+  jaw() {
+    const d = this.game.rig;
+    const tip = d.breed.curly ? .564 : d.breed.pointed ? .59 : .574;
+    // Match the snout shortening in dog-walking. A shorter jaw also
+    // swings less far down, so the ball rests slightly higher.
+    const short = d.breed.short;
+    return this.mouth.set(0,.604+.016*short,tip - .003 - (tip-.453)*short).applyMatrix4(d.head);
+  }
+
+  // Sweep the live ball across the dog's reach, so even a pitch at a low
+  // frame rate can be snatched. A low bounce also works by running over it.
+  intercept(from,to,field,ball,snow) {
+    const g = this.game;
+    if (!this.canCatch || g.position.distanceToSquared(to)>16) return false;
+    const mouth = this.jaw();
+    const d = this.v.subVectors(to,from);
+    const a = clamp(this.test.subVectors(mouth,from).dot(d)/(d.lengthSq()||1));
+    const hit = this.test.copy(from).addScaledVector(d,a);
+    const low = !g.airborne && Math.abs(hit.y-g.position.y)<.54 && hit.distanceToSquared(g.position)<.94**2;
+    if ((!low && hit.distanceToSquared(mouth)>(g.airborne ? .75 : .49)**2) ||
+        g.cm.dogSight(g.position,hit,false)<1) return false;
+    this.collect(hit,field);
+    this.snow = snow;
+    this.ball.material = ball.material;
+    this.ball.children[0].material = ball.children[0].material;
+    this.ball.children[0].visible = !snow;
+    this.shadow.visible = false;
+    if (!low || mouth.distanceToSquared(hit)<.41**2) {
+      this.catches++;
+      this.grab();
+      // Keep the last few centimetres of flight visible as the dog
+      // closes its jaw. A ground pickup already has its own reach.
+      this.snatch = true;
+      this.pos.copy(hit);
+      this.start.copy(hit);
+    }
+    this.ball.position.copy(this.pos);
+    this.ball.updateMatrixWorld();
+    return true;
+  }
+
+  grab() {
+    const g = this.game;
+    this.state = CARRY;
+    this.t = 0;
+    g.rig.play.grab = 1;
+    g.rig.play.sniff = 0;
+    this.pos.copy(this.mouth);
+    this.shadow.visible = false;
+    g.sound('catch',this.pos,1);
   }
 
   floor(x,z) {
@@ -158,7 +233,7 @@ export class Fetch {
       this.stepAside();
       g.owner.change('fetch');
     }
-    this.aim.y = this.floor(this.aim.x,this.aim.z)+RADIUS;
+    this.aim.y = this.floor(this.aim.x,this.aim.z)+BALL_RADIUS;
     this.t = this.idle = this.bounces = 0;
     this.state = WINDUP;
     this.ball.visible = true;
@@ -204,19 +279,19 @@ export class Fetch {
   update(dt) {
     if (this.busy) {
       this.advance(dt);
-      // The felt would shrink to four pixels on a long toss. Give only
-      // the distant model a little more size, keeping the bottom on the
-      // ground and the real trajectory, catches and hand positions intact.
-      const extra = this.shadow.visible ? .85*THREE.MathUtils.smoothstep(this.pos.distanceTo(this.game.position), 3, 15) : 0;
-      // The dog camera sits just behind the teeth. Keep a glimpse of
-      // the ball at the bottom without filling the lens of a small dog.
-      const atMouth = this.game.nose.pov && this.state >= TAKE;
-      const scale = atMouth ? 1 - .46*clamp(1-this.pos.distanceTo(this.mouth)/.21) : 1;
-      this.ball.scale.setScalar(scale+extra);
+      const g = this.game;
+      let scale = this.shadow.visible ? ballScale(this.pos.distanceTo(g.position)) : 1;
+      // The first-person camera is a muzzle length away. Scale the
+      // close-up with the head so a small dog still sees over the ball.
+      if (g.nose.pov && this.state >= TAKE) {
+        const atMouth = clamp(1-this.pos.distanceTo(this.mouth)/.21);
+        scale += (.62*g.rig.breed.scale-scale)*atMouth;
+      }
+      this.ball.scale.setScalar(scale);
       this.ball.position.copy(this.pos);
-      if (extra) {
-        this.ball.position.y = Math.max(this.pos.y, this.shadow.position.y-.019+RADIUS*(1+extra));
-        this.shadow.scale.multiplyScalar(1+extra);
+      if (this.shadow.visible && scale>1) {
+        this.ball.position.y = Math.max(this.pos.y, this.shadow.position.y-.019+BALL_RADIUS*scale);
+        this.shadow.scale.multiplyScalar(scale);
       }
     }
     // The city freezes the scene's world matrices. Also update while the
@@ -226,9 +301,9 @@ export class Fetch {
   }
 
   advance(dt) {
-    const g = this.game, d = g.rig, r = d.play, p = this.pos, v = this.v;
+    const g = this.game, r = g.rig.play, p = this.pos, v = this.v;
     const owner = g.owner, rig = owner.human.rig;
-    const mouth = this.mouth.set(0,.612,(d.breed.curly ? .564 : .583) - d.breed.short*.13).applyMatrix4(d.head);
+    const mouth = this.jaw();
     if (this.state === WINDUP) {
       rig.handAt(1,p);
       if (this.t < .54) return;
@@ -251,7 +326,15 @@ export class Fetch {
       return;
     }
     if (this.state === CARRY) {
-      p.copy(mouth);
+      if (this.snatch && this.t<.09) p.lerpVectors(this.start,mouth,this.t/.09);
+      else p.copy(mouth);
+      if (this.snow) {
+        if (this.t > 3.2) {
+          g.games?.kit.burst(p,g.ground(p.x,p.z));
+          this.clear();
+        }
+        return;
+      }
       if (owner.distance < 1.56 && this.t > .42 && !g.airborne &&
           (!this.field || (Math.abs(g.speed) < 3 && mouth.distanceToSquared(owner.position) < 1.42**2 && owner.canReach()))) {
         this.start.copy(p);
@@ -268,11 +351,11 @@ export class Fetch {
         p.addScaledVector(v,step);
         v.y -= GRAVITY*step;
         const outside = this.field ? this.t>.35 && !this.field.canThrow(this.aim,p.x,p.z) : dogParkAt(p.x,p.z) !== g.park;
-        if (outside || g.cm.dogContact(p,RADIUS,.11,true)) {
+        if (outside || g.cm.dogContact(p,BALL_RADIUS,.11,true)) {
           p.copy(this.test);
           v.x *= -.42; v.z *= -.42;
         }
-        const y = this.floor(p.x,p.z) + RADIUS;
+        const y = this.floor(p.x,p.z) + BALL_RADIUS;
         if (p.y <= y) {
           p.y = y;
           v.y = Math.abs(v.y)*.48; v.x *= .29; v.z *= .29;
@@ -287,7 +370,7 @@ export class Fetch {
         }
       }
       this.ball.rotation.x += dt*11; this.ball.rotation.z += dt*4;
-      if (this.t > 5) { p.y = this.floor(p.x,p.z)+RADIUS; this.state = LOOSE; }
+      if (this.t > 5) { p.y = this.floor(p.x,p.z)+BALL_RADIUS; this.state = LOOSE; }
     }
     if (this.state === LOOSE && !g.airborne && (g.position.x-p.x)**2+(g.position.z-p.z)**2 < 1.08**2 &&
         (!this.field || g.cm.dogSight(g.position,p,false) === 1)) {
@@ -298,14 +381,7 @@ export class Fetch {
       p.lerp(mouth, clamp(this.t/.25));
       caught = this.t >= .22;
     }
-    if (caught) {
-      this.state = CARRY; this.t = 0;
-      r.grab = 1; r.sniff = 0;
-      p.copy(mouth);
-      this.shadow.visible = false;
-      g.sound('catch', p, 1);
-      return;
-    }
+    if (caught) return this.grab();
     this.shadow.visible = true;
     this.shadow.position.set(p.x,this.floor(p.x,p.z)+.019,p.z);
     this.shadow.scale.setScalar(1 + (p.y-this.shadow.position.y)*.21);

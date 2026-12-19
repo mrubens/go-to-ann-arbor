@@ -10,6 +10,10 @@ let asked = null;
 try { asked = new URLSearchParams(location.search).get('season'); } catch { /* no page address */ }
 const askedYMD = /^(\d{4}-)?\d{2}-\d{2}$/.test(asked || '') ? (asked.length === 5 ? `${new Date().getFullYear()}-${asked}` : asked) : null;
 
+// Outdoor activities normally use the street-life clock. Honour the
+// explicit season preview even if the current month is different.
+export const previewMonth = askedYMD ? +askedYMD.slice(5,7) : 0;
+
 // The day of the year (0 on January 1) of 'YYYY-MM-DD'
 function dayOfYear(ymd) {
   const [y, m, d] = ymd.split('-').map(Number);

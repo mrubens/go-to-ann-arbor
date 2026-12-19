@@ -2819,6 +2819,7 @@ class ThirdPersonControllerManager {
       // Compare a shop floor or doorstep to the raised sidewalk. Adding
       // the curb to the finished floor lifted the player 22 cm indoors.
       return Math.max(baseY, this.walkIns?.top(x, z, feet) ?? -Infinity,
+        visual ? this.tennisTop?.(x, z, deck) ?? -Infinity : -Infinity,
         this.agilityTop?.(x, z) ?? -Infinity,
         this.pavilionTop?.(x, z, deck) ?? -Infinity,
         this.railways?.trackTop(x, z, feet) ?? -Infinity,

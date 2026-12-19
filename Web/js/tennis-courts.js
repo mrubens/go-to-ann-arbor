@@ -2,6 +2,13 @@
 // street-details. A bank of neighbouring courts shares a stray ball.
 import * as THREE from 'three/webgpu';
 import { groundHeight } from './terrain.js';
+import { ballScale } from './dog-fetch.js';
+import { LIFT } from './ground-lifts.js';
+import { staticGrid } from './static-grid.js';
+
+// The blue surface in street-details sits 3 cm above FURN_LAWN, with
+// drawOver pulling it another 2 cm forward at ground level.
+const COURT_TOP = .22 + .03 + LIFT.over;
 
 export function tennisCourts(rows) {
   const courts = [];
@@ -27,8 +34,7 @@ class Court {
   }
 
   floor(x,z) {
-    // Painted court and apron sit just above the surrounding lawn.
-    return groundHeight(x,z)+.256;
+    return groundHeight(x,z)+COURT_TOP;
   }
 
   // Keep a retrieve on the same side of the net as the thrower.
@@ -37,7 +43,31 @@ class Court {
   }
 }
 
+// The dog and handler need the same footing as the athletes and ball.
+// Fade just beyond the painted apron to avoid a step at the boundary.
+export function tennisSurface(courts) {
+  const {cell,start,ids} = staticGrid(192, visit => {
+    courts.forEach((c,i)=>{
+      const r = Math.hypot(c.half,c.side)+1;
+      visit(c.x-r,c.z-r,c.x+r,c.z+r,i);
+    });
+  });
+  return (x,z,deck) => {
+    const k = cell(x,z);
+    if (k<0) return -Infinity;
+    let top = -Infinity;
+    for (let i=start[k]; i<start[k+1]; i++) {
+      const c = courts[ids[i]];
+      const gap = Math.max(Math.abs(c.along(x,z))-c.half,Math.abs(c.across(x,z))-c.side);
+      if (gap<=0) return deck+COURT_TOP;
+      if (gap<1) top = Math.max(top,deck+COURT_TOP*(1-gap));
+    }
+    return top;
+  };
+}
+
 const distance2 = (a,b) => (a.x-b.x)**2+(a.z-b.z)**2;
+
 export class CourtBalls {
   constructor(scene,courts,fetch) {
     this.balls = [];
@@ -93,7 +123,7 @@ export class CourtBalls {
       b.y = y+this.radius;
       if (cm.dogContact(b,.23,.45,true)) continue;
       if (d < best && Math.abs(p.y-y)<5) { best = d; this.nearest = b; }
-      const size = 1+.78*THREE.MathUtils.smoothstep(Math.sqrt(d),3,17);
+      const size = ballScale(Math.sqrt(d));
       m.makeScale(size,size,size).setPosition(b.x,y+this.radius*size,b.z);
       this.batch[0].setMatrixAt(count,m);
       this.batch[1].setMatrixAt(count,m);

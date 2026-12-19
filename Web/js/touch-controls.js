@@ -244,6 +244,7 @@ class TouchControls {
     if (!this.tow) return;
     this.tow.hidden = (this.mode !== 'car' && this.mode !== 'dog') || !words;
     if (words) this.tow.setAttribute('aria-label', words);
+    if (this.mode === 'dog') this.setIcon('tow', words === 'Fetch' || words === 'Throw again' ? 'i-fetch' : 'i-paw');
   }
 
   // whether the car has a siren (a cruiser, the ambulance) and whether it's on
