@@ -65,9 +65,9 @@ function skinDetail(c, r) {
   c.putImageData(pores, W, 0);
 }
 
-export function paintPortrait(r) {
+export function paintPortrait(r, still = false) {
   const n = r.look;
-  const key = [n.skin, n.age, n.shape, n.eyes, n.eyeSize, n.iris, n.brows, n.hairColor, n.gray, n.facial, n.freckles, n.lips].join();
+  const key = [n.skin, n.age, n.shape, n.eyes, n.eyeSize, n.iris, n.brows, n.hairColor, n.gray, n.facial, n.freckles, n.lips, still].join();
   if (signature === key) return;
   const tex = faceTexture(), c = paint;
   const { skin, age, young } = r;
@@ -214,8 +214,8 @@ export function paintPortrait(r) {
   // Copy the same cheek before drawing the closed eye on the left half.
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.globalAlpha = 1;
-  c.drawImage(c.canvas, W, 0, W, H, 0, 0, W, H);
-  for (const open of [true, false]) {
+  if (!still) c.drawImage(c.canvas, W, 0, W, H, 0, 0, W, H);
+  for (const open of still ? [true] : [true, false]) {
     c.setTransform(PX, 0, 0, -PY, open ? W : 0, PY * 1758);
     c.translate(32.3, 1627);
     const size = 1 + .004 * n.eyeSize + .056 * young + .03 * feminine;
@@ -273,10 +273,11 @@ export function paintPortrait(r) {
       arc('#1d1718', .28, .66, x, y, x + .45, y + .7, x + 1, y + (open ? 1 : -1) * (1 + rand()));
     }
   }
-  // Closed features run in the opposite direction when the horizontal texture coordinate flips.
+  // A thumbnail can land mid-blink. Mirror the open cheek into both halves
+  // for that draw only. Live faces still have a separate closed eye.
   c.setTransform(-1, 0, 0, 1, W, 0);
   c.globalAlpha = 1;
-  c.drawImage(c.canvas, 0, 0, W, H, 0, 0, W, H);
+  c.drawImage(c.canvas, still ? W : 0, 0, W, H, 0, 0, W, H);
   tex.needsUpdate = true;
   signature = key;
 }

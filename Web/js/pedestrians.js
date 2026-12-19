@@ -877,7 +877,7 @@ const avatarLook = {
 };
 for (const [name, u] of Object.entries(avatarLook)) u.setName(`avatar_${name}`);
 // r: a resolved look (avatar-looks.js resolveLook): colours as hex numbers, flags 0/1
-function setAvatarLook(r) {
+function setAvatarLook(r, still = false) {
   const u = avatarLook;
   u.skin.value.setHex(r.skin);
   u.hair.value.setHex(r.hair);
@@ -891,7 +891,7 @@ function setAvatarLook(r) {
   u.cut.value.set(r.bald, r.tailored, r.hood, r.quilt);
   u.wear.value.set(r.maizeBlue, r.sneaker, r.hasPack, r.stubble);
   sculptAvatar(r);
-  paintPortrait(r);
+  paintPortrait(r, still);
   u.style.value.set(r.curl, r.wave, r.hem, r.flat || 0);
   u.trim.value.set(r.coatTrim, r.stripes, r.bootTrim);
 }

@@ -41,7 +41,6 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
 
 // 1. Round trips, including actual first-version fields and partially corrupted data
 {
-  assert.ok(!('PRESETS' in L));
   const { cm, rigs } = player();
   // Default is the player exactly as before: PLAYER_LOOK, no override, nothing worn
   cm.applyAvatar(null);
@@ -56,7 +55,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
 
   const storage = new Map();
   const store = { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) };
-  for (const [i, look] of [L.DEFAULT_LOOK, ...looks].entries()) {
+  for (const [i, look] of [L.DEFAULT_LOOK, ...looks, ...L.STARTERS.map(s => s.look)].entries()) {
     const note = 'look ' + i;
     cm.applyAvatar(look);
     const want = L.rigLook(look);
@@ -144,6 +143,32 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   const full = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('full'); }, removeItem() { throw new Error('denied'); } };
   assert.equal(L.saveLook(old, full), false);
   assert.equal(L.loadLook(full), null);
+
+  // A starter is an editable copy. The saved player needs no template id
+  // and a second player can start from the original again.
+  assert.equal(new Set(L.STARTERS.map(s => s.name)).size, L.STARTERS.length);
+  for (const name of ['Santa', 'Elf']) {
+    const { look } = L.STARTERS.find(s => s.name === name);
+    assert.deepEqual({ ...look, ...L.OUTFITS[name.toLowerCase()] }, look, name + ' wears the complete outfit');
+  }
+  for (const { name, look } of L.STARTERS) {
+    const original = { ...look };
+    const draft = L.normalizeLook(look);
+    assert.deepEqual(draft, original, name + ' uses only supported editor values');
+    L.editLook(draft, 'age', 9);
+    assert.equal(draft.height, L.growth(9));
+    L.editLook(draft, 'age', 73);
+    assert.equal(draft.gray, L.graying(73));
+    L.editLook(draft, 'hairColor', 'mint');
+    L.editLook(draft, 'top', 'hoodie');
+    L.editLook(draft, 'headwear', 'none');
+    assert.deepEqual(look, original);
+    const family = new L.AvatarProfiles(store);
+    assert.ok(family.save(-1, 'Alex', draft));
+    assert.ok(family.save(-1, 'Sam', look));
+    assert.deepEqual(new L.AvatarProfiles(store).profiles, [{ name: 'Alex', look: draft }, { name: 'Sam', look: original }]);
+    storage.clear();
+  }
 
   // The first save stays put on upgrade and new players get independent slots.
   for (const v of [1, 2]) {

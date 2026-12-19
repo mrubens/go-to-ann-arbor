@@ -233,6 +233,37 @@ export function heightLabel(scale) {
 export const growth = years => Math.min(1, (780 + (years - 8) * 22) / 1000);
 export const graying = years => Math.max(0, Math.round((years - 38) * 1.7));
 
+// Starting points for a new player. Keep height and gray hair linked to age
+// until the player adjusts them, just as when starting from scratch.
+function starter(name, age, features) {
+  return { name, look: { ...DEFAULT_LOOK, age, height: growth(age), gray: graying(age), ...features } };
+}
+
+export const STARTERS = [
+  starter('Game Day', 21, {
+    skin: 'bronze', build: 'athletic', face: 'square', brows: 'thick', iris: 'dark', hairStyle: 'coils', hairColor: 'jet',
+    top: 'varsity', topColor: 'navy', bottom: 'denim', shoes: 'maize'
+  }),
+  starter('Explorer', 10, {
+    skin: 'tan', shape: 'narrow', face: 'round', eyes: 'round', freckles: 42, hairStyle: 'puffs', hairColor: 'brown',
+    top: 'hoodie', topColor: 'rose', bottom: 'indigo', shoes: 'white', bag: 'backpack', accent: 'teal'
+  }),
+  starter('Downtown', 42, {
+    skin: 'golden', shape: 'narrow', build: 'slim', face: 'heart', brows: 'arched', eyes: 'upturned', eyewear: 'frames',
+    hairStyle: 'bob', hairColor: 'jet', top: 'blazer', topColor: 'camel', bottom: 'black', shoes: 'black'
+  }),
+  starter('Snow Day', 34, {
+    skin: 'fair', build: 'broad', face: 'angular', eyes: 'hooded', iris: 'green', hairColor: 'auburn', facial: 'beard',
+    headwear: 'beanie', accent: 'crimson', top: 'puffer', topColor: 'forest', bottom: 'khaki', shoes: 'chestnut'
+  }),
+  starter('Santa', 69, {
+    skin: 'peach', build: 'full', face: 'round', eyewear: 'round', hairStyle: 'short', hairColor: 'white', ...OUTFITS.santa
+  }),
+  starter('Elf', 13, {
+    skin: 'warm', shape: 'narrow', face: 'oval', iris: 'hazel', freckles: 57, hairStyle: 'wavy', ...OUTFITS.elf
+  })
+];
+
 const pick = (field, id) => LOOK_FIELDS[field].find(o => o.id === id) || LOOK_FIELDS[field].find(o => o.id === DEFAULT_LOOK[field]);
 
 export function normalizeLook(look) {

@@ -1168,11 +1168,15 @@ other drives. Rebuild with `Assets/Tools/build-airport-district.py` and check wi
 
 ## Avatar editor
 
-Select the person icon in the top toolbar to pause the city and edit your character. Drag to turn, pinch or scroll to zoom,
-and use Portrait or Full body to reframe. Age suggests a height and an amount of gray hair until you adjust either one.
+Select the person icon in the top toolbar to pause the city and edit your character. For your first avatar or from
+**Avatars → New avatar**, preview a starting look and choose **Customize**, or choose **Start from scratch**.
+Every detail is editable. For just the Santa or Elf clothing on an existing character, use **Style → Outfits**.
+
+Drag to turn, pinch or scroll to zoom, and use Portrait or Full body to reframe.
+Age suggests a height and an amount of gray hair until you adjust either one.
 The Details tab changes individual features. Undo and redo work across tabs. Escape or Cancel discards the draft.
 Pick a name and choose **Save avatar** to wear the look in every travel mode. **Avatars** opens the family picker.
-Choose **New avatar** for another player. With multiple saves, the picker opens first. Select a portrait to preview it,
+With multiple saves, the picker opens first. Select a portrait to preview it,
 then choose **Play as** to switch or **Edit** to change that character. Closing the picker keeps the last active player.
 Names and looks live in this browser, so a family can share one game without accounts. Older saves appear as Player 1.
 

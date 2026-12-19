@@ -98,9 +98,9 @@ export class AvatarPreview {
     this.spanGoal = Math.min(FULL, Math.max(.295, this.spanGoal * factor));
   }
 
-  change(look) {
+  change(look, still = false) {
     const r = resolveLook(look, this.look);
-    setAvatarLook(r);
+    setAvatarLook(r, still);
     this.rig.applyLook(rigLook(look));
     setTints(r.accent, r.hair, look.gray);
     wear(this.pieces, r);
@@ -113,17 +113,17 @@ export class AvatarPreview {
 
   // Render a small portrait from the same rig and lighting as the editor.
   // The caller restores layout and the selected look before presenting this frame.
-  portrait(look, canvas) {
+  portrait(look, canvas, showShoulders = false) {
     const source = this.renderer.domElement;
     const side = Math.min(source.width, source.height);
     const left = (source.width - side) / 2, top = (source.height - side) / 2;
     const { yaw, pitch, span, yawGoal, pitchGoal, spanGoal } = this;
     this.layout(source.width, source.height, { left, top, width: side, height: side });
-    this.change(look);
+    this.change(look, true);
     this.yawGoal = -.19;
     this.pitchGoal = .026;
-    this.spanGoal = .396;
-    this.draw(1 / 60, true);
+    this.spanGoal = showShoulders ? PORTRAIT : .396;
+    this.draw(1 / 60, true, .82);
     Object.assign(this, { yaw, pitch, span, yawGoal, pitchGoal, spanGoal });
     const ctx = canvas.getContext('2d');
     if (ctx) {
@@ -132,14 +132,14 @@ export class AvatarPreview {
     }
   }
 
-  draw(dt, instant) {
+  draw(dt, instant, smile = .34) {
     const { camera, crowd, rig, focus, scene, renderer } = this;
     const gain = instant ? 1 : 1 - Math.exp(-15 * dt);
     this.yaw += (this.yawGoal - this.yaw) * gain;
     this.pitch += (this.pitchGoal - this.pitch) * gain;
     this.span += (this.spanGoal - this.span) * gain;
     rig.update(dt, 0, 0, 0, floor);
-    rig.showSmile(.34);
+    rig.showSmile(smile);
     crowd.begin();
     crowd.add(rig);
     crowd.end();

@@ -1,4 +1,4 @@
-import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, OUTFITS, RANGES, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
+import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, OUTFITS, RANGES, STARTERS, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
 import { illustration } from './avatar-icons.js';
 import { AvatarPreview } from './avatar-preview.js';
 
@@ -116,7 +116,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   const undo = [], redo = [];
   const saves = new AvatarProfiles(), photos = new WeakMap(), portraits = [];
   const name = el('name'), library = el('library'), grid = el('grid'), confirm = el('confirm');
-  let draft, selected, returnToPicker, editing, stage, points, resize;
+  let draft, selected, starter, returnToPicker, editing, stage, points, resize;
   let pending = false, instant = false;
   controllerManager.applyAvatar(saves.look);
 
@@ -199,13 +199,14 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     if (section === 'hair') stage.showCut(draft.hairStyle);
   }
 
-  function customize(index, fromPicker = true) {
+  function customize(index, fromPicker = true, template = null) {
     selected = index;
+    starter = template;
     returnToPicker = fromPicker;
     portraits.length = undo.length = redo.length = 0;
     editing = null;
     const profile = saves.profiles[index];
-    draft = normalizeLook(profile?.look);
+    draft = normalizeLook(profile?.look ?? starter?.look);
     name.value = profile?.name ?? '';
     name.placeholder = saves.profiles.length ? saves.nextName() : 'Your name';
     library.hidden = true;
@@ -220,32 +221,38 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     if (editor.open) el('face').focus();
   }
 
-  function choose(index) {
-    selected = index;
-    const profile = saves.profiles[index];
-    for (const b of grid.querySelectorAll('[data-profile]')) {
-      b.setAttribute('aria-pressed', Number(b.dataset.profile) === index);
-    }
-    draft = profile?.look ?? DEFAULT_LOOK;
-    el('actions').hidden = !profile;
-    el('play').firstElementChild.textContent = profile ? 'Play as ' + profile.name : '';
-    stage.reset();
-    frame(false);
-    pending = instant = true;
+  function picker(index = saves.active) {
+    if (!saves.profiles.length) return startingLooks();
+    gallery(saves.profiles, index);
   }
 
-  function picker(index = saves.active) {
+  function startingLooks() {
+    gallery(STARTERS, starter ? STARTERS.indexOf(starter) : 0);
+  }
+
+  // Share the same preview and thumbnail queue, but never use a template
+  // index as a save slot. Browsing either gallery leaves the active player alone.
+  function gallery(profiles, index) {
+    const creating = profiles === STARTERS;
     el('customize').hidden = true;
     library.hidden = false;
-    el('location').textContent = !saves.saved ? 'This session only'
-      : saves.profiles.length ? 'Saved in this browser' : 'Create an avatar for each player';
+    el('heading').textContent = creating ? 'New avatar' : 'Your avatars';
+    el('location').textContent = creating ? 'Choose a look to customize.'
+      : saves.saved ? 'Saved in this browser' : 'This session only';
+    el('library-back').hidden = !creating || !saves.profiles.length;
+    el('start').hidden = !creating;
+    el('actions').hidden = creating;
+    grid.classList.toggle('av-starters', creating);
+    grid.setAttribute('aria-label', creating ? 'Choose a starting look' : 'Choose an avatar');
     portraits.length = 0;
     const add = el('new');
+    add.hidden = creating;
     grid.replaceChildren(add);
-    for (const [i, profile] of saves.profiles.entries()) {
+    for (const [i, profile] of profiles.entries()) {
       const b = document.createElement('button');
       b.type = 'button';
-      b.dataset.profile = i;
+      b.dataset[creating ? 'starter' : 'profile'] = i;
+      b.setAttribute('aria-pressed', 'false');
       const label = document.createElement('span');
       label.textContent = profile.name;
       b.title = profile.name;
@@ -254,17 +261,35 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
         picture = document.createElement('canvas');
         picture.width = picture.height = 208;
         picture.setAttribute('aria-hidden', 'true');
-        portraits.push({ profile, picture });
+        portraits.push({ profile, picture, creating });
       }
       b.append(picture, label);
       grid.insertBefore(b, add);
     }
+    grid.onclick = e => {
+      const b = e.target.closest('[data-starter], [data-profile]');
+      if (b) choose(Number(creating ? b.dataset.starter : b.dataset.profile));
+    };
+    stage.reset();
+    frame(creating);
+    if (creating) stage.yawGoal = -.24;
     choose(index);
     if (editor.open) focusSelection();
+
+    function choose(i) {
+      const profile = profiles[i];
+      selected = creating ? -1 : i;
+      starter = creating ? profile : null;
+      grid.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+      grid.children[i].setAttribute('aria-pressed', 'true');
+      if (!creating) el('play').firstElementChild.textContent = 'Play as ' + profile.name;
+      draft = profile.look;
+      pending = instant = true;
+    }
   }
 
   function focusSelection() {
-    const button = grid.querySelector('[aria-pressed="true"]') ?? el('new');
+    const button = grid.querySelector('[aria-pressed="true"]');
     button.focus({ preventScroll: true });
     button.scrollIntoView({ block: 'nearest' });
   }
@@ -272,7 +297,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   function confirmChange(remove) {
     const profile = saves.profiles[selected];
     const label = name.value.trim() || profile?.name || saves.nextName();
-    if (!remove && (name.value.trim() === (profile?.name ?? '') && sameLook(draft, profile?.look ?? DEFAULT_LOOK))) {
+    const original = profile?.look ?? starter?.look ?? DEFAULT_LOOK;
+    if (!remove && name.value.trim() === (profile?.name ?? '') && sameLook(draft, original)) {
       picker(profile ? selected : saves.active);
       return;
     }
@@ -301,7 +327,9 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
 
   function cancel() {
     if (!confirm.hidden) dismiss();
-    else if (library.hidden && returnToPicker) picker(selected < 0 ? saves.active : selected);
+    else if (library.hidden && selected === -1) startingLooks();
+    else if (library.hidden && returnToPicker) picker(selected);
+    else if (!library.hidden && starter && saves.profiles.length) picker();
     else finish();
   }
 
@@ -338,7 +366,10 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     };
     el('avatars').onclick = () => confirmChange(false);
     el('close').onclick = finish;
-    el('new').onclick = () => customize(-1);
+    el('new').onclick = startingLooks;
+    el('library-back').onclick = () => picker();
+    el('scratch').onclick = () => customize(-1);
+    el('create').onclick = () => customize(-1, true, starter);
     el('edit').onclick = () => customize(selected);
     el('play').onclick = () => {
       if (selected !== saves.active || !saves.saved) saves.select(selected);
@@ -347,10 +378,6 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     el('remove').onclick = () => confirmChange(true);
     el('back').onclick = dismiss;
     el('discard').onclick = () => { dismiss(); picker(); };
-    grid.onclick = e => {
-      const b = e.target.closest('[data-profile]');
-      if (b) choose(Number(b.dataset.profile));
-    };
     name.onfocus = () => name.select();
     for (const key of tabs) el(key).onclick = () => tab(key);
     panels.onclick = e => {
@@ -402,8 +429,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   trigger.onclick = () => {
     if (editor.open) return;
     if (!stage) prepare();
-    if (saves.profiles.length > 1) picker();
-    else customize(saves.active, false);
+    if (saves.profiles.length === 1) customize(saves.active, false);
+    else picker();
     onActive(true);
     document.body.classList.add('avatar-open');
     editor.showModal();
@@ -419,8 +446,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       // One missing thumbnail at a time. The next draw puts the selected
       // model back before the browser presents the frame.
       if (portraits.length) {
-        const { profile, picture } = portraits.shift();
-        stage.portrait(profile.look, picture);
+        const { profile, picture, creating } = portraits.shift();
+        stage.portrait(profile.look, picture, creating);
         photos.set(profile, picture);
         layout();
         pending = true;
