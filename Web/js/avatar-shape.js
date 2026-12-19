@@ -15,6 +15,9 @@ function smooth(a, b, x) {
 
 export const headFit = r => (1 + .115 * r.young) * (r.look.shape === 'narrow' ? .963 : 1);
 
+// Width change at the jaw, shared by the face and its removable beard.
+export const jawWidthMM = r => r.face.jaw * .65 + r.look.jaw * .142 - (r.look.shape === 'narrow' ? 4 : 0) + 1.4 * r.young + 2 * r.age;
+
 function facePoint(dst, i, x, y, z, r, fit) {
   const { face, look, young, age } = r;
   const ax = Math.abs(x);
@@ -33,7 +36,7 @@ function facePoint(dst, i, x, y, z, r, fit) {
   const side = smooth(.016, .066, ax);
   // The contour should read as one curve from cheek to chin. Move the rami less
   // than the front of the chin so the jaw always runs up to the ear.
-  const jawMM = face.jaw * .65 + look.jaw * .142 - 4 * feminine + 1.4 * young + 2 * age;
+  const jawMM = jawWidthMM(r);
   const cheekMM = face.cheek * .6 + look.cheeks * .126 + 1.4 * young - 1.6 * age;
   const width = jawMM * jaw + cheekMM * cheek + 4 * broad * chin;
   const ear = smooth(.003, -.008, z) * smooth(.080, .09, ax) * smooth(1.657, 1.63, y);
@@ -132,7 +135,7 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   const adjustment = r.look.hairline * (pixie || id === 'fringe' ? .00021 : .00033);
   edge = Math.min(1.739, edge + front * adjustment);
   // Keep long locks tucked until they clear the lower edge of the hat.
-  const tuck = lock * (r.headwear === 'beanie' ? .015 - .022 * s : r.headwear === 'cap' ? Math.max(0, .004 - .013 * s) : 0);
+  const tuck = lock * (r.flat === 1 && r.headwear !== 'cap' ? .015 - .022 * s : r.headwear === 'cap' ? Math.max(0, .004 - .013 * s) : 0);
   if (drape) edge = edge * (1 - lock) + 1.653 * lock + .006 * groove - tuck;
   const crown = smooth(0, .39, along);
   let y = 1.752 + (edge - 1.752) * Math.pow(along, 1.52);
@@ -215,7 +218,7 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   dst.setXYZ(i, x * fit, 1.52 + (y - 1.52) * fit, -.012 + (z + .012) * fit);
 }
 
-function bodyPoint(dst, i, x, y, z, part, r) {
+function bodyPoint(dst, i, x, y, z, part, r, extra) {
   // Shape the garment and its trim together. Taper sleeves back to the elbows,
   // and trouser legs to the knee so grips, feet and the step solver stay exact.
   const { build, look } = r;
@@ -224,16 +227,32 @@ function bodyPoint(dst, i, x, y, z, part, r) {
   const hip = (look.hips * .0026 + (build.hips || 0)) * gauss((y - .925) / .13);
   if (part === 3) {
     const dx = Math.sign(x) * (.18 * shoulder + (build.girth - 1) * .127 * smooth(1.05, 1.37, y));
-    dst.setXYZ(i, dx, 0, 0);
+    // The sleeve's last rings are ribbing on an everyday jacket. Let the
+    // heavier cuff stand proud of the wrist on both the lean and full frames.
+    const cuff = r.coatTrim ? .28 * smooth(.81, .91, extra.getZ(i)) : 0;
+    dst.setXYZ(i, dx + extra.getX(i) * cuff, 0, extra.getY(i) * cuff);
   } else if (part === 1) {
-    dst.setXYZ(i, .65 * x * hip, 0, z * hip);
+    const flare = r.bootTrim ? .21 * gauss((y - (r.bootTrim === 2 ? .245 : .335)) / .064) : 0;
+    const taper = r.stripes ? .1 * smooth(.94, .69, y) * smooth(.2, .37, y) : 0;
+    const tuck = r.coatTrim ? .13 * smooth(.842, .94, y) : 0;
+    const ease = flare - taper - tuck;
+    dst.setXYZ(i, .65 * x * hip + (x - Math.sign(x) * .09) * ease, 0, z * (hip + ease));
+  } else if (part === 2) {
+    // Keep the heel and ball planted. Turn up just the last few toe rings.
+    const toe = r.bootTrim === 2 ? Math.max(0, (z - .128) / .08) : 0;
+    const shaft = r.bootTrim ? smooth(.04, .11, y) * .025 : 0;
+    dst.setXYZ(i, -(x - Math.sign(x) * .09) * toe * .49, shaft + .047 * toe ** 3, .04 * toe);
   } else if (part === 0 || part === 10 || part === 9) {
     const neck = part === 0 ? smooth(1.47, 1.516, y) * (.115 + .045 * r.young) : 0;
     const taper = smooth(1.512, 1.46, y);
-    const width = shoulder + waist * smooth(.91, 1.084, y) + hip;
+    // The low hem has to clear the thigh even on a narrow waist. Ease back
+    // to the wearer's shape before the belt, keeping the bag straps in place.
+    const skirt = r.coatTrim && part === 0 ? gauss((y - .948) / .078) : 0;
+    const width = shoulder + waist * smooth(.91, 1.084, y) + hip + .13 * skirt;
     const room = width > 0 ? .24 - .47 * (build.girth - 1) : .22;
     const fit = Math.tanh(width / room) * room;
-    dst.setXYZ(i, x * (fit * taper - neck), 0, (z + .01) * ((waist * 1.6 + hip + shoulder * .44) * taper - neck));
+    const depth = waist * 1.6 * (1 - skirt) + hip + shoulder * .44 + .174 * skirt;
+    dst.setXYZ(i, x * (fit * taper - neck), 0, (z + .01) * (depth * taper - neck));
   }
 }
 
@@ -288,7 +307,7 @@ function updateShape(shape, r) {
   const drape = drapes.has(n.hairStyle);
   const hairKey = [fit, n.hairStyle, n.hairline, r.headwear, drape && r.hood, drape && r.hasPack,
     drape && r.build.girth, drape && n.shoulders].join();
-  const bodyKey = [r.young, n.build, n.shoulders, n.waist, n.hips].join();
+  const bodyKey = [r.young, n.build, n.shoulders, n.waist, n.hips, r.coatTrim, r.stripes, r.bootTrim].join();
   const face = faceKey !== shape.faceKey, hair = hairKey !== shape.hairKey, body = bodyKey !== shape.bodyKey;
   if (!face && !hair && !body) return;
   for (let i = 0; i < position.count; ++i) {
@@ -297,7 +316,7 @@ function updateShape(shape, r) {
       if (face) facePoint(sculpt, i, position.getX(i), position.getY(i), position.getZ(i), r, fit);
     } else if (part === 6 || part === 7) {
       if (hair) haircut(sculpt, i, extra.getX(i), extra.getZ(i), part === 7, r, fit, skull, section);
-    } else if (body) bodyPoint(sculpt, i, position.getX(i), position.getY(i), position.getZ(i), part, r);
+    } else if (body) bodyPoint(sculpt, i, position.getX(i), position.getY(i), position.getZ(i), part, r, extra);
   }
   if (face || hair) {
     surface.computeVertexNormals();

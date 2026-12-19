@@ -1,12 +1,11 @@
-// What the avatar creator puts on the player's head (avatar-looks.js): cat ears, a cap, a beanie, a headband with a
-// bow, a small crown, round glasses or shades, and the ponytail and twin puffs the hair styles add. Each is built in
+// The avatar creator's hats, hair pieces, glasses and costume beard (avatar-looks.js). Each is built in
 // code the first time it's worn (no textures), in the head bone's space (+Y up the head, +Z the face, its origin the
 // head joint at 1.52 m: pedestrians.js), coloured per vertex. They share two plain vertex-coloured standard
 // materials (cloth and gloss), whose program the town's other vertex-coloured standard materials already use, so
 // none adds a shader. Changing the look only rewrites the colours of the pieces worn (setTints), never per frame.
 // controllers.js gives each of the player's rigs one set and places it on the head every frame (place).
 import * as THREE from 'three/webgpu';
-import { headFit } from './avatar-shape.js';
+import { headFit, jawWidthMM } from './avatar-shape.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const HEAD_Y = 1.52, HEAD_Z = -0.012; // the head joint in the bind pose
@@ -118,9 +117,12 @@ function arc(r, cy, cz, from, to, tip = 0, n = 20, ry = 1) {
 // Each row is [height, half width, half depth, centre Z, rise at the forehead, shade]
 // in bind millimetres. Keeping the folded edge and outside in one surface closes
 // the silhouette even when looking up under the hat or wearing it over a bald head.
-function hatShell(rows, knit = false) {
+// Optional columns continue a soft crown sideways, turn the section as it
+// folds, or cut points into the cuff. The band and the crown share the same fit.
+function hatShell(rows, { knit = false, fur = false, fixed } = {}) {
   const n = knit ? 144 : 96, pos = [], index = [], tones = [];
-  for (const [y, w, d, z, rise, shade = 1] of rows) {
+  for (const [y, w, d, z, rise, shade = 1, offset = 0, degrees = 0, points = 0] of rows) {
+    const bend = degrees * Math.PI / 180;
     const start = pos.length / 3;
     for (let j = 0; j < n; ++j) {
       const a = 2 * Math.PI * j / n, front = Math.cos(a);
@@ -128,9 +130,13 @@ function hatShell(rows, knit = false) {
       // grooves where the panels draw together under the button.
       const groove = knit ? (j % 2) : (j % (n / 6) === 0 ? 1 : 0);
       const indent = groove * Math.min(1, w / 42);
-      const radius = 1 - indent * (knit ? .006 : .009);
-      pos.push(.001 * w * Math.sin(a) * radius, .001 * (y + rise * front), .001 * (z + d * front * radius));
-      tones.push(shade * (1 - indent * (knit ? .23 : .31)));
+      const nap = fur ? Math.sin(17 * a + y * .19) + .65 * Math.cos(37 * a - y * .27) : 0;
+      const radius = 1 + (fur ? nap * .012 : -indent * (knit ? .006 : .009));
+      const x = w * Math.sin(a) * radius;
+      const edge = points * Math.abs((j % 12) - 6) / 6;
+      pos.push(.001 * (offset + x * Math.cos(bend)), .001 * (y + rise * front + edge - x * Math.sin(bend) + nap),
+        .001 * (z + d * front * radius));
+      tones.push(shade * (fur ? 1 + nap * .072 : 1 - indent * (knit ? .23 : .31)));
       if (start) {
         const i = start + j, next = start + (j + 1) % n;
         index.push(i - n, next - n, i, i, next - n, next);
@@ -143,7 +149,7 @@ function hatShell(rows, knit = false) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setIndex(index);
   g.computeVertexNormals();
-  const shell = part(g, SLOT.ACCENT);
+  const shell = part(g, fixed === undefined ? SLOT.ACCENT : SLOT.FIXED, fixed);
   for (let i = 0; i < index.length; ++i) shell.userData.shades[i] = tones[index[i]];
   return shell;
 }
@@ -237,8 +243,83 @@ const BUILD = {
       [1735, 75, 85, -19, 8], [1749, 63, 69, -21, 6],
       [1760, 48, 51, -24, 4], [1768, 31, 34, -28, 3],
       [1772, 16, 17, -31, 1], [1773, 3, 3, -32, 0]
-    ], true);
+    ], { knit: true });
     return { geo: piece([wool]), mat: CLOTH };
+  },
+  santaHat() {
+    const crown = hatShell([
+      [1657, 96, 107, -14, 19, .5], [1678, 99, 111, -14, 18, .68],
+      [1691, 98, 112, -15, 16, .88], [1706, 99, 110, -16, 14, 1, 2, 4],
+      [1725, 95, 105, -18, 11, .97, 7, 8], [1746, 89, 95, -19, 8, 1, 15, 15],
+      [1770, 81, 84, -20, 6, 1, 27, 24], [1794, 68, 70, -22, 4, .98, 46, 40],
+      [1810, 56, 59, -23, 2, 1, 66, 61], [1816, 46, 48, -23, 0, 1, 88, 86],
+      [1810, 37, 39, -22, 0, 1, 110, 109], [1793, 28, 31, -21, 0, 1, 130, 134],
+      [1770, 19, 22, -19, 0, 1, 143, 154], [1740, 9, 11, -17, 0, .8, 151, 170]
+    ]);
+    const band = hatShell([
+      [1639, 73, 80, -11, 20, .48], [1633, 94, 105, -13, 22, .71], [1635, 101, 112, -13, 22, .91],
+      [1642, 106, 117, -14, 22], [1652, 108, 120, -14, 21], [1665, 108, 120, -14, 20],
+      [1676, 106, 118, -14, 19], [1682, 102, 115, -14, 18], [1684, 95, 107, -14, 18, .73]
+    ], { fixed: 0xfff7e9, fur: true });
+    const pom = new THREE.SphereGeometry(.038, 36, 22);
+    const p = pom.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const tuft = 1 + .031 * Math.sin(x * 380 + z * 115) * Math.cos(y * 415) + .027 * Math.cos(z * 377 + y * 231);
+      p.setXYZ(i, .154 + x * tuft, 1.721 + y * tuft * 1.08, -.016 + z * tuft);
+    }
+    pom.computeVertexNormals();
+    return { geo: piece([crown, band, part(pom, SLOT.FIXED, 0xfff7e9)]), mat: CLOTH };
+  },
+  elfHat() {
+    const crown = hatShell([
+      [1643, 96, 107, -14, 20, .56], [1676, 98, 111, -14, 18, .82],
+      [1700, 97, 111, -15, 13], [1720, 91, 104, -17, 11, 1, -3, -6],
+      [1746, 83, 90, -19, 8, 1, -8, -10], [1774, 72, 77, -21, 4, 1, -14, -15],
+      [1805, 58, 62, -22, 2, 1, -24, -23], [1834, 44, 46, -23, 0, 1, -39, -32],
+      [1858, 31, 32, -24, 0, 1, -58, -49], [1874, 20, 21, -24, 0, 1, -80, -72],
+      [1877, 12, 12, -24, 0, 1, -104, -94], [1869, 6, 6, -24, 0, .89, -124, -127]
+    ]);
+    const band = hatShell([
+      [1640, 73, 80, -11, 20, .45], [1635, 96, 106, -13, 22, .77],
+      [1639, 102, 113, -13, 22], [1658, 104, 116, -14, 21],
+      [1662, 104, 117, -14, 18, 1, 0, 0, 41], [1666, 101, 114, -14, 18, 1, 0, 0, 41],
+      [1665, 90, 100, -14, 18, .55, 0, 0, 41]
+    ], { fixed: 0xcd2736 });
+    const ball = new THREE.SphereGeometry(.018, 20, 14).translate(-.135, 1.853, -.024);
+    const rim = new THREE.TorusGeometry(.0175, .0016, 6, 22).rotateX(Math.PI / 2).rotateZ(-.46).translate(-.135, 1.853, -.024);
+    const bell = part(ball, SLOT.FIXED, 0xffba33, v => .86 + .3 * Math.sin((v.y - 1.853) * 107));
+    return { geo: piece([crown, band, bell, part(rim, SLOT.FIXED, 0xffdb72)]), mat: CLOTH };
+  },
+  santaBeard() {
+    // Curl in under the chin, rise along the cheeks and fan out onto the chest.
+    // The swept ridges and their shadows follow the same locks around the jaw.
+    const beard = new THREE.SphereGeometry(1, 96, 40);
+    const p = beard.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i), t = (p.getY(i) + 1) * .5;
+      const a = Math.atan2(x, z), side = x * x, sweep = Math.sin(8 * t + 3 * a);
+      const wave = Math.sin(12 * a + 1.28 * sweep) + .44 * Math.sin(27 * a - t * 9);
+      const w = (.082 + .024 * t) * (1 + .042 * wave);
+      const y = 1.386 + .162 * t + .15 * side * t + .006 * wave * (1 - t) * Math.hypot(x, z);
+      p.setXYZ(i, x * w, y, .078 + .05 * (1 - t) ** 2 + z * (.052 + .005 * wave) - .097 * side * t);
+    }
+    beard.computeVertexNormals();
+    const fall = part(beard, SLOT.FIXED, 0xfff6e6, v => {
+      const t = (v.y - 1.386) / .162;
+      const a = Math.atan2(v.x, v.z - .078 - .05 * (1 - t) ** 2);
+      const flow = Math.sin(t * 11 + a * 3);
+      return .91 + .077 * Math.sin(a * 15 + flow) + .072 * Math.cos(60 * a + flow * 5);
+    });
+    const half = [[.014, 1.566, .102], [.033, 1.558, .1], [.05, 1.545, .093], [.064, 1.54, .082], [.076, 1.546, .069]];
+    const curl = loft([...half.slice().reverse().map(([x, y, z]) => [-x, y, z]), [0, 1.565, .099], ...half],
+      (t, a) => {
+        const u = 2 * Math.abs(t - .5);
+        const r = .001 + (.015 - .008 * Math.exp(-72 * u * u)) * (1 - u ** 2.8);
+        return r * (1 + .065 * Math.sin(a * 6 + t * 3));
+      }, { radial: 20, segments: 44 });
+    const moustache = part(curl, SLOT.FIXED, 0xfff9ed, v => .96 + .079 * Math.cos(v.y * 701 + Math.abs(v.x) * 301));
+    return { geo: piece([fall, moustache]), mat: CLOTH };
   },
   headband() {
     // Follow the skull from behind one ear to the other, turning both ends inward.
@@ -397,13 +478,13 @@ export function setTints(accent, hair, gray = 0) {
   for (const { geo } of cache.values()) paint(geo);
 }
 
-const KINDS = ['headwear', 'hair', 'eyes'];
-// One rig's set: what it wears as headwear, the hair's add-on and the glasses. Each piece gets a mesh of its own the
+const KINDS = ['headwear', 'hair', 'eyes', 'costume'];
+// One rig's set of hats, hair, glasses and costume pieces. Each piece gets a mesh of its own the
 // first time it's worn, kept after: a mesh drawn once stays tied to the geometry it was first drawn with, so swapping
 // one mesh's geometry would leave the new piece undrawn. Nothing worn is a bare stand-in, never drawn.
 export function makeAccessories(scene, who, run) {
   for (const old of scene.children.filter((c) => c.name.startsWith(`PlayerAvatar-${who}-`) && c.userData.run !== run)) scene.remove(old);
-  const set = { scene, who, run, meshes: {}, worn: { headwear: null, hair: null, eyes: null }, flat: 0 };
+  const set = { scene, who, run, meshes: {}, worn: { headwear: null, hair: null, eyes: null, costume: null }, flat: 0 };
   for (const kind of KINDS) set[kind] = set.none = set.none || new THREE.Object3D();
   set.none.visible = false;
   return set;
@@ -424,11 +505,12 @@ function meshOf(set, kind, id) {
   return m;
 }
 
-// Dress a set in a resolved look's pieces (avatar-looks.js resolveLook: headwear, hairAddOn, eyewear)
+// Dress a set in the pieces returned by resolveLook in avatar-looks.js.
 export function wear(set, look) {
   set.fit = look.look ? headFit(look) : 1;
+  set.beardWidth = look.look && look.costume === 'santaBeard' ? 1 + jawWidthMM(look) * .007 : 1;
   set.flat = look.flat || 0; // the hair under the headwear is pressed down this much (pedestrians.js style.w)
-  for (const [kind, id] of [['headwear', look.headwear], ['hair', look.hairAddOn], ['eyes', look.eyewear]]) {
+  for (const [kind, id] of [['headwear', look.headwear], ['hair', look.hairAddOn], ['eyes', look.eyewear], ['costume', look.costume]]) {
     const m = pieceOf(id) ? meshOf(set, kind, id) : set.none;
     if (set[kind] !== m) set[kind].visible = false;
     set[kind] = m;
@@ -446,8 +528,8 @@ export function place(set, rig, on, hat = true) {
   let posed = false;
   for (const kind of KINDS) {
     const m = set[kind];
-    const tucked = kind === 'hair' && set.flat === 1 && (set.worn.hair !== 'ponytail' || set.worn.headwear === 'beanie');
-    m.visible = shown && !!set.worn[kind] && !tucked && (kind === 'eyes' || hat);
+    const tucked = kind === 'hair' && set.flat === 1 && (set.worn.hair !== 'ponytail' || set.worn.headwear !== 'cap');
+    m.visible = shown && !!set.worn[kind] && !tucked && (kind === 'eyes' || kind === 'costume' || hat);
     if (!m.visible) continue;
     if (!posed) {
       posed = true;
@@ -458,6 +540,7 @@ export function place(set, rig, on, hat = true) {
     m.quaternion.copy(_q);
     m.position.copy(rig.bind[2]).applyQuaternion(_q).multiplyScalar(s).add(_t.set(a[HEAD + 4], a[HEAD + 5], a[HEAD + 6]));
     m.scale.setScalar(s * set.fit);
+    if (kind === 'costume') m.scale.x *= set.beardWidth;
     m.updateMatrix();
     m.updateMatrixWorld(true);
   }

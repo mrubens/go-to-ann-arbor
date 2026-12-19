@@ -2148,6 +2148,8 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
   background: #ffcb050f;
   box-shadow: inset 0 0 0 1.75px var(--taxi);
 }
+.av-outfits button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.av-outfits svg { width: 27px; height: 23px; }
 .av-sketch { width: 76%; max-width: 45px; height: auto; margin: 6px 0; }
 [data-field="eyes"] .av-sketch, [data-field="brows"] .av-sketch { margin: 10px 0; }
 [data-field="build"] button, [data-field="facial"] button { font-size: 12px; }
@@ -2240,6 +2242,7 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
   #avatar-editor { --pad: 12px; }
   .av-options { gap: 4px; }
   .av-colors { column-gap: 0; }
+  [data-field="topColor"] .av-colors { grid-template-columns: repeat(5, 1fr); justify-items: center; }
   [data-field="build"] button, [data-field="facial"] button { font-size: 10px; }
   #av-tabs button { font-size: 12px; }
 }

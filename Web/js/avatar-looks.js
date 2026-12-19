@@ -106,14 +106,19 @@ export const HAIR_COLORS = [
   { id: 'mint', name: 'Mint', hex: 0x96d3b6 }
 ];
 
-// Each top is one of the person material's real cuts (wardrobe.js): a hood, a quilted shell, a tailored jacket
-// (lapels, buttons, the shirt's V) or the Michigan trim; hem, where it ends at the hip (m)
+// Cuts feed the existing person material in wardrobe.js. The hem is in metres.
+// Trim on tops and shoes selects the ordinary cut (0), Santa (1) or elf (2).
 export const TOPS = [
   { id: 'hoodie', name: 'Hoodie', hood: 1, quilt: 0, tailored: 0, maizeBlue: 0, hem: 0.95 },
   { id: 'puffer', name: 'Puffer', hood: 0, quilt: 1, tailored: 0, maizeBlue: 0, hem: 0.94 },
   { id: 'blazer', name: 'Blazer', hood: 0, quilt: 0, tailored: 1, maizeBlue: 0, hem: 0.982 },
-  { id: 'varsity', name: 'Varsity', hood: 0, quilt: 0, tailored: 0, maizeBlue: 1, hem: 0.93 }
+  { id: 'varsity', name: 'Varsity', hood: 0, quilt: 0, tailored: 0, maizeBlue: 1, hem: 0.93 },
+  { id: 'santaCoat', name: 'Santa coat', hood: 0, quilt: 0, tailored: 0, maizeBlue: 0, hem: 0.91, trim: 1 },
+  { id: 'elfTunic', name: 'Elf tunic', hood: 0, quilt: 0, tailored: 0, maizeBlue: 0, hem: 0.92, trim: 2 }
 ];
+
+const holly = { id: 'holly', name: 'Holly red', hex: 0xc92635 };
+const pine = { id: 'pine', name: 'Pine green', hex: 0x148357 };
 
 export const TOP_COLORS = [
   { id: 'rose', name: 'Dusty Rose', hex: 0xc4898d },
@@ -123,7 +128,8 @@ export const TOP_COLORS = [
   { id: 'maize', name: 'Maize', hex: 0xffcb05 },
   { id: 'forest', name: 'Forest', hex: 0x2f4a3a },
   { id: 'crimson', name: 'Crimson', hex: 0x8c1d2c },
-  { id: 'cream', name: 'Cream', hex: 0xe4dcc8 }
+  { id: 'cream', name: 'Cream', hex: 0xe4dcc8 },
+  holly, pine
 ];
 
 export const BOTTOMS = [
@@ -132,7 +138,9 @@ export const BOTTOMS = [
   { id: 'charcoal', name: 'Charcoal', hex: 0x252526 },
   { id: 'black', name: 'Black', hex: 0x121214 },
   { id: 'khaki', name: 'Khaki', hex: 0xb3a07c },
-  { id: 'olive', name: 'Olive', hex: 0x55583a }
+  { id: 'olive', name: 'Olive', hex: 0x55583a },
+  holly,
+  { id: 'stripes', name: 'Striped tights', hex: holly.hex, swatch: 'repeating-linear-gradient(165deg, #f9edda 0 16%, #c92635 16% 32%)' }
 ];
 
 // Sneakers get a rubber sole (and white laces), boots a leather one
@@ -142,7 +150,9 @@ export const SHOES = [
   { id: 'chestnut', name: 'Chestnut', hex: 0x6b3f22, sole: 0x3b2517, sneaker: 0 },
   { id: 'navy', name: 'Navy', hex: 0x1d2b48, sole: 0xe2ded5, sneaker: 1 },
   { id: 'rose', name: 'Rose', hex: 0xd29aa6, sole: 0xe2ded5, sneaker: 1 },
-  { id: 'black', name: 'Black', hex: 0x1c1b1a, sole: 0x2a1c14, sneaker: 0 }
+  { id: 'black', name: 'Black', hex: 0x1c1b1a, sole: 0x2a1c14, sneaker: 0 },
+  { id: 'santaBoots', name: 'Santa boots', hex: 0x211d20, sole: 0x161317, sneaker: 0, trim: 1, swatch: 'linear-gradient(#f9edda 27%, #211d20 27%)' },
+  { id: 'elfShoes', name: 'Elf shoes', hex: 0x126444, sole: 0x432920, sneaker: 0, trim: 2, swatch: 'linear-gradient(#c92635 27%, #efb74e 27% 34%, #126444 34%)' }
 ];
 
 export const HEADWEAR = [
@@ -152,7 +162,15 @@ export const HEADWEAR = [
   { id: 'cap', name: 'Cap', flat: 1 },
   { id: 'beanie', name: 'Beanie', flat: 1 },
   { id: 'headband', name: 'Headband', flat: 0.8 },
-  { id: 'crown', name: 'Crown', flat: 0.8, legacy: true }
+  { id: 'crown', name: 'Crown', flat: 0.8, legacy: true },
+  { id: 'santaHat', name: 'Santa hat', flat: 1 },
+  { id: 'elfHat', name: 'Elf hat', flat: 1 }
+];
+
+// Worn over the face. Putting on or taking off a costume leaves facial hair alone.
+const COSTUMES = [
+  { id: 'none', name: 'None' },
+  { id: 'santaBeard', name: 'Santa beard' }
 ];
 
 export const EYEWEAR = [
@@ -174,13 +192,20 @@ export const ACCENTS = [
   { id: 'crimson', name: 'Crimson', hex: 0x9e1b32 },
   { id: 'navy', name: 'Navy', hex: 0x00274c },
   { id: 'lavender', name: 'Lavender', hex: 0xb59ad6 },
-  { id: 'charcoal', name: 'Charcoal', hex: 0x3a3a3c }
+  { id: 'charcoal', name: 'Charcoal', hex: 0x3a3a3c },
+  holly, pine
 ];
+
+// These are shortcuts to ordinary clothing edits, never saved as a separate mode.
+export const OUTFITS = {
+  santa: { top: 'santaCoat', topColor: 'holly', bottom: 'holly', shoes: 'santaBoots', headwear: 'santaHat', accent: 'holly', costume: 'santaBeard' },
+  elf: { top: 'elfTunic', topColor: 'pine', bottom: 'stripes', shoes: 'elfShoes', headwear: 'elfHat', accent: 'pine', costume: 'none' }
+};
 
 export const LOOK_FIELDS = {
   shape: SHAPES, build: BUILDS, skin: SKIN_TONES, face: FACES, eyes: EYES, iris: IRIS, brows: BROWS,
   facial: FACIAL_HAIR, hairStyle: HAIR_STYLES, hairColor: HAIR_COLORS, eyewear: EYEWEAR,
-  top: TOPS, topColor: TOP_COLORS, bottom: BOTTOMS, shoes: SHOES, headwear: HEADWEAR, bag: BAGS, accent: ACCENTS
+  top: TOPS, topColor: TOP_COLORS, bottom: BOTTOMS, shoes: SHOES, headwear: HEADWEAR, costume: COSTUMES, bag: BAGS, accent: ACCENTS
 };
 
 export const DEFAULT_LOOK = {
@@ -188,7 +213,7 @@ export const DEFAULT_LOOK = {
   face: 'oval', jaw: 0, chin: 0, cheeks: 0, mouth: 0, eyes: 'almond', eyeSize: 0, iris: 'brown',
   brows: 'soft', browHeight: 0, eyeSpacing: 0, nose: 0, bridge: 0, noseLength: 0, lips: 0, hairline: 0,
   freckles: 0, facial: 'none', hairStyle: 'part', hairColor: 'espresso', gray: 0, eyewear: 'none',
-  top: 'puffer', topColor: 'navy', bottom: 'charcoal', shoes: 'navy', headwear: 'none', bag: 'none', accent: 'navy'
+  top: 'puffer', topColor: 'navy', bottom: 'charcoal', shoes: 'navy', headwear: 'none', costume: 'none', bag: 'none', accent: 'navy'
 };
 
 export const RANGES = {
@@ -225,6 +250,15 @@ export function normalizeLook(look) {
 // Record the choice itself. Dragging past an age whose suggestion happens to
 // match a manually chosen value must not start moving that control again.
 export function editLook(draft, field, value) {
+  if (field === 'outfit') {
+    Object.assign(draft, OUTFITS[value]);
+    return;
+  }
+  // Start each piece in its usual colour. Both dyes are still editable.
+  if (field === 'top' || field === 'headwear') {
+    const dye = field === 'top' ? 'topColor' : 'accent';
+    for (const pieces of Object.values(OUTFITS)) if (pieces[field] === value) draft[dye] = pieces[dye];
+  }
   if (field === 'age') {
     // Older saves can already have independent height and hair choices.
     draft.fixedHeight ||= Math.abs(draft.height - growth(draft.age)) > .001;
@@ -281,6 +315,10 @@ export function resolveLook(look, out = {}) {
   out.quilt = top.quilt;
   out.maizeBlue = top.maizeBlue;
   out.sneaker = shoe.sneaker;
+  out.coatTrim = top.trim || 0;
+  out.bootTrim = shoe.trim || 0;
+  out.stripes = n.bottom === 'stripes' ? 1 : 0;
+  out.costume = n.costume;
   out.hasPack = n.bag === 'backpack' ? 1 : 0;
   out.stubble = pick('facial', n.facial).stubble;
   out.curl = style.curl;

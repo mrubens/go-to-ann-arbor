@@ -105,6 +105,9 @@ export class AvatarPreview {
     setTints(r.accent, r.hair, look.gray);
     wear(this.pieces, r);
     this.fit = headFit(r);
+    // Include the tip in both the editor and the saved portrait. A deliberate
+    // close zoom can still fill the frame with just the face.
+    this.hatRise = r.headwear === 'elfHat' ? .14 : r.headwear === 'santaHat' ? .105 : 0;
     this.shadow.scale.setScalar(this.rig.s);
   }
 
@@ -148,11 +151,12 @@ export class AvatarPreview {
     const body = Math.max(0, (this.span - PORTRAIT) / (FULL - PORTRAIT));
     // Keep the floor and lens fixed in the full-body view. Height must be
     // visible as a change in stature, not cancelled out by automatic zoom.
-    const span = this.span * (s * this.fit * (1 - body) + 1.015 * body);
+    const extra = this.hatRise * Math.min(1, Math.max(0, (this.span - .295) / .101));
+    const span = (this.span + extra) * (s * this.fit * (1 - body) + 1.015 * body);
     const size = span * Math.max(this.ratio, this.widthRatio * (.73 - body * .36));
     const distance = size * .5 / Math.tan(camera.fov * Math.PI / 360);
     const dy = .106 * this.fit - .056 * Math.min(1, Math.max(0, (this.span - .295) / .195));
-    focus.y = (focus.y + dy * s) * (1 - body) + .96 * body;
+    focus.y = (focus.y + (dy + extra * .45 * this.fit) * s) * (1 - body) + (.96 + extra * .5) * body;
     focus.x *= 1 - body;
     focus.z *= 1 - body;
     this.lights.rotation.y = this.yaw;

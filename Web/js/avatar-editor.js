@@ -1,4 +1,4 @@
-import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, RANGES, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
+import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, OUTFITS, RANGES, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
 import { illustration } from './avatar-icons.js';
 import { AvatarPreview } from './avatar-preview.js';
 
@@ -20,10 +20,25 @@ const sections = {
     ['shoulders', 'Shoulder width'], ['waist', 'Waist'], ['hips', 'Hips']
   ],
   style: [
-    ['top', 'Jacket'], ['topColor', 'Jacket color'], ['bottom', 'Pants'], ['shoes', 'Shoes'],
-    ['headwear', 'Hat'], ['bag', 'Bag'], ['accent', 'Accessory color']
+    ['top', 'Top'], ['topColor', 'Top color'], ['bottom', 'Pants'], ['shoes', 'Shoes'],
+    ['headwear', 'Hat'], ['accent', 'Accessory color'], ['costume', 'Costume beard'], ['bag', 'Bag']
   ]
 };
+
+function outfits() {
+  const santa = `<path fill="#ea4850" d="M5 19Q7 6 17 4C23 3 27 9 28 15L22 12L24 18Z"/>
+    <path fill="#fff5e6" d="M5 16Q14 13 24 16Q28 19 24 22Q14 20 5 23Q1 21 5 16Z"/>
+    <circle fill="#fff5e6" cx="27.5" cy="15.5" r="3.5"/>`;
+  const elf = `<path fill="#3db88a" d="M6 19Q11 3 24 3L28 4Q21 8 24 18Z"/>
+    <path fill="#ee5354" d="M4 23L5 13L10 17L14 10L19 16L24 12L26 22Q16 19 4 23Z"/>
+    <circle fill="#ffcc59" cx="27" cy="5" r="3"/>`;
+  return `<div class="av-field" role="group" aria-labelledby="av-outfits">
+    <div class="av-row" id="av-outfits">Outfits</div>
+    <div class="av-options av-outfits" style="--cols:2">
+      <button type="button" data-outfit="santa"><svg viewBox="0 0 32 26" aria-hidden="true">${santa}</svg>Santa</button>
+      <button type="button" data-outfit="elf"><svg viewBox="0 0 32 26" aria-hidden="true">${elf}</svg>Elf</button>
+    </div></div>`;
+}
 
 function format(field, n) {
   if (field === 'height') return heightLabel(n) + ' · ' + Math.round(n * BASE_HEIGHT * 100) + ' cm';
@@ -46,10 +61,10 @@ function control([field, title], saved) {
 
   const color = items[0].hex !== undefined;
   const cols = field === 'hairStyle' ? 6 : field === 'hairColor' ? 7
-    : field === 'headwear' && items.length > 4 ? 3 : items.length;
+    : field === 'top' || (field === 'headwear' && items.length > 4) ? 3 : items.length;
   const options = items.map(opt => {
     const artwork = illustration(field, opt.id);
-    const chip = color ? `<span style="background:#${opt.hex.toString(16).padStart(6, '0')}"></span>` : '';
+    const chip = color ? `<span style="background:${opt.swatch || '#' + opt.hex.toString(16).padStart(6, '0')}"></span>` : '';
     return `<button type="button" data-value="${opt.id}" title="${opt.name}" aria-label="${opt.name}">
       ${chip || artwork || opt.name}</button>`;
   });
@@ -106,6 +121,10 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   controllerManager.applyAvatar(saves.look);
 
   function refresh() {
+    for (const button of panels.querySelectorAll('[data-outfit]')) {
+      const pieces = OUTFITS[button.dataset.outfit];
+      button.setAttribute('aria-pressed', Object.keys(pieces).every(k => pieces[k] === draft[k]));
+    }
     for (const row of panels.querySelectorAll('[data-field]')) {
       const field = row.dataset.field, value = draft[field];
       const output = row.querySelector('.av-value');
@@ -193,7 +212,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     el('customize').hidden = false;
     // Retired pieces belong only to the save that already wears them.
     panels.innerHTML = tabs.map(key =>
-      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
+      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'style' ? outfits() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
     stage.reset();
     tab('face');
     refresh();
@@ -335,6 +354,13 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     name.onfocus = () => name.select();
     for (const key of tabs) el(key).onclick = () => tab(key);
     panels.onclick = e => {
+      const outfit = e.target.closest('[data-outfit]');
+      if (outfit) {
+        if (outfit.getAttribute('aria-pressed') !== 'true') edit('outfit', outfit.dataset.outfit, false);
+        stage.faceForward();
+        frame(true);
+        return;
+      }
       const choice = e.target.closest('[data-value]');
       if (choice) edit(choice.closest('[data-field]').dataset.field, choice.dataset.value, false);
     };

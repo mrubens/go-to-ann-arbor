@@ -75,10 +75,12 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       assert.equal(avatarLook.top.value.getHex(), new THREE.Color().setHex(r.top).getHex());
       assert.deepEqual(avatarLook.cut.value.toArray(), [r.bald, r.tailored, r.hood, r.quilt]);
       assert.deepEqual(avatarLook.wear.value.toArray(), [r.maizeBlue, r.sneaker, r.hasPack, r.stubble]);
+      assert.deepEqual(avatarLook.trim.value.toArray(), [r.coatTrim, r.stripes, r.bootTrim]);
       // worn by every rig's set
       for (const set of [cm.entities.person.avatar, cm.entities.cyclist.avatar, cm.entities.kayak.avatar]) {
         assert.equal(set.worn.headwear, r.headwear === 'none' ? null : r.headwear);
         assert.equal(set.worn.eyes, r.eyewear === 'none' ? null : r.eyewear);
+        assert.equal(set.worn.costume, r.costume === 'none' ? null : r.costume);
         assert.equal(set.worn.hair, r.hairAddOn === 'none' ? null : r.hairAddOn);
       }
     }
@@ -89,6 +91,26 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     top: 'hoodie', topColor: 'rose', bottom: 'denim', shoes: 'white', bag: 'backpack', accent: 'teal' };
   storage.set(L.AVATAR_KEY, JSON.stringify({ v: 1, look: old }));
   assert.deepEqual(L.loadLook(store), { ...L.DEFAULT_LOOK, ...old });
+  const original = L.normalizeLook({ ...old, age: 68, facial: 'goatee', eyewear: 'frames', jaw: 12, fixedHeight: true });
+  const dressed = { ...original };
+  for (const id of ['santa', 'elf']) {
+    L.editLook(dressed, 'outfit', id);
+    assert.deepEqual(dressed, { ...original, ...L.OUTFITS[id] }, id + ' changes clothing only');
+    assert.deepEqual(L.rigLook(dressed), L.rigLook(original));
+    assert.ok(L.saveLook(dressed, store));
+    assert.deepEqual(L.loadLook(store), dressed);
+    const resolved = L.resolveLook(dressed);
+    assert.equal(resolved.top, resolved.accent);
+    assert.deepEqual([resolved.coatTrim, resolved.stripes, resolved.bootTrim], id === 'santa' ? [1, 0, 1] : [2, 1, 2]);
+  }
+  L.editLook(dressed, 'headwear', 'santaHat');
+  L.editLook(dressed, 'accent', 'teal');
+  L.editLook(dressed, 'shoes', 'santaBoots');
+  L.editLook(dressed, 'costume', 'santaBeard');
+  const mixed = L.resolveLook(dressed);
+  assert.deepEqual([mixed.coatTrim, mixed.stripes, mixed.bootTrim, mixed.costume], [2, 1, 1, 'santaBeard']);
+  assert.equal(mixed.accent, L.resolveLook(old).accent);
+  assert.equal(dressed.facial, original.facial);
   assert.equal(L.heightLabel(L.HEIGHT_MIN), `4'5"`);
   assert.equal(L.heightLabel(L.HEIGHT_MAX), `6'3"`);
   assert.equal(L.resolveLook({ shoes: 'chestnut' }).sneaker, 0);
@@ -287,7 +309,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   }
 }
 
-// 4. Head pieces: under a helmet only the glasses, none on a hidden rig or from inside the head, scaled with the rig
+// 4. Head pieces: under a helmet only the glasses and beard, none on a hidden rig or from inside the head, scaled with the rig
 {
   const scene = new THREE.Group();
   const set = A.makeAccessories(scene, 'test', 7);
@@ -299,7 +321,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.deepEqual([set.headwear.visible, set.hair.visible, set.eyes.visible], [true, true, true]);
   near(set.headwear.scale.x / 0.8, 1, 1e-6, 'cap scales with the skull');
   // a cap or beanie presses the hair flat under it (style.w), so its crown isn't buried in a full head of hair
-  for (const [id, flat] of [['none', 0], ['cap', 1], ['beanie', 1], ['catEars', 0.6]]) {
+  for (const [id, flat] of [['none', 0], ['cap', 1], ['beanie', 1], ['santaHat', 1], ['elfHat', 1], ['catEars', 0.6]]) {
     assert.equal(L.resolveLook({ ...looks[0], headwear: id }).flat, flat, id + ' flat');
   }
   const head = new THREE.Vector3(), q = new THREE.Quaternion();
@@ -357,7 +379,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   }
   // From underneath, the returned edge must meet the skull all the way
   // around. A bare shell and a separate floating band leave sky visible.
-  for (const headwear of ['cap', 'beanie']) {
+  for (const headwear of ['cap', 'beanie', 'santaHat', 'elfHat']) {
     for (const [age, shape] of [[8, 'narrow'], [35, 'classic'], [85, 'narrow']]) {
       A.wear(set, L.resolveLook({ headwear, age, shape, eyewear: 'frames' }));
       A.place(set, rig, true);
@@ -372,6 +394,22 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       ray.ray.origin.set(.09 * Math.sin(a), 0, .101 * Math.cos(a));
       assert.ok(ray.intersectObject(mesh).length, headwear + ' has a gap at ' + i);
     }
+    if (headwear === 'santaHat' || headwear === 'elfHat') {
+      g.computeBoundingBox();
+      assert.ok(g.boundingBox.max.y < .4 && g.boundingBox.min.y > .07);
+      A.setTints(0xff0000, 0);
+      const red = g.attributes.color.array.slice();
+      A.setTints(0x0000ff, 0);
+      const blue = g.attributes.color.array;
+      assert.ok(red.every(Number.isFinite) && blue.every(Number.isFinite));
+      let fixed = 0, dyed = 0;
+      for (let i = 0; i < red.length; i += 3) {
+        if (red[i] === blue[i] && red[i + 2] === blue[i + 2]) ++fixed;
+        else if (red[i] > 0 && blue[i + 2] > 0) ++dyed;
+      }
+      assert.ok(fixed && dyed, 'keep the trim when dyeing the hat');
+      continue;
+    }
     // Even the bill, button and underside change with Accessory color.
     for (const accent of [0xff0000, 0x0000ff]) {
       A.setTints(accent, 0x00ff00);
@@ -382,6 +420,22 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       }
     }
   }
+  for (const headwear of ['santaHat', 'elfHat']) {
+    A.wear(set, L.resolveLook({ ...L.OUTFITS.santa, headwear, hairStyle: 'ponytail' }));
+    A.place(set, rig, true);
+    assert.ok(set.headwear.visible && !set.hair.visible && set.costume.visible);
+    assert.ok(set.costume.geometry.attributes.position.array.every(Number.isFinite));
+    A.place(set, rig, true, false);
+    assert.ok(!set.headwear.visible && set.costume.visible);
+    A.place(set, rig, false);
+    assert.ok(!set.costume.visible);
+  }
+  A.wear(set, L.resolveLook({ ...L.OUTFITS.santa, jaw: -50 }));
+  A.place(set, rig, true);
+  const width = set.costume.scale.x, hat = set.headwear.scale.x;
+  A.wear(set, L.resolveLook({ ...L.OUTFITS.santa, jaw: 50 }));
+  A.place(set, rig, true);
+  assert.ok(set.costume.scale.x > width && set.headwear.scale.x === hat, 'fit the beard to the jaw only');
   // glasses at the eyes: about 1.627 m up, the bridge about 95 mm ahead of the head's axis
   A.wear(set, { headwear: 'none', hairAddOn: 'none', eyewear: 'round' });
   const eyes = set.eyes.geometry;
@@ -418,6 +472,9 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     for (const src of before) {
       for (const name of ['avatar_skin', 'avatar_top', 'avatar_cut', 'avatar_wear', 'avatar_style', 'avatar_pack']) assert.ok(src.includes(name), `${name} in both paths`);
     }
+    assert.ok(before[2].includes('avatar_trim') && !before[0].includes('avatar_trim') && !before[1].includes('avatar_trim'));
+    setAvatarLook(L.resolveLook(L.OUTFITS.santa));
+    assert.equal(build(playerMesh), before[2], 'a costume made a new program');
     setAvatarLook(L.resolveLook(looks[0]));
     setAvatarLook(L.resolveLook(looks[2]));
     assert.deepEqual([build(nearMesh), build(farMesh), build(playerMesh)], before, 'a new look made a new program');
@@ -434,14 +491,16 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   // every piece on once: each rig's set then holds its one mesh per piece, and no edit after adds another
   for (const id of ['catEars', 'cap', 'beanie', 'headband', 'crown']) cm.applyAvatar(L.normalizeLook({ ...L.DEFAULT_LOOK, headwear: id, eyewear: id === 'cap' ? 'shades' : 'round', hairStyle: id === 'cap' ? 'ponytail' : 'puffs' }));
   cm.applyAvatar({ hairStyle: 'bun', eyewear: 'frames' });
+  cm.applyAvatar(L.OUTFITS.santa);
+  cm.applyAvatar(L.OUTFITS.elf);
   const meshes0 = scene.children.length;
-  assert.equal(scene.children.filter((c) => c.name.startsWith('PlayerAvatar-')).length, 3 * 11, 'one mesh per piece per rig');
+  assert.equal(scene.children.filter((c) => c.name.startsWith('PlayerAvatar-')).length, 3 * 14, 'one mesh per piece per rig');
   for (let k = 0; k < 3; k++) for (const look of looks) cm.applyAvatar(L.isCustom(look) ? L.normalizeLook(look) : null);
   assert.equal(new THREE.Texture().id, texture0 + 1, 'an edit made a texture');
   assert.equal(new THREE.Material().id, material0 + 1, 'an edit made a material');
   assert.equal(scene.children.length, meshes0, 'an edit added meshes');
   const geometries = new Set(scene.children.map((m) => m.geometry));
-  assert.ok(geometries.size === 11, 'one geometry per piece, shared by the rigs');
+  assert.ok(geometries.size === 14, 'one geometry per piece, shared by the rigs');
 
   // what runs every frame: placing the pieces and framing the preview, written without `new`, literals or closures
   const bodies = [A.place.toString(), (await import('../../Web/js/avatar-preview.js')).AvatarPreview.prototype.draw.toString()];
@@ -482,6 +541,24 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   const { avatarShape: shape, avatarNormal: normal } = walking.attributes;
   const neutral = shape.array.slice(), head = part(walking, 5), torso = part(walking, 0);
   const grips = part(driving, 4);
+  const feet = part(walking, 2), sleeves = part(walking, 3);
+  for (const pieces of Object.values(L.OUTFITS)) {
+    apply(pieces);
+    assert.deepEqual(part(walking, 5), head, 'costumes preserve the face');
+    assert.deepEqual(part(driving, 4), grips, 'costumes preserve the grip');
+    assert.notDeepEqual(part(walking, 0), torso);
+    assert.notDeepEqual(part(walking, 3), sleeves);
+    assert.notDeepEqual(part(walking, 2), feet);
+    const { position, skin } = walking.attributes;
+    for (let i = 0; i < skin.count; ++i) {
+      if (skin.getW(i) !== 2 || position.getY(i) > .012) continue;
+      const toe = pieces === L.OUTFITS.elf && position.getZ(i) > .128;
+      if (toe) assert.ok(shape.getY(i) > 0);
+      else assert.equal(shape.getY(i), 0, 'heel and ball remain planted');
+    }
+  }
+  apply({});
+  assert.deepEqual(shape.array, neutral, 'taking off a costume clears all garment offsets');
   const version = shape.version;
   apply({ skin: 'fair', hairColor: 'blonde', freckles: 71, iris: 'hazel', brows: 'thick' });
   assert.equal(shape.version, version, 'pigment alone changed the geometry');

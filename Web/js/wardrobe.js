@@ -1,6 +1,6 @@
 // One shared filtered tile for the skinned characters. All the material
 // coordinates move with the bind pose, including on a bike or in a kayak.
-import { abs, color, float, fract, length, max, min, mix, sin, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
+import { If, abs, color, float, fract, length, max, min, mix, sin, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
 import { surfaceGrain, surfaceTile } from './surface-tile.js';
 
 let tile;
@@ -105,11 +105,55 @@ function quilting(line, pixel, strength, height) {
   return ridge.mul(.16).sub(lineShade).sub(.13).mul(strength).add(1);
 }
 
+// A belted coat and a pointed tunic, cut in the same bind space as the
+// jacket. Reuse its weave and bump map, including on the bent torso.
+const fleece = () => color(0xfff5e4);
+const scarlet = () => color(0xcd2736);
+const brass = () => color(0xffc65b);
+const edging = elf => mix(fleece(), scarlet(), elf);
+function festiveCoat(q, cloth, fabric, front, px, style, height) {
+  const elf = step(1.5, style);
+  const x = abs(q.x), y = q.y;
+  const edge = edging(elf);
+  const grain = fabric.x.mul(.35).add(fabric.y.mul(.47)).add(1);
+  const points = abs(repeat(q.x, .092)).mul(1.55);
+  const yoke = mix(x.mul(.4).add(1.422), x.mul(-.26).add(1.416).sub(points), elf);
+  const ruff = smoothstep(-.004, .004, y.sub(yoke));
+  const hem = smoothstep(.997, 1.002, y.add(elf.mul(.026))).oneMinus();
+  const placket = seam(q.x, mix(.031, .009, elf), px).mul(front);
+  const border = max(ruff, max(hem, placket));
+  const clothShade = grain.sub(seam(border.sub(.5), .48, px).mul(.18));
+  const shell = mix(cloth, edge, border).mul(clothShade);
+  const stitch = seam(y.sub(.977), .0023, px).max(seam(q.x.abs().sub(.011), .0018, px).mul(front));
+  const glitter = brass().mul(smoothstep(-.022, .032, q.x).mul(.31).add(.79));
+  const button = vec2(q.x, repeat(y.sub(1.197), .078));
+  const studs = seam(length(button), .012, px)
+    .mul(seam(y.sub(1.275), .112, px)).mul(front);
+  const highlight = seam(length(button.add(vec2(.003, -.004))), .004, px);
+  const buttons = mix(color(0x302423), glitter, elf).add(highlight.mul(.21));
+  const overcoat = mix(mix(shell, glitter, stitch.mul(elf).mul(ruff.oneMinus())), buttons, studs);
+
+  const waist = y.sub(1.104);
+  const half = mix(.041, .029, elf);
+  const belt = seam(waist, half, px);
+  const welt = seam(abs(waist).sub(half).add(.006), .0015, px);
+  const leather = mix(color(0x211b1c), color(0x492626), elf).mul(grain.add(welt.mul(1.15)));
+  const corner = vec2(x.sub(.048), abs(waist).sub(.035)).add(elf.mul(.011));
+  const buckle = length(max(corner, vec2(0))).sub(.01);
+  const frame = seam(buckle, .0067, px).mul(front);
+  const pin = seam(waist, .0031, px).mul(seam(q.x.sub(.026), .024, px)).mul(front);
+  const metal = frame.max(pin);
+  const shine = glitter.mul(smoothstep(-.008, .002, buckle).mul(.62).add(.78));
+  height.assign(fabric.y.mul(.001).add(border.mul(.003).mul(belt.oneMinus())).add(belt.mul(.004))
+    .add(studs.mul(.005)).add(metal.mul(.005)));
+  return mix(mix(overcoat, leather, belt), shine, metal);
+}
+
 // Collar, yoke, pockets, placket and closure. cut is a set of four
 // per-actor flags (hood, quilted shell, team colours, backpack).
 const campusTrim = cloth => mix(color(0xffc324), color(0x0d2647), step(.25, cloth.r));
 const edgeShade = d => smoothstep(0, .019, abs(d)).oneMinus();
-export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, personal = false) {
+export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, personal = false, style = null) {
   const fabric = weave(plane(q), plane(dx), plane(dy));
   const x = abs(q.x), y = q.y, front = smoothstep(.015, .062, q.z);
   const back = smoothstep(.02, .053, q.z.negate());
@@ -171,6 +215,10 @@ export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height
   shell.assign(mix(shell, metal, slider.max(buttons).max(teeth.mul(.47))));
   shell.assign(mix(shell, campusTrim(cloth), trim));
   shell.assign(mix(shell, shirt.mul(fabric.y.mul(.36).add(.81)), bib));
+  if (style) If(style.greaterThan(.5), () => {
+    shell.assign(festiveCoat(q, cloth, fabric, front, px, style, height));
+    height.mulAssign(torso);
+  });
   const shadeNeck = personal
     ? smoothstep(1.49, 1.535, y).mul(.29).add(.39)
       .mul(smoothstep(.005, .049, x).mul(.36).add(.64))
@@ -180,7 +228,7 @@ export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height
   return mix(body, shell, torso);
 }
 
-export function sleeve(q, coat, cuff, cut, dx, dy, px, height) {
+export function sleeve(q, coat, cuff, cut, dx, dy, px, height, style = null) {
   const fabric = weave(across(q), across(dx), across(dy));
   const arm = q.x.mul(.58);
   const rib = smoothstep(.525, .538, arm);
@@ -201,10 +249,20 @@ export function sleeve(q, coat, cuff, cut, dx, dy, px, height) {
   const shade = fabric.x.mul(.36).add(fabric.y.mul(.48)).add(1).sub(seamLine.mul(.24))
     .add(ribbing.mul(.085)).sub(shoulder.mul(.16)).add(fold.mul(31)).mul(puff);
   const panel = mix(dye, color(0x242b30), patch.mul(cut.z.oneMinus()).mul(.49));
-  return mix(panel, campusTrim(coat), stripes).mul(shade);
+  const plain = mix(panel, campusTrim(coat), stripes).mul(shade);
+  if (!style) return plain;
+  const shell = plain.toVar();
+  If(style.greaterThan(.5), () => {
+    const elf = step(1.5, style);
+    const trim = smoothstep(.458, .468, arm);
+    const gold = seam(arm.sub(.471), .004, px).mul(elf);
+    height.addAssign(trim.mul(.004).add(gold.mul(.002)));
+    shell.assign(mix(mix(coat, edging(elf), trim), brass(), gold).mul(shade));
+  });
+  return shell;
 }
 
-export function trousers(q, cloth, tailored, dx, dy, px, height) {
+export function trousers(q, cloth, tailored, dx, dy, px, height, trim = null, upper = null) {
   const fabric = weave(plane(q), plane(dx), plane(dy), 5);
   const axis = abs(q.x).sub(.09), y = q.y;
   const front = smoothstep(.008, .04, q.z);
@@ -225,7 +283,26 @@ export function trousers(q, cloth, tailored, dx, dy, px, height) {
   const value = fabric.x.mul(.49).add(fabric.y.mul(.42)).add(1).add(folds.mul(32)).add(crease.mul(.18))
     .add(stitch.mul(.22)).sub(outseam.mul(.32)).sub(pocketEdge.mul(.21))
     .sub(hem.mul(.31)).sub(cuff.mul(.14)).sub(smoothstep(.866, .949, y).mul(.25));
-  return cloth.mul(value).add(fade.mul(tailored.oneMinus()).mul(vec3(.011, .013, .016)));
+  const dye = trim ? cloth.toVar() : cloth;
+  if (trim) {
+    If(trim.y.greaterThan(.5), () => {
+      const ring = seam(repeat(y, .107), .02675, px);
+      const stripe = mix(ring, .5, smoothstep(.025, .075, px));
+      dye.assign(mix(cloth, fleece(), stripe.mul(smoothstep(.788, .81, y).oneMinus())));
+    });
+    If(trim.z.greaterThan(.5), () => {
+      const elf = step(1.5, trim.z);
+      const top = mix(.368, .249, elf);
+      const rim = top.sub(y);
+      const worn = smoothstep(-.003, .003, rim);
+      const trimBand = smoothstep(.059, .065, rim).oneMinus();
+      const gold = seam(rim.sub(.057), .003, px).mul(elf);
+      const boot = mix(mix(upper, edging(elf), trimBand), brass(), gold);
+      dye.assign(mix(dye, boot, worn));
+      height.addAssign(worn.mul(trimBand.mul(.004).add(.003)));
+    });
+  }
+  return dye.mul(value).add(fade.mul(tailored.oneMinus()).mul(vec3(.011, .013, .016)));
 }
 
 export function bag(q, cloth, strap, dx, dy, px, height) {
@@ -248,13 +325,14 @@ export function bag(q, cloth, strap, dx, dy, px, height) {
   return mix(mix(label, trim, tape), color(0x5d6568), patch);
 }
 
-export function collar(q, coat, shirt, tailored, cut, dx, dy, px, height) {
+export function collar(q, coat, shirt, tailored, cut, dx, dy, px, height, style = null) {
   const fabric = weave(plane(q), plane(dx), plane(dy));
   const open = smoothstep(.026, .058, q.z);
   const edge = seam(q.y.add(q.z.mul(.27)).sub(1.513), .003, px);
   const zip = seam(q.x, .006, px).mul(open);
   const roll = smoothstep(1.458, 1.52, q.y);
-  const wool = coat.mul(fabric.x.mul(.51).add(fabric.y.mul(.43)).add(.68)
+  const dye = style ? mix(coat, edging(step(1.5, style)), step(.5, style)) : coat;
+  const wool = dye.mul(fabric.x.mul(.51).add(fabric.y.mul(.43)).add(.68)
     .add(roll.mul(.24)).sub(edge.mul(.3)).sub(zip.mul(.47)));
   height.assign(fabric.y.mul(.00065).sub(edge.mul(.0018)).sub(zip.mul(.0025)));
   return mix(mix(wool, shirt, open.mul(tailored)), campusTrim(coat), cut.z.mul(edge));
@@ -262,7 +340,7 @@ export function collar(q, coat, shirt, tailored, cut, dx, dy, px, height) {
 
 // Use coordinates along the foot even while the toe bends: the laces
 // stay on the tongue, the foxing follows the sole as it rolls off the road.
-export function shoe(q, upper, rubber, sport, dx, dy, px, height) {
+export function shoe(q, upper, rubber, sport, dx, dy, px, height, style = null) {
   const x = abs(q.x).sub(.09), side = abs(x), y = q.y, z = q.z;
   const plane = p => vec2(p.x.add(p.y.mul(.66)), p.z.add(p.y.mul(.6)));
   const grain = weave(plane(q), plane(dx), plane(dy), 8);
@@ -291,5 +369,14 @@ export function shoe(q, upper, rubber, sport, dx, dy, px, height) {
   const cord = mix(color(0x291c14), color(0xd4d1c4), sport);
   height.assign(toe.mul(.0015).sub(holes.mul(.001)).sub(piping.mul(.001)).add(laces.mul(.0027))
     .add(sole.mul(.0016)).sub(tread.mul(.0015)).add(patch.mul(.0014)).add(grain.x.mul(.00029)));
-  return mix(mix(stripe, cord, laces), soleCol, sole);
+  const laced = mix(stripe, cord, laces);
+  if (!style) return mix(laced, soleCol, sole);
+  const finish = laced.toVar();
+  If(style.greaterThan(.5), () => {
+    const cap = smoothstep(.186, .194, z).mul(step(1.5, style));
+    finish.assign(mix(upper.mul(grain.x.mul(.38).add(.92).sub(piping.mul(.39))), brass(), cap));
+    height.assign(grain.x.mul(.00028).sub(piping.mul(.0009)).add(sole.mul(.0015)));
+  });
+  const bottom = sole.mul(smoothstep(.149, .188, z).mul(step(1.5, style)).oneMinus());
+  return mix(finish, soleCol, bottom);
 }

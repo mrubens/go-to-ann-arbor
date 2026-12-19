@@ -872,6 +872,7 @@ const avatarLook = {
   pack: uniform(new THREE.Color(0x1f2a44)),
   cut: uniform(new THREE.Vector4(0, 0, 0, 1)), // bald, tailored, hood, quilt
   wear: uniform(new THREE.Vector4(0, 1, 0, .35)), // maize and blue trim, sneaker, backpack, stubble
+  trim: uniform(new THREE.Vector3()), // coat, striped tights, boots (player material only)
   style: uniform(new THREE.Vector4(.3, .5, .955, 0)) // hair curl, hair wave, jacket hem height, hair pressed flat by headwear
 };
 for (const [name, u] of Object.entries(avatarLook)) u.setName(`avatar_${name}`);
@@ -892,6 +893,7 @@ function setAvatarLook(r) {
   sculptAvatar(r);
   paintPortrait(r);
   u.style.value.set(r.curl, r.wave, r.hem, r.flat || 0);
+  u.trim.value.set(r.coatTrim, r.stripes, r.bootTrim);
 }
 
 // Branchless TSL palette selector from an array of hex colors and a [0..1) hash value
@@ -1107,7 +1109,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   );
   const vPartB = varying(
     vertexStage(
-      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(hemY, smile, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(hemY, smile, isHead))
+      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(isCustom, smile, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(hemY, smile, isHead))
     ),
     'vPersonPartB'
   );
@@ -1138,6 +1140,9 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const colA = vPartA.xyz;
     const colB = vPartB.xyz;
     const param0 = vPartA.w;
+    // On clothing triangles B.w is free after positioning the hem. Reuse it
+    // to keep edits off other actors sharing the player's draw.
+    const trim = personal ? avatarLook.trim.mul(vPartB.w) : null;
     const q = vLocal.xyz;
     const outCol = vec3(colA).toVar();
     const dx = dFdx(q).toVar(), dy = dFdy(q).toVar();
@@ -1145,16 +1150,16 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const px = max(length(dx), length(dy)).max(.0002).toVar();
 
     If(pId.lessThan(0.5), () => {
-      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, personal));
+      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, personal, trim?.x));
     })
       .ElseIf(pId.lessThan(1.5), () => {
-        outCol.assign(trousers(q, colA, param0, dx, dy, px, height));
+        outCol.assign(trousers(q, colA, param0, dx, dy, px, height, trim, avatarLook.upper));
       })
       .ElseIf(pId.lessThan(2.5), () => {
-        outCol.assign(shoe(q, colA, colB, param0, dx, dy, px, height));
+        outCol.assign(shoe(q, colA, colB, param0, dx, dy, px, height, trim?.z));
       })
       .ElseIf(pId.lessThan(3.5), () => {
-        outCol.assign(sleeve(q, colA, colB, vCut, dx, dy, px, height));
+        outCol.assign(sleeve(q, colA, colB, vCut, dx, dy, px, height, trim?.x));
       })
       .ElseIf(pId.lessThan(4.5), () => {
         const cuff = smoothstep(.843, .891, q.y);
@@ -1174,7 +1179,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         outCol.assign(mix(regular, fittedSkin, param0));
       })
       .ElseIf(abs(pId.sub(PART.COLLAR)).lessThan(.5), () => {
-        outCol.assign(collar(q, colA, colB, param0, vCut, dx, dy, px, height));
+        outCol.assign(collar(q, colA, colB, param0, vCut, dx, dy, px, height, trim?.x));
       })
       .ElseIf(pId.greaterThan(7.5), () => {
         outCol.assign(bag(q, colA, step(9.5, pId), dx, dy, px, height));
