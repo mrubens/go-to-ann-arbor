@@ -4534,8 +4534,7 @@ class ThirdPersonControllerManager {
         p.verticalVel = 0;
         // A bike crash normally returns control to the dog after the
         // rider gets up. A gentle landing skips that recovery entirely.
-        const ride = this.dog?.companion;
-        if (ride?.mode === 'person' && !ride.air && !ride.activity) this.setMode('dog');
+        if (this.dog?.companion?.inCrash) this.setMode('dog');
       }
     }
   }
@@ -5609,7 +5608,11 @@ class ThirdPersonControllerManager {
       }
     }
     let reach = count ? clear/count : 1;
-    const human = this.entities.person.position;
+    // The ragdoll's ground position can be directly between the
+    // airborne dog and the lens. There is no standing handler there.
+    const person = this.entities.person;
+    if (person.rig?.ragdolling) return Math.max(.106,reach);
+    const human = person.position;
     const hx = human.x-p.x, hz = human.z-p.z;
     const t = (hx*dx+hz*dz)/Math.max(.01,len*len);
     if (!this.dog.passenger.exiting && t > .05 && t < reach+.1 && p.y+.39+t*dy < human.y+1.77 && (hx-t*dx)**2+(hz-t*dz)**2 < .35**2) {

@@ -139,21 +139,31 @@ export class DogNose {
     const t = this.t;
     this.t += dt;
     const side = this.side, turn = ease((t-.43)/.65);
-    // Rotate the flank to the post, then lift the leg next to it.
+    // Turn alongside the scent. Settle a little earlier for a planted squat.
+    const squat = g.rig.breed.sex === 'female';
     this.tug = clamp(wrap(this.yaw - side*1.571*turn - g.heading)*11, -4.75,4.75);
     const edge = Math.abs(dx*Math.cos(g.heading)-dz*Math.sin(g.heading));
     this.step = t < .7 ? clamp((dist-radius(o)-.38*s)*3.3,-.21,1.1)
-      : t < 1.21 ? clamp((dx*Math.sin(g.heading)+dz*Math.cos(g.heading)+.17*s)*4,0,.96)
+      : t < (squat ? .98 : 1.21) ? clamp((dx*Math.sin(g.heading)+dz*Math.cos(g.heading)+.17*s)*4,0,.96)
       : t > 1.99 ? .54 : 0;
     r.interest = 1;
     r.sniff = signal(t,0,.86) * (.91 + .077*Math.sin(t*26));
     r.look = turn*side*.44 * ease((2.05-t)/.4);
-    r.raise = side*signal(t,.88,1.91);
+    if (squat) r.squat = ease((t-.95)/.26)*ease((1.91-t)/.26);
+    else r.raise = side*signal(t,.88,1.91);
     r.kick = Math.sin(Math.PI*clamp((t-1.92)/.27,0,1)) - Math.sin(Math.PI*clamp((t-2.2)/.27,0,1));
     if (t <= 1.21 && this.t > 1.21 && edge < radius(o)+.95) {
-      const q = g.stain, k = (radius(o)+.075)/Math.max(.01,dist);
-      q.px = o.x - k*dx; q.pz = o.z - k*dz;
-      q.py = g.ground(q.px,q.pz); q.yaw = Math.atan2(-dx,-dz);
+      const q = g.stain;
+      if (squat) {
+        const left = g.rig.paws[2].p, right = g.rig.paws[3].p;
+        q.px = (left.x+right.x)*.5; q.pz = (left.z+right.z)*.5;
+        q.yaw = g.heading + Math.PI;
+      } else {
+        const k = (radius(o)+.075)/Math.max(.01,dist);
+        q.px = o.x - k*dx; q.pz = o.z - k*dz;
+        q.yaw = Math.atan2(-dx,-dz);
+      }
+      q.py = g.ground(q.px,q.pz);
       q.pending = true;
       g.control.nuisance('mark');
     }
@@ -190,7 +200,7 @@ export class DogNose {
 
   update(dt) {
     const g = this.game, p = g.position, r = g.rig.play, keys = g.cm.keys;
-    r.raise = r.kick = this.step = this.tug = 0;
+    r.raise = r.squat = r.kick = this.step = this.tug = 0;
     this.cool -= dt; this.social -= dt; this.greet -= dt; this.focus -= dt;
     this.breath -= dt;
     r.tilt = 0;

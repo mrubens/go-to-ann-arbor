@@ -4,7 +4,7 @@ import { DOG_PARKS, dogParkAt, nearDogPark } from './dog-park-sites.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
 import { breeds, dressAs } from './dog-walking.js';
 
-export const playLabels = breeds.map(b => 'Play as ' + b.name);
+export const playLabels = breeds.map(b => 'Play as ' + b.dogName);
 const angle = a => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 export class ParkDogs {

@@ -1,9 +1,10 @@
 // Run with node Assets/Tools/check-dog-mode.mjs from the project root.
 // Use the real player, owner and dog rigs on a flat surface with no traffic.
-import './offline-scene.mjs';
+import { noop } from './offline-scene.mjs';
 import assert from 'node:assert/strict';
 const THREE = await import('three/webgpu');
 const { setup, v } = await import('./dog-fixture.mjs');
+const { CameraSystem } = await import('../../Web/js/cameras.js');
 const { trunkRadius } = await import('../../Web/js/tree-contact.js');
 const { BODY_SPECS, carLayout } = await import('../../Web/js/cars.js');
 const { drivingPosition } = await import('../../Web/js/cockpit-layout.js');
@@ -75,7 +76,11 @@ function visit(site) {
   p.heading = site.aim;
   dog.afterPose(.04);
   assert.equal(dog.friends.near?.breed.name, 'Black Lab Mix', site.name);
+  assert.equal(dog.playCue, 'Play as Dolly');
   assert.ok(dog.enter());
+  assert.equal(dog.label, 'Dolly');
+  assert.equal(notices.at(-1)[0], 'Dolly');
+  assert.equal(dog.rig.breed.sex, 'female');
   assert.equal(cm.activeMode, 'dog');
   assert.equal(dog.park, site);
   assert.equal(dog.owner.state, 'park');
@@ -180,6 +185,9 @@ for (const park of DOG_PARKS) {
 }
 assert.equal(playable.size, 17);
 assert.equal(playable.size, breeds.length);
+assert.equal(new Set(breeds.map(b => b.dogName)).size, breeds.length);
+assert.ok(breeds.every(b => b.dogName && b.dogName !== b.name));
+assert.ok(breeds.some(b => b.sex === 'male'));
 
 // G at Olson, sprint after the throw and jump before it lands.
 // Turn back and make sure the handoff completes exactly once.
@@ -269,7 +277,6 @@ assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
     assert(look.sub(eye).angleTo(v(468,5,2304).sub(eye)) < .15);
   }
   // The handler can cross the lens as the dog turns around.
-  const { CameraSystem } = await import('../../Web/js/cameras.js');
   dog.view(eye,look,dog.heading,.09,1,false);
   const shot = { controllerManager:{dogSight:()=>.24}, currentPos:eye, currentLookAt:look };
   CameraSystem.prototype.pullClear.call(shot,dog,1/60);
@@ -559,6 +566,48 @@ for (const breed of breeds) {
   assert.equal(pet.shake, 0);
 }
 
+// Approach from both sides. A squat leaves one mark under planted hind
+// paws, a leg lift leaves it against the post. Both finish with a scratch.
+for (const b of breeds) {
+  const { dog, cm } = setup();
+  const d = dressAs(dog.rig,b.index), r = d.play, q = dog.stain;
+  dog.breedChanged();
+  dog.active = true;
+  cm.setMode('dog');
+  for (const side of [-1,1]) {
+    dog.position.set(0,0,112);
+    dog.heading = 0;
+    dog.teleported();
+    const post = { kind:'hydrant', x:side*.1, z:112+.18+.5*b.scale };
+    dog.nose.scent = post;
+    dog.interact();
+    let marks = 0, kicked = false, braced;
+    for (let i = 0; i < 110; i++) {
+      dog.update(.025);
+      if (Math.abs(r.kick) > .8) kicked = true;
+      if (braced && r.squat === 1) assert.ok(d.paws.every((f,j) => f.p.equals(braced[j])), b.dogName);
+      if (!q.pending) continue;
+      q.pending = false;
+      marks++;
+      if (b.sex === 'female') {
+        braced = d.paws.map(f => f.p.clone());
+        assert.ok(d.paws.every(f => !f.swing && f.p.y === 0), b.dogName);
+        const hip = v(0,.49,-.205).applyMatrix4(d.torso);
+        const chest = v(0,.502,.213).applyMatrix4(d.torso);
+        assert.ok(chest.y-hip.y > .1*b.scale*b.leg, b.dogName);
+        const mid = d.paws[2].p.clone().lerp(d.paws[3].p,.5);
+        assert.ok(mid.distanceTo(v(q.px,q.py,q.pz)) < 1e-6, b.dogName);
+      } else {
+        assert.equal(b.sex,'male');
+        assert.ok(d.paws[side > 0 ? 2 : 3].p.y > .3*b.scale, b.dogName);
+        assert.ok(Math.abs(Math.hypot(q.px-post.x,q.pz-post.z)-.255) < .001);
+      }
+    }
+    assert.equal(marks,1,b.dogName);
+    assert.ok(kicked && !dog.nose.mark && !r.squat && !r.raise && !r.kick, b.dogName);
+  }
+}
+
 // A scent mark lives in the alpha channel and survives more steps than
 // the rolling footprint buffer can retain. It must fade and be reusable.
 const { soleField, STRIDE_MAP, SPAN, PAW_SPAN } = await import('../../Web/js/sole-field.js');
@@ -686,7 +735,7 @@ for (const b of breeds) {
   const start = v(q.x,0,q.z-2);
   p.position.copy(start);
   p.heading = .16;
-  const label = 'Play as '+b.name;
+  const label = 'Play as '+b.dogName;
   assert.equal(dog.playCue,label);
   p.position.set(pet.x,0,pet.z+2);
   assert.equal(dog.playCue,label);
@@ -703,6 +752,7 @@ for (const b of breeds) {
   q.ragdoll = false;
   assert.ok(dog.enter());
   assert.equal(dog.rig,pet);
+  assert.equal(dog.label,b.dogName);
   assert.equal(dog.rig.lead,lead);
   assert.equal(p.rig,q.rig);
   assert.equal(cm.activeMode,'dog');
@@ -864,7 +914,8 @@ for (const b of breeds) {
 {
   const { dog, cm, car, p } = setup(), ride = dog.companion;
   const bike = cm.entities.cyclist = { type:'cyclist', position:v(-10,0,112), heading:0,
-    speed:0, pedalPhase:0, mesh:new THREE.Group(), riderRig:new PersonRig(), leanPivot:new THREE.Group(), bikeFrame:PEDALLED.bicycle };
+    speed:0, pedalPhase:0, mesh:new THREE.Group(), riderRig:new PersonRig(), leanPivot:new THREE.Group(), bikeFrame:PEDALLED.bicycle,
+    chaseDistance:4.8, chaseHeight:2.05, cameraTargetOffset:v(0,1.35,0) };
   const k = cm.entities.kayak = { type:'kayak', position:v(-10,0,125), heading:0, speed:0,
     boat:'kayak', tiltPivot:new THREE.Group(), ripples:[] };
   cm.updateRipples = () => {};
@@ -945,15 +996,39 @@ for (const b of breeds) {
   p.rig.ride(car.chassisPivot,1,PEDALLED.bicycle);
   ride.update(.04);
   assert.ok(car.dogRider && ride.pack.wear.visible && !car.dogPassenger);
-  function crash(...impact) {
+
+  // A crash still needs the rider's controller until they stand. Keep
+  // the dog in shot through launch, landing and the handoff back to paws.
+  window.addEventListener = document.addEventListener = noop;
+  const camera = new THREE.PerspectiveCamera(56,16/9);
+  const cs = new CameraSystem({ style:{}, addEventListener:noop },cm,camera);
+  const center = v();
+  function watchDog(i) {
+    cs.update(.025,i*.025);
+    camera.updateMatrixWorld(true);
+    center.copy(dog.position);
+    center.y += .45*dog.rig.breed.scale;
+    center.project(camera);
+    assert.ok(Math.abs(center.x) < .65 && Math.abs(center.y) < .75 && Math.abs(center.z) < 1,
+      'dog in frame at step ' + i + ': ' + center.toArray());
+    assert.equal(cs.followEntity?.type,'dog');
+  }
+  function crash(speed, hx = 0, hz = 0, tight = false) {
     dog.board('cyclist');
     cm.setMode('cyclist');
     cm.solidAt = () => false;
     p.cameraTargetOffset = v();
     p.chaseDistance = p.chaseHeight = 1;
     bike.leanPivot.rotation.set(0,0,0);
+    cs.resetForTeleport();
+    if (tight) {
+      cs.zoomMultiplier = .45;
+      cs.orbitPitchOffset = .68;
+    }
+    cs.update(.025,0);
+    assert.equal(cs.followEntity?.type,'cyclist');
     p.prevX = 661; p.prevZ = -912; // last on foot at Broadway
-    cm.throwRider(...impact);
+    cm.throwRider(speed,hx,hz);
     assert.ok(p.prevX === p.position.x && p.prevZ === p.position.z);
     assert.ok(dog.active && dog.riding && !car.dogRider && !bike.dogRider && p.fallen);
     assert.equal(cm.activeMode,'person');
@@ -962,18 +1037,23 @@ for (const b of breeds) {
       const {x,z} = p.position;
       cm.updatePerson(.025,i*.025);
       assert.ok(p.prevX === x && p.prevZ === z);
+      if (p.fallen) ride.update(.025);
+      watchDog(i);
+      if (p.rig.ragdolling) assert.equal(cs.wallPull,1,'no standing handler in the way');
       if (!p.fallen) break;
-      ride.update(.025);
       high = Math.max(high,dog.position.y);
       down ||= !dog.airborne;
       assert.ok(dog.rig.pose.every(Number.isFinite) && ride.pack.wear.visible);
     }
-    assert.ok(high > 1.1 && down && dog.position.z > bike.position.z+2, 'Flying, then safely on paws');
+    const direction = hz < 0 ? -1 : 1;
+    assert.ok(high > 1.1 && down && direction*(dog.position.z-bike.position.z) > 2, 'Flying, then safely on paws');
     assert.ok(dog.active && !dog.riding && !p.fallen && !ride.pack.base.visible && !ride.pack.wear.visible);
     assert.equal(cm.activeMode,'dog');
   }
   crash(9);
   assert.ok(dog.owner.led && dog.owner.canReach(), 'close enough to leash at the end of a small fall');
+  crash(8, 32, 4); // the rider crosses the sight line
+  crash(16, 1.5, -22, true); // head-on at full zoom, thrown back past the camera
   crash(23, 5, 14);
 
   // Rider and dog came down apart. The person still follows, but until
@@ -1000,6 +1080,12 @@ for (const b of breeds) {
   cm.throwRider(18);
   cm.updatePerson(.03);
   ride.update(.03);
+  cs.setCameraPreset('pov',true);
+  cs.update(.03,0);
+  assert.ok(cm.viewInside && camera.position.distanceTo(dog.position) < 1);
+  dog.drawDogs({ submit: d => assert.ok(d !== dog.rig,'hide the dog in its own POV') });
+  assert.ok(!ride.pack.wear.visible && ride.pack.base.visible);
+  cs.release();
   cm.keys.up = 1;
   cm.updatePerson(.03);
   assert.ok(p.chute?.pulled && !p.fallen);

@@ -67,7 +67,7 @@ export class PlayerDog {
 
   breedChanged() {
     this.radius = .14 + .18*this.rig.breed.scale;
-    this.label = this.rig.breed.name;
+    this.label = this.rig.breed.dogName;
     this.rig.active = false;
   }
 
@@ -144,7 +144,7 @@ export class PlayerDog {
     this.speed = this.vy = this.desired = this.turn = this.age = this.shake = this.barkTime = 0;
     this.rig.active = false;
     const r = this.rig.play;
-    r.base = floor; r.swim = r.land = r.scramble = r.sniff = r.raise = r.kick = r.tension = 0;
+    r.base = floor; r.swim = r.land = r.scramble = r.sniff = r.raise = r.squat = r.kick = r.tension = 0;
     r.pitch = r.lean = r.sit = r.wind = r.air = r.slip = r.shake = r.grab = r.gallop = 0; r.size = 1; r.ride = null;
     this.trail.end = 0;
     this.trail.record(p);
@@ -182,7 +182,7 @@ export class PlayerDog {
     this.swim = this.airborne = this.wet = false;
     this.riding = true;
     const r = this.rig.play;
-    r.slip = r.swim = r.sniff = r.grab = r.raise = r.kick = r.shake = r.scramble = r.land = r.gallop = 0;
+    r.slip = r.swim = r.sniff = r.grab = r.raise = r.squat = r.kick = r.shake = r.scramble = r.land = r.gallop = 0;
   }
 
   stop() {
@@ -446,7 +446,14 @@ export class PlayerDog {
     if (this.busStep != null && this.companion.activity === 'bus') this.companion.update(this.busStep);
     this.busStep = null;
     this.friends.drawDogs(batch);
-    if (this.active && (this.riding || !this.cm.viewInside)) batch.submit(this.rig,this.riding || this.passenger.exiting ? null : this.owner.grip());
+    if (!this.active) return;
+    // The passenger stays visible from the driver's seat. Once thrown,
+    // the first-person lens is inside the dog's head and goggles.
+    if (this.cm.viewInside && (!this.riding || this.companion.inCrash)) {
+      if (this.companion.gear) this.companion.gear.wear.visible = false;
+      return;
+    }
+    batch.submit(this.rig,this.riding || this.passenger.exiting ? null : this.owner.grip());
   }
 
   view(out, look, yaw, pitch, zoom, pov) {
@@ -487,7 +494,9 @@ export class PlayerDog {
         out.y = Math.min(out.y,this.ground(x,z)+.76+Math.sqrt(1-offset*offset)+gap*gap);
       }
     }
-    const ahead = 1.9 - 1.46*lift - (this.nose.mark ? .7 : 0);
+    // At tight zoom, aim closer to the paws. Looking two metres ahead
+    // can put a small dog below the frame on a steep downward orbit.
+    const ahead = (1.9 - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
     const rise = this.fetch.airborne ? clamp((this.fetch.pos.y-p.y-.73)*.51,0,1.5) : 0;
     look.set(p.x+sx*ahead, p.y + h*.68 + rise*chase, p.z+sz*ahead);
     this.nose.watchSquirrel(out,look);

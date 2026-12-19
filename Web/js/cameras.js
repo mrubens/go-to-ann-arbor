@@ -985,7 +985,12 @@ class CameraSystem {
   update(dt, elapsed) {
     this.busFrame = null;
     this.camera.userData.sightLine = null;
-    const entity = this.controllerManager.getActiveEntity();
+    const active = this.controllerManager.getActiveEntity();
+    // A thrown dog and rider can land a long way apart. Follow the dog
+    // from release, before the rider's wipeout can start a cinematic.
+    const dog = this.controllerManager.dog;
+    const dogCrash = active.type === 'person' && dog?.companion?.inCrash;
+    const entity = dogCrash ? dog : active;
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
 
@@ -1016,7 +1021,9 @@ class CameraSystem {
     const back = this.controllerManager.keys?.lookBack ? Math.PI : 0;
     if (back !== (this._back || 0)) { this._back = back; this._snap = true; }
     const pickup = this.pickupTurn(entity, dt);
-    const yaw = entity.heading + (pickup ? pickup * this._pickup.yaw : 0);
+    // A head-on hit can reverse velocity instantly. Follow the dog's
+    // turning body so the boom swings around instead of through it.
+    const yaw = dogCrash ? dog.rig.yaw : entity.heading + (pickup ? pickup * this._pickup.yaw : 0);
     // Keep the same side when walking away from a seat part way through a turn.
     if (this.activePresetId === 'chase' && this.swingCam?.arc && !entity.sitting && entity.type === 'person') {
       this.orbitYawOffset = angleDiff(this.swingCam.arc.angle - Math.PI, yaw + back);
@@ -1344,7 +1351,7 @@ class CameraSystem {
     }
 
     // A snap into chase still has to clear the walls on its very first frame.
-    const snap = !this.initialized || (entity.fall?.lift > 0 && this.followEntity !== entity);
+    const snap = !this.initialized || (dogCrash && !this.followEntity) || (entity.fall?.lift > 0 && this.followEntity !== entity);
     this.initialized = true;
     if ((snap && this.activePresetId !== 'chase') || this.activePresetId === 'pov') {
       this.currentPos.copy(desiredPos);
@@ -1362,16 +1369,18 @@ class CameraSystem {
         this.followEntity = entity;
         this.followBaseY = entity.position.y;
         this.followOffset.subVectors(this.currentPos, entity.position);
-        this.followLookOffset.subVectors(this.currentLookAt, entity.position);
+        // Drop the bike's long look-ahead immediately, even while the
+        // camera itself is still easing in behind the dog.
+        this.followLookOffset.subVectors(dogCrash ? desiredLook : this.currentLookAt, entity.position);
       }
       // (looking back or ahead again: there at once)
       const k = snap || this._snap ? 1 : 1 - Math.exp(-dt * 8.5);
       if (k === 1 || entity.type !== 'kayak') this.bridgeDip = 0;
       this._snap = false;
       this.followBaseY += (entity.position.y - this.followBaseY) * k;
-      // falling out of the helicopter (free or under the canopy): the height is kept with the player, not eased, or a
-      // fall of 50 m/s leaves them below the frame
-      if (entity.chute) this.followBaseY = entity.position.y;
+      // Match the height of a skydiver or a thrown dog every frame.
+      // Vertical lag can leave a fast fall below the shot.
+      if (entity.chute || dogCrash) this.followBaseY = entity.position.y;
       this.followOffset.lerp(desiredPos.sub(entity.position), k);
       this.followLookOffset.lerp(desiredLook.sub(entity.position), k);
       this.currentPos.set(entity.position.x, this.followBaseY, entity.position.z).add(this.followOffset);

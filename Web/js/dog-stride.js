@@ -204,7 +204,7 @@ function advance(d, dt, ground, s, close) {
 export function freeStride(d) {
   d.play = {
     base: 0, air: 0, pitch: 0, lean: 0, land: 0, swim: 0, wind: 0, slip: 0, shake: 0,
-    sniff: 0, raise: 0, kick: 0, interest: 0, look: 0, up: 0, tilt: 0, grab: 0, bark: 0, wag: 0,
+    sniff: 0, raise: 0, squat: 0, kick: 0, interest: 0, look: 0, up: 0, tilt: 0, grab: 0, bark: 0, wag: 0,
     scramble: 0, gallop: 0, sit: 0, ride: null, size: 1, tension: 0, speed: 0
   };
   return d;
@@ -218,13 +218,15 @@ function runStride(d, dt, ground, s, close) {
   const blend = 1 - Math.exp(-dt * 13);
   r.gallop += (ease(clamp((speed - 3.15) / 2.6, 0, 1)) * (1-swim) - r.gallop) * blend;
   const gallop = r.gallop, air = r.air;
-  const move = Math.min(1, Math.max(speed * 1.47, Math.abs(d.turn), swim, r.scramble));
+  const move = Math.min(1, Math.max(speed * 1.47, Math.abs(d.turn), swim, r.scramble)) * (1-r.squat);
   const cadence = (1 - swim) * (Math.min(4.5, 1.42 + speed * .69) - gallop * .67 + .86*r.scramble)
     + swim * (1.13 + .245 * Math.min(5, speed));
   d.phase = unit(d.phase + dt * cadence * move * (1 - .8 * air));
   const si = Math.sin(d.yaw), cs = Math.cos(d.yaw);
   const stride = Math.min(.58, speed / cadence * .48) * (1 - .56 * r.scramble);
   const duty = .58 - .15 * move - .245 * gallop;
+  // Let the joints absorb the last few degrees of the turn once braced.
+  const stepLimitSq = (r.squat > .85 ? .032 : .008)*s*s;
   d.y = r.base;
   for (let i = 0; i < 4; i++) {
     const f = d.paws[i], front = i < 2, rest = legs[i][3], a = side(i);
@@ -268,16 +270,16 @@ function runStride(d, dt, ground, s, close) {
       z += (front ? .05 : .178) * r.sit;
     }
     const tx = d.x + s * (cs * x + si * z), tz = d.z + s * (cs * z - si * x);
+    const swing = h > .012 || air > 0 || swim > 0;
+    const step = swing || f.swing || !d.active || r.ride || (f.p.x-tx)**2 + (f.p.z-tz)**2 > stepLimitSq;
     let y = r.base;
     if (close && !r.ride && !air && !swim) {
-      const actual = ground(tx, tz);
+      const actual = r.squat && !step ? ground(f.p.x, f.p.z) : ground(tx, tz);
       if (Math.abs(actual - y) < .295) y = actual;
     }
-    const swing = h > .012 || air > 0 || swim > 0;
     f.plant = !swing && (f.swing || !d.active);
-    if (swing || f.swing || !d.active || r.ride || (f.p.x-tx)**2 + (f.p.z-tz)**2 > .008*s*s) {
-      f.p.set(tx, y+s*h, tz);
-    } else f.p.y = y;
+    if (step) f.p.set(tx, y+s*h, tz);
+    else f.p.y = y;
     if (r.ride?.mode) {
       f.p.copy(r.ride.paws[i]);
       if (front && r.ride.packed) tilt += .76;
@@ -312,6 +314,12 @@ function pose(d, dt, s, move) {
     y += .045 * Math.sin(2*gait-1.4) * bound - .058 * bound - r.swim * (.555 - .009 * stride);
     y -= .165*r.sniff + .092*r.slip + .154*r.sit + .098*r.land;
     bodyTilt += .142*Math.sin(gait)*bound + r.pitch + .497*r.sniff + .235*r.slip - .682*r.sit - .111*r.swim;
+    if (r.squat) {
+      // Bend both hind legs over the planted paws, keeping the chest higher.
+      const drop = r.squat * d.breed.leg;
+      y -= .119*drop;
+      bodyTilt -= .31*drop/d.breed.long;
+    }
     roll += r.lean - .196*r.raise + r.shake*.24*Math.sin(t*32);
     if (r.ride || r.air || r.swim) d.baseline = r.base;
   }
@@ -335,7 +343,7 @@ function pose(d, dt, s, move) {
   let nod = .079 + .038 * bob + sniff * .39 + .019 * Math.sin(5.46 * t);
   if (r) {
     glance = glance * (1 - r.interest) + r.look + .18 * r.shake * Math.sin(t*30);
-    nod += .46*r.sniff + .593*r.slip - .25*r.bark - r.up - .07*r.wind + .48*r.sit - .22*r.swim;
+    nod += .46*r.sniff + .593*r.slip - .25*r.bark - r.up - .07*r.wind + .48*r.sit + .22*r.squat - .22*r.swim;
     nod -= r.pitch*.56 + r.gallop*.072*Math.sin(gait);
   } else if (d.hello > 0) {
     const p = d.visitor.position;
@@ -402,6 +410,7 @@ function pose(d, dt, s, move) {
     const turn = (.176 + .102 * i) * wave + .09 * Math.sin(.82 * t + seed);
     let lift = r?.ride ? -.16 + .19*Math.sin(t*14) : pitch + carry + (d.breed.curl ?? 0)*i + .112*Math.cos(t*5-.3*i);
     if (r?.swim) lift += (-.12 - lift)*r.swim;
+    if (r?.squat) lift += Math.max(0, .46 - .13*i - lift)*r.squat;
     q.copy(yaw).multiply(delta.setFromAxisAngle(Y, turn)).multiply(delta.setFromAxisAngle(X, lift));
     if (r?.ride?.mode) {
       // Fold around the near hip, inside the carrier or along the mat.

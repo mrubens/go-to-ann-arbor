@@ -175,12 +175,17 @@ export class DogCompanion {
     }
   }
 
-  // A bike or sled crash hands the camera to the rider's ragdoll.
-  // Keep the same dog through the temporary person mode.
+  // The rider simulates the fall and get-up in person mode, but the
+  // dog has its own trajectory until control returns to its paws.
+  get inCrash() {
+    return this.mode === 'person' && !this.activity && !this.air;
+  }
+
   thrown() {
     this.vehicle.dogRider = false;
     this.activity = null;
     this.mode = 'person';
+    this.game.overShoulder = this.game.watchBall = 0;
   }
 
   jump() {
@@ -248,12 +253,11 @@ export class DogCompanion {
     g.rig.play.sit = g.rig.play.wind = 0;
     g.rig.play.size = 1;
     g.owner.afterLanding();
-    g.overShoulder = 0;
   }
 
   update(dt) {
     if (this.air) return this.air.update(dt);
-    if (this.mode === 'person' && !this.activity) return this.flight(dt);
+    if (this.inCrash) return this.flight(dt);
     const g = this.game, d = g.rig, r = d.play, v = this.vehicle;
     const speed = Math.abs(v.speed);
     const delta = v.heading-this.heading;
@@ -340,7 +344,7 @@ export class DogCompanion {
       this.stop();
       return;
     }
-    if (this.mode === 'person' && !this.activity) return this.recover();
+    if (this.inCrash) return this.recover();
     const g = this.game, v = this.vehicle, human = g.owner.human;
     const at = human.position, p = g.position, wet = human.swimming;
     // The handler can still stand in water deep enough for the dog
