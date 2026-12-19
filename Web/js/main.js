@@ -1,5 +1,5 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
-import { game, hot, save, load, log, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
+import { game, hot, save, load, random, log, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import { firstDraws } from './first-draws.js';
@@ -63,6 +63,7 @@ import { Sledding } from './sledding.js';
 import { GamepadControls } from './gamepad-controls.js';
 import { CameraSystem, nextFollowCamera } from './cameras.js';
 import { createAvatarEditor } from './avatar-editor.js';
+import { AvatarProfiles } from './avatar-looks.js';
 import { LightingSystem, sunTimes } from './lighting.js';
 import { createKnockdowns } from './knockdowns.js';
 import { trunkRadius } from './tree-contact.js';
@@ -1199,6 +1200,7 @@ async function initApp() {
   const dogParks = buildDogParks(scene, allColliders);
   allColliders.forEach((c, i) => { c._at = i; });
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
+  const avatars = new AvatarProfiles(undefined, random);
   controllerManager.agilityTop = dogParks.top;
   colliderManagers.push(controllerManager);
   const houseGroup = blocks.group.getObjectByName('AnnArborHouses');
@@ -1376,6 +1378,7 @@ async function initApp() {
       controllerManager.setMode('car');
     }
     if (saved?.version === 2) {
+      avatars.restoreGuest(saved.guestAvatar);
       // A bicycle can be saved between two stands where a sedan
       // would not fit. Restore its footprint before teleporting.
       const cycle = saved.carLook?.kind === 'bicycle' || saved.carLook?.kind === 'ebike';
@@ -1452,6 +1455,7 @@ async function initApp() {
       }]));
       const leftEmpty = Object.keys(controllerManager.entities).filter((mode) => controllerManager.entities[mode].leftEmpty);
       save('player', { version: 2, activeMode: savedMode(entities), entities, carLook: controllerManager.carLook, leftEmpty,
+        guestAvatar: avatars.guest?.guestId,
         boat: controllerManager.entities.kayak.boat, boatHex: controllerManager.entities.kayak.boatHex,
         boatAshore: controllerManager.entities.kayak.beached || undefined, liveryTaken: liveryPart.made.taken, docksTaken: docksPart.made.taken,
         launchesTaken: kayakLaunches.taken, riverTaken: riverPeoplePart.made.taken });
@@ -2254,6 +2258,8 @@ async function initApp() {
     if (p.onBus) cm.getOffBus(trafficSystem.leaveBus());
     if (dog.companion.activity) dog.stop();
     if (p.rig) p.rig.ragdolling = false;
+    const guest = avatars.resetGuest();
+    if (guest) cm.applyAvatar(guest.look);
     p.riding = null;
     cm.setMode('person');
     if (GROUND_KINDS.has(cm.entities.car.machine)) { const c = cm.entities.car; airportPart.made.leaveGround(c.position.x, c.position.z, c.heading, cartYaws(c)); }
@@ -3522,7 +3528,7 @@ async function initApp() {
   }
 
   const avatarCreator = createAvatarEditor({
-    renderer, controllerManager, showNotice,
+    renderer, controllerManager, showNotice, saves: avatars,
     phoneTarget: TIER.name === 'phone' ? scenePass.renderTarget : null,
     onActive(open) {
       controllerManager.resetInput();
@@ -4575,6 +4581,7 @@ async function initApp() {
       x: entity.position.x, y: entity.position.y, z: entity.position.z, heading: entity.heading, speed: entity.sled ? 0 : entity.speed || 0
     }]));
     return { version: 2, activeMode: savedMode(entities), entities, camera: cameraSystem.activePresetId,
+             guestAvatar: avatars.guest?.guestId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              golf: golf.snapshot(), fishing: fishing.snapshot(),
@@ -4583,6 +4590,10 @@ async function initApp() {
   }
   function startFrom(state) {
     if (state?.version !== 2) return;
+    if (state.guestAvatar && !avatars.look) {
+      avatars.restoreGuest(state.guestAvatar);
+      controllerManager.applyAvatar(avatars.playLook);
+    }
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
       const p = state.entities?.[mode];

@@ -42,7 +42,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
 // 1. Round trips, including actual first-version fields and partially corrupted data
 {
   const { cm, rigs } = player();
-  // Default is the player exactly as before: PLAYER_LOOK, no override, nothing worn
+  // A bare rig still supports the original seed before the player is dressed.
   cm.applyAvatar(null);
   for (const r of rigs()) {
     assert.deepEqual([...r.pose.slice(INFO, INFO + 4)].map((v) => +v.toFixed(5)), [4.2, 0, 1.02, 0.18]);
@@ -144,6 +144,42 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.equal(L.saveLook(old, full), false);
   assert.equal(L.loadLook(full), null);
 
+  // A guest belongs to the current game. All everyday starters have an
+  // equal chance and a full reset cannot repeat the last one.
+  const everyday = L.STARTERS.filter(s => s.guestId);
+  assert.deepEqual(everyday.map(s => s.name), ['Game Day', 'Explorer', 'Downtown', 'Snow Day']);
+  for (const previous of [null, ...everyday]) {
+    const choices = everyday.filter(s => s !== previous);
+    for (const [i, next] of choices.entries()) {
+      const players = new L.AvatarProfiles(store, () => (i + .5) / choices.length);
+      if (previous) {
+        players.restoreGuest(previous.guestId);
+        assert.equal(players.resetGuest(), next);
+      }
+      assert.equal(players.guest, next);
+    }
+  }
+  const unsaved = new L.AvatarProfiles(store);
+  for (const { guestId, look } of everyday) {
+    unsaved.restoreGuest(guestId);
+    assert.equal(unsaved.playLook, look);
+    cm.applyAvatar(unsaved.playLook);
+    for (const r of rigs()) assert.equal(r.s, look.height);
+    unsaved.resetGuest();
+    assert.notEqual(unsaved.guest.guestId, guestId);
+    const resumed = new L.AvatarProfiles(store, () => assert.fail('resuming a guest must not reroll'));
+    resumed.restoreGuest(unsaved.guest.guestId);
+    assert.equal(resumed.playLook, unsaved.playLook);
+    assert.equal(resumed.active, -1);
+    assert.deepEqual(resumed.profiles, []);
+  }
+  for (const stale of [undefined, null, 'elf', 'santa', 'retired', 1]) {
+    unsaved.restoreGuest(stale);
+    assert.ok(everyday.includes(unsaved.guest));
+    assert.equal(unsaved.playLook, unsaved.guest.look);
+  }
+  assert.equal(storage.has(L.AVATAR_KEY), false);
+
   // A starter is an editable copy. The saved player needs no template id
   // and a second player can start from the original again.
   assert.equal(new Set(L.STARTERS.map(s => s.name)).size, L.STARTERS.length);
@@ -175,6 +211,10 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     const original = JSON.stringify({ v, look: old });
     storage.set(L.AVATAR_KEY, original);
     const family = new L.AvatarProfiles(store);
+    family.restoreGuest('explorer');
+    assert.equal(family.resetGuest(), null);
+    assert.equal(family.guest, null);
+    assert.deepEqual(family.playLook, L.normalizeLook(old));
     assert.equal(storage.get(L.AVATAR_KEY), original, 'opening the editor preserves the original save');
     assert.equal(family.active, 0);
     assert.deepEqual(family.profiles[0], { name: 'Player 1', look: L.normalizeLook(old) });
@@ -200,6 +240,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     assert.ok(copy.remove(0));
     assert.equal(copy.active, -1);
     assert.equal(copy.look, null);
+    assert.ok(everyday.includes(copy.guest));
     assert.equal(storage.has(L.AVATAR_KEY), false);
   }
   const guest = new L.AvatarProfiles(full);
@@ -207,6 +248,9 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.equal(guest.saved, false);
   assert.equal(guest.save(-1, 'Sam', looks[4]), false);
   guest.select(0);
+  assert.equal(guest.resetGuest(), null);
+  assert.equal(guest.guest, null);
+  assert.deepEqual(guest.playLook, looks[3], 'a session-only choice also survives reset');
   assert.deepEqual(guest.look, looks[3], 'even without storage, same-name players have independent slots');
   storage.set(L.AVATAR_KEY, JSON.stringify({ v: 3, active: 2, profiles: [
     { name: 'A', look: looks[0] }, null, { name: 'B', look: looks[1] }, { look: 'broken' }

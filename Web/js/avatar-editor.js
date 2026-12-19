@@ -107,18 +107,18 @@ function orbit(view, stage, zoom) {
   return points;
 }
 
-export function createAvatarEditor({ renderer, phoneTarget, controllerManager, onActive, showNotice }) {
+export function createAvatarEditor({ renderer, phoneTarget, controllerManager, onActive, showNotice, saves = new AvatarProfiles() }) {
   const el = id => document.getElementById('av-' + id);
   const editor = document.getElementById('avatar-editor');
   const trigger = document.getElementById('btn-avatar');
   const tabs = Object.keys(sections);
   const panels = el('panels'), view = el('viewport');
   const undo = [], redo = [];
-  const saves = new AvatarProfiles(), photos = new WeakMap(), portraits = [];
+  const photos = new WeakMap(), portraits = [];
   const name = el('name'), library = el('library'), grid = el('grid'), confirm = el('confirm');
   let draft, selected, starter, returnToPicker, editing, stage, points, resize;
   let pending = false, instant = false;
-  controllerManager.applyAvatar(saves.look);
+  controllerManager.applyAvatar(saves.playLook);
 
   function refresh() {
     for (const button of panels.querySelectorAll('[data-outfit]')) {
@@ -227,7 +227,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   }
 
   function startingLooks() {
-    gallery(STARTERS, starter ? STARTERS.indexOf(starter) : 0);
+    gallery(STARTERS, STARTERS.indexOf(starter ?? saves.guest ?? STARTERS[0]));
   }
 
   // Share the same preview and thumbnail queue, but never use a template
@@ -337,7 +337,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     if (!editor.open) return;
     // The studio borrows the player's material and head pieces. Restore the
     // active save even after merely browsing other players' portraits.
-    controllerManager.applyAvatar(saves.look);
+    controllerManager.applyAvatar(saves.playLook);
     portraits.length = 0;
     points.clear();
     resize.disconnect();
@@ -429,6 +429,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   trigger.onclick = () => {
     if (editor.open) return;
     if (!stage) prepare();
+    starter = saves.guest;
     if (saves.profiles.length === 1) customize(saves.active, false);
     else picker();
     onActive(true);

@@ -5,7 +5,7 @@ export const AVATAR_KEY = 'a2-avatar-v1';
 export const BASE_HEIGHT = 1.765;
 export const HEIGHT_MIN = 0.76;
 export const HEIGHT_MAX = 1.08;
-// The player before any edits. Their original outfit is hashed from this seed.
+// Base rig used during scene construction, before applying the guest or saved avatar.
 export const PLAYER_LOOK = { seed: 4.2, scale: 1.0, girth: 1.02, hair: 0.18 };
 // The seed that has the person material wear the avatar uniforms instead (pedestrians.js AVATAR_SEED)
 const CUSTOM_SEED = -1;
@@ -235,27 +235,27 @@ export const graying = years => Math.max(0, Math.round((years - 38) * 1.7));
 
 // Starting points for a new player. Keep height and gray hair linked to age
 // until the player adjusts them, just as when starting from scratch.
-function starter(name, age, features) {
-  return { name, look: { ...DEFAULT_LOOK, age, height: growth(age), gray: graying(age), ...features } };
+function starter(name, age, features, guestId) {
+  return { name, guestId, look: { ...DEFAULT_LOOK, age, height: growth(age), gray: graying(age), ...features } };
 }
 
 export const STARTERS = [
   starter('Game Day', 21, {
     skin: 'bronze', build: 'athletic', face: 'square', brows: 'thick', iris: 'dark', hairStyle: 'coils', hairColor: 'jet',
     top: 'varsity', topColor: 'navy', bottom: 'denim', shoes: 'maize'
-  }),
+  }, 'game-day'),
   starter('Explorer', 10, {
     skin: 'tan', shape: 'narrow', face: 'round', eyes: 'round', freckles: 42, hairStyle: 'puffs', hairColor: 'brown',
     top: 'hoodie', topColor: 'rose', bottom: 'indigo', shoes: 'white', bag: 'backpack', accent: 'teal'
-  }),
+  }, 'explorer'),
   starter('Downtown', 42, {
     skin: 'golden', shape: 'narrow', build: 'slim', face: 'heart', brows: 'arched', eyes: 'upturned', eyewear: 'frames',
     hairStyle: 'bob', hairColor: 'jet', top: 'blazer', topColor: 'camel', bottom: 'black', shoes: 'black'
-  }),
+  }, 'downtown'),
   starter('Snow Day', 34, {
     skin: 'fair', build: 'broad', face: 'angular', eyes: 'hooded', iris: 'green', hairColor: 'auburn', facial: 'beard',
     headwear: 'beanie', accent: 'crimson', top: 'puffer', topColor: 'forest', bottom: 'khaki', shoes: 'chestnut'
-  }),
+  }, 'snow-day'),
   starter('Santa', 69, {
     skin: 'peach', build: 'full', face: 'round', eyewear: 'round', hairStyle: 'short', hairColor: 'white', ...OUTFITS.santa
   }),
@@ -263,6 +263,9 @@ export const STARTERS = [
     skin: 'warm', shape: 'narrow', face: 'oval', iris: 'hazel', freckles: 57, hairStyle: 'wavy', ...OUTFITS.elf
   })
 ];
+
+// Only everyday looks opt in. The id travels with the game, never in the family roster.
+const guests = STARTERS.filter(s => s.guestId);
 
 const pick = (field, id) => LOOK_FIELDS[field].find(o => o.id === id) || LOOK_FIELDS[field].find(o => o.id === DEFAULT_LOOK[field]);
 
@@ -302,7 +305,7 @@ export function editLook(draft, field, value) {
 }
 
 export const sameLook = (a, b) => Object.keys(DEFAULT_LOOK).every(k => a[k] === b[k]);
-// null is the original seeded character until a player saves their first look.
+// Null keeps the original seeded rig. Both guests and saved avatars use the editor's material.
 export const isCustom = look => !!look;
 
 // The rig's side of a look (PersonRig.applyLook): unmodified players use PLAYER_LOOK exactly
@@ -368,7 +371,8 @@ const validLook = value => value && typeof value === 'object' && !Array.isArray(
 const cleanName = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
 
 export class AvatarProfiles {
-  constructor(storage) {
+  constructor(storage, random = Math.random) {
+    this.random = random;
     this.profiles = [];
     this.active = -1;
     this.saved = true;
@@ -392,6 +396,26 @@ export class AvatarProfiles {
   }
 
   get look() { return this.profiles[this.active]?.look ?? null; }
+
+  // Browsing and cancelling must return to the same guest. Only a new
+  // game draws another, and saving any avatar takes precedence immediately.
+  get guest() {
+    if (this.look) return null;
+    return this._guest ?? this.resetGuest();
+  }
+
+  get playLook() { return this.look ?? this.guest.look; }
+
+  restoreGuest(id) {
+    if (!this.look) this._guest = guests.find(s => s.guestId === id);
+  }
+
+  resetGuest() {
+    if (this.look) return null;
+    const choices = guests.filter(s => s !== this._guest);
+    this._guest = choices[Math.floor(this.random() * choices.length)];
+    return this._guest;
+  }
 
   nextName() {
     let i = this.profiles.length + 1;

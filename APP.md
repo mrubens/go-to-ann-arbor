@@ -1168,6 +1168,9 @@ other drives. Rebuild with `Assets/Tools/build-airport-district.py` and check wi
 
 ## Avatar editor
 
+Until you save an avatar, you play as a random everyday starter. Reloading keeps that look with your game.
+**Reset game** picks a different starter if you haven't saved an avatar. Santa and Elf are available by choice.
+
 Select the person icon in the top toolbar to pause the city and edit your character. For your first avatar or from
 **Avatars → New avatar**, preview a starting look and choose **Customize**, or choose **Start from scratch**.
 Every detail is editable. For just the Santa or Elf clothing on an existing character, use **Style → Outfits**.
