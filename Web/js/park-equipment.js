@@ -1,6 +1,7 @@
 // One vertex-coloured draw per racket, bat or mitt. The origin is the
 // grip, +Y points to the barrel or head, and +Z is the string bed normal.
 import * as THREE from 'three/webgpu';
+import { discGeometry } from './flying-disc.js';
 import { BALL_RADIUS } from './dog-fetch.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -76,13 +77,18 @@ export class ParkKit {
   }
 
   gear(kind) {
-    const geo = this.geometries[kind] ??= equipment(kind);
+    const geo = this.geometries[kind] ??= kind==='disc' ? discGeometry() : equipment(kind);
     const mesh = this.keep(new THREE.Mesh(geo,this.material));
     mesh.name = kind;
     return mesh;
   }
 
+  // The pair can go off screen while the dog is carrying the disc.
+  // Give fetch its own transform, sharing the players' geometry and paint.
+  fetchDisc() { return this.loan ??= this.gear('disc'); }
+
   ball(sport) {
+    if (sport==='disc') return this.gear('disc');
     const ball = this.keep(this.fetch.ball.clone());
     const snow = sport === 'snow';
     ball.name = sport+' ball';

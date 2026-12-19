@@ -33,6 +33,8 @@ assert.equal(f.ball.geometry.parameters.radius,BALL_RADIUS);
 assert.equal(ballScale(5),1);
 assert(BALL_RADIUS*2<=.09 && ballScale(15)>1 && ballScale(100)*BALL_RADIUS*2<.14);
 const diag = lawn.sites.find(a=>a.x===838&&a.z===276);
+const broadway = lawn.sites.find(a=>a.x===637&&a.z===-892);
+assert(broadway.disc && !diag.disc);
 const west = baseball.sites.find(a=>Math.abs(a.x+536)<25&&Math.abs(a.z+476)<25);
 const westCourt = tennis.sites.find(a=>a.x===-550.3);
 const crowd = {add(r,d) {assert(Number.isFinite(d)&&r.pose.every(Number.isFinite));}};
@@ -92,9 +94,38 @@ for (const field of lawn.sites) {
     watch(field,61);
     assert.equal(lawn.field,field);
     assert(lawn.flying && lawn.ball.visible && lawn.shadow.visible);
-    assert.equal(lawn.snow,!!snow);
+    assert.equal(lawn.snow,!!snow && !field.disc);
+    assert.equal(lawn.sport,field.disc ? 'disc' : snow ? 'snow' : 'catch');
   }
 }
+cityUniforms.uSnow.value = 0;
+
+// Low opening backhand, then higher returns. Snow does not replace a
+// disc in mid-flight. Measure release and catches against the solved hands.
+watch(broadway);
+let passes = 0, low = 0, high = 0;
+for (let i=0; i<360; i++) {
+  if (i===55) cityUniforms.uSnow.value = 1;
+  const flying = lawn.flying;
+  watch(broadway);
+  const {pos,ball,players,sender} = lawn;
+  assert.equal(lawn.sport,'disc');
+  assert(ball.visible && !lawn.split && ball.scale.x===1 && ball.matrixWorld.elements.every(Number.isFinite));
+  if (lawn.flying!==flying) {
+    assert(pos.distanceTo(players[sender].contact)<.001);
+    if (flying) passes++;
+  }
+  if (lawn.flying && Math.abs(lawn.time/lawn.duration-.5)<.02) {
+    const h = pos.y-broadway.floor(pos.x,pos.z);
+    if (lawn.low) { assert(h<1.1); low++; }
+    else { assert(h>1.22 && h<1.8); high++; }
+  }
+}
+assert(passes>=4 && low && high);
+LIFE.rain = true;
+watch(broadway);
+empty();
+LIFE.rain = false;
 cityUniforms.uSnow.value = 0;
 
 // The closest pitch here has a building on the baseline. Use another
@@ -214,6 +245,68 @@ for (let k=0; k<breeds.length; k++) {
     }
   }
 }
+
+// Every dog can get the low pass. Return the very same disc, throw
+// it again, check for a flat landing, then run over it and leave the park.
+for (let k=0; k<breeds.length; k++) {
+  dressAs(dog.rig,k);
+  dog.breedChanged();
+  const hz = [20,30,60,24][k%4];
+  cityUniforms.uSnow.value = k%2;
+  dogAt(broadway.x,broadway.z,.73);
+  lawn.stop(); games.next = 0;
+  const returns = f.returns;
+  for (let i=0; i<3*hz && !f.carrying; i++) tick(1/hz);
+  assert(f.carrying && f.disc && !f.snow && lawn.reaction,'missed the opening throw '+k);
+  const disc = f.disc;
+  assert(!lawn.ball.visible && disc.visible && !f.ball.visible && disc.geometry===lawn.ball.geometry);
+  advance(.15,hz);
+  assert(disc.position.distanceTo(f.mouth)<.001 && disc.matrixWorld.elements.every(Number.isFinite));
+  advance(4,hz);
+  assert.equal(f.returns,returns+1);
+  assert.equal(dog.action,'Throw Frisbee');
+  if (k===0) {
+    LIFE.rain = true;
+    tick();
+    assert(!lawn.field && disc.visible);
+    LIFE.rain = false;
+    tick();
+    assert(lawn.field===broadway && !lawn.ball.visible && !lawn.pos.active);
+  }
+  assert(disc.visible && !lawn.ball.visible && disc.position.distanceTo(dog.owner.position)<1.45);
+  dog.actionKey();
+  advance(.32,hz);
+  assert(f.throwing && dog.owner.pose.disc && disc.visible);
+  advance(.55,hz);
+  assert(f.airborne && f.scent===disc.position && !lawn.ball.visible);
+  advance(3,hz);
+  assert(f.inPlay && !f.airborne && disc.visible && !dog.owner.pose.disc);
+  assert(Math.abs(disc.position.y-f.floor(disc.position.x,disc.position.z)-.016)<.001);
+  assert.equal(dog.action,'Throw again');
+  dog.position.copy(disc.position);
+  advance(.35,hz);
+  assert(f.carrying);
+  dogAt(diag.x,diag.z);
+  assert(!f.disc && !disc.visible && !f.busy && !f.ball.visible);
+}
+
+// Cross the path of the second pass in the air, using the real jump.
+dressAs(dog.rig,5);
+dog.breedChanged();
+dogAt(broadway.x+5,broadway.z+2);
+lawn.stop(); games.next = 0;
+for (let i=0; i<160 && lawn.serve<2; i++) tick(1/30);
+assert(lawn.flying && !lawn.low);
+dogAt(broadway.x,broadway.z,.73);
+const beforeJump = f.catches;
+for (let i=0; i<35 && !f.carrying; i++) {
+  cm.keys.up = lawn.time>.38 && lawn.time<.63 ? 1 : 0;
+  tick(1/30);
+}
+cm.keys.up = 0;
+assert(f.carrying && dog.airborne && f.catches===beforeJump+1);
+assert(f.disc && !lawn.ball.visible);
+dogAt(diag.x,diag.z);
 
 // Sports players have the same foot-level collisions as walkers. The
 // dog cannot take a ball while the player is still holding it.

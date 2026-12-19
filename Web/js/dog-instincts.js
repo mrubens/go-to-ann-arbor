@@ -79,7 +79,7 @@ export class DogNose {
     }
     const a = this.target;
     if (a && (a.mode === 'gone' || a.down || a.active === false || reach(a,p) > 48*48 ||
-        (a === g.fetch.ball.position && !g.fetch.inPlay))) {
+        (a === g.fetch.toy.position && !g.fetch.inPlay))) {
       this.search = 0;
       return;
     }

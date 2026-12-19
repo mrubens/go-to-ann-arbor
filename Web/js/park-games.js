@@ -8,6 +8,7 @@ import { LIFE } from './street-life.js';
 import { previewMonth } from './seasons.js';
 import { lawns } from './park-lawns.js';
 import { BALL_RADIUS, ballScale } from './dog-fetch.js';
+import { DiscFlight, orientDisc, DISC_REST } from './flying-disc.js';
 import { ParkKit } from './park-equipment.js';
 import { ParkPlayer } from './park-players.js';
 
@@ -16,7 +17,8 @@ const smooth = THREE.MathUtils.smoothstep;
 const dist2 = (a,x,z) => (a.x-x)**2+(a.z-z)**2;
 
 class Field {
-  constructor(x,z,h,mound=0,base=0) {
+  constructor(x,z,h,mound=0,base=0,disc=false) {
+    this.disc = disc;
     this.x = x; this.z = z;
     this.fx = Math.sin(h); this.fz = Math.cos(h);
     this.mound = mound; this.base = base;
@@ -97,7 +99,7 @@ class Game {
   }
 
   select(x,z,sport) {
-    if (this.field && sport === this.sport && dist2(this.field,x,z)<104**2) return;
+    if (this.field && sport && (this.field.disc || sport===this.sport) && dist2(this.field,x,z)<104**2) return;
     if (this.field) this.stop();
     if (!sport) return;
     let nearest = null, distance = 88**2;
@@ -108,7 +110,7 @@ class Game {
         nearest = field;
       }
     }
-    if (nearest) this.begin(nearest,sport);
+    if (nearest) this.begin(nearest,nearest.disc ? 'disc' : sport);
   }
 
   begin(field,sport) {
@@ -125,6 +127,7 @@ class Game {
       }
       this.shadow = kit.shadow();
     }
+    if (field.disc) this.glide ??= new DiscFlight();
     this.ball = this.balls[sport] ??= kit.ball(sport);
     const [first,second,third] = this.players;
     const h = Math.atan2(field.fx,field.fz);
@@ -139,6 +142,12 @@ class Game {
     }
     this.serve = 0;
     this.reset(0);
+    // A weather change can bring the pair back into view while their
+    // disc is still with the dog. Wait until the game of fetch is over.
+    if (field.disc && this.games.dog.fetch.field===field) {
+      this.receiver = 0;
+      this.reaction = 7;
+    }
   }
 
   reset(who) {
@@ -150,7 +159,7 @@ class Game {
     this.duration = this.snow ? 1.86 : 1.12;
     for (const player of this.players) {
       player.thrown = player.received = 10;
-      player.low = false;
+      player.low = player.lowThrow = false;
       player.step(0,0);
     }
     this.pos.copy(this.players[who].base);
@@ -164,17 +173,22 @@ class Game {
     const who = this.sender, n = ++this.serve;
     const i = this.receiver = (who+1)%this.players.length;
     const p = this.players[who], q = this.players[i];
-    this.from.copy(p.grips ? p.contact : p.right);
+    this.from.copy(p.grips || f.disc ? p.contact : p.right);
     this.pos.copy(this.from);
     this.pos.active = this.flying = true;
     this.time = p.thrown = 0;
     const width = Math.sin(1.83*n+f.x);
     const grounder = f.mound && i===2;
-    this.low = !!grounder || (this.sport==='catch' && n%3===0);
+    this.low = f.disc ? p.lowThrow : !!grounder || (this.sport==='catch' && n%3===0);
     const side = tennis ? width*Math.min(f.side*.39,1.93) : grounder ? 1.7*width :
       this.snow ? (width>0 ? .92 : -.92) : f.mound ? 0 : width*.62;
     q.step(side,tennis ? .57*Math.cos(n) : grounder ? 1 : 0);
     q.aim(this.to,this.low);
+    if (f.disc) {
+      this.duration = this.glide.begin(this.from,this.to,.68-.28*width,this.low,false);
+      this.split = 0;
+      return;
+    }
     if (this.snow) {
       this.to.copy(q.base);
       this.to.y += BALL_RADIUS;
@@ -218,7 +232,8 @@ class Game {
       arc(this.pos,this.from,this.bounce,u/this.split,this.duration*this.split);
     } else {
       const t = (u-this.split)/(1-this.split);
-      arc(this.pos,this.split ? this.bounce : this.from,this.to,t,this.duration*(1-this.split));
+      if (this.field.disc) this.glide.at(this.pos,t);
+      else arc(this.pos,this.split ? this.bounce : this.from,this.to,t,this.duration*(1-this.split));
       if (!this.snow) {
         const k = smooth(this.time-this.duration,-.085,0);
         this.pos.x += k*(q.contact.x-this.to.x);
@@ -226,7 +241,7 @@ class Game {
         this.pos.z += k*(q.contact.z-this.to.z);
       }
     }
-    this.pos.y = Math.max(this.pos.y,this.field.floor(this.pos.x,this.pos.z)+BALL_RADIUS);
+    this.pos.y = Math.max(this.pos.y,this.field.floor(this.pos.x,this.pos.z)+(this.field.disc ? DISC_REST : BALL_RADIUS));
     const f = this.games.dog.fetch;
     if (this.time>.07 && f.intercept(this.last,this.pos,this.field,this.ball,this.snow)) {
       this.pos.active = this.flying = false;
@@ -264,8 +279,10 @@ class Game {
       const catching = next && !p.grips && !this.snow;
       const look = hitting && !this.flying && (!this.snow || u>.62) ?
         this.players[(i+1)%this.players.length].base : where;
+      // A low opening pass gives even a little dog a chance to intercept.
+      if (hitting && this.field.disc) p.lowThrow = this.serve%3===0;
       p.pose(dt,look,hitting ? t-this.duration : p.thrown,catching ? t-this.duration : p.received,
-        catching ? this.low : p.low,this.snow,this.reaction);
+        catching ? this.low : p.low,this.snow,this.reaction,p.lowThrow);
       crowd.add(p.rig,Math.sqrt(dist2(p,g.x,g.z)));
       g.people[g.peopleCount++] = p;
     }
@@ -279,6 +296,7 @@ class Game {
         this.pos.lerpVectors(p.left,p.contact,k);
         this.pos.y += 1.7*k*(1-k);
       } else if (this.snow) this.pos.copy(p.right);
+      else if (this.field.disc) this.pos.copy(p.contact);
       else this.pos.lerpVectors(p.contact,p.right,smooth(p.received,.15,.43));
       if (u===1) this.release();
     }
@@ -292,16 +310,22 @@ class Game {
     s.visible = b.visible && this.flying;
     if (!b.visible) return;
     const dist = Math.sqrt(dist2(p,this.games.x,this.games.z));
-    const size = ballScale(dist);
+    const disc = this.field.disc;
+    const size = disc ? 1 : ballScale(dist);
     b.scale.setScalar(size);
     b.position.copy(p);
-    if (this.flying) {
+    if (disc) {
+      if (this.flying) this.glide.orient(b,this.time/this.duration);
+      else orientDisc(b,this.players[this.sender].heading,.06,0);
+    } else if (this.flying) {
       b.rotation.x += dt*12;
       b.rotation.z += dt*5;
+    }
+    if (this.flying) {
       const floor = this.field.floor(p.x,p.z);
-      b.position.y = Math.max(p.y,floor+BALL_RADIUS*size);
+      b.position.y = Math.max(p.y,floor+(disc ? DISC_REST : BALL_RADIUS*size));
       s.position.set(p.x,floor+.016,p.z);
-      s.scale.setScalar(size*(1+.21*(b.position.y-floor)));
+      s.scale.setScalar((disc ? 1.8 : size)*(1+.21*(b.position.y-floor)));
       s.updateMatrixWorld();
     }
     b.updateMatrixWorld();
@@ -317,7 +341,7 @@ export class ParkGames {
     this.matches = [
       new Game(this,courts,'tennis'),
       new Game(this,infield(diamonds),'baseball'),
-      new Game(this,lawns.map(([x,z,h])=>new Field(x,z,h)),'catch')
+      new Game(this,lawns.map(([x,z,h,game])=>new Field(x,z,h,0,0,game==='disc')),'catch')
     ];
     this.next = 0;
     this.scent = null;

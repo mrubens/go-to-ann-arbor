@@ -2844,7 +2844,7 @@ class PersonRig {
     const fwdLean = 1 - 1.15 * this.back;
     this.setPelvisRotation();
     const pet = this.pet;
-    const sport = this.sport;
+    const sport = this.sport || pet?.disc;
     if (sport?.fold) _qPelvis.multiply(qX(_q,sport.fold));
     const squat = pet ? (.385*pet.kneel + .045*pet.brace) * s : (sport?.drop || 0)*s;
     const sitBack = squat * (pet?.target ? .05 : .41);

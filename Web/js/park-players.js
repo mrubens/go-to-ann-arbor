@@ -2,6 +2,7 @@
 // arm solve. Times here are in seconds relative to release or impact.
 import * as THREE from 'three/webgpu';
 import { PersonRig } from './pedestrians.js';
+import { backhand } from './flying-disc.js';
 import { STRINGS, BARREL } from './park-equipment.js';
 
 const ease = THREE.MathUtils.smoothstep;
@@ -83,6 +84,7 @@ export class ParkPlayer {
     const s = this.rig.s;
     if (this.grips===1) out.set(.48*s+.94*STRINGS,.99*s-.21*STRINGS,.32*s+.27*STRINGS);
     else if (this.grips===2) out.set(.34*s+.98*BARREL,1.07*s+.09*BARREL,.41*s+.16*BARREL);
+    else if (this.field.disc) out.set(0,(low ? .57 : 1.12)*s,.48*s);
     else out.set(-.22*s,(low ? .75 : 1.23)*s,.46*s);
     this.world(out);
     out.x += this.goal.x; out.z += this.goal.z;
@@ -141,9 +143,10 @@ export class ParkPlayer {
     blend(l,rest,-.12,1.09,.35); blend(r,rest,.075,1.11,.35);
   }
 
-  pose(dt,focus,t,caught,low,snow,reaction) {
+  pose(dt,focus,t,caught,low,snow,reaction,lowThrow) {
     const [l,r] = this.hands, a = this.axis, s = this.rig.s;
     if (this.grips) this.swing(t);
+    else if (this.field.disc) backhand(this,t,caught,low,lowThrow);
     else this.toss(t,caught,low,snow);
     if (reaction) {
       // Pause, turn to watch the thief and raise a free hand.
@@ -177,6 +180,10 @@ export class ParkPlayer {
     const gear = this.gear;
     if (this.grips) {
       this.contact.copy(this.right).addScaledVector(a,this.grips===1 ? STRINGS : BARREL);
+    } else if (this.field.disc) {
+      this.contact.lerpVectors(this.right,this.left,this.reach*.5);
+      this.contact.x += .085*this.sin*(1-this.reach);
+      this.contact.z += .085*this.cos*(1-this.reach);
     } else {
       this.contact.copy(this.left);
       if (gear) {
