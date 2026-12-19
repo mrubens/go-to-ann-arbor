@@ -234,7 +234,7 @@ class CameraSystem {
       launch.looked = true;
       jc = this.jumpCam = { entity, pos: jc.pos, after: 0, flight: Math.max(.1, launch.vy / 4.9) };
     }
-    if (jc && (entity !== jc.entity || !followView)) return this.endJumpCam(), false;
+    if (jc && (entity !== jc.entity || !followView || entity.chute)) return this.endJumpCam(), false;
     // where to watch: the car, or the thrown body's pelvis (the player's own position stays on the ground meanwhile)
     const at = (out) => (rag ? out.set(rag.p[0], rag.p[1] - 0.4, rag.p[2]) : out.copy(entity.position));
     // a jump that touched down and took off again on a flight too short for a new cut: its numbers once it settles

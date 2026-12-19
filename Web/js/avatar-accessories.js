@@ -52,6 +52,7 @@ function piece(parts) {
   }
   geo.userData = { slots, shades, fixed };
   geo.computeBoundingSphere();
+  geo.computeBoundingBox();
   paint(geo);
   return geo;
 }
@@ -541,6 +542,18 @@ export function place(set, rig, on, hat = true) {
     m.position.copy(rig.bind[2]).applyQuaternion(_q).multiplyScalar(s).add(_t.set(a[HEAD + 4], a[HEAD + 5], a[HEAD + 6]));
     m.scale.setScalar(s * set.fit);
     if (kind === 'costume') m.scale.x *= set.beardWidth;
+    if (rig.perched && Number.isFinite(rig.headroom) && (kind === 'headwear' || kind === 'hair')) {
+      // Tuck Santa's pom-pom toward the passenger, away from the side glass.
+      if (kind === 'headwear' && set.worn.headwear === 'santaHat') m.scale.x *= -1;
+      // Fold down from the band only as far as the sloping roof requires.
+      const peak = m.geometry.boundingBox.max.y, band = .14;
+      const room = (rig.headroom - .024) / m.scale.y;
+      if (peak > room && peak > band) {
+        const fold = Math.max(.45, (room - band) / (peak - band));
+        m.position.addScaledVector(_t.set(0, 1, 0).applyQuaternion(_q), band * (1 - fold) * m.scale.y);
+        m.scale.y *= fold;
+      }
+    }
     m.updateMatrix();
     m.updateMatrixWorld(true);
   }

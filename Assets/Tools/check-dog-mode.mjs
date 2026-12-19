@@ -945,31 +945,71 @@ for (const b of breeds) {
   p.rig.ride(car.chassisPivot,1,PEDALLED.bicycle);
   ride.update(.04);
   assert.ok(car.dogRider && ride.pack.wear.visible && !car.dogPassenger);
+  function crash(...impact) {
+    dog.board('cyclist');
+    cm.setMode('cyclist');
+    cm.solidAt = () => false;
+    p.cameraTargetOffset = v();
+    p.chaseDistance = p.chaseHeight = 1;
+    bike.leanPivot.rotation.set(0,0,0);
+    p.prevX = 661; p.prevZ = -912; // last on foot at Broadway
+    cm.throwRider(...impact);
+    assert.ok(p.prevX === p.position.x && p.prevZ === p.position.z);
+    assert.ok(dog.active && dog.riding && !car.dogRider && !bike.dogRider && p.fallen);
+    assert.equal(cm.activeMode,'person');
+    let high = 0, down = false;
+    for (let i=0; i<210 && p.fallen; i++) {
+      const {x,z} = p.position;
+      cm.updatePerson(.025,i*.025);
+      assert.ok(p.prevX === x && p.prevZ === z);
+      if (!p.fallen) break;
+      ride.update(.025);
+      high = Math.max(high,dog.position.y);
+      down ||= !dog.airborne;
+      assert.ok(dog.rig.pose.every(Number.isFinite) && ride.pack.wear.visible);
+    }
+    assert.ok(high > 1.1 && down && dog.position.z > bike.position.z+2, 'Flying, then safely on paws');
+    assert.ok(dog.active && !dog.riding && !p.fallen && !ride.pack.base.visible && !ride.pack.wear.visible);
+    assert.equal(cm.activeMode,'dog');
+  }
+  crash(9);
+  assert.ok(dog.owner.led && dog.owner.canReach(), 'close enough to leash at the end of a small fall');
+  crash(23, 5, 14);
+
+  // Rider and dog came down apart. The person still follows, but until
+  // they catch up there is no lead to cap a burst of speed.
+  assert.ok(dog.owner.distance > 2.65, 'separated after the crash, distance ' + dog.owner.distance);
+  dog.heading = Math.atan2(dog.position.x-p.position.x,dog.position.z-p.position.z);
+  cm.keys.boost = cm.keys.forward = 1;
+  const before = dog.stamina.left;
+  for (let i=0; i<24; ++i) dog.update(.025);
+  assert.ok(dog.speed > 7 && dog.stamina.running && dog.stamina.left < before,
+    'Zoomies after a crash (' + dog.owner.state + ', ' + dog.speed + ' m/s)');
+  assert.ok(dog.owner.loose && !dog.owner.grip());
+  cm.keys.boost = cm.keys.forward = 0;
+  for (let i=0; i<400 && !dog.owner.led; ++i) dog.update(.025);
+  assert.ok(dog.owner.led && dog.owner.canReach(), 'the handler catches up after the dog stops');
+
+  // A parachute can interrupt the rider's tumble. Without a get-up
+  // animation, a soft touchdown still has to return control to the dog.
+  bike.position.y = 20;
+  bike.leanPivot.position.copy(bike.position);
   dog.board('cyclist');
   cm.setMode('cyclist');
-  cm.solidAt = () => false;
-  p.cameraTargetOffset = v();
-  p.chaseDistance = p.chaseHeight = 1;
-  bike.leanPivot.rotation.set(0,0,0);
-  p.prevX = 661; p.prevZ = -912; // last on foot at Broadway
-  cm.throwRider(9);
-  assert.ok(p.prevX === p.position.x && p.prevZ === p.position.z);
-  assert.ok(dog.active && dog.riding && !car.dogRider && !bike.dogRider && p.fallen);
-  assert.equal(cm.activeMode,'person');
-  let high = 0, down = false;
-  for (let i=0; i<210 && p.fallen; i++) {
-    const {x,z} = p.position;
-    cm.updatePerson(.025,i*.025);
-    assert.ok(p.prevX === x && p.prevZ === z);
-    if (!p.fallen) break;
-    ride.update(.025);
-    high = Math.max(high,dog.position.y);
-    down ||= !dog.airborne;
-    assert.ok(dog.rig.pose.every(Number.isFinite) && ride.pack.wear.visible);
+  cm.resolveHorizontalCollision = () => {};
+  cm.throwRider(18);
+  cm.updatePerson(.03);
+  ride.update(.03);
+  cm.keys.up = 1;
+  cm.updatePerson(.03);
+  assert.ok(p.chute?.pulled && !p.fallen);
+  cm.keys.up = 0;
+  for (let i=0; i<300 && p.chute; ++i) {
+    cm.updatePerson(.025);
+    if (dog.riding) ride.update(.025);
   }
-  assert.ok(high > 1.1 && down && dog.position.z > bike.position.z+2, 'Flying, then safely on paws');
-  assert.ok(dog.active && !dog.riding && !p.fallen && !ride.pack.base.visible && !ride.pack.wear.visible);
-  assert.equal(cm.activeMode,'dog');
+  assert.ok(!p.fallen && !p.chute && !dog.riding && cm.activeMode === 'dog');
+  assert.ok(dog.owner.loose && !dog.owner.grip());
 
   // A second impact with a wall deflects the airborne dog. Its snout
   // should clear the wall and its new velocity point away from it.

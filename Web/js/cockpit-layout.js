@@ -90,9 +90,10 @@ export function steeringMotion() {
 }
 
 // Both grips travel with the rim in the steering column's plane, including its rake.
-export function seatedDriver({ seat, wheel, floor, low, brake }) {
+export function seatedDriver({ seat, wheel, floor, low, brake, top = Infinity }) {
   const sn = Math.sin(wheel.tilt), cs = Math.cos(wheel.tilt);
   const pose = {
+    ceiling: top - seat.y,
     hip: [0, 0, 0], shoulder: [0, .505, low ? -.092 : -.05],
     foot: [.113, floor - seat.y + .084, low ? .775 : .66], seatKnees: true,
     tilt: wheel.tilt, hand: [wheel.r, wheel.y - seat.y, wheel.z - seat.z], hands: [[], []], handAxes: [[], []], handRoll: -.42, grip: [0, -cs, -sn]

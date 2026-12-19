@@ -513,20 +513,21 @@ BODY_SPECS.muscle = {
 
 BODY_SPECS.supercar = {
   name: 'supercar',
-  fenderRise: .176, fenderRun: .728,
+  fenderRise: .154, fenderRun: .76,
   zFront: 2.25,
   zRear: -2.3,
   wheelRadius: 0.35,
   wheelZ: 1.33,
   wheelX: 0.88,
   archGap: 0.025,
-  archFlare: 0.07,
+  archFlare: .054,
   tuck: 0.05,
   halfWidth: [[2.25, 0.92], [1.33, 0.98], [0.2, 0.96], [-1.33, 1.02], [-2.3, 0.96]],
   sill: [[2.25, 0.14], [1.2, 0.13], [-1.2, 0.14], [-2.3, 0.2]],
-  shoulder: [[2.25, .4], [2.0, .46], [1.62, .667], [1.33, .764], [1.03, .723], [.65, .627], [0, .55], [-1.33, .64], [-2.3, .62]],
+  shoulder: [[2.25, .4], [2.0, .46], [1.62, .648], [1.33, .755], [1.03, .705], [.65, .627], [0, .55], [-1.33, .64], [-2.3, .62]],
   edge: [[2.12, .46], [1.61, .591], [1.32, .647], [1.0, .682], [.62, .709], [-.8, .84], [-1.4, .9], [-1.9, .88], [-2.2, .84]],
-  crown: [[2.12, 0.03], [1.0, 0.03], [0.75, 0.004], [-1.8, 0.004], [-2.3, 0.004]],
+  // Blend the wings into a fuller hood, tapering back to the glass at the cowl.
+  crown: [[2.12, .03], [1.8, .044], [1.37, .064], [1.09, .042], [.75, .004], [-1.8, .004], [-2.3, .004]],
   tumble: [[2.25, 0.16], [0.9, 0.14], [-1.6, 0.13], [-2.3, 0.12]],
   nose: { halfWidth: [0.36, 0.62, 2.4], edge: [0.18, 0.4, 2.4], crown: [0.18, 0.008, 2], sill: [0.18, 0.18, 2], shoulder: [0.24, 0.36, 2.4] },
   tail: { halfWidth: [0.16, 0.9, 4], edge: [0.06, 0.82, 4], crown: [0.06, 0.004, 2], sill: [0.12, 0.26, 2], shoulder: [0.1, 0.6, 4] },
@@ -2977,7 +2978,14 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
   const mat = new THREE.MeshStandardNodeMaterial();
   mat.envMapIntensity = localReflections ? 0.68 : 1.15;
   if (fixed) { mat.userData.carState = stateUniform; mat.userData.paint = paintUniform; mat.userData.style = styleUniform; }
-  else mat.userData.carSnow = attribute('carSnow', 'vec4');
+  else {
+    mat.userData.carSnow = attribute('carSnow', 'vec4');
+    // The glasshouse part includes the metal roof. Use its two headers
+    // and the side normals to separate the panes without tracing the
+    // detailed gaskets a second time. Driven cars have actual cutouts.
+    const rear = spec.cargo || spec.noRearGlass ? float(0) : step(p.z, cab.roofRear);
+    mat.userData.carSnowGlass = isWindow.mul(max(isSide, max(rear, step(cab.roofFront, p.z))));
+  }
   mat.colorNode = colorFn();
   mat.roughnessNode = mix(roughFn(), finish.y, hardware);
   mat.metalnessNode = mix(metalFn(), finish.y.oneMinus(), hardware);

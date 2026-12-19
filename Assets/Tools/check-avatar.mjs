@@ -11,7 +11,8 @@ const { PersonRig, PersonCrowd, PERSON_BONES, AVATAR_SEED, AVATAR_FACE_SEED, ava
   await import('../../Web/js/pedestrians.js');
 const L = await import('../../Web/js/avatar-looks.js');
 const A = await import('../../Web/js/avatar-accessories.js');
-const { BODY_SPECS } = await import('../../Web/js/cars.js');
+const { BODY_SPECS, carLayout } = await import('../../Web/js/cars.js');
+const { drivingPosition, seatedDriver } = await import('../../Web/js/cockpit-layout.js');
 const { outfitCar, driverMaterials } = await import('../../Web/js/cockpit.js');
 const { motoRiderPose } = await import('../../Web/js/motorcycles.js');
 globalThis.__menorahWatch?.unref();
@@ -374,6 +375,44 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       // the shaft within the short paddler's reach once they've slid forward
       const grip = new THREE.Vector3(rig.pose[15 * 8 + 4], rig.pose[15 * 8 + 5], rig.pose[15 * 8 + 6]);
       assert.ok(grip.distanceTo(hands[0]) < 0.06, `kayak grip short of the shaft at ${scale}: ${grip.distanceTo(hands[0])}`);
+    }
+  }
+}
+
+// The holiday hats used to poke through low roofs. Check the actual vertices
+// against each cabin, including the side rails and a car tilted on a slope.
+{
+  const rig = new PersonRig(), set = A.makeAccessories(new THREE.Group(), 'driver', 1);
+  const car = new THREE.Group(), seat = new THREE.Group(), point = new THREE.Vector3();
+  car.add(seat);
+  car.rotation.set(.24, -.7, .18);
+  car.updateMatrixWorld(true);
+  const toCar = car.matrixWorld.clone().invert();
+  for (const spec of Object.values(BODY_SPECS)) {
+    const body = carLayout(spec), layout = drivingPosition(spec, body), driver = seatedDriver(layout);
+    seat.position.copy(layout.seat);
+    for (const [age, height] of [[40, 1], [8, L.HEIGHT_MIN], [8, L.HEIGHT_MAX], [75, L.HEIGHT_MAX]]) {
+      for (const headwear of ['santaHat', 'elfHat', 'cap']) {
+        const look = L.normalizeLook({ ...L.DEFAULT_LOOK, age, height, fixedHeight: true, headwear });
+        rig.applyLook(L.rigLook(look));
+        A.wear(set, L.resolveLook(look));
+        rig.perch(seat, driver(.45, .5));
+        A.place(set, rig, true);
+        const hat = set.headwear, pos = hat.geometry.attributes.position;
+        assert.ok(hat.visible && hat.scale.y > 0, headwear);
+        const local = toCar.clone().multiply(hat.matrixWorld);
+        let gap = Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const { x, y, z } = point.fromBufferAttribute(pos, i).applyMatrix4(local);
+          const c = body.cabin(z);
+          gap = Math.min(gap, body.cabinTop(c, x) - y, c.railX - Math.abs(x));
+        }
+        assert.ok(gap > .01, `${headwear} in ${spec.name} at ${age}/${height} has ${gap} m clearance`);
+        rig.update(1 / 60, 0, 0, 0, () => 0);
+        A.place(set, rig, true);
+        near(hat.scale.y, height * set.fit, 1e-6, 'full hat height on foot');
+        assert.equal(hat.scale.x, hat.scale.y, 'original side on foot');
+      }
     }
   }
 }

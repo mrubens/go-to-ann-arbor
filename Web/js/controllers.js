@@ -297,8 +297,8 @@ const carDrive = (kind) => {
 const EXIT_SPEED = 4;
 // and faster than this (m/s, about 7 mph) the driver doesn't climb down out of a train's cab at all (main.js says so)
 const TRAIN_STEP_DOWN = 3;
-// Higher than this (m) over the ground and out of the helicopter is a parachute jump
-const CHUTE_HEIGHT = 7;
+// Ten feet of clearance above the surface below the jumper.
+const CHUTE_HEIGHT = 10 * .3048;
 // The helicopter's ceiling: high enough for a long skydive (about half a minute of free fall); audio-sources.js has it too
 const HELI_CEILING = 1500;
 // The player as they look on foot, on the bike and in the kayak alike: PLAYER_LOOK (avatar-looks.js; pedestrians.js
@@ -831,10 +831,9 @@ class ThirdPersonControllerManager {
     const touch = this._touchKeys[action] || false;
     const gamepad = this._gamepadKeys[action] || false;
     const strength = Math.max(keyboard, touch, gamepad);
-    // Preserve a fresh tug even if both pointer events arrive before
-    // updateChute. A held Ascend from the aircraft has no new edge.
-    if (action === 'up' && strength && !this.keys.up && this.entities.person.chute) {
-      this.entities.person.chute.pullPressed = true;
+    // Remember a tap even when both pointer events arrive between physics steps.
+    if (action === 'up' && strength && !this.keys.up && this.activeMode === 'person') {
+      this.entities.person.pullPressed = true;
     }
     // Preserve digital button values while allowing either analog source to be strongest.
     this.keys[action] = keyboard === true || touch === true || gamepad === true ? true : strength || false;
@@ -867,7 +866,7 @@ class ThirdPersonControllerManager {
 
   resetInput() {
     this._pressedCodes.clear();
-    if (this.entities?.person?.chute) this.entities.person.chute.pullPressed = false;
+    if (this.entities?.person) this.entities.person.pullPressed = false;
     this._keyboardKeys = {};
     this._touchKeys = {};
     this._gamepadKeys = {};
@@ -877,6 +876,8 @@ class ThirdPersonControllerManager {
   setMode(mode, exit = null) {
     if (!this.entities[mode]) return;
     const person = this.entities.person;
+    person.pullPressed = false;
+    person.jumpHeld = !!this.keys?.up;
     if (this.dog?.active && mode !== 'dog' && this.dog.rideMode !== mode) this.dog.stop();
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
     // On foot from inside something: out beside it
@@ -4277,7 +4278,7 @@ class ThirdPersonControllerManager {
   }
 
   // Knocked off the bike or down by a car: the player's body goes limp, flung by (vx, vy, vz), and gets up where it
-  // came to rest (through the push-up of a dive); the controls do nothing meanwhile
+  // came to rest. Only a sufficiently high fall gives them a chance to pull the parachute.
   knockDown(vx, vy, vz, spin = 0, tip = 0) {
     const p = this.entities.person;
     if (p.fallen && p.rig.ragdolling) {
@@ -4348,9 +4349,8 @@ class ThirdPersonControllerManager {
     log(`[moto] thrown off at ${Math.round(speed * 2.237)} mph`);
   }
 
-  // Out of something still moving (enterOrExit's `jump`), once on foot: out of the helicopter's door falling, under a
-  // parachute that opens a moment later from high up ('chute') or straight down from low ('drop'); out of a moving car
-  // thrown as it carried them ('thrown'), tumbling limp to a stop. What they left goes on without them (coastEmpty).
+  // Aircraft exits start in free fall ('chute') or step down ('drop').
+  // A moving car throws its driver into a tumble until they pull or land.
   bailOut(kind) {
     const p = this.entities.person;
     if (kind === 'thrown') {
@@ -4381,15 +4381,51 @@ class ThirdPersonControllerManager {
     p.verticalVel = Math.min(0, h.verticalSpeed);
     p.swimming = false;
     p.grounded = false;
-    // the canopy opens when the player pulls it (the jump button, pressed afresh: one held to climb doesn't count)
-    p.chute = kind === 'chute' ? { t: 0, open: 0, pulled: false, held: !!this.keys.up, vx: sn * h.speed, vz: cs * h.speed, sway: 0 } : null;
-    if (p.chute) {
-      // the camera falls back and looks up past the player to take in the canopy (eased in updateChute, back on landing)
-      p.walkCamera = true;
-    }
+    if (kind === 'chute') this.startChute(p, sn * h.speed, cs * h.speed, false);
     p.rig.reset(p.position.x, p.position.z, p.heading, personGround, this);
     h.coasting = true;
     log(kind === 'chute' ? `[helicopter] jumped out ${Math.round(h.position.y - this.helicopterFloor(h, h.position.y))} m up with a parachute` : '[helicopter] jumped down');
+  }
+
+  // For a tumbling player position.y follows the floor. The pelvis is
+  // the actual airborne point, half a metre above the free-fall anchor.
+  canParachute() {
+    const p = this.entities.person;
+    if (p.swimming || !(p.fallen ? p.rig.ragdolling : p.jumping)) return false;
+    const rag = p.fallen && p.rig.rag;
+    const x = rag ? rag.p[0] : p.position.x, z = rag ? rag.p[2] : p.position.z;
+    const y = rag ? rag.p[1] - .5 : p.position.y;
+    const floor = this.personFloor(x, z);
+    if (y <= floor + CHUTE_HEIGHT) return false;
+    const water = riverDepth(x, z) > .08 ? waterLevel(x, z) : null;
+    return water == null || y > water + CHUTE_HEIGHT;
+  }
+
+  startChute(p, vx, vz, pulled) {
+    if (p.fallen) {
+      const rag = p.rig.rag;
+      p.position.set(rag.p[0], rag.p[1] - .5, rag.p[2]);
+      const v = p.rig.ragdollVelocity(this._fallVelocity ??= new THREE.Vector3());
+      vx = v.x;
+      vz = v.z;
+      p.verticalVel = v.y;
+      if (Math.hypot(vx, vz) > 1) p.heading = Math.atan2(vx, vz);
+      p.rig.ragdolling = false;
+      p.fallen = null;
+    }
+    p.jumping = p.launched = p.grounded = false;
+    p.jumpPrep = 0;
+    p.walkCamera = true;
+    p.chute = { t: 0, open: 0, pulled, vx, vz, sway: 0 };
+  }
+
+  // Holding Jump off a ledge, Ascend or the handbrake through an exit
+  // is not a pull. Require a new press and consume it only once.
+  freshJump(p) {
+    const pressed = p.pullPressed || (this.keys.up && !p.jumpHeld);
+    p.pullPressed = false;
+    p.jumpHeld = !!this.keys.up;
+    return pressed;
   }
 
   // A round canopy in maize and blue panels on its shroud lines, made the first time it's needed
@@ -4426,16 +4462,12 @@ class ThirdPersonControllerManager {
     return root;
   }
 
-  // Under the parachute: falling free for a moment, then the canopy opens and slows the fall to a glide. Forward
-  // speeds it up, back slows it, and left and right turn it; on the ground the player is on foot again.
-  updateChute(dt) {
+  // A fresh press opens or folds the canopy. It starts catching air
+  // immediately, even on a short drop, then slows the fall to a glide.
+  updateChute(dt, pull = this.freshJump(this.entities.person)) {
     const p = this.entities.person, ch = p.chute, mesh = this.parachute();
     ch.t += dt;
-    if (!this.keys.up) ch.held = false;
-    // each fresh press of jump opens the canopy, or folds it away to fall free again (a hidden trick: no hint says so)
-    if ((ch.pullPressed || (this.keys.up && !ch.held)) && ch.t > 0.3) {
-      ch.pullPressed = false;
-      ch.held = !!this.keys.up;
+    if (pull) {
       ch.pulled = !ch.pulled;
       log(ch.pulled ? '[parachute] opened' : '[parachute] folded away');
     }
@@ -4500,6 +4532,10 @@ class ThirdPersonControllerManager {
       } else {
         log('[parachute] landed');
         p.verticalVel = 0;
+        // A bike crash normally returns control to the dog after the
+        // rider gets up. A gentle landing skips that recovery entirely.
+        const ride = this.dog?.companion;
+        if (ride?.mode === 'person' && !ride.air && !ride.activity) this.setMode('dog');
       }
     }
   }
@@ -4868,12 +4904,13 @@ class ThirdPersonControllerManager {
     const s = p.stamina ??= { left: 1 };
     const run = this.wantsRun(s);
     s.available = !!this.movePerson(p, dt, run);
-    this.spendStamina(s, dt, run && p.speed > FOOT.walk && !p.launched);
+    this.spendStamina(s, dt, s.available && run && p.speed > FOOT.walk && !p.launched);
   }
 
   // Return true only when controlling our stride. Check actual speed
   // after collisions so pushing into a wall doesn't cost stamina.
   movePerson(p, dt, run) {
+    const pull = this.freshJump(p);
     if (p.sled) return; // sledding.js moves the rider and the runners together
     // lined up over a golf ball (golf-play.js places and poses them)
     if (p.golf || p.fishing || p.hookGame) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
@@ -4914,7 +4951,12 @@ class ThirdPersonControllerManager {
       this.getOffBus(ride);
       if (this.dog?.companion?.activity === 'bus') { this.setMode('dog'); return; }
     }
-    if (p.chute) { this.updateChute(dt); return; }
+    if (p.chute) { this.updateChute(dt, pull); return; }
+    if (pull && this.canParachute()) {
+      this.startChute(p, Math.sin(p.heading) * p.speed, Math.cos(p.heading) * p.speed, true);
+      this.updateChute(dt, false);
+      return;
+    }
     // the walking camera, eased back from the fall's framing; with the player down on the ground (a splat, knocked
     // flat) it rises and looks down at them instead of ahead over their head
     if (!p.onBus) {
@@ -4940,7 +4982,7 @@ class ThirdPersonControllerManager {
         if (this.dog?.companion?.mode === 'person') this.setMode('dog');
       }
       p.speed = p.verticalVel = 0;
-      this.personRoof(p.position.x, p.position.z, p.position.y);
+      this.personRoof(p.position.x, p.position.z, p.rig.ragdolling ? p.rig.rag.p[1] - .5 : p.position.y);
       p.position.y = this.personFloor(p.position.x, p.position.z);
       return;
     }

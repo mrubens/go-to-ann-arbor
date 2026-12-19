@@ -9,8 +9,26 @@ const { cityUniforms } = await import('../../Web/js/tsl-materials.js');
 const { BODY_SPECS, carAttributes } = await import('../../Web/js/cars.js');
 const { buildParkedCars } = await import('../../Web/js/parked-cars.js');
 const { createCarSnow } = await import('../../Web/js/car-snow.js');
+const { carSnowCover, loadSnowCover } = await import('../../Web/js/snow-cover.js');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
 globalThis.__menorahWatch?.unref();
+// Reproduce the 2 cm report with the real ground-cover conversion. A
+// dusting can remain on lawns while the glass and body are already bare.
+const fetchWeather = globalThis.fetch;
+try {
+  for (const [depth, ground, car] of [
+    [null, 0, 0], [.054, 1, 1], [null, 1, 1], [.03, .52, .2 / .68], [.02, .32, 0], [.01, .12, 0], [0, 0, 0]
+  ]) {
+    globalThis.fetch = async () => ({ok:depth != null, json:async () => ({
+      hourly:{time:['2000-01-01T00:00'],snow_depth:[depth]}
+    })});
+    assert.ok(Math.abs(await loadSnowCover()-ground) < 1e-6);
+    assert.ok(Math.abs(cityUniforms.uSnow.value-ground) < 1e-6);
+    assert.ok(Math.abs(carSnowCover()-car) < 1e-6);
+  }
+} finally {
+  globalThis.fetch = fetchWeather;
+}
 cityUniforms.uSnow.value = 1;
 
 function run(kind, rate = 60, yaw = 0, deck = 0, other = null) {
@@ -37,9 +55,11 @@ function run(kind, rate = 60, yaw = 0, deck = 0, other = null) {
     return chips;
   }
   strike(.25);
-  cityUniforms.uSnow.value = 0;
-  strike(8);
-  assert.ok(!c.snowPatches && !tick(rate).length);
+  for (const cover of [0,.12,.32]) {
+    cityUniforms.uSnow.value = cover;
+    strike(8);
+    assert.ok(!c.snowPatches && !tick(rate).length, 'no snow to shake off at '+cover);
+  }
   cityUniforms.uSnow.value = 1;
   strike(3.4);
   assert.ok(c.snowPatches.every(v => v === 1));
@@ -214,13 +234,15 @@ owner.restyleCar(look);
 assert.deepEqual(mask(), empty, 'a matching car from moving traffic stays bare');
 owner.restyleCar({ ...look, snowPatches: [1, 1, 1, 1, 1, 1, 1, null] });
 assert.deepEqual(mask(), empty, 'invalid coverage cannot reach the shader');
-row.reset();
-visit(-18);
-cityUniforms.uSnow.value = 0;
-take(at(228));
-drive(8, 3);
-assert.deepEqual(mask(), empty);
-assert.equal(mesh.count, 0);
+for (const cover of [0,.32]) {
+  row.reset();
+  visit(-18);
+  cityUniforms.uSnow.value = cover;
+  take(at(228));
+  drive(8, 3);
+  assert.deepEqual(mask(), empty);
+  assert.equal(mesh.count, 0);
+}
 cityUniforms.uSnow.value = 1;
 console.log('Passed pickup, idle, pullaway, stopping, reverse, swapping, saved coats and dry weather');
 

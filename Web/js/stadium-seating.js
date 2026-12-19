@@ -3,9 +3,8 @@ import { attribute, cameraPosition, cameraViewMatrix, length, mix, normalViewGeo
 import { STADIUM, N, STADIUM_ROWS as ROWS, AISLE_EVERY, AISLE_IN, CONCOURSE, SEAT_TOP, WALL_TOP } from './stadium-shape.js';
 import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 
-// A whole section of Michigan Stadium on a single strip. Keep the badges in order across the
-// joins between rays, including where the colour changes halfway along a row. Most sections are
-// 15–45 seats across; the widest one at the back of a corner takes 84.
+// Keep planks and pads aligned across the joins between rays, including
+// colour changes mid-row. The widest section takes 84 seats.
 const W = 4096, H = 512, PITCH = 48, BAND = 96;
 function seatMap() {
   const sheet = document.createElement('canvas');
@@ -31,7 +30,7 @@ function seatMap() {
   const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  // The three strips are the same numbered planks, with different groups of rented pads.
+  // The three strips have different groups of rented pads.
   for (let i = 0; i < 3; i++) {
     const y = i * BAND, gold = i === 2;
     // Footwell, with the occlusion under the next row and the dark slot behind the plank.
@@ -45,17 +44,12 @@ function seatMap() {
       rect(0, y + dy + 1, W, 1, '#ffffff35');
     }
     for (let s = 0; s < Math.floor(W / PITCH); s++) {
-      const a = s * PITCH, x = a + PITCH / 2;
+      const a = s * PITCH;
       if (s % 4 === 0) {
         rect(a, y, 1, 48, '#1d1d2144');
         rect(a, y + 49, 1, 45, '#171c24bb');
         for (const k of [5, PITCH - 4]) disc(a + k, y + 69, 1.4, '#abb0ad');
       }
-      disc(x, y + 64, 8, '#141c2890');
-      disc(x, y + 63, 7.1, '#e6e5d7');
-      c.font = 'bold 10px Arial, sans-serif';
-      c.fillStyle = '#112238';
-      c.fillText(String(s + 1), x, y + 63.5);
       if (s % 2 === 0 && random() < (gold ? .12 : i ? .31 : .10)) {
         // Paired pads, piping and a small maize stitch on each seat.
         rect(a, y + 47, 96, 46, '#09112298');

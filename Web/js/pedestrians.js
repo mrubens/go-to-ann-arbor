@@ -1704,6 +1704,7 @@ class PersonRig {
   // Posed on a ride (ride, perch and the like), sitting where its root is
   seat() {
     this.perched = true;
+    this.headroom = Infinity;
     this.landImpact = 0;
     this.x = _rootPos.x;
     this.z = _rootPos.z;
@@ -2625,6 +2626,14 @@ class PersonRig {
     return P.still > settle || P.time > 12;
   }
 
+  // Release from a tumble at the pelvis's current velocity, not the
+  // speed when the body was first thrown. The two samples are one
+  // physics step apart, even on a long render frame.
+  ragdollVelocity(out) {
+    const { p, o } = this.rag;
+    return out.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]).multiplyScalar(1 / RAG_STEP);
+  }
+
   // The heading from the limp body's pelvis to its head, along the ground (for getting up where it fell)
   ragdollHeading() {
     const pp = this.rag.p;
@@ -3166,7 +3175,10 @@ class PersonRig {
 
     const lean = Math.atan2(p.shoulder[2] - p.hip[2], p.shoulder[1] - p.hip[1]);
     const ankleY = p.foot[1] + 0.01;
-    const pelvisY = p.standing ? ankleY + this.legLength * 0.975 + (PELVIS_Y - HIP_Y) * s : p.hip[1] + 0.06;
+    // Settle tall drivers into a low seat. Leave room from the hips to
+    // the crown without moving the wheel, pedals or cockpit camera.
+    const pelvisY = p.standing ? ankleY + this.legLength * 0.975 + (PELVIS_Y - HIP_Y) * s
+      : Math.min(p.hip[1] + .06, (p.ceiling ?? Infinity) - .85 * s);
     const pelvisZ = p.hip[2] + (p.standing ? 0 : .02);
     const pitch = p.standing ? .04 + lean * .5 : lean * .6;
     const bend = p.standing ? lean * .5 : lean * .4 + .05;
@@ -3190,6 +3202,8 @@ class PersonRig {
     if (p.head) _qa.copy(_qRoot).multiply(qY(_q, p.head[0])).multiply(qX(_q, p.head[1]));
     if (mount) _qa.slerp(_q.copy(body).multiply(qX(_q2, .27)), 1 - mount.seated);
     this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v);
+    // Measure in cabin up, including on banked roads and during rolls.
+    if (Number.isFinite(p.ceiling)) this.headroom = p.ceiling - _v2.subVectors(_v, _rootPos).dot(_dir.set(0, 1, 0).applyQuaternion(_qRoot));
     this.writeBone(BONE.HEAD, _qa, _v);
     this.headPosition = (this.headPosition || new THREE.Vector3()).copy(_v);
     this.headQuaternion = (this.headQuaternion || new THREE.Quaternion()).copy(_qa);

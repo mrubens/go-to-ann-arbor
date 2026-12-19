@@ -42,13 +42,23 @@ const snowAt = Fn(([share]) => {
   return smoothstep(edge.sub(0.12), edge.add(0.04), patch).mul(up).mul(smoothstep(0.0, 0.05, cover));
 });
 
+// The feed measures snow on the ground. The last two centimetres on
+// lawns shouldn't keep a crust on exposed cars. Use the same remaining
+// fraction for the visible layer and the pieces shaken off it.
+const groundCover = depth => Math.min(1, Math.max(0, (depth - .004) / .05));
+const BARE_CAR = groundCover(.02);
+export function carSnowCover() {
+  return Math.max(0, (cityUniforms.uSnow.value - BARE_CAR) / (1 - BARE_CAR));
+}
+
 // The two sides of four strips along the vehicle, rear to front. Each
 // component holds two bytes. Distort the boundaries in body space so
 // the broken edges stay on the same panels when the car slides or rolls.
-const carSnowAt = Fn(([packed, paint]) => {
+const carSnowAt = Fn(([packed, paint, glass]) => {
   const mask = float(0).toVar();
   // Skip the noise and unpacking on dry days and for moving traffic.
-  If(cityUniforms.uSnow.greaterThan(0).and(dot(packed, vec4(1)).greaterThan(0)), () => {
+  const cover = cityUniforms.uSnow.sub(BARE_CAR).div(1 - BARE_CAR);
+  If(cover.greaterThan(0).and(dot(packed, vec4(1)).greaterThan(0)), () => {
     const p = attribute('position', 'vec3');
     const uv = p.xz.add(paint.rg.mul(17.6));
     const crust = vnoise(uv.mul(2.86)).sub(.5);
@@ -62,10 +72,13 @@ const carSnowAt = Fn(([packed, paint]) => {
     const z = p.z.add(warp);
     const back = mix(q.x, q.y, smoothstep(-1.56, -.68, z));
     const front = mix(q.z, q.w, smoothstep(.68, 1.56, z));
-    const layer = mix(back, front, smoothstep(-.46, .46, z)).div(255).mul(cityUniforms.uSnow);
+    const layer = mix(back, front, smoothstep(-.46, .46, z)).div(255).mul(cover);
     const patch = crust.mul(.94).add(grain.mul(.54)).clamp(-.43, .43);
+    // A light dusting can stay on a hood long after the sloping glass
+    // has cleared. Keep the patch noise out of the melt threshold.
+    const settled = mix(smoothstep(0, .09, layer), smoothstep(.35, .9, layer), glass);
     mask.assign(smoothstep(.4, .56, patch.add(layer)).mul(smoothstep(.55, .85, attribute('normal', 'vec3').y))
-      .mul(smoothstep(0, .09, layer)));
+      .mul(settled));
   });
   return mask;
 });
@@ -163,7 +176,7 @@ function dressForSnow(root, streamed) {
         // Use the same body-space pattern before and after getting in.
         // Only the driver's shell has an interior face and a uniform paint.
         const paint = mat.userData.paint;
-        const mask = carSnowAt(mat.userData.carSnow, paint ?? attribute('paintColor', 'vec3'));
+        const mask = carSnowAt(mat.userData.carSnow, paint ?? attribute('paintColor', 'vec3'), mat.userData.carSnowGlass ?? float(0));
         mat.colorNode = mix(base, SNOW, paint ? frontFacing.select(mask, float(0)) : mask);
       } else if (mat.userData.snowSurface && (TIER.name === 'full' || TIER.name === 'light')) {
         settleSnow(mat, base, cityUniforms.uSnow.mul(share));
@@ -200,8 +213,12 @@ async function fetchSnowDepth() {
 
 async function loadSnowCover() {
   const depth = await fetchSnowDepth();
-  if (depth == null) { log('[snow] no snow depth from Open-Meteo: the ground stays bare'); return 0; }
-  const cover = Math.min(1, Math.max(0, (depth - 0.004) / 0.05));
+  if (depth == null) {
+    // A failed hourly refresh isn't a thaw. Start bare if we've never had a reading.
+    log('[snow] no snow depth from Open-Meteo, keeping the current cover');
+    return cityUniforms.uSnow.value;
+  }
+  const cover = groundCover(depth);
   cityUniforms.uSnow.value = cover;
   log(`[snow] ${Math.round(depth * 100)} cm on the ground in Ann Arbor: ${Math.round(cover * 100)}% white`);
   return cover;

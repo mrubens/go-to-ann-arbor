@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { BODY_SPECS, carLayout } from './cars.js';
 import { groundHeight } from './terrain.js';
-import { cityUniforms } from './tsl-materials.js';
+import { carSnowCover } from './snow-cover.js';
 import { blockLift } from './wheel-support.js';
 
 // Each of the four pairs goes rear to front, with -x in the high byte.
@@ -107,7 +107,7 @@ export function createCarSnow(group) {
     let q;
     if (parked) {
       const cover = parked.snow ?? 1;
-      if (cityUniforms.uSnow.value <= 0 || cover <= 0) return;
+      if (carSnowCover() <= 0 || cover <= 0) return;
       q = parked.snowPatches ? Array.from(parked.snowPatches) : Array(8).fill(cover);
     } else {
       // The saved car can load before the weather request has finished.
@@ -160,7 +160,7 @@ export function createCarSnow(group) {
     const speed = Math.hypot(vx, vz);
     const dv = Math.min(dt * 12, Math.hypot(vx - c.vx, vz - c.vz));
     c.vx = vx; c.vz = vz;
-    if (speed < .35 || !c.snow || c.exposure >= lastPatch || cityUniforms.uSnow.value <= 0) return;
+    if (speed < .35 || !c.snow || c.exposure >= lastPatch || carSnowCover() <= 0) return;
     const before = c.exposure;
     c.exposure += dt * speed * (.55 + .045 * speed) + .55 * dv;
     for (let i = 0; i < 8; ++i) {
@@ -172,7 +172,7 @@ export function createCarSnow(group) {
   }
 
   function shake(c, dv, hx = c.x, hz = c.z, otherKind, otherMatrix) {
-    if (!(dv > .52) || c.gone || !BODY_SPECS[c.kind] || (c.snow ?? 1) <= 0 || cityUniforms.uSnow.value <= 0) return;
+    if (!(dv > .52) || c.gone || !BODY_SPECS[c.kind] || (c.snow ?? 1) <= 0 || carSnowCover() <= 0) return;
     // Localise by contact and impulse. A second hit can deepen a patch,
     // without starting the first slide over or bringing snow back.
     const dx = hx - c.x, dz = hz - c.z, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw);
@@ -191,7 +191,7 @@ export function createCarSnow(group) {
   }
 
   function release(c, i, j) {
-    const q = cityUniforms.uSnow.value;
+    const q = carSnowCover();
     if (!(q > .08) || (!c.slot && !c.uniform)) return;
     const side = i & 1 ? 1 : -1, spec = BODY_SPECS[c.kind];
     const z = Math.max(spec.zRear + .25, Math.min(spec.zFront - .25, band(i) + (rand() - .5) * .76));
@@ -234,7 +234,7 @@ export function createCarSnow(group) {
         if (j.t <= 0) { pending = true; continue; }
         const t = Math.min(1, j.t / j.duration);
         coat[i] = j.from + (j.to - j.from) * t * t * (3 - 2 * t);
-        const loss = (j.from - coat[i]) * cityUniforms.uSnow.value;
+        const loss = (j.from - coat[i]) * carSnowCover();
         while (loss >= j.shed + .135) {
           release(c, i, j);
           j.shed += .135;

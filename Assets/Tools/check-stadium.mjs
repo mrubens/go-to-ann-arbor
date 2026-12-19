@@ -13,12 +13,19 @@ globalThis.__menorahWatch?.unref();
 
 for (const name of ['full', 'phone']) {
   TIER.name = name;
+  // Row markers belong on the concrete steps. No numeric badges on the benches.
+  const ctx = document.createElement('canvas').getContext('2d'), draw = ctx.fillText;
+  const labels = [];
+  ctx.fillText = (text, x, y) => { if (/^\d+$/.test(text)) labels.push(y); };
   const mesh = stadiumSeating(30);
+  ctx.fillText = draw;
+  assert.equal(labels.length, STADIUM_ROWS);
+  assert.ok(labels.every(y => y >= 408));
   const { position: p, normal, uv, bank } = mesh.geometry.attributes;
   assert.ok(mesh.isMesh && !mesh.children.length);
   assert.equal(mesh.geometry.index.count, p.count / 4 * 6);
   assert.ok(mesh.geometry.index.count / 3 < (name === 'phone' ? 55000 : 100000));
-  assert.ok(uv.array.every(x => x >= 0 && x <= 1), 'bad seat number or UV');
+  assert.ok(uv.array.every(x => x >= 0 && x <= 1), 'seat UV outside the atlas');
   const rows = new Set();
   let maize = 0, aisles = 0;
   for (let v = 0; v < p.count; v += 4) {

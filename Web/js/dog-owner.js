@@ -138,6 +138,15 @@ export class DogOwner {
     this.change('park');
   }
 
+  // Separate landings leave the dog free to run while the handler
+  // follows. Reserve the slow walk to the leash for a deliberate handoff.
+  afterLanding() {
+    const wet = this.human.swimming;
+    this.start();
+    this.human.swimming = wet;
+    if (!this.game.park) this.change(this.distance < 2.65 && this.canReach() ? 'led' : 'loose');
+  }
+
   stop() {
     this.human.rig.pet = null;
     this.human.rig.leash = 0;

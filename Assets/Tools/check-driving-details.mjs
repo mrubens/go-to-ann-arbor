@@ -28,6 +28,17 @@ for (const spec of Object.values(BODY_SPECS)) {
   assert(gap > 0, `${spec.name} blade crossed the seal by ${-gap}`);
 }
 
+// The supercar's lower wings still need space for both rounded
+// shoulders over the arch, even just forward of the axle.
+{
+  const spec = BODY_SPECS.supercar, { body } = carLayout(spec);
+  for (let z = spec.cabin.cowl; z < spec.zFront; z += .002) {
+    const { yB, yS, yE, yT } = body(z);
+    assert(yS - yB >= .035 - 1e-6 && yE - yS >= .035 - 1e-6, 'supercar wing folds at ' + z);
+    assert(yE - yT < .1, 'supercar wing stands proud of the hood at ' + z);
+  }
+}
+
 // Drop off a roof with a hard nose-first landing, including a roll either
 // way. Project the tyre treads into the moving body at every substep.
 const { stepSuspension } = await import('../../Web/js/car-suspension.js');

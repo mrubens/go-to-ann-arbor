@@ -247,9 +247,7 @@ export class DogCompanion {
     g.riding = false;
     g.rig.play.sit = g.rig.play.wind = 0;
     g.rig.play.size = 1;
-    g.owner.start();
-    // Never draw a leash through an obstacle or across the whole street.
-    if (!g.park) g.owner.change(g.owner.distance < 2.65 && g.owner.canReach() ? 'led' : 'approach');
+    g.owner.afterLanding();
     g.overShoulder = 0;
   }
 

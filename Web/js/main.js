@@ -1147,13 +1147,15 @@ async function initApp() {
   // (only once there is snow: on a bare day the materials keep their shaders as they are)
   // (a pool's coping, deck and chairs too, but not what's under its water or floats on it: the water's left open, as
   // nothing says which pools are covered)
-  // (asked again when Ann Arbor's date turns over while it's played: watchDate below; a material's dressed once)
-  let snowCover = 0, refreshSledding;
+  // During a thaw, follow the feed's hourly depth even in a long drive.
+  // Each material only needs the snow shader once.
+  let snowCover = 0, refreshSledding, snowDressed = false;
   const coverWithSnow = () => loadSnowCover().then((cover) => {
     snowCover = cover;
     snowBanks.show(cover);
     refreshSledding?.();
-    if (cover <= 0) return;
+    if (cover <= 0 || snowDressed) return;
+    snowDressed = true;
     poolsPart.group.traverse((o) => { if (o.isMesh && /^(Pool floor|Pool walls|Lane ropes)/.test(o.name)) for (const m of [o.material].flat()) m.userData.snow = 0; });
     const ground = streamedMaterials();
     for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, potholesPart, scootersPart, racksPart, metersPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group, ground);
@@ -1164,21 +1166,23 @@ async function initApp() {
   // today's depth in place. The day's curb carts and road closures are built into the city (its traffic routes round
   // the closures), so when they'd be different now a notice says a reload brings today's.
   const annArborDate = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
-  const dateWatch = { day: annArborDate(), checkedAt: performance.now(), toldStale: false };
+  const weatherHour = () => Math.floor(Date.now() / 3600000);
+  const dateWatch = { day: annArborDate(), hour: weatherHour(), checkedAt: performance.now(), toldStale: false };
   const closureKey = (list) => (list || []).map((c) => `${c.street}|${c.project}|${c.dates}|${c.point || ''}`).sort().join(';');
   const builtClosures = closuresReady.then(closureKey);
   function watchDate(force = false) {
     const now = performance.now();
     if (!force && now - dateWatch.checkedAt < 60e3) return;
     dateWatch.checkedAt = now;
-    const day = annArborDate();
+    const day = annArborDate(), hour = weatherHour();
+    if (day !== dateWatch.day || (snowCover > 0 && hour !== dateWatch.hour)) coverWithSnow().catch(() => {});
+    dateWatch.hour = hour;
     if (day === dateWatch.day) return;
     log(`[date] ${dateWatch.day} → ${day} in Ann Arbor: the moon, the snow and the day's carts and closures looked at again`);
     dateWatch.day = day;
     moonPart.made.setPhase?.();
     poolsPart.made.setSeason?.(day);
     refreshSeason(); // the trees' leaves and the lawns (seasons.js)
-    coverWithSnow().catch(() => {});
     const cartsStale = (cartsPart.made.day || null) !== cartDay(cartData);
     Promise.all([builtClosures, loadCityClosures().catch(() => null)]).then(([was, list]) => {
       const closuresStale = list != null && closureKey(list) !== was;
@@ -1973,9 +1977,10 @@ async function initApp() {
     const getIn = getInNow();
     const action = paws ? dog.action : '';
     const woods = paws && dog.nose.canSearch;
-    const diving = mode === 'person' && !!controllerManager.entities.person.chute;
+    // Changing from a fall to a glide also changes the steering hints.
+    const diving = mode === 'person' && (controllerManager.entities.person.chute ? 'glide' : controllerManager.canParachute() && 'fall');
     if (diving !== skydiving) {
-      touchControls.setParachute(diving);
+      touchControls.setParachute(!!diving);
       skydiving = diving;
       force = true;
     }
@@ -2100,7 +2105,8 @@ async function initApp() {
       }
       const words = document.createElement('span');
       words.className = 'hint-label';
-      words.textContent = dog.swim && hint.does === 'Trot' ? 'Swim' : dog.riding && (hint.does === 'Horn' || hint.does === 'Bell') ? 'Bark' : hint.dog ? dogWords : hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
+      words.textContent = mode === 'person' && skydiving && hint.does === 'Jump' ? 'Parachute'
+        : dog.swim && hint.does === 'Trot' ? 'Swim' : dog.riding && (hint.does === 'Horn' || hint.does === 'Bell') ? 'Bark' : hint.dog ? dogWords : hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
         : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
@@ -2356,7 +2362,7 @@ async function initApp() {
   // F (or the controller's X, or the touch button): out of what the player is in, or into the nearest thing: their car,
   // the bike, the kayak, the helicopter on the ground, a parked car or one going by (which the player's car becomes)
   // A short line in the middle of the screen that fades by itself (CSS .notice)
-  let noticeEl = null, noticeTimer = 0, noticeKind = null;
+  let noticeEl = null, noticeTimer = 0;
   // a green-brown wash over the view while the camera is under the river, darker toward the edges
   let lastUnder = 0;
   // the camera under the river's surface (the river's level runs on over the land beside it, so only where the river
@@ -2399,7 +2405,6 @@ async function initApp() {
     }
     else noticeEl.textContent = text;
     noticeEl.classList.add('show');
-    noticeKind = kind;
     noticeTimer = secs;
   }
   // The police's citation set out as a ticket off an officer's pad: the department, its number, when and where, the
@@ -2453,10 +2458,6 @@ async function initApp() {
     return ticket;
   }
   function tickNotice(dt) {
-    if (noticeKind === 'chute' && noticeTimer > 0) {
-      const chute = controllerManager.entities.person.chute;
-      if (!chute || chute.pulled) noticeTimer = dt;
-    }
     // (Lamp: the police's citation is up long enough to read it through, but goes 3 s after the player drives off)
     if (noticeTimer > 3 && noticeEl?.classList.contains('citation') && Math.abs(controllerManager.getActiveEntity()?.speed ?? 0) > 4) noticeTimer = 3;
     if (noticeTimer > 0 && (noticeTimer -= dt) <= 0) noticeEl?.classList.remove('show');
@@ -2920,12 +2921,7 @@ async function initApp() {
     // (airstairs or a ground truck jumped out of on the move stand where they were left: the truck they're driven as
     // doesn't roll on without them, which left a second one to drive away from the first)
     if (stairsLeft && car.coasting) { car.coasting = false; cm.stopCar(car); }
-    if (choice.jump === 'chute') {
-      watchAction('person', true);
-      const on = input(), key = on.kind === 'keyboard' ? label('Space', on) : label(BUTTON.A, on);
-      const canopy = dog.companion.air?.diving ? 'both parachutes' : 'your parachute';
-      showNotice(on.kind === 'touch' ? 'Tap the parachute icon' : `${key || 'Jump'} to open ${canopy}`, 3, 'chute');
-    }
+    if (choice.jump === 'chute') watchAction('person', true);
     if (choice.rack) {
       const slot = choice.rack.slot;
       if (!choice.rack.from && !slot.rest && (slot.side || slot.dock != null)) audioSystem.cue('bikeLock', slot);

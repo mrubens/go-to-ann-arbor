@@ -164,10 +164,7 @@ export class DogFlight {
     r.land = g.swim ? 0 : 1;
     d.active = false;
     g.trail.record(p);
-    const wet = g.owner.human.swimming;
-    g.owner.start();
-    g.owner.human.swimming = wet;
-    if (!g.park) g.owner.change(g.owner.distance < 2.65 && g.owner.canReach() ? 'led' : 'approach');
+    g.owner.afterLanding();
     stepDog(d,0,0,0,0,1,g.ground,true,1,true);
   }
 
