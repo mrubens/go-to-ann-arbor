@@ -11,7 +11,7 @@ const { drivingPosition } = await import('../../Web/js/cockpit-layout.js');
 const { PEDALLED } = await import('../../Web/js/cycle-transfer.js');
 const { createPedestrianSystem } = await import('../../Web/js/pedestrian-system.js');
 const { PersonRig } = await import('../../Web/js/pedestrians.js');
-const { dogRig, stepDog } = await import('../../Web/js/dog-stride.js');
+const { dogRig, stepDog, HEAD, LEG, EAR, PALETTE } = await import('../../Web/js/dog-stride.js');
 const { dressAs, breeds } = await import('../../Web/js/dog-walking.js');
 const { footArrivalMode, TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
 const { buildDogParks } = await import('../../Web/js/dog-parks.js');
@@ -177,17 +177,47 @@ for (const park of DOG_PARKS) {
   cm.setMode('person');
   p.position.set(other.x,other.y,other.z);
   dog.afterPose(.01);
+  if (park.id==='broadway-dogs') {
+    assert.equal(dog.playCue,'Play as Abby');
+    assert.equal(next.name,'Miniature Poodle');
+    assert.equal(next.sex,'female');
+    assert(next.scale<.65);
+  }
   assert.ok(dog.enter());
   assert.equal(dog.rig.breed, next, 'Change dogs only as a human');
   cm.setMode('person');
   p.position.set(0,0,0);
   dog.afterPose(0);
 }
-assert.equal(playable.size, 17);
+assert.equal(playable.size, 18);
 assert.equal(playable.size, breeds.length);
 assert.equal(new Set(breeds.map(b => b.dogName)).size, breeds.length);
 assert.ok(breeds.every(b => b.dogName && b.dogName !== b.name));
 assert.ok(breeds.some(b => b.sex === 'male'));
+
+// A round trip between Broadway and Swift Run still rotates both
+// visiting spots. Dolly and Abby always greet the player at Broadway.
+{
+  const {dog,p} = setup();
+  for (let round=0; round<3; round++) for (const site of [DOG_PARKS[2],DOG_PARKS[1]]) {
+    p.position.set(site.x,0,site.z);
+    dog.afterPose(.04);
+    const pack = dog.friends.pack;
+    if (site.id==='broadway-dogs') {
+      assert.equal(pack[0].breed.dogName,'Dolly');
+      assert.equal(pack[1].breed.dogName,'Abby');
+    }
+    assert.equal(pack.at(-1).breed.index,round%2 ? site.visiting : site.breeds.at(-1));
+  }
+  // Reusing a dog rig must switch the outfit back off for everyone else.
+  const abby = breeds.find(b=>b.dogName==='Abby');
+  const rig = dressAs(dogRig(0),abby.index);
+  assert.equal(rig.pose[PALETTE*12+18],1);
+  for (const b of breeds) if (b!==abby) {
+    dressAs(rig,b.index);
+    assert.equal(rig.pose[PALETTE*12+18],0);
+  }
+}
 
 // G at Olson, sprint after the throw and jump before it lands.
 // Turn back and make sure the handoff completes exactly once.
@@ -1300,6 +1330,20 @@ for (const family of new Set(breeds.map(b => b.family))) {
   for (const fine of [true,false]) {
     const mesh = dogModel(family,fine);
     const count = mesh.attributes.position.count;
+    if (family==='curly') {
+      const {skin,cut} = mesh.attributes;
+      const parts = new Set();
+      for (let i=0; i<count; i++) if (cut.getW(i)===-1) {
+        const [a,b] = skin.array.subarray(i*4,i*4+2);
+        if (a===HEAD && b!==HEAD) parts.add(b);
+        if (a>=LEG) parts.add(a);
+      }
+      for (const ear of [EAR,EAR+1]) assert(parts.has(ear),'barrette follows its ear');
+      for (let i=0; i<4; i++) {
+        assert(parts.has(LEG+i*4+2),'boot cuff follows the ankle');
+        assert(parts.has(LEG+i*4+3),'sole follows the paw');
+      }
+    }
     assert.ok(count && mesh.index.array.every(i => i < count));
     bytes += mesh.index.array.byteLength;
     for (const attr of Object.values(mesh.attributes)) {

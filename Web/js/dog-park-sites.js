@@ -26,7 +26,7 @@ export const DOG_PARKS = [
     gateX: 3909, gateZ: 5716, aim: -2.92,
     centerX: 3897, centerZ: 5665,
     aisle: [3948,5763.55, 3912,5766.42],
-    breeds: [5, 7, 1, 4, 10, 15],
+    breeds: [5, 7, 1, 4, 10, 15], visiting: 11,
     benches: [[3916,5698,-2.65], [3883,5706,2.6]],
     logs: [[3904,5695,-.27], [3887,5679,.38]]
   },
@@ -36,7 +36,7 @@ export const DOG_PARKS = [
       634,-863, 646,-874, 652,-883, 656,-895],
     gateX: 661.3, gateZ: -918, aim: .14,
     centerX: 665, centerZ: -866,
-    breeds: [5, 11, 9, 13, 16, 6], visiting: 12,
+    breeds: [5, 17, 9, 13, 16, 6], visiting: 12,
     benches: [[667,-898,-.36], [644,-854,2.3]],
     logs: [[666,-886,-.35], [658,-854,.4]]
   }

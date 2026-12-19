@@ -27,6 +27,7 @@ const lerp = (a, b, r) => a + (b - a) * r;
 
 export function dogModel(family, fine = true) {
   const curly = family === 'curly', pointed = family === 'pointed';
+  const noseLeather = [];
   const pos = [], skin = [], mask = [], surface = [], flow = [], index = [], seams = [];
   // A sweep is a sequence of horizontal or vertical sections.
   // Sections may share a skin blend or specify one along the ring.
@@ -52,6 +53,7 @@ export function dogModel(family, fine = true) {
         if (shape) [u,v,w] = shape(u,v,w,c,s,j);
         const paint = typeof f === 'function' ? f(c, s, u, v, w) : f;
         const b = typeof bone === 'function' ? bone(c, s, u, v, w) : bone;
+        if (curly && paint===nose) noseLeather.push(pos.length/3);
         pos.push(u, v, w);
         // The joint identifiers, blend and fur response fit in four
         // normalized bytes. Leave room for softer curls above 1.
@@ -425,6 +427,128 @@ export function dogModel(family, fine = true) {
     }
   }
 
+  // Abby's soft boot uppers follow the lower leg while the rubber soles
+  // stay on the planted paws. Each separate piece has one fixed binding
+  // so it collapses to a point on other curly dogs.
+  function poodleAccessories() {
+    const sole = ink(0x23242a,.88), grey = ink(0x484b50,.79), edge = ink(0x676967);
+    const web = ink(0x343539,.73), lime = ink(0xabbe43), yellow = ink(0xffc542);
+    const panels = (c,s) => s<-.33 && Math.abs(c)>.29 ? lime : grey;
+    for (let i=0; i<4; i++) {
+      const j = LEG+i*4, paw = bind(j+3), wrist = bind(j+2);
+      const [,,ankle,tip] = legs[i], {x,z} = tip;
+      const n = level(14);
+      loft(true,n,[
+        [x,0,z+.022,.042,.07,paw,sole],
+        [x,.006,z+.022,.052,.081,paw,sole],
+        [x,.017,z+.022,.053,.082,paw,sole],
+        [x,.02,z+.022,.053,.082,paw,edge],
+        [x,.033,z+.021,.053,.08,paw,grey],
+        [x,.048,z+.019,.052,.077,paw,panels,.135],
+        [x,.064,z+.013,.049,.064,paw,panels,.23],
+        [x,.071,z+.004,.041,.044,paw,web,.14]
+      ],paw,grey);
+      const band = (y,w,paint) => {
+        const t = (y-tip.y)/(ankle.y-tip.y);
+        return [lerp(x,ankle.x,t),y,lerp(z,ankle.z,t),w,w*1.06,wrist,paint];
+      };
+      if (fine) {
+        loft(true,12,[
+          band(.04,.055,grey),band(.064,.06,web),
+          band(.069,.061,lime),band(.078,.06,lime),band(.082,.056,web),
+          band(.093,.058,web),band(.096,.061,lime),band(.107,.062,lime),
+          band(.11,.057,web),band(.12,.059,grey),band(.125,.051,grey),band(.121,.035,web)
+        ],wrist,web);
+        // Outside fastening tab and the gold paw stamp on the toe.
+        const side = i%2 ? -1 : 1;
+        oval(ankle.x+side*.06,.099,ankle.z,.006,.014,.024,wrist,lime,7,4);
+        const dot = (dx,dz,r,h,paint) => {
+          // Follow the slope of the toe box. Sink the base into the
+          // upper so the stamp stays attached even from ground level.
+          const y = .053-.48*dz+h;
+          loft(true,7,[
+            [x+dx,y-.008,z+.072+dz,r,r*.81,paw,paint,.48],
+            [x+dx,y,z+.072+dz,r,r*.81,paw,paint,.48]
+          ],paw,paint);
+        };
+        dot(0,0,.017,.002,web);
+        dot(0,.004,.0066,.003,yellow);
+        for (const a of sides) {
+          dot(a*.004,-.006,.0031,.003,yellow);
+          dot(a*.01,-.001,.0028,.003,yellow);
+        }
+      } else {
+        loft(true,7,[band(.04,.053,grey),band(.061,.058,web),
+          band(.07,.061,lime),band(.077,.06,lime),band(.084,.056,web),
+          band(.095,.057,web),band(.101,.061,lime),band(.109,.062,lime),
+          band(.116,.059,web),band(.124,.05,web)],wrist,web);
+      }
+    }
+
+    // Soft forelock in front of the clipped crown.
+    const tuft = fur(.76,.15,.04,1.25);
+    oval(0,.812,.411,.086,.046,.046,head,tuft,level(14),fine ? 6 : 4,.009,.13);
+    if (fine) for (const s of sides) {
+      oval(s*.043,.813,.428,.044,.028,.034,head,tuft,9,5,.012,.17);
+      oval(s*.08,.806,.39,.032,.037,.046,head,tuft,9,5,.008,.15);
+      oval(s*.069,.84,.363,.044,.031,.059,head,tuft,9,5,.009,.13);
+    }
+
+    // Pleated teal barrettes high on both ear folds, with a cluster of
+    // pale beads. Use the head/ear blend at the roots of the pinnae.
+    const teal = ink(0x07605d,.46), silk = ink(0x148b80,.38), fold = ink(0x064844,.65);
+    const pearl = ink(0xfff5cf,.28);
+    for (const side of sides) {
+      const earIndex = EAR+(side<0 ? 1 : 0);
+      const clip = bind(HEAD,earIndex,.71);
+      // Longer locks sweep down the flap and round its lower edge.
+      // The inner strands are deeper in colour than the outer curls.
+      const ends = fine ? 6 : 3;
+      for (let j=0; j<ends; j++) {
+        const t = 2*j/(ends-1)-1, phase = j*2.48+side*.62;
+        const shade = .08*Math.sin(phase), r = fine ? .019 : .028;
+        const lock = fur(.16+shade,.01,.55-shade,1.25);
+        const base = .57+.025*t*t+.005*Math.sin(phase);
+        const x = (.149-.02*t*t)*side, z = .37+t*.054;
+        loft(true,fine ? 7 : 5,[
+          [x,base,z+.013,.006,.005],
+          [x+.005*side,base+.014,z+.01,r*.84,r*.88],
+          [x,.625+.007*t,z,r*1.23,r*1.14],
+          [x+.006*side,.655,z-.007,r*.96,r],
+          [x,.691,z-.003,r*.93,r],
+          [x-.009*side,.729,z-.01,r*.74,r*.75],
+          [x-.036*side,.763,z-.018,.006,.008]
+        ],bind(earIndex),lock,.14,true,(u,v,w,c,s,k) =>
+          [u+.005*Math.sin(phase+1.79*k),v+.005*c,w+.007*Math.cos(phase+2.3*k)]);
+      }
+      const place = (x,y,z) => [
+        side*(.156-.31*y-.21*z)+.95*x,
+        .781+.91*y+.415*z,
+        .347-.415*y+.91*z+side*.31*x
+      ];
+      const pleat = (c,s) => Math.abs(s)>.85 ? silk : Math.abs(s)<.32 ? fold : teal;
+      loft(true,level(10),[
+        [0,-.046,0,.007,.018,clip,silk],
+        [0,-.041,0,.014,.025,clip,teal],
+        [0,-.027,0,.017,.021,clip,pleat],
+        [0,-.008,0,.009,.009,clip,fold],
+        [0,.009,0,.009,.009,clip,fold],
+        [0,.027,0,.015,.022,clip,pleat],
+        [0,.04,0,.012,.026,clip,teal],
+        [0,.045,0,.006,.02,clip,silk]
+      ],clip,teal,.04,true,place);
+      const bead = (x,y,z,r,paint) => {
+        const [bx,by,bz] = place(side*x,y,z);
+        oval(bx,by,bz,r,r,r,clip,paint,6,4);
+      };
+      bead(.012,0,0,.009,gold);
+      if (fine) for (let i=0; i<5; i++) {
+        const t = i*tau/5;
+        bead(.015,.01*Math.cos(t),.01*Math.sin(t),.0058,pearl);
+      }
+    }
+  }
+
   function brush() {
     const rows = [];
     for (let i = 0; i <= 13; i++) {
@@ -449,7 +573,7 @@ export function dogModel(family, fine = true) {
     const normal = g.attributes.normal;
     for (let i = 0; i < normal.count; i++) {
       const k = i*4, id = skin[k];
-      if (i >= strapStart && i < strapEnd) { cut[k+3] = -127; continue; }
+      if (i >= gearStart) { cut[k+3] = -127; continue; }
       if (skin[k+3] === 0) continue;
       const x = pos[i*3], ax = Math.abs(x), y = pos[i*3+1], z = pos[i*3+2];
       // Seed each tuft from position so it closes at the UV seam.
@@ -500,14 +624,15 @@ export function dogModel(family, fine = true) {
       // palette chooses which one to display.
       if (dark > 0) g.attributes.coat.array[k+3] = Math.round(dark*224);
     }
+    for (const i of noseLeather) cut[i*4+3] = -64;
     g.setAttribute('cut', new THREE.Int8BufferAttribute(cut,4,true));
   }
 
   torso(); face(); brush();
   for (let i = 0; i < 4; i++) limb(i);
-  const strapStart = pos.length / 3;
-  if (!pointed && !curly) harness();
-  const strapEnd = pos.length / 3;
+  const gearStart = pos.length / 3;
+  if (curly) poodleAccessories();
+  else if (!pointed) harness();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('skin', new THREE.Uint8BufferAttribute(skin, 4, true));

@@ -1,4 +1,4 @@
-// All 17 breeds use the existing dog batches. Only the six (or five)
+// All breeds use the existing dog batches. Only the six (or five)
 // in the nearest run are stepped. The selected dog leaves a hole in the pack.
 import { DOG_PARKS, dogParkAt, nearDogPark } from './dog-park-sites.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
@@ -23,7 +23,7 @@ export class ParkDogs {
       return d;
     }));
     this.area = this.near = this.away = null;
-    this.visit = 0;
+    this.visits = new Uint8Array(DOG_PARKS.length);
     this.cue = '';
   }
 
@@ -228,12 +228,13 @@ export class ParkDogs {
     if (site !== this.area) {
       this.leave();
       this.area = site;
-      this.pack = site ? this.runs[DOG_PARKS.indexOf(site)] : null;
-      // Keep six places per run and the Lab at every gate. Two regulars
-      // alternate on visits to Broadway, so all 17 breeds get a turn.
+      const index = DOG_PARKS.indexOf(site);
+      this.pack = site ? this.runs[index] : null;
+      // Keep the two greeters in place. Rotate the last spot separately
+      // at each park, even if the player goes back and forth between them.
       if (site?.visiting != null) {
         const guest = this.pack[this.pack.length-1];
-        dressAs(guest, this.visit++ % 2 ? site.visiting : site.breeds[guest.slot]);
+        dressAs(guest, this.visits[index]++ % 2 ? site.visiting : site.breeds[guest.slot]);
       }
       if (site) for (let i = 0; i < this.pack.length; i++) {
         const d = this.pack[i];

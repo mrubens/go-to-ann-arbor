@@ -71,7 +71,11 @@ export const breeds = [
       ear: 1.082, tail: .716, plume: .78, carry: 1.04, curl: .064, shag: -.692 }),
   breed('Cavapoo', 'Poppy', 'female', .6, 0xb7713c, 0xffe4bf, 0x8a4525, .7,
     { family: 'curly', long: .94, short: .366, skull: 1.078, leg: .767, ear: .884,
-      tail: .674, carry: .642, curl: .423, blaze: .923, shag: .643 })
+      tail: .674, carry: .642, curl: .423, blaze: .923, shag: .643 }),
+  breed('Miniature Poodle', 'Abby', 'female', .56, 0xcba98c, 0xeddac1, 0x997663, .7,
+    { family: 'curly', long: .989, chest: .863, leg: .994, thick: .862, skull: .938,
+      short: .054, muzzle: .694, ear: .97, fold: 1.041, shag: -.205, tail: .823,
+      plume: .493, carry: .076, curl: .11, miniPoodle: true, collar: 0x12655e })
 ].map((breed, index) => ({ ...breed, index }));
 
 const total = breeds.reduce((sum, b) => sum + b.w, 0);
@@ -86,7 +90,7 @@ function dress(d, pick) {
 
 export function dressAs(d, index, lead = index) {
   const b = d.breed = breeds[index];
-  d.lead = index === 5 ? 0x15171a : leads[lead % leads.length];
+  d.lead = b.collar ?? (index === 5 ? 0x15171a : leads[lead % leads.length]);
   const k = PALETTE * 12;
   color.setHex(b.coat).toArray(d.pose, k);
   d.pose[k + 3] = index === 5 ? 1 : 0; // short glossy coat, small white chest patch
@@ -98,6 +102,7 @@ export function dressAs(d, index, lead = index) {
   d.pose[k + 15] = b.blaze;
   d.pose[k + 16] = b.shag;
   d.pose[k + 17] = b.muzzle - 1;
+  d.pose[k + 18] = b.miniPoodle ? 1 : 0;
   d.active = false;
   d.reply = d.answerIn = d.hello = 0;
   d.placed = false;
@@ -118,8 +123,16 @@ function walkingCoat(pose, hair, curly) {
     // The hinged jaw, lips and nose shorten together. Tuft displacement
     // is baked once in bind space so a curl travels with its bone.
     const nose = p.z.smoothstep(.46,.55);
-    const muzzle = vec3(p.x.mul(nose.mul(style.y).add(1)),p.y,p.z.sub(p.z.sub(.453).max(0).mul(shape)));
-    const visible = cut.w.lessThan(-.98).select(gloss,1);
+    // Abby's face is closely clipped below the eyes.
+    let width = nose.mul(style.y).add(1);
+    if (curly) {
+      const trim = p.z.smoothstep(.431,.519).mul(p.y.smoothstep(.7,.733).oneMinus());
+      width = width.mul(trim.mul(style.z).mul(-.18).add(1));
+    }
+    const muzzle = vec3(p.x.mul(width),p.y,p.z.sub(p.z.sub(.453).max(0).mul(shape)));
+    // The curly mesh carries Abby's boots and clips in the same slot
+    // as the Lab harness on the hound mesh. No extra batches or textures.
+    const visible = cut.w.lessThan(-.98).select(curly ? style.z : gloss,1);
     const point = vec4(muzzle.add(cut.xyz.mul(style.x).mul(127/1510)).mul(visible),1);
     const n = attribute('normal', 'vec3');
     const transform = joint => {
@@ -148,7 +161,12 @@ function walkingCoat(pose, hair, curly) {
   const coat = mix(marked,vec3(.893,.854,.798),white);
   const blaze = p.x.abs().mul(16).add(p.y.sub(.472).abs().mul(10)).oneMinus().smoothstep(.01,.65)
     .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss);
-  const tone = mix(coat,vec3(.79,.768,.715),blaze).add(finish.rgb).add(hue(3).mul(leather));
+  let tone = mix(coat,vec3(.79,.768,.715),blaze).add(finish.rgb).add(hue(3).mul(leather));
+  if (curly) {
+    // The half-negative cut mark tints only the nose leather warm brown.
+    const nose = cut.w.lessThan(0).and(cut.w.greaterThan(-.7));
+    tone = tone.add(vec3(.029,.009,.003).mul(nose.select(style.z,0)));
+  }
   const rough = finish.a.sub(mask.xyz.dot(vec3(.197)).mul(gloss));
   const fur = varying(vertexStage(vec4(tone,rough)), 'vCoat');
   mat.roughnessNode = fur.w;
