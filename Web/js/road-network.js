@@ -70,7 +70,7 @@ function buildRoadNetwork(sidewalks, obstacles, signalIntersections = []) {
         }
         if (!additions.size) continue;
         const list = additions.get(cellKey(ix, iz));
-        if (list) for (const r of list) if (overlaps(r, minX, maxX, minZ, maxZ, fn)) return true;
+        if (list) for (const r of list) if (!r.knock?.down && overlaps(r, minX, maxX, minZ, maxZ, fn)) return true;
       }
     }
     return false;

@@ -3,6 +3,7 @@ import { groundHeight } from './terrain.js';
 import { polygonBoxOverlaps } from './building-collision.js';
 import { curbCutTest } from './yards.js';
 import { shelterPlan } from './transit-shelter.js';
+import { stopFlag } from './stop-sign.js';
 import { STAND_GAP } from './rack-layout.js';
 
 function bounds(x, z, r) {
@@ -110,7 +111,8 @@ export function fitStops(sites, world, network) {
     st.m[13] = g - (blockAt(x, z) ? 0 : .15);
     st.z = st.m[14] = z;
     for (const sign of st.signs) { sign.x = x; sign.z = z; }
-    const box = { ...bounds(x, z, .116), minY: g - .1, maxY: g + 3.07, thin: true };
+    const knock = stopFlag(st, g);
+    const box = { ...bounds(x, z, knock.r), minY: g - .1, maxY: g + knock.height, thin: true, knock };
     colliders.push(box);
     space.add(bounds(x, z, .63));
     network.addWalkObstacle(box);

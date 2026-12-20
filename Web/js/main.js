@@ -633,10 +633,10 @@ async function initApp() {
   // Fit transit furniture last, clear of the pedestrian signals and
   // the street's other posts. The parking allocation already knows
   // which side of each street the buses serve.
+  const trafficPosts = [...controlsPart.made.obstacles, ...pedSignalsPart.made.obstacles, ...midblockPart.made.obstacles];
   const boarding = trafficSystem.installBoarding({
     racks: await rackData, colliders: allColliders, trees: details.made.streetTrees,
-    posts: [...details.made.obstacles, ...polesPart.made.obstacles, ...seatingPart.made.obstacles,
-      ...controlsPart.made.obstacles, ...pedSignalsPart.made.obstacles]
+    posts: [...details.made.obstacles, ...polesPart.made.obstacles, ...seatingPart.made.obstacles, ...trafficPosts]
   });
   allColliders.push(...boarding.colliders);
   // Signs over the real shops, restaurants and cafes (shop-signs.js, from OpenStreetMap)
@@ -791,7 +791,7 @@ async function initApp() {
     const knock = o.kind && !o.fixed && (o.pose || o.parts?.length) ? { ...o, g, down: false } : null;
     // The grid and the dog’s quick bounds check must include the entire trunk.
     const r = o.kind === 'tree' ? trunkRadius(o) : o.r;
-    const box = { minX: o.x - r, maxX: o.x + r, minZ: o.z - r, maxZ: o.z + r, minY: g - 1, maxY: g + 6, thin: true, knock };
+    const box = { minX: o.x - r, maxX: o.x + r, minZ: o.z - r, maxZ: o.z + r, minY: g - 1, maxY: g + (o.kind === 'sign' ? o.height + .2 : 6), thin: true, knock };
     // Align the solid footprint with the seat planks. A square
     // around a rotated table can close an otherwise clear aisle.
     if (o.feet && (o.kind === 'picnic' || o.kind === 'bench')) {
@@ -810,7 +810,7 @@ async function initApp() {
   }
   // (and the houses' curbside mailboxes, each on its post: houses.js)
   const knockBoxOf = new Map();
-  for (const o of [...(details.made.obstacles || []), ...(controlsPart.made.obstacles || []), ...(pedSignalsPart.made.obstacles || []), ...(seatingPart.made.obstacles || [])]) {
+  for (const o of [...(details.made.obstacles || []), ...trafficPosts, ...(seatingPart.made.obstacles || [])]) {
     const b = obstacleBox(o);
     knockBoxOf.set(o, b);
     allColliders.push(b);
@@ -878,8 +878,7 @@ async function initApp() {
   // thrown off their bases by the car (parking-meters.js, knockdowns.js)
   const metersPart = await live.keep('parking-meters', () => cityPart((g) => buildParkingMeters(g, { busBays, stops: trafficSystem.busStops, avoid: [
     ...boarding.placed, ...boarding.sites.map(p => ({ x: p.x, z: p.z, r: 2.45 })),
-    ...(details.made.obstacles || []), ...(controlsPart.made.obstacles || []), ...(pedSignalsPart.made.obstacles || []),
-    ...(seatingPart.made.obstacles || []), ...(cartsPart.made.obstacles || [])], trees: details.made.streetTrees || [] }), { cull: setupSceneCulling }),
+    ...(details.made.obstacles || []), ...trafficPosts, ...(seatingPart.made.obstacles || []), ...(cartsPart.made.obstacles || [])], trees: details.made.streetTrees || [] }), { cull: setupSceneCulling }),
   { inputs: [heights, grid, details, traffic, cartsPart], from: ['js/parking-meters.js', 'js/scene-culling.js', 'js/curb-parking.js', 'js/street-plan.js', 'js/street-sites.js'] });
   log(`[meters] ${metersPart.made.kiosks} pay stations and ${metersPart.made.meters} single meters along ${metersPart.made.runs} metered block faces`);
   for (const o of metersPart.made.obstacles || []) allColliders.push(obstacleBox(o));

@@ -657,6 +657,8 @@ function createStopSigns(group) {
     }
   }
   function near(points, reach) {
+    // A falling post may leave the draw list while another takes its slot.
+    for (const st of visible) st.flagMesh = null;
     visible.length = 0;
     for (const st of sites) {
       let d2 = Infinity;

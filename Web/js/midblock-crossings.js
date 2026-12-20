@@ -268,7 +268,14 @@ function buildMidblockBeacons(group, mids) {
   const lists = { pole: [], arm: [], bar: [], lamp: [], diamond: [], plaque: [], stopOnRed: [], hawk: [], hlamp: [], button: [] };
   const beam = [], hbeam = []; // per lamp instance
   const lampOf = []; // [m, index into beam, which lamp] to update
-  const put = (name) => { dummy.updateMatrix(); lists[name].push(dummy.matrix.clone()); return lists[name].length - 1; };
+  // Keep both faces, the button and each light on the same pole when hit.
+  const obstacles = [];
+  let parts;
+  const put = (name) => {
+    dummy.updateMatrix();
+    parts.push(name, lists[name].length);
+    return lists[name].push(dummy.matrix.clone()) - 1;
+  };
   const walkHeads = [];
   const metal = new THREE.MeshStandardNodeMaterial({ color: 0x8c9196, roughness: 0.5, metalness: 0.7 });
   const black = new THREE.MeshStandardNodeMaterial({ color: 0x15171a, roughness: 0.6 });
@@ -286,7 +293,9 @@ function buildMidblockBeacons(group, mids) {
       const x = m.x - e.dx * back + e.rx * end.o, z = m.z - e.dz * back + e.rz * end.o;
       if (!blockAt(x, z)) continue;
       const g = groundHeight(x, z);
-      const H = m.kind === 'hawk' ? 6.2 : 3.4;
+      const mast = m.kind === 'hawk', H = mast ? 6.2 : 3.4;
+      parts = [];
+      obstacles.push({ x, z, r: mast ? .16 : .1, height: H, kind: mast ? 'signal' : 'sign', parts });
       dummy.rotation.set(0, 0, 0);
       dummy.position.set(x, g + H / 2, z);
       dummy.scale.set(0.07, H, 0.07);
@@ -347,7 +356,10 @@ function buildMidblockBeacons(group, mids) {
       dummy.position.set(x + cx * 0.08, g + 1.05, z + cz * 0.08);
       put('button');
       // a walk head at each end of a HAWK's crosswalk, facing across it
-      if (m.kind === 'hawk') walkHeads.push({ m, x: x - e.rx * end.side * 0.3, z: z - e.rz * end.side * 0.3, fx: -e.rx * end.side, fz: -e.rz * end.side });
+      if (mast) {
+        parts.push('head', walkHeads.length, 'face', walkHeads.length);
+        walkHeads.push({ m, x: x - e.rx * end.side * 0.3, z: z - e.rz * end.side * 0.3, fx: -e.rx * end.side, fz: -e.rz * end.side });
+      }
     }
   }
   const signMat = new THREE.MeshStandardNodeMaterial({ map: signTexture(), roughness: 0.6, transparent: false, alphaTest: 0.5 });
@@ -364,7 +376,7 @@ function buildMidblockBeacons(group, mids) {
     hlamp: [new THREE.CylinderGeometry(0.15, 0.15, 0.03, 16).rotateX(Math.PI / 2), beaconMat, 'beam', hbeam],
     button: [new THREE.BoxGeometry(0.11, 0.17, 0.09), yellowHousing]
   };
-  const attrs = {};
+  const attrs = {}, meshOf = {};
   for (const [name, matrices] of Object.entries(lists)) {
     if (!matrices.length) continue;
     const [geo0, mat, attr, data] = kinds[name];
@@ -380,6 +392,7 @@ function buildMidblockBeacons(group, mids) {
     inst.instanceMatrix.needsUpdate = true;
     inst.castShadow = !attr && name !== 'button';
     inst.name = 'MidblockCrossings_' + name;
+    meshOf[name] = inst;
     group.add(inst);
   }
   // the HAWKs' walk heads (ped-signals.js), timed from each press
@@ -389,6 +402,10 @@ function buildMidblockBeacons(group, mids) {
     walk = buildWalkHeadParts(group, walkHeads.map((h) => ({ x: h.x, z: h.z, fx: h.fx, fz: h.fz,
       sig: [HAWK_TIMES.red, HAWK_TIMES.walk, HAWK_TIMES.walk + h.m.clear, h.m.start] })), faceMat);
     walk.heads = walkHeads;
+    Object.assign(meshOf, walk.meshes);
+  }
+  for (const { parts } of obstacles) {
+    for (let k = 0; k < parts.length; k += 2) parts[k] = meshOf[parts[k]];
   }
   const seen = new Map();
   log(`[crossings] beacons at ${mids.filter((m) => m.kind !== 'plain').length} crosswalks: ${lists.lamp.length / 2} rapid-flashing pairs, ${lists.hawk.length} hybrid beacon heads`);
@@ -412,7 +429,7 @@ function buildMidblockBeacons(group, mids) {
       if (any) walk.attr.needsUpdate = true;
     }
   };
-  return { update };
+  return { update, obstacles };
 }
 
 export { findMidblockCrossings, pressMid, midState, buildMidblockBeacons, jayCrossing, dropJays, HAWK_TIMES };

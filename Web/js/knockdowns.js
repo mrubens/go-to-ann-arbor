@@ -144,6 +144,40 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     }
   }
 
+  // The projecting side of a panel can touch down before the post,
+  // especially on a side hit. Find the first contact on the local grade
+  // once at impact, while the meshes are still upright.
+  function signRest(item) {
+    const { x, z, dx, dz, height, parts } = item;
+    const g = item.g = forestFloor(x, z);
+    let rest = Math.PI;
+    const touch = (y, reach) => {
+      const h = y - g, span = Math.hypot(h, reach);
+      if (h < .5) return;
+      const rise = forestFloor(x + dx * span, z + dz * span) + .01 - g;
+      rest = Math.min(rest, Math.atan2(h, reach) - Math.asin(THREE.MathUtils.clamp(rise / span, -.75, .75)));
+    };
+    touch(g + height * .5, .042);
+    touch(g + height, .04);
+    if (item.support) item.support(dx, dz, touch);
+    else if (parts) {
+      // The first instance is the shaft. Test the lower corners of the
+      // remaining panels, lamps and buttons in the direction of the fall.
+      const p = new THREE.Vector3();
+      for (let i = 2; i < parts.length; i += 2) {
+        const mesh = parts[i], geo = mesh.geometry;
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        const { min, max } = geo.boundingBox;
+        mesh.getMatrixAt(parts[i + 1], m);
+        for (const a of [min.x, max.x]) for (const b of [min.z, max.z]) {
+          p.set(a, min.y, b).applyMatrix4(m);
+          touch(p.y, (p.x - x) * dx + (p.z - z) * dz);
+        }
+      }
+    }
+    return rest;
+  }
+
   // A car (its mass) came at `collider`'s item at `speed` head on, going (dx, dz): true when it falls. The car's speed
   // is then multiplied by what's returned in `keep`.
   const result = { keep: 1 };
@@ -172,6 +206,7 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     item.spin = Math.min(2.6, (speed - give * 0.7) / Math.max(2, item.height) * 1.6 + 0.3);
     item.bounced = false;
     item.rest = REST[item.kind] ?? (item.kind === 'tree' ? 1.42 : 1.53); // a crown or a lamp head keeps it a little off the ground
+    if (item.kind === 'sign') item.rest = signRest(item);
     if (item.kind === 'net') {
       item.catchNet(from);
       item.spin = Math.min(13, 3.7 + speed * .55);

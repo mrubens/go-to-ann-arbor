@@ -55,6 +55,29 @@ function post(fine) {
   return b.geometry();
 }
 
+// A physical stop can serve several routes. The board and its post share
+// one pose, independent of the route data and the changing draw order.
+const tipped = new THREE.Matrix4();
+export function stopFlag(st, g) {
+  let upright;
+  return {
+    kind: 'sign', x: st.x, z: st.z, g, r: .116, height: 3.07, down: false,
+    // The route flag projects to just one side. In a fall toward
+    // that side the lower corner reaches the ground before the pole.
+    support(dx, dz, touch) {
+      const across = dx * st.nx + dz * st.nz, along = Math.abs(dx * st.nz - dz * st.nx);
+      touch(st.m[13] + 2.09, .654 * Math.max(0, across) + .016 * along);
+      touch(st.m[13] + 1.227, .13 * Math.max(0, across) + .199 * along);
+    },
+    pose(turn, _, place) {
+      upright ??= st.m.slice();
+      tipped.fromArray(upright).premultiply(turn);
+      tipped.toArray(st.m);
+      if (st.flagMesh) place(st.flagMesh, st.flagSlot, tipped);
+    }
+  };
+}
+
 // All flags, fasteners, poles and guide cases share one instanced
 // draw. A small floor to retroreflective whites keeps them readable
 // in shadow and under a street lamp.
@@ -81,6 +104,8 @@ export function drawStops(group, slots) {
     art.assign(visible);
     for (let i = 0; i < visible.length; ++i) {
       const st = visible[i];
+      st.flagMesh = mesh;
+      st.flagSlot = i;
       mesh.instanceMatrix.array.set(st.m, i * 16);
       art.offset(st, base, i);
     }
