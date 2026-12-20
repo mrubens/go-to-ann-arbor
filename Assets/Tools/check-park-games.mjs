@@ -198,6 +198,46 @@ function advance(time,hz=60) {
   for(let i=0;i<Math.round(time*hz);i++) tick(1/hz);
 }
 
+// Long Shore Drive. A thief can keep running, but a player who
+// actually gets a hand to a stopped dog can reclaim the same ball.
+const longShore = lawn.sites.find(a=>a.x===701 && a.z===-1680);
+function stealOnLawn(hz) {
+  LIFE.month = 7; LIFE.hour = 14; cityUniforms.uSnow.value = 0;
+  dogAt(longShore.x,longShore.z);
+  lawn.stop(); games.next = 0;
+  for (let i=0; i<300 && !f.carrying; i++) {
+    tick(1/30);
+    if (lawn.flying && lawn.split && !f.busy) dogAt(lawn.bounce.x,lawn.bounce.z);
+  }
+  assert(f.carrying && lawn.field===longShore);
+  cm.keys.forward = 1;
+  advance(1,hz);
+  cm.keys.forward = 0;
+  assert(f.carrying && !lawn.ball.visible);
+  for (const a of lawn.players) {
+    assert(Math.hypot(a.x-a.base.x,a.z-a.base.z)>(a===lawn.runner ? 2.5 : 1));
+    assert(longShore.contains(a.x,a.z));
+  }
+}
+for (const hz of [20,30,60]) {
+  const canReach = dog.owner.canReach;
+  dog.owner.canReach = ()=>false;
+  stealOnLawn(hz);
+  for (let i=0; i<2*hz && !lawn.reclaimed; i++) tick(1/hz);
+  dog.owner.canReach = canReach;
+  assert(lawn.reclaimed && !f.field && !f.busy && !f.ball.visible && lawn.ball.visible);
+  assert(lawn.runner.left.distanceTo(lawn.from)<.32);
+  advance(3,hz);
+  assert(!lawn.reaction && lawn.flying && lawn.ball.visible);
+}
+// Give the handler the chance to rethrow, but if they do nothing the
+// players come to collect it and get the rally started again.
+stealOnLawn(30);
+advance(4,30);
+assert(f.field===longShore && !f.busy && !lawn.ball.visible);
+advance(5,30);
+assert(!f.field && !lawn.reaction && lawn.ball.visible);
+
 const sports = [[westCourt,tennis,0],[west,baseball,0],[diag,lawn,0],[diag,lawn,1]];
 for (let k=0; k<breeds.length; k++) {
   dressAs(dog.rig,k);

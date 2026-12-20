@@ -173,7 +173,7 @@ export class DogOwner {
     if (state === 'led') this.clip = 1;
     if (state === 'loose' && !quiet) {
       this.game.sound('whistle', this.position, 1);
-      this.game.notice('Your human is calling!', 1.45);
+      if (this.game.controlling) this.game.notice('Your human is calling!', 1.45);
     }
   }
 

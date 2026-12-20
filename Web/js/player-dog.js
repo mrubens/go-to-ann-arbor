@@ -579,14 +579,12 @@ export class PlayerDog {
     // the first-person lens is inside the dog's head and goggles.
     const hand = this.riding || this.passenger.exiting ? null : this.owner.grip();
     const ride = this.companion;
-    const goggles = ride.air?.gear || (ride.packed && ride.gear);
-    if (goggles && this.family) goggles.wear.visible = false;
     if (this.cm.viewInside && this.controlling && (!this.riding || this.companion.inCrash)) {
       if (hand) batch.submitLead(this.rig,hand,this.camera.camera,this.owner.side);
       if (this.companion.gear) this.companion.gear.wear.visible = false;
       return;
     }
-    this.accessories.place(this.rig,this.riding && !!(ride.packed || ride.air));
+    this.accessories.place(this.rig,this.riding && !!(ride.packed || ride.air),this.riding && ride.biking);
     batch.submit(this.rig,hand);
   }
 

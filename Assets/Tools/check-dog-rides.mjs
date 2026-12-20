@@ -182,7 +182,8 @@ function dismount(cm,dog) {
       car.chassisPivot.rotation.set(.08,0,.13);
       p.rig.perch(car.chassisPivot,motoRiderPose(kind));
       ride.update(.04);
-      assert.ok(ride.packed && ride.pack.base.visible && ride.pack.wear.visible && car.dogRider);
+      // Doggles are only for bikes and motorcycles, not scooters and hoverboards.
+      assert.ok(ride.packed && ride.pack.base.visible && !ride.pack.wear.visible && !ride.biking && car.dogRider);
       assert.ok(dog.rig.pose.every(Number.isFinite));
       assert.ok(v(0,0,1).transformDirection(dog.rig.head).z>.42);
     }

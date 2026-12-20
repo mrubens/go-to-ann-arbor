@@ -100,11 +100,26 @@ function pair(base = 'Abby') {
   return {g,f,p,cm,step,notices};
 }
 
+// Both ends of the leash hear the whistle. Only the dog sees a
+// message about their human, even if a landing triggered the recall.
+{
+  const {g,cm,notices} = pair();
+  let whistles = 0;
+  g.sound = name => { if (name === 'whistle') whistles++; };
+  g.owner.change('loose');
+  assert(!notices.some(([message]) => message.includes('Your human')));
+  cm.setMode('dog');
+  g.owner.change('loose');
+  assert.equal(whistles,2);
+  assert.equal(notices.filter(([message]) => message.includes('Your human')).length,1);
+}
+
 // Custom colours and accessories belong to one dog. Keep one mesh per
 // shape and check the fit transform for each breed in motion.
 {
   const {g,step} = pair();
   const gear = g.accessories;
+  assert.equal(normalizeDog({base:'Dolly',eyewear:'goggles'}).eyewear,'ride');
   assert.equal(normalizeDog({base:'Abby',coat:'#xyz',helmet:'constructor'}).coat,'Original');
   for (const b of breeds) {
     const custom = normalizeDog({base:b.dogName,coat:'#A2cEb3',collar:'#000000',eyewear:'round',
@@ -129,6 +144,8 @@ function pair(base = 'Abby') {
     assert(!gear.eyes.visible && !gear.shell.visible);
     gear.place(g.rig,true);
     assert(gear.eyes.visible && gear.shell.visible);
+    gear.place(g.rig,true,false);
+    assert(!gear.eyes.visible && gear.shell.visible);
     g.setFamily({...custom,eyewear:'shades',helmet:'none'});
     gear.place(g.rig,true);
     assert(!gear.shell && gear.eyes.visible);

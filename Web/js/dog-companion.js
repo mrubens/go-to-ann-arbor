@@ -43,6 +43,13 @@ export class DogCompanion {
     this.ledge = { matrix:this.matrix, paws:this.paws, out:1 };
   }
 
+  // The carrier is also used on scooters and other open vehicles.
+  get biking() {
+    const kind = this.game.cm.carLook?.kind;
+    return this.mode === 'cyclist' || (this.mode === 'car' && !!this.vehicle?.bike &&
+      kind !== 'hoverboard' && kind !== 'escooter' && kind !== 'scooter');
+  }
+
   board(mode,activity = null) {
     const g = this.game;
     g.startRide();
@@ -264,7 +271,7 @@ export class DogCompanion {
     stepDog(d,dt,0,0,0,1,g.ground,true,1,true);
     if (this.gear) {
       place(this.gear.base,this.matrix);
-      place(this.gear.wear,d.head);
+      this.gear.wear.visible = false;
     }
   }
 
@@ -354,7 +361,9 @@ export class DogCompanion {
     if (this.gear) {
       if (this.packed) place(this.gear.base,this.matrix);
       else if (this.onPad) place(this.gear.base,this.worn.multiplyMatrices(this.matrix,this.pad));
-      place(this.gear.wear,this.packed ? d.head : this.worn.multiplyMatrices(this.matrix,d.torso));
+      if (!this.packed) place(this.gear.wear,this.worn.multiplyMatrices(this.matrix,d.torso));
+      else if (this.biking && !g.family) place(this.gear.wear,d.head);
+      else this.gear.wear.visible = false;
     }
   }
 

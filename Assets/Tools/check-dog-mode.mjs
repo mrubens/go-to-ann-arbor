@@ -1043,7 +1043,7 @@ for (const b of breeds) {
       if (!p.fallen) break;
       high = Math.max(high,dog.position.y);
       down ||= !dog.airborne;
-      assert.ok(dog.rig.pose.every(Number.isFinite) && ride.pack.wear.visible);
+      assert.ok(dog.rig.pose.every(Number.isFinite) && !ride.pack.wear.visible);
     }
     const direction = hz < 0 ? -1 : 1;
     assert.ok(high > 1.1 && down && direction*(dog.position.z-bike.position.z) > 2, 'Flying, then safely on paws');
@@ -1379,14 +1379,14 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
       h.tiltPivot.rotation.set(.21,.55,-.29);
       dog.afterPose(.03);
       const flight = ride.air;
-      assert(dog.riding && h.dogRider && flight.gear.wear.visible);
+      assert(dog.riding && h.dogRider && !flight.gear.wear);
       head.set(0,.75,.48).applyMatrix4(dog.rig.head).applyMatrix4(inv.copy(h.tiltPivot.matrixWorld).invert());
       assert(head.x < (craft === 'plane' ? -.55 : -1.08), b.name+' head outside '+craft);
       assert(head.y > (craft === 'plane' ? 2.09 : 1.08) && head.y < (craft === 'plane' ? 2.52 : 1.75));
       assert(!cm.enterOrExit(null,null,true));
       assert.equal(cm.enterOrExit().mode,'person');
       cm.setMode('dog');
-      assert(!dog.riding && !h.dogRider && !flight.gear.wear.visible);
+      assert(!dog.riding && !h.dogRider && !flight.gear.base.visible);
     }
   }
   // The Big House has one enclosing footprint. It is a wall to a
@@ -1438,7 +1438,7 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
       }
     }
     assert(opened && folded);
-    assert(!flight.canopy.visible && !flight.gear.wear.visible && !flight.gear.base.visible);
+    assert(!flight.canopy.visible && !flight.gear.base.visible);
     assert(dog.active && !dog.riding && !p.chute && cm.activeMode === 'dog');
     checkReclip(cm, dog);
     assert(dog.owner.distance > .65 && dog.owner.distance < 2.7);

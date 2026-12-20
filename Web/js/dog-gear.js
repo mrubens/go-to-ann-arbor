@@ -133,13 +133,13 @@ export function dogGear(scene,material,mode) {
     scene.add(m);
     return m;
   }
-  if (mode === 'helicopter') return { base:piece(harness,'Dog parachute harness'), wear:piece(goggles,'Dog flight goggles') };
+  if (mode === 'helicopter') return { base:piece(harness,'Dog parachute harness') };
   return mode === 'kayak' ? { base:piece(mat,'Kayak pad'), wear:piece(vest,'Dog life jacket') }
     : { base:piece(carrier,'Dog carrier'), wear:piece(goggles,'Dog goggles') };
 }
 
 // Extra pieces for the family dog, in the same bind space as the
-// flight goggles. The head matrix already includes the skull width.
+// riding goggles. The head matrix already includes the skull width.
 function glasses(b,frame,shades) {
   const w = shades ? .046 : .037, h = shades ? .033 : .035;
   for (const side of [-1,1]) {
@@ -321,7 +321,7 @@ export class DogAccessories {
     if (this.eyes) this.eyes.visible = false;
   }
 
-  place(d,riding) {
+  place(d,riding,biking = riding) {
     // Give the carrier, life vest and parachute harness room. A car
     // passenger keeps the jacket on in the car's coordinate system.
     if (this.coat) {
@@ -331,7 +331,7 @@ export class DogAccessories {
     }
     if (this.shell && (!this.rideHelmet || riding)) this.show(this.shell,d.head);
     else if (this.shell) this.shell.visible = false;
-    if (this.eyes && (!this.rideGlasses || riding)) this.show(this.eyes,d.head);
+    if (this.eyes && (!this.rideGlasses || biking)) this.show(this.eyes,d.head);
     else if (this.eyes) this.eyes.visible = false;
   }
 

@@ -118,12 +118,9 @@ export class DogFlight {
     r.bark = Math.sin(Math.PI*g.barkTime/.33);
     stepDog(d,dt,0,0,0,1,g.ground,true,1,true);
     if (this.gear) {
-      const { base, wear } = this.gear;
+      const { base } = this.gear;
       base.visible = this.diving;
       if (this.diving) { base.matrix.copy(d.torso); base.updateMatrixWorld(true); }
-      wear.matrix.copy(d.head);
-      wear.updateMatrixWorld(true);
-      wear.visible = true;
     }
     const ch = this.diving && g.owner.human.chute;
     if (!ch?.open) {
@@ -175,7 +172,7 @@ export class DogFlight {
 
   hide() {
     if (this.canopy) this.canopy.visible = false;
-    if (this.gear) this.gear.base.visible = this.gear.wear.visible = false;
+    if (this.gear) this.gear.base.visible = false;
     this.diving = false;
   }
 }

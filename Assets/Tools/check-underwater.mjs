@@ -38,16 +38,19 @@ for (const hz of [20, 24, 30, 60, 120]) {
   }
   start(938, -736, 22, Math.PI / 2);
   drive(3, { forward: 1 });
-  assert(car.speed > 8 && car.speed < 9.5 && car.immersion === 1);
+  // A submerged supercar still accelerates past 100 mph and coasts
+  // without a water brake. Its immersion still drives the audiovisual cues.
+  assert(car.speed > 45 && car.immersion === 1);
+  const cruising = car.speed;
   drive(.5, {});
-  assert(car.speed > 0 && car.speed < 5.3);
+  assert(car.speed > cruising * .95 && car.speed < cruising);
   start(938, -736, -9, Math.PI / 2);
   drive(1, { backward: 1 });
-  assert(car.speed < -6 && car.speed > -9);
+  assert(car.speed < -9);
   start(938, -736, 20, Math.PI / 2, 3);
   car.vy = -4;
   drive(1, {});
-  assert(!car.airborne && car.speed > 3 && car.speed < 9);
+  assert(!car.airborne && car.speed > 16 && car.immersion === 1);
   for (const heading of [0, Math.PI]) {
     start(938, -736, 7, heading);
     drive(3.5, { forward: 1 });

@@ -32,7 +32,7 @@ function field(key) {
   const buttons = items.map(([id,label],i) => {
     const text = color ? id : label;
     const chip = color && label ? '#' + label.toString(16).padStart(6,'0') : 'conic-gradient(#d1a275,#472e25,#faf9ee,#d1a275)';
-    return `<button type="button" data-pick="${i}" title="${text}" aria-label="${text}">${color ? '<span style="background:'+chip+'"></span>' : text}</button>`;
+    return `<button type="button" data-pick="${i}" title="${key === 'eyewear' && id === 'ride' ? 'Doggles on bikes and motorcycles' : text}" aria-label="${text}">${color ? '<span style="background:'+chip+'"></span>' : text}</button>`;
   }).join('');
   return `<div class="av-field" data-pet="${key}" role="group" aria-label="${title}">${head}
     <div class="av-options${color ? ' av-colors' : ''}" style="--cols:${items.length}">${buttons}</div></div>`;

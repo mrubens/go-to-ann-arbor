@@ -143,14 +143,17 @@ class Game {
     this.serve = 0;
     this.reset(0);
     // A weather change can bring the pair back into view while their
-    // disc is still with the dog. Wait until the game of fetch is over.
-    if (field.disc && this.games.dog.fetch.field===field) {
+    // ball or disc is still with the dog. Resume the chase.
+    if (this.games.dog.fetch.field===field) {
       this.receiver = 0;
       this.reaction = 7;
     }
   }
 
   reset(who) {
+    this.runner = null;
+    this.reclaimed = false;
+    this.waiting = 0;
     this.sender = who;
     this.receiver = -1;
     this.flying = this.low = false;
@@ -159,6 +162,8 @@ class Game {
     this.duration = this.snow ? 1.86 : 1.12;
     for (const player of this.players) {
       player.thrown = player.received = 10;
+      player.bend = player.reachDown = player.fold = 0;
+      player.holding = false;
       player.low = player.lowThrow = false;
       player.step(0,0);
     }
@@ -252,11 +257,83 @@ class Game {
     if (u===1) this.receive();
   }
 
+  // One player goes for the stolen ball. Let the others move up for
+  // a return without crossing the net or crowding the dog. A handler
+  // gets first dibs on a handoff and a few seconds to throw it again.
+  recover(dt,f) {
+    const { dog } = this.games, field = this.field;
+    const lost = f.field !== field, home = lost || this.reclaimed;
+    const aim = this.pos;
+    if (!home) {
+      if (!f.busy) f.palm(aim);
+      else aim.copy(f.pos);
+    }
+    this.waiting = !home && !f.busy ? this.waiting+dt : 0;
+    // A snowball breaks up by itself. A live throw belongs to Fetch
+    // until it lands, and never changes hands in midair.
+    const available = !home && !this.snow && this.reaction > 1.15 &&
+      (this.waiting > 5 || (f.carrying && !dog.airborne && Math.abs(dog.speed)<2.9) ||
+       (f.inPlay && !f.airborne && !f.throwing && f.t > 2.5));
+    if (!home) {
+      let best = Infinity;
+      for (const p of this.players) {
+        if (p.grips===2 || (field.half && field.along(p.base.x,p.base.z)*field.along(aim.x,aim.z)<0)) continue;
+        const d = dist2(p,aim.x,aim.z) * (this.runner===p ? .62 : 1);
+        if (d < best) { best = d; this.runner = p; }
+      }
+    }
+    let ready = true;
+    for (const p of this.players) {
+      const chase = this.runner===p;
+      p.reachDown = 0;
+      p.holding = chase && this.reclaimed;
+      const dx = aim.x-p.base.x, dz = aim.z-p.base.z;
+      const d = Math.hypot(dx,dz);
+      const close = Math.max(0,d-(chase ? .63 : 2.8));
+      const k = home ? 0 : Math.min(close,chase ? 15 : 2.1)/(d || 1);
+      const x = p.base.x+dx*k, z = p.base.z+dz*k;
+      if (this.reaction>.23) p.pursue(dt,dog.cm,x,z,home ? null : aim,(chase || home) ? 3.85 : 1.86);
+      if (home) {
+        if (dist2(p,p.base.x,p.base.z)>.003) ready = false;
+      } else if (chase && available && dist2(p,aim.x,aim.z)<.92**2) {
+        p.reachDown = 1;
+      }
+    }
+    if (home && ready && this.reaction>(this.snow ? 4.4 : .65)) {
+      for (const p of this.players) p.face(p.homeHeading);
+      this.reset(this.reclaimed ? this.players.indexOf(this.runner) : this.receiver);
+    }
+  }
+
+  // Transfer at the solved left hand, never by proximity alone. The
+  // field ball stays hidden while the dog or its owner has the toy.
+  takeBack(dt,f) {
+    const p = this.runner;
+    if (!p) return;
+    if (!this.reclaimed && p.reachDown && p.bend>.72 && p.left.distanceToSquared(this.pos)<.31**2) {
+      spot.set(p.x,this.field.floor(p.x,p.z),p.z);
+      if (this.games.dog.cm.dogSight(spot,this.pos,false)<1) return;
+      f.clear();
+      this.reclaimed = true;
+      this.from.copy(this.pos);
+      this.lift = 0;
+      this.games.dog.sound('catch',p.left,.65);
+    }
+    if (!this.reclaimed) return;
+    this.lift = Math.min(1,this.lift+dt/.16);
+    const b = this.ball;
+    b.visible = true;
+    b.position.lerpVectors(this.from,p.left,this.lift);
+    if (this.field.disc) orientDisc(b,p.heading,-.14,0);
+    b.scale.setScalar(1);
+    b.updateMatrixWorld();
+  }
+
   update(dt,crowd) {
     const g = this.games, f = g.dog.fetch;
     if (this.reaction) {
       this.reaction += dt;
-      if (this.reaction > (this.snow ? 4.4 : 7) && f.field !== this.field) this.reset(this.receiver);
+      this.recover(dt,f);
     }
     this.time = Math.min(this.duration,this.time+dt);
     const t = this.time, u = t/this.duration;
@@ -269,7 +346,7 @@ class Game {
       const h = Math.atan2(fielder.goal.x-pitcher.x,fielder.goal.z-pitcher.z)-pitcher.homeHeading;
       pitcher.face(pitcher.homeHeading + turn*Math.atan2(Math.sin(h),Math.cos(h)));
     }
-    const where = this.reaction ? g.dog.position : this.pos;
+    const where = this.reaction && (this.reclaimed || f.field !== this.field) ? g.dog.position : this.pos;
     for (let i=0; i<this.players.length; i++) {
       const p = this.players[i];
       p.thrown += dt; p.received += dt;
@@ -286,7 +363,7 @@ class Game {
       crowd.add(p.rig,Math.sqrt(dist2(p,g.x,g.z)));
       g.people[g.peopleCount++] = p;
     }
-    if (this.reaction) return;
+    if (this.reaction) return this.takeBack(dt,f);
     if (this.flying) this.fly(u);
     else {
       const p = this.players[this.sender];

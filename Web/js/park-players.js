@@ -5,6 +5,7 @@ import { PersonRig } from './pedestrians.js';
 import { backhand } from './flying-disc.js';
 import { STRINGS, BARREL } from './park-equipment.js';
 
+const detours = [0,.94,-.94,1.72,-1.72];
 const ease = THREE.MathUtils.smoothstep;
 const limit = THREE.MathUtils.clamp;
 const ground = (p,x,z) => p.field.floor(x,z);
@@ -37,7 +38,7 @@ export class ParkPlayer {
     this.base = new THREE.Vector3();
     this.start = new THREE.Vector3();
     this.goal = new THREE.Vector3();
-    this.fold = this.look = this.pitch = 0;
+    this.reachDown = this.bend = this.fold = this.look = this.pitch = 0;
     this.stance = this.grips===2 ? 1.12 : 0;
     this.spread = this.grips===2 ? .166 : .085;
   }
@@ -54,7 +55,7 @@ export class ParkPlayer {
     this.face(heading);
     this.start.copy(this.base); this.goal.copy(this.base);
     this.rig.placed = false;
-    this.fold = this.look = this.pitch = 0;
+    this.reachDown = this.bend = this.fold = this.look = this.pitch = 0;
   }
 
   face(heading) {
@@ -70,6 +71,32 @@ export class ParkPlayer {
   move(t) {
     this.x = this.start.x+(this.goal.x-this.start.x)*t;
     this.z = this.start.z+(this.goal.z-this.start.z)*t;
+  }
+
+  pursue(dt,cm,x,z,focus,speed) {
+    const dx=x-this.x, dz=z-this.z, d=Math.hypot(dx,dz);
+    const heading = d>.08 ? Math.atan2(dx,dz) : focus ?
+      Math.atan2(focus.x-this.x,focus.z-this.z) : this.homeHeading;
+    const turn = heading-this.heading;
+    this.face(this.heading+limit(Math.atan2(Math.sin(turn),Math.cos(turn)),-8*dt,8*dt));
+    if (d<.01) return;
+    const step = Math.min(d,dt*speed*Math.min(1,.27+d)*Math.max(0,Math.cos(turn)));
+    if (!step) return;
+    // A return to the original spot can cut across an obstacle the
+    // player went around on the way out. Try a sidestep on the lawn.
+    const f = this.field, floor = f.floor(this.x,this.z), aim = Math.atan2(dx,dz);
+    for (const angle of detours) {
+      const a = aim+angle;
+      const nx = this.x+Math.sin(a)*step, nz = this.z+Math.cos(a)*step;
+      if (!f.contains(nx,nz,-.42) || (f.half && !f.canThrow(this.base,nx,nz))) {
+        if (!angle) return;
+        continue;
+      }
+      local.set(nx,f.floor(nx,nz),nz);
+      if (Math.abs(local.y-floor)>.25 || cm.dogContact(local,.31,1.82,true)) continue;
+      this.x=nx; this.z=nz;
+      break;
+    }
   }
 
   // Map right, height, forward into the world. Positive x on a person
@@ -159,6 +186,23 @@ export class ParkPlayer {
       else {
         blend(r,weight,.3,.93,.19); blend(a,weight,.54,-.81,.21);
         l.copy(r).addScaledVector(a,-.095);
+      }
+    }
+    // Swing with the actual footfalls, then crouch to the height of
+    // the muzzle or the dropped toy. Keep the bat in both hands.
+    this.bend += ((this.reachDown || 0)-this.bend)*(1-Math.exp(-dt*9));
+    if (reaction && this.grips!==2) {
+      const jog = ease(this.rig.speed,.12,2.7), swing = Math.cos(2*Math.PI*this.rig.phase);
+      const bend = this.bend, low = bend*limit((1.15-focus.y+this.field.floor(this.x,this.z))/.96,0,1);
+      this.fold = .52*low;
+      this.lean += .14*jog+.65*low;
+      this.drop += .46*low;
+      blend(l,jog,-.27,1.05,.06+.36*swing);
+      if (!this.grips) blend(r,jog,.27,1.05,.06-.36*swing);
+      if (this.holding) {
+        blend(l,1,-.16,1.08,.34);
+      } else if (bend) {
+        blend(l,bend,-.075,limit((focus.y-this.field.floor(this.x,this.z))/s,.1,1.32),.57);
       }
     }
     const y = this.field.floor(this.x,this.z);

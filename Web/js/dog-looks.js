@@ -90,7 +90,9 @@ export const DOG_EYES = [
   ['Hazel',0x8b884b], ['Green',0x548473], ['Blue',0x618daa], ['Ice',0xb9e2ef]
 ];
 export const BOOT_COLORS = [['Lime',0xabbe43], ...GEAR_COLORS.filter(([name]) => name !== 'Tangerine')];
-export const DOG_GLASSES = [['ride','On rides'],['none','None'],['round','Round'],['shades','Shades'],['goggles','Doggles']];
+// Keep the original 'ride' key. Old always-on 'goggles' profiles also
+// resolve to the first option when normalized.
+export const DOG_GLASSES = [['ride','Doggles'],['none','None'],['round','Round'],['shades','Shades']];
 export const JACKETS = [['none','None'],['rain','Raincoat'],['fleece','Fleece'],['puffer','Puffer']];
 export const jacketDye = id => id === 'fleece' ? 'Teal' : id === 'puffer' ? 'Poppy' : 'Gold';
 export const DOG_HELMETS = [['none','None'],['ride','On rides'],['always','Always']];

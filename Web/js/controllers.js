@@ -5249,11 +5249,9 @@ class ThirdPersonControllerManager {
     // down and it launches, the wheels still spinning a moment and the tail a little loose
     const kind = this.carLook?.kind;
     const brakeHeld = (+this.keys.backward || 0) > 0.3 || handbrakeInput > 0;
-    // Water load grows from a wheel-deep ford to the roof. Keep enough
-    // low-speed pull to climb a bank and never apply drag on the bridge.
-    const immersion = THREE.MathUtils.smoothstep(submergedDepth(c.position), .08, 1.32);
-    c.immersion = immersion;
-    const burning = immersion < .18 && !c.bike && !c.machine && !c.rig && !c.airborne && !c.tumble && !ELECTRIC_CARS.has(kind)
+    // Immersion controls the effects. A riverbed drives like any other road.
+    c.immersion = THREE.MathUtils.smoothstep(submergedDepth(c.position), .08, 1.32);
+    const burning = !c.bike && !c.machine && !c.rig && !c.airborne && !c.tumble && !ELECTRIC_CARS.has(kind)
       && throttle > 0.5 && brakeHeld && Math.abs(c.speed) < 2.5;
     c.burnout = (c.burnout || 0) + ((burning ? 1 : 0) - (c.burnout || 0)) * (1 - Math.exp(-dt * (burning ? 2.5 : throttle > 0.5 ? 1.4 : 4)));
     if (c.burnout < 0.01) c.burnout = 0;
@@ -5408,16 +5406,6 @@ class ThirdPersonControllerManager {
       const correction = Math.max(-lateralGrip * step, Math.min(lateralGrip * step, -slip * tireResponse));
       c.vx = nextCos * (slip + correction);
       c.vz = -nextSin * (slip + correction);
-      if (immersion) {
-        // Dampen the actual motion, including side slip and a backwards
-        // entry, after the tyre forces. Cap the rate so a dive carries on.
-        const rate = Math.min(2.45, .32 + .124 * Math.hypot(speed, sideways));
-        const keep = 1 / (1 + immersion * step * rate);
-        c.speed *= keep;
-        c.vx *= keep;
-        c.vz *= keep;
-        c.angularVel *= 1 / (1 + immersion * step * .55);
-      }
       gathered.stepX = c.position.x; gathered.stepZ = c.position.z;
       c.position.x += (nextSin * c.speed + c.vx) * step;
       c.position.z += (nextCos * c.speed + c.vz) * step;
@@ -5955,9 +5943,7 @@ class ThirdPersonControllerManager {
     c.vy ??= 0;
     const hv = Math.hypot(Math.sin(c.heading) * c.speed + (c.vx || 0), Math.cos(c.heading) * c.speed + (c.vz || 0));
     if (c.airborne) {
-      const water = THREE.MathUtils.smoothstep(submergedDepth(c.position), 0, 1.3);
-      c.vy -= (9.8 - water * 6.2) * dt;
-      if (water) c.vy /= 1 + water * dt * (1.4 + .19 * Math.abs(c.vy));
+      c.vy -= 9.8 * dt;
       c.position.y = prevY + c.vy * dt + (c.bmx ? 4.9 * dt * dt : 0);
       c.flightTime = (c.flightTime || 0) + dt;
       // nose follows the way it's going, a little behind
@@ -5982,7 +5968,7 @@ class ThirdPersonControllerManager {
           c.speed *= keep;
           this.reportCollision(c, groundCollider, 'building', x, ground + 0.2, z, 0, 1, 0, impact * 0.8);
           // bottomed out hard: its underside on the road, sparks off it (wire-sparks.js)
-          if (!water && impact > 8) this.wireSparks?.scrape(x, ground + 0.08, z, Math.sin(c.heading) * c.speed + (c.vx || 0), -impact * 0.4, Math.cos(c.heading) * c.speed + (c.vz || 0), Math.min(14, Math.round(impact)));
+          if (impact > 8 && !submergedDepth(c.position)) this.wireSparks?.scrape(x, ground + 0.08, z, Math.sin(c.heading) * c.speed + (c.vx || 0), -impact * 0.4, Math.cos(c.heading) * c.speed + (c.vz || 0), Math.min(14, Math.round(impact)));
           rumble(0, Math.min(1, impact * 0.08), Math.min(1, impact * 0.05), 0.25);
           if (c.flightTime > 0.4) log(`[jump] ${c.flightTime.toFixed(1)} s in the air, landed at ${impact.toFixed(1)} m/s`);
         }
