@@ -11,6 +11,7 @@ import { GEO } from './city-geodata.js';
 import { BODY_SPECS, buildCarGeometry, buildCarProxyGeometry, buildSteerableWheelGeo, carAttributes, createLoftedCarMaterial, createCarWheelMaterial, annArborCar, kindNow } from './cars.js';
 import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles.js';
 import { groundHeight, groundNear, groundTilt } from './terrain.js';
+import { paulineLoop, paulineBays } from './allmendinger-site.js';
 import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
@@ -100,6 +101,14 @@ function lotCars(out, free = null) {
   for (const rings of PARKING_LOTS) {
     const ring = rings[0];
     if (ring.length < 3) continue;
+    // Parallel parking at Allmendinger, leaving the drive and access aisle open.
+    if (paulineLoop(ring)) {
+      for (const s of paulineBays) if (hash(s.x, s.z, 1) < .78) {
+        out.push({ ...s, y: LAWN_Y });
+        used.add(stallKey(s.x, s.z));
+      }
+      continue;
+    }
     const f = lotFrame(ring);
     // about two in five stalls of a small lot are taken, and one in four of a big one (a mall's, a stadium's)
     let area = 0;

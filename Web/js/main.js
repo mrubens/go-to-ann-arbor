@@ -426,6 +426,7 @@ async function initApp() {
     await Promise.all([setOnTerrain(g.getObjectByName('CityGrid')), streamNear(made.yardLayers)]);
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/gallup-docks.js', 'js/cascades.js', 'js/argo-dam.js', 'js/river.js', 'js/water-reads.js', 'js/river-bed.js', 'js/river-finish.js', 'js/surface-tile.js', 'js/bridge-finishes.js', 'js/bridge-structure.js', 'js/timber.js', 'js/tsl-materials.js', 'js/playgrounds.js',
+    'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/ball-diamonds.js', 'js/metalwork.js',
     'js/yards.js', 'js/campus-grounds.js', 'js/diag-m.js', 'js/airport-district-data.js', 'js/transit-shelter.js', 'js/shelter-locations.js', 'data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'js/packed-data.js',
     'js/gas-stations.js', 'data/gas-stations.json'] });
   const cityGrid = grid.made;
@@ -498,7 +499,7 @@ async function initApp() {
   // the West Park Band Shell, closed and fenced in, in place of the survey's block (band-shell.js)
   const bandShellPart = live.keep('bandShell', () => cityPart((g) => buildBandShell(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/band-shell.js'] });
   // the town's public restrooms and portable toilets, where the map has them (restrooms.js)
-  const restroomsPart = await live.keep('restrooms', () => cityPart((g) => buildRestrooms(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/restrooms.js', 'data/restrooms.json'] });
+  const restroomsPart = await live.keep('restrooms', () => cityPart((g) => buildRestrooms(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/restrooms.js', 'js/allmendinger-shelter.js', 'data/restrooms.json'] });
   // houses drafted from street photos by Open Facades, each in place of the survey's block where it really stands (drafted-houses.js)
   const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted-steps.js', 'js/drafted-joinery.js', 'js/drafted-door.js', 'js/drafted-glass.js', 'js/house-glass.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
   const landmarkColliders = [...landmarks.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
@@ -553,7 +554,7 @@ async function initApp() {
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
-    'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
+    'js/allmendinger-gardens.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
   markInit('streetDetails');
@@ -686,7 +687,7 @@ async function initApp() {
   const snowBanks = snowBanksPart.made;
   // Cars parked in the lots and along the main streets downtown, solid to the player (parked-cars.js)
   const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations), ...ARGUS_STALLS], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z) || snowBanks.keepOut(x, z) || humpsPart.made.keepOut(x, z) || bikeRoutesPart.made.keepOut(x, z), truckRigs.pickupSpots,
-    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
+    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/allmendinger-site.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
   const parkedCars = parkedPart.made;
   // Kayaks pulled up on the river's banks at the parks, to get into there (kayak-launches.js)
   const launchesPart = live.keep('kayakLaunches', () => cityPart((g) => buildKayakLaunches(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/kayak-launches.js'] });
@@ -1297,6 +1298,7 @@ async function initApp() {
   specials.rigs = truckRigs; // (the rollbacks at the curb, taken as the specials are)
   // the playgrounds' wave slides and decks, driven up like ramps (playgrounds.js)
   controllerManager.playTop = cityGrid.playTop || null;
+  controllerManager.playView = cityGrid.playView || null;
   // and their swings, sat on and pumped (playgrounds.js swings, controllers.js boardSwing)
   controllerManager.swings = cityGrid.swings || null;
   controllerManager.potholes = potholes;

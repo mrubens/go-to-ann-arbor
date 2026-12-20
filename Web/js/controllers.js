@@ -2821,7 +2821,7 @@ class ThirdPersonControllerManager {
       this.mtbTrails?.top(x, z) ?? -Infinity, this.bikeRoutes?.top(x, z) ?? -Infinity,
       // and a trailer unhitched (trailers.js), and a plowed heap of snow in a parking lot's corner (snow-banks.js)
       this.truckRigs?.rampTop?.(x, z, y, wide) ?? -Infinity, this.snowBanks?.top(x, z) ?? -Infinity);
-    const play = this.playTop ? this.playTop(x, z) : -Infinity;
+    const play = this.playTop ? this.playTop(x, z, y) : -Infinity;
     return play > -Infinity ? Math.max(pile, groundHeight(x, z) + 0.19 + play) : pile;
   }
 

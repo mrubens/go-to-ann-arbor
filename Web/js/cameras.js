@@ -1407,6 +1407,7 @@ class CameraSystem {
       const crossing = walkIns?.followDoor?.(this.currentPos, entity.position);
       if (inShop || crossing) this.wallPull = 1;
       else this.pullClear(entity, dt);
+      if (entity.type === 'dog') this.controllerManager.playView?.(entity.position,this.currentPos,this.currentLookAt);
       if (entity.type === 'kayak' && !entity.ashore && !entity.beached) this.clearFootbridge(entity.position, dt);
       // inside a parking structure: kept between the deck the player is on and the one over them, wherever the
       // camera is, so it never looks down through a deck from the floor above or up from the one below

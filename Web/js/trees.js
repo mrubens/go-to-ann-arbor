@@ -1679,7 +1679,7 @@ function createTreeClearance(colliders) {
       }
     }
   }
-  return (bounds) => {
+  return (bounds, trunk) => {
     const { min, max } = bounds;
     for (let x = Math.floor(min.x / cellSize); x <= Math.floor(max.x / cellSize); x++) {
       for (let z = Math.floor(min.z / cellSize); z <= Math.floor(max.z / cellSize); z++) {
@@ -1690,6 +1690,13 @@ function createTreeClearance(colliders) {
             (max.x - min.x) / 2, (max.z - min.z) / 2)) continue;
           if (c.obb) {
             const o = c.obb;
+            // Play equipment and low rails in the grove sit below the
+            // branches. Only the trunk needs to clear these fixtures.
+            if (c.underCanopy) {
+              const x = trunk.x - o.cx, z = trunk.z - o.cz;
+              if (Math.abs(x * o.cs - z * o.sn) < o.hx + .55 && Math.abs(x * o.sn + z * o.cs) < o.hz + .55) return false;
+              continue;
+            }
             const dx = (min.x + max.x) * 0.5 - o.cx, dz = (min.z + max.z) * 0.5 - o.cz;
             const hx = (max.x - min.x) * 0.5, hz = (max.z - min.z) * 0.5;
             // Also test the building's axes, so its enclosing box doesn't block an angled sidewalk.
@@ -1843,13 +1850,13 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       const tree = treeBounds[sp][variant];
       worldBounds.copy(tree.bounds).applyMatrix4(dummy.matrix).expandByScalar(tree.margin);
       // (widened into a building, it keeps its model's own spread instead)
-      if (dummy.userData.spread > 1 && !clearOfBuildings(worldBounds)) {
+      if (dummy.userData.spread > 1 && !clearOfBuildings(worldBounds, t)) {
         dummy.scale.x /= dummy.userData.spread;
         dummy.scale.z /= dummy.userData.spread;
         dummy.updateMatrix();
         worldBounds.copy(tree.bounds).applyMatrix4(dummy.matrix).expandByScalar(tree.margin);
       }
-      if (!clearOfBuildings(worldBounds)) {
+      if (!clearOfBuildings(worldBounds, t)) {
         // a street tree by the facades (downtown's tree pits, a sidewalk hard by the shops) is pruned back off the
         // building, not left out: its crown narrowed to two thirds, the test then only round its trunk and the
         // middle of its crown, so a crown may brush the wall as the real ones do
@@ -1861,7 +1868,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
         const cx = (worldBounds.min.x + worldBounds.max.x) / 2, cz = (worldBounds.min.z + worldBounds.max.z) / 2;
         const hx = (worldBounds.max.x - worldBounds.min.x) * 0.22, hz = (worldBounds.max.z - worldBounds.min.z) * 0.22;
         worldBounds.min.x = cx - hx; worldBounds.max.x = cx + hx; worldBounds.min.z = cz - hz; worldBounds.max.z = cz + hz;
-        if (!clearOfBuildings(worldBounds)) return null;
+        if (!clearOfBuildings(worldBounds, t)) return null;
       }
     }
     return { sp, variant, s, y, r1, r2, r3 };

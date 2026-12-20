@@ -5,6 +5,7 @@ import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
+import { mosaicColumns } from './allmendinger-shelter.js';
 import { polygonContains } from './building-collision.js';
 import { cityUniforms } from './tsl-materials.js';
 
@@ -59,7 +60,7 @@ function figure(woman) {
 }
 
 // a restroom building, L by W, in its own frame (x along L, the doors on the ±z sides), its floor at y 0
-function restroom(L, W, shelter, base) {
+function restroom(L, W, shelter, base, porch = null) {
   const parts = [], lights = [];
   parts.push(painted(box(L + 0.12, PLINTH - base, W + 0.12, 0, (PLINTH + base) / 2, 0), PAINT.plinth));
   parts.push(painted(box(L, WALL - VENT - PLINTH, W, 0, (WALL - VENT + PLINTH) / 2, 0), PAINT.block, 1));
@@ -67,15 +68,15 @@ function restroom(L, W, shelter, base) {
   // louvres along the vent band
   for (let y = WALL - VENT + 0.05; y < WALL - 0.02; y += 0.07) parts.push(painted(box(L + 0.02, 0.018, W + 0.02, 0, y, 0), PAINT.frame));
   // the roof: a fascia round the eaves and shingles up to the ridge
-  const over = shelter ? 1.9 : 0.5, RL = L + 0.9, RW = W + over * 2;
+  const over = shelter ? 1.9 : 0.5, RL = porch?.length ?? L + 0.9, RW = porch?.width ?? W + over * 2;
   parts.push(painted(box(RL, 0.22, RW, 0, WALL + 0.11, 0), PAINT.fascia));
   parts.push(painted(hipRoof(RL + 0.04, RW + 0.04, Math.min(1.6, RW * 0.28)).translate(0, WALL + 0.22, 0), PAINT.roof, 2));
   if (shelter) {
-    for (const s of [-1, 1]) for (let x = -L / 2; x <= L / 2 + 0.01; x += L / Math.max(1, Math.round(L / 3.5))) {
+    if (!porch) for (const s of [-1, 1]) for (let x = -L / 2; x <= L / 2 + 0.01; x += L / Math.max(1, Math.round(L / 3.5))) {
       parts.push(painted(box(0.2, WALL, 0.2, x, WALL / 2, s * (W / 2 + over - 0.25)), PAINT.post));
     }
     // a concrete slab under the roof
-    parts.push(painted(box(RL, 0.12 - base, RW, 0, (0.12 + base) / 2, 0), PAINT.slab));
+    if (!porch) parts.push(painted(box(RL, 0.12 - base, RW, 0, (0.12 + base) / 2, 0), PAINT.slab));
   }
   // a door in the middle of each long side, its frame, a sign over it and a light beside the sign
   for (const s of [-1, 1]) {
@@ -143,9 +144,16 @@ function createRestrooms(group, data) {
 
   for (let i = 0; i + 6 < Bd.length; i += 7) {
     const [x, z, ux, uz, L0, W0, shelter] = Bd.slice(i, i + 7);
-    const L = Math.max(3, Math.min(16, L0)), W = Math.max(2.4, Math.min(9, W0));
+    const porch = shelter && Math.abs(x + 596.22) < .5 && Math.abs(z - 1310.87) < .5 ? { length: L0, width: W0 } : null;
+    const L = porch ? L0 - 4.9 : Math.max(3, Math.min(16, L0)), W = porch ? W0 - 4.9 : Math.max(2.4, Math.min(9, W0));
     const [y, base] = groundUnder(x, z, ux, uz, L / 2, W / 2);
-    const { parts, lights } = restroom(L, W, !!shelter, base);
+    const { parts, lights } = restroom(L, W, !!shelter, base, porch);
+    if (porch) {
+      mosaicColumns(group, { ...porch, x, z, ux, uz, ceiling: y + WALL }, (cx, cz, r) => {
+        const post = obb(cx, cz, ux, uz, r, r, y + base, y + WALL);
+        colliders.push({ ...post, thin: true, underCanopy: true });
+      });
+    }
     for (const g of [...parts, ...lights]) g.translate(0, y, 0);
     place(parts, x, z, ux, uz, all);
     place(lights, x, z, ux, uz, glow);

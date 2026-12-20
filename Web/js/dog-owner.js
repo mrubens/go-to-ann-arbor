@@ -2,6 +2,7 @@
 // person skeleton, including its planted feet and the hand holding the lead.
 import { Vector3 } from 'three/webgpu';
 import { waterLevel, riverDepth } from './terrain.js';
+import { besideLog } from './allmendinger-site.js';
 import { dogParkAt, nearDogPark, GATE_HALF, GATE_DEPTH } from './dog-park-sites.js';
 
 const LINE = 2.8;
@@ -329,7 +330,10 @@ export class DogOwner {
       pace = Math.min(Math.max(0, (distance - 1.42)*3.64), 3.45)
         + effort * (drag ? 2.75 + 4*(d.breed.scale-.85) : .24);
       if (distance < 1.47) turnToDog = true;
-      if (distance > 2.12 && !game.trail.clear(pos, to, .2)) to = game.trail.follow(this, pet, dt);
+      if (besideLog(pos, pet, to)) {
+        turnToDog = false;
+        pace = Math.min(5.64, Math.hypot(to.x-pos.x,to.z-pos.z)*5);
+      } else if (distance > 2.12 && !game.trail.clear(pos, to, .2)) to = game.trail.follow(this, pet, dt);
     } else {
       pace = clamp((distance-.71)*3.5, 0, this.loose ? 5.03 : 6.18);
       if (distance < 2) turnToDog = true;

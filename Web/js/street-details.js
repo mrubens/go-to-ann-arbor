@@ -8,6 +8,8 @@ import { fitSupports, parkFinish } from './park-finish.js';
 import { PAD_LIFT, pavilionIndex } from './pavilion-sites.js';
 import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
+import { allmendingerGardens } from './allmendinger-gardens.js';
+import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
 import { anchorFrame, settleParkSeats } from './park-ground.js';
 import { blockLift } from './wheel-support.js';
 import { b2bTop } from './b2b-trail.js';
@@ -1036,12 +1038,13 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const AM = settleParkSeats(streetFurniture?.amenities || [], groundHeight, riverDepth, waterLevel,
     blockAt, trailGrid(TRAILS).clearance, orient);
   for (let i = 0; i < AM.length; i += 4) {
-    const x = AM[i], z = AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
+    const moved = parkSeat(AM[i], AM[i + 1]);
+    const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || dogParkFixture(x, z) || !blockAt(x, z)) continue; // a point in a street is a slip of the map
     // (Lamp: nor one under a field's bleachers (bleachers.js `keepOut`), where the map's bench or table is the stand's
     // own seating: Allmendinger Park's ball field)
     if (keepOut.some((b) => x > b.minX - 2.5 && x < b.maxX + 2.5 && z > b.minZ - 2.5 && z < b.maxZ + 2.5)) continue;
-    const yaw = AM[i + 3];
+    const yaw = moved?.[4] ?? AM[i + 3];
     putFurniture(kind[0], x, z, yaw, kind[1], kind[2]);
   }
   // Little Free Libraries, where OpenStreetMap has them, turned to face the nearest street
@@ -1164,7 +1167,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // Courts and fields: tennis, basketball, pickleball and volleyball courts and soccer fields, each painted on its
   // own surface (OpenStreetMap's pitches), with nets, hoops and goals; laid on the ground's slope as one mesh
   const CT = streetFurniture?.courts || [];
-  const hoops = [], nets = [];
+  const hoops = [], fanHoops = [], nets = [];
   if (CT.length) {
     const pos = [], col = [], pitches = [], fieldCoords = [];
     let cx = 0, cz = 0, ux = 1, uz = 0;
@@ -1220,18 +1223,20 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       } else if (sport === 1) { // basketball: blacktop, white lines, a hoop at each end (one on a half court)
         const full = L >= 20, s = Math.min(1, (L - 1) / (full ? 28 : 14), (W - 1) / 15);
         const a = (full ? 14 : 7) * s, b = 7.5 * s, kw = 2.45 * s, kl = 5.8 * s, tp = 6.75 * s;
-        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, 0x4b4d52);
+        const painted = greenCourt(cx, cz);
+        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, painted ? 0x60824d : 0x4b4d52);
         rect(-a, a, -b, b);
         const ends = full ? [-1, 1] : [1];
         if (full) { line(0, -b, 0, b); arc(0, 0, 1.8 * s, 0, Math.PI * 2, 0xf2f2ee, 20); }
         for (const e of ends) {
           const base = e * a, k = base - e * kl;
+          if (painted) quad(Math.min(base, k), Math.max(base, k), -kw, kw, FURN_LAWN + 0.031, 0x315978);
           rect(Math.min(base, k), Math.max(base, k), -kw, kw);
           arc(k, 0, 1.8 * s, e > 0 ? Math.PI / 2 : -Math.PI / 2, e > 0 ? Math.PI * 1.5 : Math.PI / 2, 0xf2f2ee, 10);
           const rim = base - e * 1.6 * s;
           arc(rim, 0, tp, e > 0 ? Math.PI / 2 + 0.25 : -Math.PI / 2 + 0.25, e > 0 ? Math.PI * 1.5 - 0.25 : Math.PI / 2 - 0.25, 0xf2f2ee, 18);
           const foot = base + e * .75;
-          hoops.push({ x: cx + ux * foot, z: cz + uz * foot, yaw: Math.atan2(-e * ux, -e * uz), lift: FURN_LAWN + .02 });
+          (painted ? fanHoops : hoops).push({ x: cx + ux * foot, z: cz + uz * foot, yaw: Math.atan2(-e * ux, -e * uz), lift: FURN_LAWN + .02 });
         }
       } else if (sport === 2) { // pickleball
         const s = Math.min(1, (L - 1) / 13.41, (W - 1) / 6.1), a = 6.705 * s, b = 3.05 * s, kz = 2.13 * s;
@@ -1537,7 +1542,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   }));
   log(`[trees] ${beforeWalks - keptTrees.length} fill trees kept off park paths`);
   // every tree's crown from above (x, z, radius), for the town's picture under the far ground (outskirts.js paintTown)
-  keepWhere(keptTrees, t => t.champion || !dogParkFixture(t.x, t.z));
+  keepWhere(keptTrees, t => t.champion || (!dogParkFixture(t.x, t.z) && groveTree(t)));
   const canopy = new Float32Array(keptTrees.length * 3);
   keptTrees.forEach((t, i) => {
     canopy[i * 3] = t.x; canopy[i * 3 + 1] = t.z;
@@ -1550,6 +1555,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // (on a phone the streamed field keeps its trees packed: the parks' sites, about 370,000 of them and 40 MB as
   // objects, are let go now; a live change to this module there plants the parks' trees again only on a reload)
   if (TIER.name === 'phone' && TIER.stream && parkTreeSites) parkTreeSites.length = 0;
+  allmendingerGardens(group, treeField);
   // the drafted houses' shrubs and hedges, in the trees' own leaves
   if (draftedYard.length) group.add(createShrubs(treeField, yardLeaves(draftedYard)));
   let understory;
@@ -1937,7 +1943,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
 
   scene.add(group);
   // Tree trunks and lamp posts, solid to the player: { x, z, r }
-  const obstacles = [...buildPosts(group, 'basketball', hoops), ...buildCourtNets(group, nets)];
+  const obstacles = [...buildPosts(group, 'basketball', hoops), ...buildPosts(group, 'fanBasketball', fanHoops),
+    ...buildCourtNets(group, nets)];
   // Lamp: each can be knocked over by a hard enough hit (knockdowns.js): a tree by its trunk and height, a pole with
   // every piece of it (its instances in each mesh drawn from the lists own() noted)
   // (streamed, the field hands its planted trunks to main.js as they come and go)

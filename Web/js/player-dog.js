@@ -7,6 +7,7 @@ import { dressAs, dressDog } from './dog-walking.js';
 import { familyLook, sameDog } from './dog-looks.js';
 import { footing, followOntoCar } from './car-footing.js';
 import { FamilyDog } from './dog-family.js';
+import { hollowLog } from './allmendinger-site.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { ParkDogs, playLabels } from './dog-friends.js';
 import { DogPeople, DogWalk } from './dog-people.js';
@@ -429,6 +430,14 @@ export class PlayerDog {
       }
       if (!this.riding && hit?.knock?.kind === 'chair' && this.speed > 7.3) this.tipChair(hit,vx,vz);
       floor = Math.max(this.ground(p.x,p.z),foot.floor);
+      if (this.airborne && Math.abs(p.x-hollowLog.x)<.94 && Math.abs(p.z-hollowLog.z)<hollowLog.half && p.y-floor<.81) {
+        const clearance = .26 + Math.sqrt(Math.max(0,.925**2-(p.x-hollowLog.x)**2));
+        const head = floor + Math.max(0,clearance-.87*scale);
+        if (this.vy>0 && p.y+this.vy*t>head) {
+          p.y = head;
+          this.vy = 0;
+        }
+      }
       if (carried && !foot.support && p.y>floor+.34 && !this.airborne) {
         this.airborne = true;
         this.vy = 0;

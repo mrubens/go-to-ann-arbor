@@ -39,7 +39,7 @@ const frames = {
   basketball: { h: 2.48, z: 1.95, y: 3.435, w: .915, up: .535, r: .079, bar: .043, paint: 0x535b61 }
 };
 
-function frameGeometry(f, hoop) {
+function frameGeometry(f, hoop, fan) {
   const { h, z, y, w, up, r, bar, paint } = f;
   const shaft = metalwork(), neck = metalwork(), head = metalwork();
   const sides = TIER.name === 'phone' ? 8 : 14;
@@ -52,11 +52,19 @@ function frameGeometry(f, hoop) {
     shaft.rod([0, .004, 0], [0, 1.8, 0], r, paint, undefined, sides);
     for (const v of [.09, 1.715]) shaft.rod([0, v, 0], [0, v + .04, 0], r + .004, 0xc7950b, undefined, sides);
   }
-  neck.rod([0, 0, 0], [0, y - h, z], radius, paint, undefined, sides, bar);
-  if (hoop) {
-    for (const s of [-1, 1]) neck.rod([0, .07, .14], [s * .34, y - h - .29, z - .072], .023, paint, undefined, 8);
-    board(head, sides);
+  if (fan) {
+    // Gooseneck arm on the park's fan-shaped backboards. Keep the
+    // same two breakaway joints and regulation rim position.
+    const point = i => [0, (y - h) * Math.sin(i * Math.PI / 16), .65 * (1 - Math.cos(i * Math.PI / 16))];
+    for (let i = 1; i <= 8; i++) neck.rod(point(i - 1), point(i), radius, paint, undefined, sides);
+    neck.rod(point(8), [0, y - h, z], radius, paint, undefined, sides, bar);
+    for (const s of [-1, 1]) neck.rod(point(7), [s * .49, y - h - .22, z - .052], .026, paint, undefined, 8);
   } else {
+    neck.rod([0, 0, 0], [0, y - h, z], radius, paint, undefined, sides, bar);
+    if (hoop) for (const s of [-1, 1]) neck.rod([0, .07, .14], [s * .34, y - h - .29, z - .072], .023, paint, undefined, 8);
+  }
+  if (hoop) board(head, sides, fan);
+  else {
     head.rod([-w - bar, 0, 0], [w + bar, 0, 0], bar, paint, undefined, sides);
     for (const s of [-1, 1]) {
       head.rod([s * w, 0, 0], [s * w, up, 0], bar * .92, paint, undefined, sides, bar * .79);
@@ -66,11 +74,26 @@ function frameGeometry(f, hoop) {
   return [shaft, neck, head].map(a => a.geometry());
 }
 
-function board(a, sides) {
+function board(a, sides, fan = false) {
   const orange = 0xe0601e, cord = 0xeeeeea;
-  a.box(.8, .69, .103, 0, 0, -.071, 0x43484d);
-  a.box(1.83, 1.07, .04, 0, 0, 0, 0xeceae4);
-  for (const [w, h, y] of [[1.83, 1.07, 0], [.61, .455, -.1575]]) {
+  if (fan) {
+    a.box(.41, .54, .084, 0, -.07, -.053, 0xbac0bd);
+    const rim = depth => Array.from({ length: 21 }, (_, i) => {
+      const t = i * Math.PI / 20;
+      return [.912 * Math.cos(t), -.45 + Math.sin(t) * .996, depth];
+    });
+    const front = rim(.02), back = rim(-.02);
+    a.cap(front, 0xf5f4ea);
+    a.cap(back, 0xe4e5e1, undefined, true);
+    a.skin([back, front], 0xc3c5c1);
+    for (let i = 0; i < front.length; i++) a.rod(front[i], front[(i + 1) % front.length], .022, orange);
+  } else {
+    a.box(.8, .69, .103, 0, 0, -.071, 0x43484d);
+    a.box(1.83, 1.07, .04, 0, 0, 0, 0xeceae4);
+  }
+  const boxes = [[.61, .455, -.1575]];
+  if (!fan) boxes.push([1.83, 1.07, 0]);
+  for (const [w, h, y] of boxes) {
     for (const s of [-1, 1]) {
       a.box(w, .05, .004, 0, y + s * (h - .05) / 2, .022, orange);
       a.box(.05, h - .1, .004, s * (w - .05) / 2, y, .022, orange);
@@ -219,10 +242,11 @@ function set(mesh, i, matrix) { mesh.setMatrixAt(i, matrix); }
 
 export function buildPosts(group, profile, sites, floor) {
   if (!sites.length) return [];
-  const f = frames[profile], hoop = profile === 'basketball';
+  const fan = profile === 'fanBasketball', hoop = fan || profile === 'basketball';
+  const f = frames[fan ? 'basketball' : profile];
   const material = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .48, metalness: .15 });
   const prefix = hoop ? 'Basketball' : 'Goalpost';
-  const [base, arm, top] = frameGeometry(f, hoop).map((geo, i) =>
+  const [base, arm, top] = frameGeometry(f, hoop, fan).map((geo, i) =>
     equipmentBatch(group, prefix + ['Base', 'Neck', 'Frame'][i], geo, material, sites.length));
   return sites.map(({ x, z, yaw, lift }, i) => {
     const surface = floor || ((x, z) => groundHeight(x, z) + lift);

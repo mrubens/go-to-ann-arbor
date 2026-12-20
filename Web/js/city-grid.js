@@ -69,6 +69,7 @@ import { TRAILS } from './hiking-trails.js';
 import { woodsTrees, curbCuts, squareYards, yardSquares, yardsVersion } from './yards.js';
 import { AIRPORT_TREES } from './airport-district-data.js';
 import { tagLot, createStripeMaterial } from './parking-stripes.js';
+import { paulineLoop } from './allmendinger-site.js';
 import { buildPlaygrounds } from './playgrounds.js';
 import { buildGolf, buildTrails } from './golf.js';
 import { buildRiver } from './river.js';
@@ -2404,6 +2405,7 @@ async function buildCityGrid(scene, yards = null) {
   const stripeGeos = [];
   for (const rings of PARKING_PAVING) lotGeos.push(flatGeo(rings, LAWN_Y + 0.004));
   for (const rings of PARKING_LOTS) {
+    if (paulineLoop(rings[0])) continue; // Bays painted along its curve by allmendinger.js.
     stripeGeos.push(tagLot(flatGeo(rings, LAWN_Y + 0.014), rings[0]));
   }
   mergeInto(lotGeos, roadMat);
@@ -2528,7 +2530,7 @@ async function buildCityGrid(scene, yards = null) {
   // the module runs again in place (restoreCityGrid) instead of leaving them empty (the parks' and woods' trees)
   const shared = { bigParkClearings, parkTreeSites, parkLampSites, parkLampMeshes, pavedPlazaRects, sidewalkBlocks, fdrViaduct,
     streetGroundSurfaces };
-  return { group, sidewalks, footprints, highwayLanes, colliders, shared, playTop: playgrounds.top, swings: playgrounds.swings, yardLayers };
+  return { group, sidewalks, footprints, highwayLanes, colliders, shared, playTop: playgrounds.top, playView: playgrounds.view, swings: playgrounds.swings, yardLayers };
 }
 
 // Puts back what a kept grid shared (buildCityGrid's `shared`) after this module ran again in place

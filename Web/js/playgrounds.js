@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { positionWorld, floor, fract, sin, dot, vec2, mix, color } from 'three/tsl';
 import { drawOver, groundHeight } from './terrain.js';
+import { onHutchins } from './allmendinger-site.js';
+import { allmendinger, allmendingerChips } from './allmendinger.js';
 
 // Ann Arbor's park playgrounds, where OpenStreetMap has them (GEO.playgrounds from build-annarbor.py): wood-chip
 // ground on the real outline, a play tower with a wide wave slide in the middle, and a swing set beside it where
@@ -110,6 +112,7 @@ function instanced(geo, mat, matrices) {
 // `flatGeo(rings, y)` makes the chips' ground; adds everything to `group`
 function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   if (!list || !list.length) return { count: 0, top: () => -Infinity, colliders: [], swings: null };
+  let grove = null;
   const chips = [], towers = [], swings = [], seats = [], sites = [], colliders = [];
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const place = (cx, cz, angle, along, across) => {
@@ -118,22 +121,25 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     return new THREE.Matrix4().compose(p, q.setFromAxisAngle(up, -angle), one);
   };
   for (const [ring, cx, cz, angle, L, W] of list) {
-    chips.push(flatGeo([toRing(ring)], y));
+    // The city rebuilt the Hutchins play area around the surviving swings.
+    const local = onHutchins(cx, cz);
+    if (local) grove = allmendinger(group, colliders);
+    chips.push(flatGeo([toRing(local ? allmendingerChips : ring)], y));
     if (L < 6.5 || W < 4.5) continue;
     const along = L >= 14 && W >= 6.5 ? -L * 0.22 : 0;
-    towers.push(place(cx, cz, angle, along, 0));
+    if (!local) towers.push(place(cx, cz, angle, along, 0));
     if (along) {
-      const frame = place(cx, cz, angle, L * 0.27, 0);
+      const frame = place(cx, cz, angle, local ? -11 : L * 0.27, local ? -5 : 0);
       swings.push(frame);
       // the swing set's frame is solid: a box round each A-frame's legs, and one round the beam overhead; the seats
       // swing through the open middle
-      const sx = cx + Math.cos(angle) * L * 0.27, sz = cz + Math.sin(angle) * L * 0.27, g = groundHeight(sx, sz);
+      const sx = frame.elements[12], sz = frame.elements[14], g = groundHeight(sx, sz);
       const c = Math.cos(angle), s = Math.sin(angle);
       const box = (ox, hx, hz, minY, maxY) => {
         const bx = sx + c * ox, bz = sz + s * ox;
         const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
         colliders.push({ minX: bx - ex, maxX: bx + ex, minZ: bz - ez, maxZ: bz + ez, minY: g + minY, maxY: g + maxY,
-          obb: { cx: bx, cz: bz, hx, hz, cs: c, sn: -s } });
+          underCanopy: local, obb: { cx: bx, cz: bz, hx, hz, cs: c, sn: -s } });
       };
       for (const ox of [-2.0, 2.0]) box(ox, 0.12, 1.0, -0.2, 2.5);
       box(0, 2.15, 0.1, 2.3, 2.5);
@@ -144,7 +150,7 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
           theta: 0, omega: 0, pump: 0, rider: null, phase: (sx * 0.37 + sz * 0.61 + ox) % 6.283 });
       }
     }
-    sites.push({ x: cx + Math.cos(angle) * along, z: cz + Math.sin(angle) * along, c: Math.cos(angle), s: Math.sin(angle) });
+    if (!local) sites.push({ x: cx + Math.cos(angle) * along, z: cz + Math.sin(angle) * along, c: Math.cos(angle), s: Math.sin(angle) });
   }
   const chipGeo = mergeGeometries(chips, false);
   // drawn in front of the lawn it sits on (drawOver, terrain.js): only a centimetre above it, the grass cut to the
@@ -163,7 +169,7 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   if (seatMesh) { seatMesh.name = 'SwingSeats'; group.add(seatMesh); }
   // The deck's and the slide's height above the ground at (x, z), or -Infinity off them (in the tower's frame: the
   // geometry's +x is `angle` in the world, the deck from x -2.25 to 0.05, the slide on from there)
-  const top = (x, z) => {
+  const top = (x, z, feet = Infinity) => {
     for (const p of sites) {
       const dx = x - p.x, dz = z - p.z;
       if (dx * dx + dz * dz > 25) continue;
@@ -171,9 +177,9 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
       if (lx > -2.25 && lx < 0.05 && Math.abs(lz) < 1.15) return DECK_TOP;
       if (lx >= 0.05 && lx < 0.05 + SLIDE_LEN && Math.abs(lz) < SLIDE_HALF) return slideY(lx - 0.05);
     }
-    return -Infinity;
+    return grove ? grove.top(x, z, feet) : -Infinity;
   };
-  return { count: towers.length, top, colliders, swings: seatMesh ? swingSeats(seatMesh, seats) : null };
+  return { count: towers.length + Number(!!grove), top, view: grove?.view, colliders, swings: seatMesh ? swingSeats(seatMesh, seats, grove?.spin) : null };
 }
 
 // The swing seats as a pendulum each: `theta` from hanging straight down, positive toward the frame's +z, `omega` its
@@ -183,7 +189,7 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
 const GRAVITY = 9.8, PEND = 1.75; // the rider's and seat's weight hangs a little above the seat
 const W2 = GRAVITY / PEND, MAX_SWING = 70 * Math.PI / 180, MAX_E = W2 * (1 - Math.cos(MAX_SWING));
 const PUMP = 0.65, DAMP_RIDDEN = 0.12, DAMP_EMPTY = 0.3, WIND_NEAR = 60;
-function swingSeats(mesh, seats) {
+function swingSeats(mesh, seats, spin) {
   const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
   // instance i where it's drawn (scene-culling.js moves instances into chunks, as knockdowns.js place follows)
   const where = (i) => {
@@ -260,6 +266,7 @@ function swingSeats(mesh, seats) {
     update(dt, focus, creak = null) {
       if (!(dt > 0)) return;
       dt = Math.min(dt, 0.1);
+      if (focus) spin?.(dt, focus);
       for (const seat of seats) {
         const near = Boolean(focus) && (focus.x - seat.x) ** 2 + (focus.z - seat.z) ** 2 < WIND_NEAR * WIND_NEAR;
         const moving = Math.abs(seat.theta) > 0.002 || Math.abs(seat.omega) > 0.002;
