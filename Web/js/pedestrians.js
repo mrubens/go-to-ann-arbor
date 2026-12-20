@@ -854,7 +854,7 @@ const SKIN_COLORS = [0xc68863, 0xa96f4c, 0x8a5535, 0x6b3d24, 0xd9a077];
 const HAIR_COLORS = [0x1a1512, 0x3a2a1a, 0x584022, 0x6e6862, 0x2a2624, 0x8f6d43, 0x5e3020];
 
 // Lamp: the player's own look from the avatar creator (avatar-looks.js), as uniforms every person material reads but
-// only an instance whose seed is AVATAR_SEED (-1) wears: no NPC, rider or the Animal Control officer has a negative
+// only an instance whose seed is AVATAR_SEED (-1) wears: no NPC or rider has a negative
 // seed, so they all keep their hashed clothes, and each crowd keeps its one program. The face, blink and fringe of a
 // customized player are still hashed, from AVATAR_FACE_SEED (the player's default seed), so only what the creator
 // edits changes. Set on an edit (setAvatarLook), never per frame.
@@ -947,7 +947,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       .add(variant.mul(detail ? mix(headShape, hood, isCollar).mul(grip.oneMinus()) : hairAmount))
       .toVar();
     // The model and its normals are fitted once per edit, in bind space. A second
-    // person in the same draw (Animal Control) keeps the standard shape and ink.
+    // person in the same draw keeps the standard shape and ink.
     const portraitPart = isHead.add(hair).mul(isCustom);
     if (personal) {
       p.assign(p.mul(portraitPart.oneMinus()).add(attribute('avatarShape', 'vec3').mul(isCustom)));
@@ -1552,7 +1552,7 @@ class PersonRig {
     this.leash = 0;
     this.glanceTime = this.glanceYaw = this.smile = 0;
     this.sport = null; // optional two-hand targets for park games
-    this.pet = null; // arm + posture channels shared by the leash holder and Animal Control
+    this.pet = null; // arm + posture channels for the leash holder
     this.hold = 0; // Lamp: 1 holds an umbrella up in the right hand (solve)
   }
 

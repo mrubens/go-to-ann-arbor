@@ -66,7 +66,6 @@ for (let i=0; i<strays.balls.length; i++) {
   assert(c.canThrow(dog.owner.position,f.pos.x,f.pos.z),'a reachable bounce on the same side of the net');
   assert(f.pos.distanceTo(dog.owner.position)>2);
   assert.equal(f.scent,f.ball.position);
-  assert(!dog.control.heat);
 }
 
 // Retrieve the throw, play another round, then run out of the play area.

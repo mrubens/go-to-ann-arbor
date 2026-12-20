@@ -181,17 +181,34 @@ export class DogCompanion {
     return this.mode === 'person' && !this.activity && !this.air;
   }
 
-  thrown() {
-    this.vehicle.dogRider = false;
-    this.activity = null;
-    this.mode = 'person';
-    this.game.overShoulder = this.game.watchBall = 0;
+  get fromCar() {
+    return this.inCrash && this.vehicle === this.game.cm.entities.car && !this.vehicle.bike;
   }
 
-  jump() {
-    this.vehicle.dogRider = false;
+  thrown(vehicle = this.vehicle) {
+    const g = this.game;
+    this.vehicle = vehicle;
+    vehicle.dogRider = false;
+    this.launching = true;
+    this.activity = null;
     this.mode = 'person';
-    this.air.jump();
+    if (this.fromCar) {
+      // Release the window pose before person mode takes over. Use the
+      // passenger side at the instant of release, while the car coasts on.
+      g.passenger.stop();
+      this.packed = false;
+      this.heading = vehicle.heading;
+      const p = vehicle.position, side = (vehicle.boxW || .94) + g.radius;
+      g.position.set(p.x-side*Math.cos(this.heading),p.y+.55,p.z+side*Math.sin(this.heading));
+    }
+    g.overShoulder = g.watchBall = 0;
+  }
+
+  jump(heading = this.vehicle.heading) {
+    this.vehicle.dogRider = false;
+    this.air = this.flightKit ??= new DogFlight(this.game,this.scene,this.material);
+    this.mode = 'person';
+    this.air.jump(heading);
   }
 
   flight(dt) {
@@ -201,13 +218,18 @@ export class DogCompanion {
       this.matrix.compose(this.at,this.rotation,unit);
     }
     const launch = human.fallen?.launch;
-    if (r.ride && launch) {
-      // Release from the carrier or the front of the sled, sharing the
-      // rider's momentum. A sideways push separates their landing paths.
-      g.position.set(d.x,this.packed ? .22 : r.base,d.z).applyMatrix4(this.matrix);
-      if (this.packed) g.position.y -= .33*d.breed.scale*r.size;
-      const vx = launch.vx - 1.48*Math.cos(this.heading);
-      const vz = launch.vz + 1.48*Math.sin(this.heading);
+    if (this.launching && launch) {
+      this.launching = false;
+      // A carrier or sled still has its local pose. The car passenger
+      // already cleared the opposite door, so counter the driver's push.
+      const door = this.fromCar;
+      if (!door) {
+        g.position.set(d.x,this.packed ? .22 : r.base,d.z).applyMatrix4(this.matrix);
+        if (this.packed) g.position.y -= .33*d.breed.scale*r.size;
+      }
+      const push = door ? 3.8 : 1.48;
+      const vx = launch.vx - push*Math.cos(this.heading);
+      const vz = launch.vz + push*Math.sin(this.heading);
       d.yaw = this.heading;
       g.heading = Math.atan2(vx,vz);
       g.speed = Math.hypot(vx,vz);
@@ -380,6 +402,7 @@ export class DogCompanion {
   }
 
   stop() {
+    this.launching = false;
     if (this.air) { this.air.hide(); this.air = null; }
     if (this.vehicle) this.vehicle.dogRider = false;
     if (this.seat) {

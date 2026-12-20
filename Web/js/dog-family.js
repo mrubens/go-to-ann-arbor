@@ -47,7 +47,6 @@ export class FamilyDog {
     g.held = !!g.cm.keys.up;
     g.nose.clear();
     g.people.reset();
-    g.control.reset();
     if (!g.fetch.busy) {
       o.pose.toss = o.pose.kneel = o.pose.hold = o.pose.pat = 0;
       o.pose.disc = null;
@@ -59,7 +58,7 @@ export class FamilyDog {
     else if (g.park) o.change('park');
     else if (o.distance <= 2.7 && o.canReach()) o.change('led');
     else {
-      // Recalling a separated pet isn't an escape or a nuisance.
+      // A deliberate switch to the dog needs no whistle.
       o.change('loose',true);
       o.clip = 0;
     }

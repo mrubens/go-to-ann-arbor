@@ -41,17 +41,31 @@ function inSeat() {
   assert(cs.camera.position.distanceTo(eye.clone().add(car.position)) < 1e-6);
 }
 
-// A dog can ride in the passenger seat without changing an ordinary
-// driving view. Compare the entire camera, including the near plane.
+// Compare every frame with and without a passenger, from the approach
+// through the jump cut and the return to the original driving view.
 for (const view of ['chase','pov']) {
   function drive(passenger) {
-    const subject = { ...car, dogPassenger: passenger };
+    const subject = { ...car, position:car.position.clone(), chassisPivot:new THREE.Object3D(), dogPassenger: passenger };
     const manager = { ...cm, getActiveEntity: () => subject };
     const camera = new THREE.PerspectiveCamera(56, 16/9);
     const system = new CameraSystem({ style: {}, addEventListener: noop }, manager, camera);
     system.setCameraPreset(view, true);
-    for (let i = 0; i < 15; i++) system.update(.04, .04 * i);
-    return [camera.position.toArray(), camera.quaternion.toArray(), camera.near, camera.fov];
+    const frames = [];
+    let cut = false;
+    for (let i = -15; i < 195; i++) {
+      const t = i > 0 && i < 120 ? i/60 : 0;
+      subject.airborne = t > 0;
+      subject.flightTime = t;
+      subject.vy = t ? 9.8*(1-t) : 0;
+      subject.position.y = 9.8*t - 4.9*t*t;
+      subject.position.z += subject.speed/60;
+      subject.chassisPivot.position.copy(subject.position);
+      system.update(1/60, (i+15)/60);
+      cut ||= !!system.jumpCam;
+      frames.push([camera.position.toArray(), camera.quaternion.toArray(), camera.near, camera.fov]);
+    }
+    assert(cut && !system.jumpCam && system.activePresetId === view);
+    return frames;
   }
   assert.deepEqual(drive({ phase: 1, out: 1 }), drive(null), view);
 }

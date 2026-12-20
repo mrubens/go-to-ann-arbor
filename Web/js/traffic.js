@@ -641,7 +641,6 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const player = { active: false, entity: null, x: 0, z: 0, vx: 0, vz: 0, fx: 0, fz: 1,
     halfW: 0.86, halfL: 2.18 };
   const nearEdges = [];
-  const dogService = { edges: nearEdges, vehicles, van: null, owner: null, officer: null };
   const nearHangoutEdges = []; // Lamp: the streets past a hangout among them (bikes and scooters: spawnVehicle)
   const nearFreeways = []; // Lamp: the freeway's links among them, where new cars go more often (see spawnVehicle)
   const nearSignals = [];
@@ -954,9 +953,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function setStillBodies(list) { stillSource = list || []; }
   function gatherStill(playerEntity) {
     still.length = 0;
-    if (dogService.van) still.push(dogService.van);
-    if (dogService.owner) still.push(dogService.owner);
-    if (dogService.officer) still.push(dogService.officer);
+    if (driver === handler && handler.active && !playerEntity.park) still.push(handler);
     for (const b of stillSource) {
       const pos = b?.position;
       if (!pos || b === playerEntity || Math.abs(pos.y - groundHeight(pos.x, pos.z)) > 2.6) continue;
@@ -3239,11 +3236,6 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     bodyInst.setMatrixAt(slot, dummy.matrix);
-    if (c.beacon) {
-      c.beacon.visible = true;
-      c.beacon.matrix.copy(dummy.matrix);
-      c.beacon.matrixWorldNeedsUpdate = true;
-    }
     if (casters && !near && !c.moto && (c.x - camX) ** 2 + (c.z - camZ) ** 2 < SHADE_REACH ** 2) {
       casters.add(spec, dummy.matrix);
     }
@@ -4919,10 +4911,6 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       else renderCar(v);
       if (v.tr) renderTrailer(v);
     }
-    if (dogService.van) {
-      dogService.van.beacon.visible = false;
-      renderCar(dogService.van);
-    }
     // Lamp: where the rollbacks out on the road are, their beds ramps (trailers.js rampTop): as each was just drawn
     // (its height and slope this frame), or one out of view on the ground where it is
     rollbacksOut.length = 0;
@@ -5299,7 +5287,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     buses,
     peds: pedestrianSystem.peds,
     dogs: pedestrianSystem.dogs,
-    dogService,
+    vehicles,
     setCrowdBusy(value, shares) {
       pedestrianSystem.setBusy(value, shares);
       bikeways.setRate((shares?.counts?.bike ?? 0) * value);

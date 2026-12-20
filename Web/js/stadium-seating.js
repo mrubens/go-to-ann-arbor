@@ -3,7 +3,7 @@ import { attribute, cameraPosition, cameraViewMatrix, length, mix, normalViewGeo
 import { STADIUM, N, STADIUM_ROWS as ROWS, AISLE_EVERY, AISLE_IN, CONCOURSE, SEAT_TOP, WALL_TOP } from './stadium-shape.js';
 import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 
-// Keep planks and pads aligned across the joins between rays, including
+// Keep planks aligned across the joins between rays, including
 // colour changes mid-row. The widest section takes 84 seats.
 const W = 4096, H = 512, PITCH = 48, BAND = 96;
 function seatMap() {
@@ -30,9 +30,9 @@ function seatMap() {
   const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  // The three strips have different groups of rented pads.
-  for (let i = 0; i < 3; i++) {
-    const y = i * BAND, gold = i === 2;
+  // Bare blue and maize planks. Keep their grooves, joins and fasteners.
+  for (let i = 0; i < 2; i++) {
+    const y = i * BAND, gold = i === 1;
     // Footwell, with the occlusion under the next row and the dark slot behind the plank.
     wash(0, y, W, 49, [[0, '#494745'], [.33, '#a7a29a'], [.72, '#bdb9b0'], [.92, '#827f79'], [1, '#28282a']]);
     rect(0, y + 48, W, 47, '#171f29');
@@ -43,25 +43,11 @@ function seatMap() {
       rect(0, y + dy, W, 1, '#00000045');
       rect(0, y + dy + 1, W, 1, '#ffffff35');
     }
-    for (let s = 0; s < Math.floor(W / PITCH); s++) {
+    for (let s = 0; s < Math.floor(W / PITCH); s += 4) {
       const a = s * PITCH;
-      if (s % 4 === 0) {
-        rect(a, y, 1, 48, '#1d1d2144');
-        rect(a, y + 49, 1, 45, '#171c24bb');
-        for (const k of [5, PITCH - 4]) disc(a + k, y + 69, 1.4, '#abb0ad');
-      }
-      if (s % 2 === 0 && random() < (gold ? .12 : i ? .31 : .10)) {
-        // Paired pads, piping and a small maize stitch on each seat.
-        rect(a, y + 47, 96, 46, '#09112298');
-        for (const k of [a, a + PITCH]) {
-          rect(k + 1, y + 45, 46, 45, '#14253b');
-          rect(k + 2, y + 46, 44, 43, '#546780');
-          wash(k + 3, y + 47, 42, 41, [[0, '#1b3049'], [.7, '#2e4663'], [1, '#1f3650']]);
-          c.fillStyle = '#ffd34a';
-          c.font = '900 18px Georgia, serif';
-          c.fillText('M', k + 24, y + 68);
-        }
-      }
+      rect(a, y, 1, 48, '#1d1d2144');
+      rect(a, y + 49, 1, 45, '#171c24bb');
+      for (const k of [5, PITCH - 4]) disc(a + k, y + 69, 1.4, '#abb0ad');
     }
   }
 
@@ -87,8 +73,8 @@ function seatMap() {
     c.fillText(String(row + 1), x + 128, y + 10);
   }
   // A little exposed aggregate in the footwells and on the steps.
-  for (let i = 0; i < 24500; i++) {
-    const y = i < 18500 ? (i % 3) * BAND + random() * 46 : 348 + random() * 58;
+  for (let i = 0; i < 18300; i++) {
+    const y = i < 12300 ? (i % 2) * BAND + random() * 46 : 348 + random() * 58;
     rect(random() * W, y, 1 + random(), 1, random() < .5 ? '#15120c24' : '#ffffff30');
   }
   const map = new THREE.CanvasTexture(phoneCanvas(sheet));
@@ -111,8 +97,8 @@ function maize(row, k, t) {
   return (u > .56 && u < .86) || (row >= 18 + 25 * u && row < 30 + 26 * u);
 }
 
-// One texel per seat for the view across the field. Darker blocks of paired pads break up the
-// aluminium rows. Separate strips for blue, maize and aisle concrete keep the steps legible.
+// Seen across the field, each row has one shade of blue or maize.
+// A separate strip of aisle concrete keeps the steps legible.
 function sectionMap() {
   const sheet = document.createElement('canvas');
   sheet.width = 128;
@@ -125,13 +111,8 @@ function sectionMap() {
   for (let line = 0; line < 224; line++) {
     const gold = line >= 112;
     const exposed = gold ? ['#ffcb25', '#ffd03d', '#e8ad10'] : ['#425c7b', '#576f8b', '#536d92'];
-    const base = exposed[Math.floor(3 * random())];
-    for (let x = 0; x < 128;) {
-      const w = random() < .66 ? 2 : 4;
-      c.fillStyle = random() < (gold ? .1 : .29) ? (gold ? '#697d92' : '#233c58') : base;
-      c.fillRect(x, line, w, 1);
-      x += w;
-    }
+    c.fillStyle = exposed[Math.floor(3 * random())];
+    c.fillRect(0, line, 128, 1);
   }
   const map = new THREE.CanvasTexture(sheet);
   map.colorSpace = THREE.SRGBColorSpace;
@@ -219,7 +200,6 @@ export function stadiumSeating(ground) {
       }
       const shade = row === 45 || row === 61 ? 132 : 224 + (section * 67 + k * 83) % 32;
       // Only split a plank at actual changes of paint, never into a mesh per seat.
-      const band = ((section * 3 + row * 7) % 11 < 5) ? 0 : 1;
       let start = 0;
       while (start < seats) {
         const isGold = maize(row, k, (start + .5) / seats);
@@ -241,7 +221,7 @@ export function stadiumSeating(ground) {
           quad(foot0, foot1, edge1, edge0, u, span, 290, 55, color, shade * .87);
         }
         quad(edge0, edge1, lerp(e, f, right), lerp(e, f, left),
-          u, span, (isGold ? 2 : band) * BAND + 3, 89, color, shade);
+          u, span, (isGold ? BAND : 0) + 3, 89, color, shade);
         start = end;
       }
       count += seats;

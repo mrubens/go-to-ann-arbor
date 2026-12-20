@@ -3035,7 +3035,8 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
   // hold water first
   const puddleField = roadPuddleField(positionWorld.x, positionWorld.z).add(pothole.mul(0.45));
   const wet = roadWetMasks(puddleField);
-  markWetPaving(mat, wet, puddleField, cityUniforms.uSnow);
+  // Coarse asphalt breaks up the reflected image, even under a film of water.
+  markWetPaving(mat, wet, puddleField, cityUniforms.uSnow, .76);
   const damp = wet.x;
   const puddle = wet.y;
   const film = wet.z;
@@ -3109,15 +3110,15 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
       .add(pothole.mul(0.06));
     // The wet film only takes the edge off the asphalt's mattness (a soft sheen, too rough for SSR); real gloss is kept
     // for the damp stains and the standing water
-    const filmed = mix(dry, float(0.68), film.mul(0.7));
-    const wetRough = mix(filmed, float(0.48), damp.mul(0.85));
+    const filmed = mix(dry, float(0.73), film.mul(0.7));
+    const wetRough = mix(filmed, float(0.54), damp.mul(0.85));
     const casting = float(.83).sub(iron.polish.mul(.42)).sub(max(damp, film).mul(.18));
-    return mix(mix(wetRough, casting, iron.band), float(0.19), puddle);
+    return mix(mix(wetRough, casting, iron.band), float(0.24), puddle);
   })();
 
   // Water's Fresnel (F0 = 0.02): weights SSR & trades diffuse for reflection in pools (fully), damp stains (partly) and
   // the wet film (barely)
-  mat.metalnessNode = clamp(waterFresnel.mul(1.6), 0.0, 0.85).mul(max(puddle, max(damp.mul(0.35), film.mul(0.15))));
+  mat.metalnessNode = clamp(waterFresnel.mul(1.35), 0.0, 0.74).mul(max(puddle, max(damp.mul(0.35), film.mul(0.15))));
 
   // Footprint-gated asphalt relief via bumpNormal (from CityGenerator.js): a gentle swell & sag of the paving, shallow
   // ruts & ripples, 6 mm ravelled coarse texture + 2.2 mm & 1.6 mm aggregate grit, stone chips, hairline cracks, raised
@@ -3160,7 +3161,7 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
 
     const skyMirror = mix(cityUniforms.uSkyHorizonColor, cityUniforms.uSkyTopColor, 0.40).mul(0.10);
 
-    return skyMirror.mul(max(puddle, film.mul(0.35))).mul(roadFresnel).mul(cityUniforms.uInteriorGlow).mul(0.07);
+    return skyMirror.mul(max(puddle, film.mul(0.35))).mul(roadFresnel).mul(cityUniforms.uInteriorGlow).mul(0.055);
   })();
 
   mat.userData.snow = 0.18; // plowed: only a little slush (snow-cover.js)
@@ -3269,7 +3270,7 @@ function createRoadPaintMaterial(weatherEdges) {
   }
   mat.opacityNode = coverage;
   mat.colorNode = vec3(brightness);
-  mat.roughnessNode = mix(mix(float(0.62), float(0.42), film), float(0.2), puddle);
+  mat.roughnessNode = mix(mix(float(0.62), float(0.47), film), float(0.25), puddle);
   mat.aoNode = groundSkyAONode();
 
   _roadPaintMaterial = mat;

@@ -37,9 +37,17 @@ dog.teleported();
 cm.viewInside = false;
 step(2);
 assert(nose.canSniff && !scents.ink);
+const eye = new THREE.Vector3(), aim = new THREE.Vector3();
+dog.view(eye,aim,0,0,1,true);
+const level = eye.y - dog.position.y, pitch = aim.y - eye.y;
 nose.sniffAir();
 nose.sniffAir();
-step(40);
+step(10);
+assert(dog.rig.play.sniff > 0);
+dog.view(eye,aim,0,0,1,true);
+assert.equal(eye.y - dog.position.y,level,'air sniff keeps eye level');
+assert.equal(aim.y - eye.y,pitch,'no downward lurch on Q');
+step(30);
 assert.deepEqual(heard,['sniff']);
 assert.equal(nose.target,post);
 assert.equal(nose.strength,1);
@@ -47,6 +55,19 @@ assert(!nose.mark && !dog.stain.pending && nose.watch > 0);
 const ink = scents.ink;
 assert(ink.mesh.visible && ink.mesh.geometry.drawRange.count > 0 && ink.mesh.material.depthTest);
 const buffer = ink.position.array;
+// The strand surrounds the post in world space and fades on both edges.
+const white = ink.mesh.material.color;
+assert(white.r === white.g && white.g === white.b);
+let left = false, right = false, front = false, back = false, bright = false;
+for (let i=1; i<ink.vertices; i+=3) {
+  const x = ink.position.getX(i) - post.x, z = ink.position.getZ(i) - post.z;
+  left ||= x < -post.r; right ||= x > post.r;
+  front ||= z > post.r; back ||= z < -post.r;
+  bright ||= ink.fade.getX(i) > 0;
+  assert.equal(ink.fade.getX(i-1),0);
+  assert.equal(ink.fade.getX(i+1),0);
+}
+assert(left && right && front && back && bright);
 cm.keys.left = 1;
 step(1);
 assert(!nose.search && !nose.tug && nose.strength > 0 && ink.mesh.visible);
@@ -105,6 +126,31 @@ scents.update(.12,camera);
 assert.equal(scents.tracks.find(t=>t.actor === squirrel).count,1,'no trail across a teleport');
 dog.animals.squirrels.length = 0;
 owner.change('led');
+
+// An NPC dog turning a corner leaves a bent path. A jump between levels
+// or a long pause must not reconnect the ends of two different paths.
+pup.active = true;
+dog.animals.squirrels.push(squirrel,other,{...other,x:-3});
+for (let i=0; i<12; i++) {
+  if (i<6) pup.x += .4; else pup.z += .4;
+  scents.update(.12,camera);
+}
+const trail = scents.tracks.find(t=>t.actor === pup);
+assert.equal(trail.count,12);
+assert.equal(trail.samples[5].x,pup.x);
+assert.equal(trail.samples[5].z,90);
+assert(ink.fade.array.every(Number.isFinite));
+assert.equal(ink.position.array,buffer);
+pup.y += 2;
+scents.update(.12,camera);
+assert.equal(trail.count,1);
+pup.x += .5;
+scents.update(.12,camera);
+const moved = trail.moved;
+for (let i=0;i<45;i++) scents.update(.12,camera);
+assert.equal(trail.moved,moved,'standing still cannot renew a trail');
+dog.animals.squirrels.length = 0;
+pup.active = false;
 scents.update(6,camera);
 assert(!ink.mesh.visible);
 dog.teleported();

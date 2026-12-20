@@ -120,7 +120,7 @@ export class Fetch {
   get canCatch() {
     const g = this.game;
     return g.nose.onPaws && !this.busy && !g.park && !g.swim && !g.shake &&
-      !g.nose.mark && !g.owner.reuniting && (g.owner.led || g.owner.loose || g.owner.playing);
+      !g.nose.mark && (g.owner.led || g.owner.loose || g.owner.playing);
   }
   get canPickUp() {
     return this.canCatch && !this.field && !this.game.airborne;
@@ -458,8 +458,7 @@ export class Fetch {
       this.disc.visible = true;
       this.disc.updateMatrixWorld();
     }
-    // The city freezes the scene's world matrices. Also update while the
-    // officer is borrowing the ball, even though no fetch is in progress.
+    // The city freezes the scene's world matrices.
     if (this.ball.visible) this.ball.updateMatrixWorld();
     if (this.shadow.visible) this.shadow.updateMatrixWorld();
   }

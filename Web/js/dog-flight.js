@@ -52,11 +52,11 @@ export class DogFlight {
     r.wind = Math.min(1,Math.abs(h.speed)*.05);
   }
 
-  jump() {
+  jump(heading) {
     const g = this.game, d = g.rig;
     this.diving = true;
     this.clock = 0;
-    this.yaw = g.cm.entities.helicopter.heading;
+    this.yaw = heading;
     d.active = false;
     d.play.ride = null;
     d.play.sit = 0;

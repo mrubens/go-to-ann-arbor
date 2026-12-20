@@ -142,7 +142,7 @@ export class DogPeople {
     this.cool = Math.max(0,this.cool-dt);
     if (this.previous && (this.previous.x-g.position.x)**2+(this.previous.z-g.position.z)**2 > 9) this.previous = null;
     const calm = !g.airborne && !g.swim && !g.shake && !g.nose.mark && !g.fetch.busy &&
-      !g.control.onFoot && g.owner.state !== 'clip' && Math.abs(g.speed) < (this.walker ? 1.8 : 1);
+      g.owner.state !== 'clip' && Math.abs(g.speed) < (this.walker ? 1.8 : 1);
     if (!this.walker && (!calm || this.cool || !this.count)) return;
     const a = pose.target;
     a.set(0,.837,.355).applyMatrix4(d.head);

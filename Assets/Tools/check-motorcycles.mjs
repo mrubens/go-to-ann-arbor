@@ -344,7 +344,7 @@ for (const [kind, spec] of Object.entries(MOTO_SPECS)) {
     const p = cm.entities.person = cm.createPersonEntity();
     cm.personFloor = () => 0;
     cm.solidAt = () => false;
-    const dog = new PlayerDog({cm, scene:cm.scene, traffic:{dogs:{},dogService:{vehicles:[]},peds:[]},
+    const dog = new PlayerDog({cm, scene:cm.scene, traffic:{dogs:{},vehicles:[],peds:[]},
       sound(){}, notice(){}, select:mode=>cm.setMode(mode)});
     dog.active = true;
     c.position.set(-2357,0,667);

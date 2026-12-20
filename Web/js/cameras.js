@@ -402,14 +402,13 @@ class CameraSystem {
       const weights = [1, 2, 1.5, 2]; // favour the apex and the landing
       // On tree-lined streets try just inside the trees before climbing higher.
       // A bike and its rider read better from the nearer position.
-      const ride = driveBy && entity.dogPassenger?.out > .62;
       const nearBike = driveBy && entity.bike && hv <= 43;
       search: for (const lift of nearBike ? [1.2, 0, 4, 8, 14] : [0, 1.2, 4, 8, 14]) {
         const close = lift === 1.2;
         if (close && (!driveBy || hv > 43)) continue;
         const out = close ? .63 : 1 + lift * .04;
         for (const back of [0, -.3, .35]) {
-          for (const s of ride ? [-1, 1] : [1, -1]) {
+          for (const s of [1, -1]) {
             const x = ax + sx * side * out * s + sz * side * back, z = az + sz * side * out * s - sx * side * back;
             const y = Math.max(above(x, z) + 1.1, floorY) + lift;
             if (hides(x, y, z)) continue;
@@ -441,13 +440,7 @@ class CameraSystem {
       }
       this.currentPos.copy(jc.pos);
       this.currentLookAt.set(p.x, p.y + 0.6, p.z);
-      jc.wideFov = (nearBike ? 35 : 40) - 16 * highArc;
-      if (ride) {
-        jc.windowTime = Math.min(3.32, tLeft*.94);
-        jc.windowYaw = entity.heading;
-        jc.windowAge = 0;
-      }
-      this.setFov(ride ? 41 : jc.wideFov);
+      this.setFov((nearBike ? 35 : 40) - 16 * highArc);
       log((launch ? `[jump cam] cut to the side of a wipeout at ${Math.round(hv * 2.237)} mph` : `[jump cam] cut to the side for about ${tLeft.toFixed(1)} s in the air`) + `, ${best.lift} m up${best.missed ? ' (partly hidden)' : ''}`);
     }
     // a body is down once it lies still (or has tumbled a good while), a car once it lands
@@ -504,25 +497,6 @@ class CameraSystem {
     // outside instead of cutting to an inverted cockpit mid-roll.
     const righting = this.activePresetId === 'pov' && entity.tumble?.wallImpact;
     if (jc.after > (jc.trick ? .16 : jc.stats ? 1.0 : 0.8) && !copHolds && !righting) return this.endJumpCam(), false;
-    // A riding dog gets a moving shot, with the usual jump camera as
-    // fallback if a building cuts it off or a cruiser follows the jump.
-    if (jc.windowTime) {
-      const ride = entity.dogPassenger;
-      if (ride && !cop?.airborne && (jc.windowAge > jc.windowTime*.7 || (ride.out > .59 && !entity.tumble))) {
-        const eye = this.currentPos, at = this.currentLookAt;
-        ride.jumpView(eye, at, Math.min(1,jc.windowAge/jc.windowTime), jc.windowYaw);
-        jc.windowAge += dt;
-        if (eye.y > s.surface(eye.x,eye.z) + .42 && !this.controllerManager.solidAt?.(eye.x,eye.y,eye.z)) {
-          this.camera.userData.sightLine = at;
-          this.camera.position.copy(eye);
-          this.camera.lookAt(at);
-          return true;
-        }
-      }
-      jc.windowTime = 0;
-      this.currentLookAt.set(p.x,p.y+.6,p.z);
-      this.setFov(jc.wideFov);
-    }
     // Stationary camera pans with the car. For an airborne cruiser,
     // aim between the two and open wide enough to hold both.
     this.currentPos.copy(jc.pos);

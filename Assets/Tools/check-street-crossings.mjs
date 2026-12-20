@@ -32,7 +32,7 @@ function point(e, s, off = 0) {
   return { x, z, y: groundHeight(x, z) };
 }
 function reset() {
-  for (const v of traffic.dogService.vehicles) {
+  for (const v of traffic.vehicles) {
     v.held = true;
     v.edge = null;
     v.parked = false;

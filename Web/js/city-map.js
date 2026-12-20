@@ -589,6 +589,58 @@ function drawSledSign(ctx, x, y, r) {
   ctx.restore();
 }
 
+// The arrow covers about 30 metres on the radar. Give a nearby handler
+// a short leader back to their position, and point outwards beyond range.
+function drawHandler(ctx, v, dog, radar) {
+  if (dog.type !== 'dog' || !dog.nose.onPaws || dog.owner.led) return;
+  const p = dog.owner.position;
+  const dx = p.x - dog.position.x, dz = p.z - dog.position.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 4) return;
+  const x = v.toX(p.x), y = v.toY(p.z);
+  let edge = 1;
+  if (radar) {
+    edge = Math.max(1, Math.abs(x) / (v.w / 2 - 17), Math.abs(y) / (v.h / 2 - 17));
+    // Leave room for the north indicator and the map key at the top.
+    if (y < 0 && (Math.abs(x / edge) < 23 || x / edge > v.w / 2 - 41)) {
+      edge = Math.max(edge, -y / (v.h / 2 - 43));
+    }
+  }
+  const r = radar ? 7.5 : 10;
+  const offset = Math.max(0, r + 14 - dist * v.s) / dist;
+  const bx = x / edge + dx * offset, by = y / edge + dz * offset;
+  ctx.save();
+  if (offset) {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx, by);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#5eead4'; ctx.stroke();
+  }
+  ctx.translate(bx, by);
+  if (!radar) {
+    ctx.font = `700 12px ${FONT}`;
+    ctx.textAlign = dx < 0 ? 'right' : 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = MAP.halo; ctx.lineWidth = 4;
+    ctx.fillStyle = '#fff';
+    const side = dx < 0 ? -16 : 16;
+    ctx.strokeText('Your human', side, 0);
+    ctx.fillText('Your human', side, 0);
+  }
+  ctx.scale(r, r);
+  if (edge > 1) {
+    ctx.save(); ctx.rotate(Math.atan2(dz, dx));
+    ctx.fillStyle = '#5eead4';
+    ctx.beginPath(); ctx.moveTo(1.95, 0); ctx.lineTo(.68, -.65); ctx.lineTo(.68, .65); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#0e4749'; ctx.strokeStyle = '#5eead4'; ctx.lineWidth = .18;
+  ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(0, -.31, .3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(0, .56, .47, Math.PI, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
+
 function drawDogPark(ctx, x, y, r) {
   ctx.save();
   ctx.translate(x, y);
@@ -1862,6 +1914,7 @@ class CityMapSystem {
     ctx.fill();
     ctx.restore();
 
+    drawHandler(ctx, v, ent, true);
     // Player heading arrow
     ctx.save();
     ctx.rotate(-ent.heading + Math.PI);
@@ -1966,6 +2019,7 @@ class CityMapSystem {
     if (this.policeHeli) drawPoliceHeli(ctx, toX(this.policeHeli.x), toY(this.policeHeli.z), 6);
 
 
+    drawHandler(ctx, v, ent, false);
     // Live Player Blip & Heading Arrow, with a slow pulse to find it at a glance
     const px = toX(ent.position.x);
     const py = toY(ent.position.z);

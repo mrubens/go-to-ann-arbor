@@ -191,7 +191,6 @@ export class DogNose {
       q.py = g.ground(q.px,q.pz);
       q.pending = true;
       g.scents.remember(o, g.rig.breed.index);
-      g.control.nuisance('mark');
     }
     if (t >= 2.5) this.finish();
   }

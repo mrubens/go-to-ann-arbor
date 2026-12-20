@@ -1826,20 +1826,9 @@ body.touch-enabled .pop-item { min-height: 44px; }
 }
 @media (max-width: 700px) {
   .notice { font-size: 17px; padding: 9px 16px; }
-  body.touch-enabled .notice:not(.citation, .animal-citation) {
+  body.touch-enabled .notice:not(.citation) {
     width: max-content; max-width: calc(100vw - 60px); text-align: center;
   }
-}
-.notice.animal-citation {
-  box-sizing: border-box; width: min(92vw, 516px); padding: 14px 19px;
-  background: rgba(12, 16, 22, .92); font: 450 14px/1.4 system-ui, sans-serif;
-  color: #e0e3e6; text-align: left; white-space: normal;
-}
-.notice.animal-citation.show { pointer-events: auto; cursor: pointer; }
-.animal-citation > div + div { margin-top: 6px; }
-.animal-citation > div:first-child, .animal-citation > div:last-child { font-weight: 650; color: white; }
-@media (max-height: 500px), (max-width: 460px) {
-  .notice.animal-citation { font-size: 12px; padding: 10px 14px; max-height: 52vh; overflow-y: auto; }
 }
 .notice.show { opacity: 1; }
 

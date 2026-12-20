@@ -8,29 +8,29 @@ const damp = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-mot
 
 class Track {
   constructor() {
-    this.samples = Array.from({length:SAMPLES}, () => ({x:0,y:0,z:0,t:0}));
+    this.samples = Array.from({length:SAMPLES}, () => ({x:0,y:0,z:0,t:0,d:0}));
     this.clear();
   }
 
   clear() {
     this.actor = null;
     this.end = this.count = 0;
-    this.last = -Infinity;
+    this.last = this.moved = -Infinity;
   }
 
   sample(a, now) {
     const previous = this.samples[(this.end+SAMPLES-1)%SAMPLES];
     // Don't connect a leap, despawn or teleport to an old footprint.
-    if (a !== this.actor || now-this.last > .4 || distance2(previous,a) > 2.5**2) {
+    const gap = distance2(previous,a);
+    if (a !== this.actor || now-this.last > .4 || gap > 2.5**2 || Math.abs(a.y-previous.y) > 1) {
       this.clear();
       this.actor = a;
     }
     this.last = now;
-    if (this.count && distance2(previous,a) < .19**2) {
-      previous.t = now;
-      return;
-    }
+    if (this.count && gap < .19**2) return;
     const s = this.samples[this.end];
+    s.d = this.count ? previous.d + Math.sqrt(gap) : 0;
+    if (this.count) this.moved = now;
     s.x = a.x; s.y = a.y; s.z = a.z; s.t = now;
     this.end = (this.end+1)%SAMPLES;
     this.count = Math.min(this.count+1,SAMPLES);
@@ -43,6 +43,7 @@ export class DogScents {
     this.scene = scene;
     this.eye = {x:0,y:0,z:0};
     this.sources = Array.from({length:12}, () => ({at:null}));
+    this.runners = Array.from({length:PATHS-1}, () => ({at:null, distance:Infinity}));
     this.tracks = Array.from({length:PATHS}, () => new Track());
     this.marks = Array.from({length:8}, () => ({at:null}));
     this.nextMark = this.time = 0;
@@ -54,6 +55,7 @@ export class DogScents {
     this.next = this.sampleIn = this.count = 0;
     for (const s of this.sources) s.at = null;
     for (const t of this.tracks) t.clear();
+    for (const r of this.runners) r.at = null;
     if (this.ink) this.ink.mesh.visible = false;
     this.game.fetch.dogColors(false);
   }
@@ -154,22 +156,54 @@ export class DogScents {
     return best;
   }
 
+  // Share the three animal paths across squirrels and dogs. A distant
+  // squirrel shouldn't displace a playmate passing right in front of us.
+  consider(a,wild = false) {
+    const g = this.game;
+    if (!wild && (!a?.active || a === g.rig || a === g.friends.away)) return;
+    const d2 = distance2(g.position,a);
+    if (d2 > (wild ? 32**2 : 22**2)) return;
+    const distance = a === g.nose.target ? -1 : d2;
+    let slot = this.runners[0];
+    for (let i=1; i<this.runners.length; i++) {
+      if (this.runners[i].distance > slot.distance) slot = this.runners[i];
+    }
+    if (slot.distance <= distance) return;
+    slot.at = a;
+    slot.distance = distance;
+  }
+
   record() {
-    const g = this.game, tracks = this.tracks, animals = g.animals?.squirrels;
-    if (g.owner.loose && !g.owner.human.swimming) tracks[0].sample(g.owner.position,this.time);
-    if (!animals) return;
-    // The animal list is sorted by distance to the camera. Associate each
-    // track with the individual, even when two runners exchange places.
-    let n = 0;
-    for (let i=0; i<animals.length && n<PATHS-1; i++) {
-      const a = animals[i];
-      if (a.mode !== 'ground' || distance2(g.position,a) > 32**2) continue;
-      n++;
-      let track = tracks[1];
-      for (let j=1; j<PATHS; j++) {
-        if (tracks[j].actor === a) { track = tracks[j]; break; }
-        if (tracks[j].last < track.last) track = tracks[j];
+    const g = this.game, animals = g.animals?.squirrels;
+    if (g.owner.loose && !g.owner.human.swimming) this.tracks[0].sample(g.owner.position,this.time);
+    const runners = this.runners;
+    for (let i=0; i<runners.length; i++) {
+      runners[i].at = null;
+      runners[i].distance = Infinity;
+    }
+    if (animals) for (let i=0; i<animals.length; i++) {
+      if (animals[i].mode === 'ground') this.consider(animals[i],true);
+    }
+    const pack = g.friends.pack, people = g.traffic.peds;
+    if (pack) for (let i=0; i<pack.length; i++) if (pack[i].show) this.consider(pack[i]);
+    for (let i=0; i<people.length; i++) if (people[i].placed) this.consider(people[i].dog);
+
+    // Update returning actors before recycling the oldest spare track.
+    // Otherwise a newcomer can steal the history of a dog still in view.
+    for (let i=0; i<runners.length; i++) {
+      const r = runners[i];
+      if (!r.at) continue;
+      for (let j=1; j<PATHS; j++) if (this.tracks[j].actor === r.at) {
+        this.tracks[j].sample(r.at,this.time);
+        r.at = null;
+        break;
       }
+    }
+    for (let i=0; i<runners.length; i++) {
+      const a = runners[i].at;
+      if (!a) continue;
+      let track = this.tracks[1];
+      for (let j=2; j<PATHS; j++) if (this.tracks[j].last < track.last) track = this.tracks[j];
       track.sample(a,this.time);
     }
   }
@@ -194,19 +228,24 @@ export class DogScents {
       return;
     }
     if ((this.next -= dt) <= 0) this.scan();
-    this.ink ??= new ScentRibbons(this.scene);
+    this.ink ??= new ScentRibbons(this.scene,this.sources.length,PATHS,SAMPLES);
     const amount = nose.pov ? .31+.69*nose.strength : nose.strength;
     this.ink.begin(camera,damp?.matches ? 0 : this.time);
     for (let i=0; i<PATHS; i++) {
       const t = this.tracks[i];
-      if (t.count > 1 && this.time-t.last < LIFE && (i || g.owner.loose)) {
-        this.ink.trail(t,this.time,LIFE,amount,!i);
+      if (t.count > 1 && this.time-t.moved < LIFE && (i || g.owner.loose)) {
+        this.ink.trail(t,this.time,LIFE,amount);
       }
     }
     for (let i=0; i<this.count; i++) {
       const s = this.sources[i], a = s.at;
       if (a.down || a.mode === 'gone' || a.active === false || (s.kind === 'ball' && a !== g.fetch.scent)) continue;
-      this.ink.wisp(s,amount,!!nose.watch && a === nose.target);
+      let strength = amount;
+      for (let j=0; j<PATHS; j++) {
+        const t = this.tracks[j];
+        if (a === t.actor && t.count > 2) strength *= Math.min(1,.16+1.7*(this.time-t.moved));
+      }
+      this.ink.wisp(s,strength,!!nose.watch && a === nose.target);
     }
     this.ink.finish();
   }

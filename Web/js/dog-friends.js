@@ -271,7 +271,7 @@ export class ParkDogs {
     if (!g || (this.meetIn -= dt) > 0) return;
     this.meetIn = .21;
     if (pet && (g.riding || g.passenger.exiting || g.fetch.busy || g.swim || g.shake ||
-        g.airborne || g.people.walker || g.nose.mark || g.nose.trace || g.owner.reuniting ||
+        g.airborne || g.people.walker || g.nose.mark || g.nose.trace ||
         (g.following && !g.family.free))) pet = null;
     if (this.pack && !g.fetch.busy) {
       for (let i=0; i<this.pack.length; i++) {

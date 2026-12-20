@@ -1949,8 +1949,7 @@ async function initApp() {
     { keys: ['ShiftLeft'], pad: [TRIGGER.RT], does: 'Zoomies', land: true },
     { keys: ['Space'], pad: [BUTTON.A], does: 'Jump', land: true }, { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bark' },
     { keys: ['KeyQ'], pad: [TRIGGER.LT], does: 'Sniff', sniff: true },
-    { keys: ['KeyG'], pad: [BUTTON.UP], dog: true }, { keys: ['KeyF'], pad: [BUTTON.X], getIn: true },
-    { keys: ['Digit1'], does: 'Return to human', human: true, basic: true }
+    { keys: ['KeyG'], pad: [BUTTON.UP], dog: true }, { keys: ['KeyF'], pad: [BUTTON.X], getIn: true }
   ];
   let dogWords = '', dogHintIn = 0, swimHint = false, sniffHint = false;
   let jumpOut = false, skydiving = false;
@@ -2099,7 +2098,7 @@ async function initApp() {
       && !(hint.sniff && !sniffHint)
       && !(hint.otherToy && dogWords !== 'Throw ball' && dogWords !== 'Throw Frisbee')
       && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.nos && !controllerManager.entities.car.nos)
-      && !(hint.passenger && !(dog.controlling && dog.riding)) && !(hint.human && getInWords === hint.does) && !(hint.land && dog.swim)
+      && !(hint.passenger && !(dog.controlling && dog.riding)) && !(hint.land && dog.swim)
       && !(hint.run && !controllerManager.entities.person.stamina?.available)).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
@@ -2412,13 +2411,12 @@ async function initApp() {
       noticeEl = document.createElement('div'); noticeEl.className = 'notice'; document.body.appendChild(noticeEl);
       // a click or tap on the citation puts the ticket away (other notices let clicks through to the view)
       noticeEl.addEventListener('pointerdown', (e) => {
-        if (!noticeEl.classList.contains('citation') && !noticeEl.classList.contains('animal-citation')) return;
+        if (!noticeEl.classList.contains('citation')) return;
         e.stopPropagation(); e.preventDefault();
         noticeTimer = 0; noticeEl.classList.remove('show');
       });
     }
     noticeEl.classList.toggle('citation', kind === 'citation');
-    noticeEl.classList.toggle('animal-citation', kind === 'animal');
     // (just above the controls at the bottom: their hint line and the mode switch, wherever this layout puts them)
     // (the citation stands at the right, above the speed card there, so the car in the middle stays in view)
     const below = kind === 'citation' && window.innerWidth > 700 ? '.hud-bottom-right'
@@ -2426,14 +2424,6 @@ async function initApp() {
     const controls = document.querySelector(below)?.getBoundingClientRect();
     noticeEl.style.bottom = controls?.height ? `${Math.max(16, window.innerHeight - controls.top + 14)}px` : '';
     if (kind === 'citation') noticeEl.replaceChildren(citationTicket(text));
-    else if (kind === 'animal') {
-      noticeEl.replaceChildren();
-      for (const line of text.split('\n')) {
-        const row = document.createElement('div');
-        row.textContent = line;
-        noticeEl.append(row);
-      }
-    }
     else noticeEl.textContent = text;
     noticeEl.classList.add('show');
     noticeTimer = secs;
@@ -4290,7 +4280,7 @@ async function initApp() {
     mark('street details');
     lightingSystem.update(cameraSystem.currentPos);
     dog.scents.update(dt, cameraSystem.camera);
-    colorGrade.update(dog.nose.pov, dog.nose.strength);
+    colorGrade.update(dog.nose.pov);
     // (the radar every other frame on the Xbox, where each redraw of it costs a few tenths of a millisecond)
     radarTick = !radarTick;
     mapSystem.setPursuer?.(trafficSystem.pursuer?.());

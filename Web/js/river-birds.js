@@ -350,7 +350,6 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     const t = hit.t;
     if (t?.dog && threat && (b.kind === 'goose' || b.kind === 'mallard')) {
       takeOff(b, t, now, 'water');
-      if (b.mode === 'air') t.dog.scattered(b.kind);
       return;
     }
 

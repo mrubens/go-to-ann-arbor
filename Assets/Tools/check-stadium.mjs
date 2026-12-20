@@ -13,10 +13,10 @@ globalThis.__menorahWatch?.unref();
 
 for (const name of ['full', 'phone']) {
   TIER.name = name;
-  // Row markers belong on the concrete steps. No numeric badges on the benches.
+  // Only aisle risers get text. The blue and maize planks have no seat numbers or M pads.
   const ctx = document.createElement('canvas').getContext('2d'), draw = ctx.fillText;
   const labels = [];
-  ctx.fillText = (text, x, y) => { if (/^\d+$/.test(text)) labels.push(y); };
+  ctx.fillText = (text, x, y) => { assert.match(text,/^\d+$/); labels.push(y); };
   const mesh = stadiumSeating(30);
   ctx.fillText = draw;
   assert.equal(labels.length, STADIUM_ROWS);

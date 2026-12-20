@@ -16,7 +16,7 @@ const { dressAs, breeds } = await import('../../Web/js/dog-walking.js');
 const { footArrivalMode, TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
 const { buildDogParks } = await import('../../Web/js/dog-parks.js');
 const { dogParkAt, dogParkFixture, DOG_PARKS } = await import('../../Web/js/dog-park-sites.js');
-const { createWanted, dogCitation } = await import('../../Web/js/wanted.js');
+const { createWanted } = await import('../../Web/js/wanted.js');
 const { dogModel } = await import('../../Web/js/dog-model.js');
 const { setStreetLife } = await import('../../Web/js/street-life.js');
 globalThis.__menorahWatch?.unref();
@@ -162,7 +162,6 @@ for (const park of DOG_PARKS) {
   step(7);
   dog.bark();
   step(11);
-  assert.equal(dog.control.heat, 0);
   const other = dogs[1], next = other.breed, old = dog.rig.breed;
   dog.position.set(other.x,other.y,other.z);
   dog.afterPose(.01);
@@ -321,7 +320,7 @@ assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
   dog.animals = saved;
 }
 
-// Walk in town, drag the owner to the end of the lead, slip out and get caught.
+// Walk in town, drag the owner to the end of the lead, slip out and outrun them.
 dog.position.set(-10.75,0,85.4);
 dog.heading = -1.51;
 dog.teleported();
@@ -337,35 +336,20 @@ dog.actionKey();
 step(14);
 dog.bark();
 assert.ok(dog.owner.loose && !dog.owner.grip());
-assert.ok(dog.control.heat > 0 && dog.control.barked);
-dog.control.nuisance('mark');
-const caughtAt = dog.position.clone(), oldHeading = dog.heading;
-dog.control.caught();
+const start = p.position.clone();
+step(65);
+assert.ok(dog.owner.loose && dog.owner.distance > 8 && p.position.distanceTo(start) > 7);
 assert.equal(dog.park, null);
-assert.equal(dog.owner.state, 'approach');
-assert.ok(dog.position.equals(caughtAt) && dog.heading === oldHeading);
 cm.keys.forward = cm.keys.boost = 0;
-step(50);
-assert(dog.owner.led && dog.owner.canReach() && dog.position.distanceTo(caughtAt) < .1);
-// A distant owner on the other side of a fence must return on our side.
-dog.owner.change('loose');
-p.position.x += 50;
-cm.nearColliders = () => [{minX:caughtAt.x+.64,maxX:caughtAt.x+.72,minZ:caughtAt.z-8,maxZ:caughtAt.z+8,minY:-1,maxY:2}];
-dog.control.caught();
-assert(dog.owner.distance < 5 && p.position.x < caughtAt.x+.64);
-step(50);
-assert(dog.owner.led && dog.owner.canReach() && dog.position.distanceTo(caughtAt) < .2);
-cm.nearColliders = () => [];
-assert.equal(dog.control.heat, 0);
-const [message,,style] = notices.find(([text,,type]) => type === 'animal' && text.includes('9:47(2)'));
-assert.equal(style, 'animal');
-assert.match(message,/warning this time/i);
-assert.ok(dogCitation(false,false).includes('9:47(1)'));
-for (const [section, bark, mark] of [['9:47(2)',true,false], ['9:47(3)',false,true]]) {
-  assert.ok(message.includes(section));
-  assert.ok(dogCitation(bark,mark).includes(section));
-  assert.ok(!dogCitation(mark,bark).includes(section));
+step(20);
+const waitedAt = dog.position.clone();
+for (let i = 0; i < 200 && !dog.owner.led; i++) {
+  const before = p.position.clone();
+  step(1);
+  assert.ok(before.distanceTo(p.position) < .3, 'the human must run the entire way');
 }
+assert.ok(dog.owner.led && dog.owner.canReach() && dog.position.distanceTo(waitedAt) < .2);
+assert.ok(!notices.some(([, , kind]) => kind === 'animal'));
 
 // An existing driver's chase must not award more stars for zoomies. The
 // same record comes back when the human takes control again.
@@ -468,62 +452,18 @@ for (const [section, bark, mark] of [['9:47(2)',true,false], ['9:47(3)',false,tr
   assert.ok(sprint && dog.owner.led && !dogParkAt(p.position.x,p.position.z));
 }
 
-// A stationary pursuer, including a van boxed in on Main Street.
+// The loose dog and the person following it still have to go around traffic.
 {
-  const { cm, dog } = setup(), c = dog.control, v = c.van;
-  function start() {
-    dog.position.set(-19.2,0,112);
-    dog.teleported();
-    dog.owner.change('loose');
-    c.heat = 1;
-    c.service.van = v;
-    v.x = -19.2; v.z = 0; v._gy = c.left = v.speed = 0;
-    c.cruise = 6;
+  const { dog, p } = setup();
+  dog.traffic.vehicles.push({ edge:true, x:0, z:0, _gy:0, halfWidth:.94, half:2.4, yaw:0 });
+  for (const actor of [dog, p]) {
+    actor.position.set(.6,0,0);
+    dog.clearTraffic(actor.position,.25);
+    assert.ok(Math.abs(actor.position.x-1.19) < 1e-6);
+    actor.position.set(.6,6,0);
+    dog.clearTraffic(actor.position,.25);
+    assert.equal(actor.position.x,.6);
   }
-  start();
-  let tested = 0;
-  cm.dogContact = () => ++tested <= 4;
-  c.arrive(.05);
-  assert.ok(c.onFoot && tested === 5 && Math.abs(c.position.x-v.x) > 2);
-  start();
-  cm.dogContact = () => true;
-  c.update(.05);
-  assert.ok(!c.onFoot && !c.service.van && !v.beacon.visible && c.grace > 0);
-
-  start();
-  cm.dogContact = () => false;
-  c.arrive(.05);
-  c.pursue = () => false; // hold the officer's position to test each distance
-  function chase(seconds) {
-    for (let i=0; i<seconds*20; i++) c.update(.05);
-  }
-  chase(10);
-  assert.ok(c.hidden > 0 && c.service.van);
-  c.nuisance('bark');
-  assert.equal(c.hidden,0);
-  chase(19);
-  assert.ok(c.service.van && c.hidden > 0);
-  c.position.z = 52; // 60 m in clear sight on the street
-  chase(1);
-  assert.equal(c.hidden,0);
-  cm.dogContact = () => true;
-  chase(1);
-  assert.ok(c.hidden > 0, 'Out of sight around a block');
-  c.position.z = 0;
-  cm.dogContact = () => false;
-  chase(27);
-  assert.ok(!c.service.van && !c.onFoot && c.grace > 0, 'Outran Animal Control on a street');
-  start();
-  dog.swim = true;
-  c.update(.05);
-  dog.position.z += 13;
-  dog.swim = false;
-  c.update(.05);
-  assert.ok(!c.service.van && c.grace > 0);
-  start();
-  dog.park = DOG_PARKS[1];
-  c.update(.05);
-  assert.ok(!c.service.van && !c.heat);
 }
 
 // Use the same movement and water states for every size, from the
@@ -1194,6 +1134,56 @@ for (const spec of Object.values(BODY_SPECS)) {
   }
 }
 assert.ok(cabins > 0);
+
+// F on a jump uses the ordinary car exit. Both occupants leave, and a
+// soft landing or a tumble returns control to whoever boarded the car.
+const { normalizeDog } = await import('../../Web/js/dog-looks.js');
+for (const who of ['park','dog','human']) for (const pull of [false,true]) {
+  const { cm, dog, car, p } = setup(), ride = dog.companion;
+  cm.resolveHorizontalCollision = noop;
+  cm.doorClearance = () => 0; // compact cabin fixture has no swinging door mesh
+  p.cameraTargetOffset = v();
+  p.chaseDistance = p.chaseHeight = 1;
+  cockpit(car,BODY_SPECS.supercar);
+  if (who === 'park') {
+    dog.active = true;
+    dog.position.copy(car.position);
+    dog.teleported();
+  } else dog.setFamily(normalizeDog({base:'Dolly'}));
+  if (who !== 'human') cm.setMode('dog');
+  dog.board('car',true);
+  cm.setMode('car');
+  assert.equal(cm.exitJump(),null);
+  car.airborne = true;
+  car.position.y = 19;
+  car.speed = who === 'park' ? 0 : 21;
+  car.vy = -1;
+  car.train = {v:12};
+  assert.equal(cm.exitJump(),null);
+  car.train = null;
+  assert.equal(cm.exitJump(),'thrown');
+  assert.equal(cm.enterOrExit(null,null,true),null);
+  assert.ok(car.dogPassenger && !ride.inCrash && dog.riding);
+  const choice = cm.enterOrExit();
+  assert.equal(choice.jump,'thrown');
+  cm.setMode(choice.mode);
+  cm.bailOut(choice.jump);
+  assert.ok(!car.dogPassenger && car.coasting && ride.inCrash && p.fallen);
+  let canopy = false;
+  for (let i=0; i<500 && dog.riding; i++) {
+    cm.keys.up = +(pull && i===6);
+    cm.updatePerson(.025);
+    if (dog.riding) ride.update(.025);
+    if (!i) {
+      assert.ok(dog.airborne && dog.position.y > 18 && cm.canParachute());
+      assert.ok(dog.position.x < car.position.x && p.position.x > car.position.x);
+    }
+    canopy ||= !!ride.air?.canopy?.visible;
+  }
+  assert.equal(canopy,pull);
+  assert.equal(cm.activeMode,who === 'human' ? 'person' : 'dog');
+  assert.ok(dog.active && !dog.riding && !p.chute && !p.fallen && !ride.flightKit?.canopy?.visible);
+}
 
 // Aircraft seats, release and canopy controls use the real character
 // rigs, shared parachute meshes and the same F interaction as a car.

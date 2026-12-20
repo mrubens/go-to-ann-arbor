@@ -12,13 +12,11 @@ import { DogPeople, DogWalk } from './dog-people.js';
 import { dogCab } from './dog-seats.js';
 import { DogPassenger } from './dog-passenger.js';
 import { DogCompanion } from './dog-companion.js';
-import { DogControl } from './dog-control.js';
 import { DogNose } from './dog-instincts.js';
 import { DogScents } from './dog-scents.js';
 import { Fetch } from './dog-fetch.js';
 import { DogOwner, ScentTrail } from './dog-owner.js';
 
-const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const clamp = (x, a, b) => Math.max(a, Math.min(b,x));
 const smooth = (x, y, rate, dt) => x + (y-x)*(1-Math.exp(-dt*rate));
 
@@ -49,7 +47,6 @@ export class PlayerDog {
     this.animals = animals; this.findScent = findScent;
     this.scents = new DogScents(this, scene);
     this.nose = new DogNose(this);
-    this.control = new DogControl(this, scene);
     this.people = new DogPeople(this);
     this.walk = null;
     this.family = null;
@@ -173,7 +170,6 @@ export class PlayerDog {
     this.endGreeting();
     if (!keepOwner) this.cm._personStanding?.clear();
     this.people.reset();
-    this.control.reset();
     const p = this.position, human = this.owner.human;
     if (this.passenger.exiting) this.passenger.stop();
     this.park = dogParkAt(p.x,p.z);
@@ -230,7 +226,6 @@ export class PlayerDog {
     this.owner.stop();
     this.fetch.clear();
     this.nose.clear();
-    this.control.reset();
     this.mesh.visible = false;
     this.park = null;
     this.swim = this.airborne = this.wet = false;
@@ -250,7 +245,6 @@ export class PlayerDog {
     this.endGreeting();
     this.nose.clear();
     this.fetch.clear();
-    this.control.reset();
     this.people.reset();
     this.passenger.stop();
     this.companion.stop();
@@ -283,7 +277,6 @@ export class PlayerDog {
   bark() {
     if (!this.active || this.barkTime > 0) return;
     this.barkTime = .33;
-    if (!this.riding) this.control.nuisance('bark');
     this.sound('bark',this.position,this.rig.breed.scale,this.rig.breed.index);
     this.friends.reply(this.position.x,this.position.z);
     const crowd = this.traffic.peds, pos = this.position;
@@ -309,11 +302,27 @@ export class PlayerDog {
     if (!this.cm.knockdowns?.hit(hit, this.speed, m, vx,vz) || !a.fly) return;
     const f = a.fly;
     f.vx = vx*.075; f.vz = vz*.075; f.vy = .6; f.w = 4.3;
-    this.control.nuisance('chair');
   }
 
-  scattered(kind) {
-    if (kind === 'goose') this.control.nuisance('geese');
+  // Traffic yields in its normal lane model. A fast turn into the side of
+  // a moving vehicle slides the walker around its footprint without an impact.
+  clearTraffic(p,r) {
+    const all = this.traffic.vehicles;
+    for (let i = 0; i < all.length; i++) {
+      const c = all[i];
+      if (!c?.edge || Math.abs(c.x-p.x)>13 || Math.abs(c.z-p.z)>13 || Math.abs(c._gy-p.y)>2.6) continue;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const dx = p.x-c.x, dz = p.z-c.z;
+      const s = dx*fx+dz*fz, t = dx*fz-dz*fx;
+      const side = c.halfWidth + r - Math.abs(t);
+      const end = c.half + r - Math.abs(s);
+      if (side <= 0 || end <= 0) continue;
+      if (side < end) {
+        p.x += fz*side*(t < 0 ? -1 : 1); p.z -= fx*side*(t < 0 ? -1 : 1);
+      } else {
+        p.x += fx*end*(s < 0 ? -1 : 1); p.z += fz*end*(s < 0 ? -1 : 1);
+      }
+    }
   }
 
   // Bound horizontal substeps as well as frame dt: even a tiny dog at
@@ -321,10 +330,6 @@ export class PlayerDog {
   move(dt, sprint) {
     const p = this.position, d = this.rig, r = d.play, scale = d.breed.scale;
     const keys = this.cm.keys, owner = this.owner;
-    if (owner.reuniting) {
-      this.held = keys.up > .3;
-      return;
-    }
     const step = +keys.forward - .58*keys.backward;
     const steer = this.nose.mark ? 0 : +keys.left - keys.right;
     let speed = this.swim ? 3.42+1.66*scale : sprint ? 7.2 + 4.65*scale : this.trot;
@@ -332,7 +337,7 @@ export class PlayerDog {
     if (owner.state === 'approach') speed = Math.min(speed,1.58);
     if (owner.state === 'clip' || this.shake > 0) speed = 0;
     const rate = (4.61 - scale*1.07) / (1+.077*Math.abs(this.speed));
-    this.turn = smooth(this.turn, steer * rate + this.nose.tug + (this.nose.mark ? 0 : this.control.pull), this.nose.mark ? 25 : 15, dt);
+    this.turn = smooth(this.turn, steer * rate + this.nose.tug, this.nose.mark ? 25 : 15, dt);
     this.heading += this.turn * dt * (this.airborne ? .65 : 1);
     const jump = keys.up > .3;
     if (jump && !this.nose.mark && !this.held && !this.airborne && !this.swim && this.shake <= 0 && owner.state !== 'clip') {
@@ -358,7 +363,7 @@ export class PlayerDog {
       p.x = clamp(p.x+vx*t,TOWN_BOUNDS.minX+4,TOWN_BOUNDS.maxX-4);
       p.z = clamp(p.z+vz*t,TOWN_BOUNDS.minZ+4,TOWN_BOUNDS.maxZ+760);
       const tx = p.x, tz = p.z;
-      if (!this.park) this.control.clearTraffic(p,radius);
+      if (!this.park) this.clearTraffic(p,radius);
       if (!this.riding) this.people.contact(fx,fz);
       const hit = this.cm.dogContact(p,radius,.79*scale);
       // Passive flight after a bike impact. Keep glancing momentum along a
@@ -450,13 +455,11 @@ export class PlayerDog {
     const sprint = !follower && this.cm.wantsRun(this.stamina) && !this.swim;
     const fromPark = this.park, inAir = this.airborne;
     this.people.collect();
-    let reset = false;
     if (follower) this.family.update(dt);
     else {
       this.move(dt, sprint);
       this.trail.record(p);
       this.owner.update(dt, fromPark, inAir);
-      reset = this.control.update(dt);
     }
     this.overShoulder = smooth(this.overShoulder, this.owner.playing || this.owner.loose ? 0 : 1, 6, dt);
     this.fetch.prepare(dt);
@@ -472,7 +475,7 @@ export class PlayerDog {
     this.watchBall = smooth(this.watchBall, tilt, 11, dt);
     d.x = p.x; d.z = p.z; d.yaw = this.heading;
     d.turn = this.turn*.29;
-    d.vx = reset ? 0 : (p.x-x)/Math.max(.001,dt); d.vz = reset ? 0 : (p.z-z)/Math.max(.001,dt);
+    d.vx = (p.x-x)/Math.max(.001,dt); d.vz = (p.z-z)/Math.max(.001,dt);
     const speed = Math.hypot(d.vx,d.vz);
     // Only spend a burst on forward distance actually gained. A fence
     // or a taut lead can stop the dog while Shift is still held.
@@ -535,11 +538,10 @@ export class PlayerDog {
     const h = this.swim ? .29 : (.73+.389*(this.rig.breed.leg-1))*size;
     const face = clamp((Math.cos(yaw-this.heading)-.6)*2.5,0,1);
     if (pov) {
-      const dip = reducedMotion?.matches ? 0 : this.nose.dip;
-      const lower = this.nose.dip ? .22*dip : .4*this.rig.play.sniff;
-      const height = this.swim ? .28 : h - lower*size;
+      // Let the muzzle sniff without bobbing the player's view on Q.
+      const height = this.swim ? .28 : h - (this.nose.mark ? .4*this.rig.play.sniff*size : 0);
       out.set(p.x+.32*size*sx,p.y+height,p.z+.32*size*sz);
-      look.set(out.x + 6*sx, out.y + 6*Math.tan(this.watchBall*face) - 6*Math.sin(pitch) - .31 - .85*dip, out.z + 6*sz);
+      look.set(out.x + 6*sx, out.y + 6*Math.tan(this.watchBall*face) - 6*Math.sin(pitch) - .31, out.z + 6*sz);
       this.nose.watchScent(out,look);
       return;
     }

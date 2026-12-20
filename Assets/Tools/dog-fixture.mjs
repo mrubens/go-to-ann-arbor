@@ -17,7 +17,7 @@ export function setup() {
     activeMode:'person', _pressedCodes:new Set(), scene, entities:{person:p,car}, keys:{forward:0,backward:0,left:0,right:0,boost:0,up:0},
     getGroundHeight:()=>0, personFloor:()=>0, nearColliders:()=>[], groundShadow(){}, _personStanding:new Set()
   });
-  const traffic = { dogs:{}, peds:[], dogService:{vehicles:[],edges:[]}, laneFree:()=>true, inView:()=>false };
+  const traffic = { dogs:{}, peds:[], vehicles:[], laneFree:()=>true, inView:()=>false };
   const notices = [];
   const dog = new PlayerDog({ scene, cm, traffic, camera:{resetForTeleport(){}},
     notice:(...a)=>notices.push(a), sound(){}, select:mode=>cm.setMode(mode),

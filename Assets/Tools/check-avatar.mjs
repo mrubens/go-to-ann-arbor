@@ -261,13 +261,12 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.deepEqual(recovered.look, looks[1], 'a corrupt sibling does not change the active player');
 }
 
-// 2. Seed -1 alone wears the uniforms: no NPC, rider, shop or bus person, nor the Animal Control officer, has a seed
+// 2. Seed -1 alone wears the uniforms: no NPC, rider, shop or bus person has a seed
 // that low. Every PersonRig the town makes takes a seed of i * k + c from positive numbers.
 {
   const isCustom = (seed) => (seed <= AVATAR_SEED + 0.5 ? 1 : 0); // the material's step(info.x, -0.5)
   assert.equal(isCustom(-1), 1);
   assert.equal(isCustom(0), 0); // the crowd's warm-up zeros
-  assert.equal(isCustom(0.437), 0); // the officer (dog-control.js)
   assert.equal(isCustom(L.PLAYER_LOOK.seed), 0);
   assert.equal(AVATAR_FACE_SEED, L.PLAYER_LOOK.seed);
   const web = new URL('../../Web/js/', import.meta.url);
@@ -275,8 +274,6 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     const src = readFileSync(new URL(f, web), 'utf8');
     for (const m of src.matchAll(/new PersonRig\(\{\s*seed:\s*([^,}]+)/g)) assert.ok(!/^\s*-/.test(m[1]), `${f}: a negative seed ${m[1]}`);
   }
-  const officer = readFileSync(new URL('dog-control.js', web), 'utf8').match(/officer = new PersonRig\(\{ seed: ([\d.]+)/);
-  assert.equal(Number(officer[1]), 0.437);
 }
 
 // 3. Feet on the ground at the shortest and tallest, standing and walking; hands on their grips seated

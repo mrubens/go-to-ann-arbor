@@ -1139,7 +1139,7 @@ class ThirdPersonControllerManager {
     root.name = 'PlayerPerson';
 
     // One skinned person, posed in world space every frame by its rig (walk, run, turn, jump)
-    const crowd = new PersonCrowd(2, { farDistance: Infinity, player: true });
+    const crowd = new PersonCrowd(1, { farDistance: Infinity, player: true });
     crowd.meshes.forEach((m) => this.scene.add(m));
     const rig = new PersonRig({ ...PLAYER_LOOK, armSwing: 1.0 });
     rig.soleFloor = (x, z) => this.personFloor(x, z, true);
@@ -2584,8 +2584,7 @@ class ThirdPersonControllerManager {
     }
     // (and from one in the air or going over, at any speed: out of its door where it is, not set down on the ground)
     // (never off a train: it's stopped first, enterOrExit)
-    if (this.dog?.riding || (mode === 'car' && v.train)) return null;
-    if (mode === 'car' && (v.airborne || v.tumble || Math.hypot(v.speed, v.vx || 0, v.vz || 0) > EXIT_SPEED)) return 'thrown';
+    if (mode === 'car' && !v.train && (v.airborne || v.tumble || Math.hypot(v.speed, v.vx || 0, v.vz || 0) > EXIT_SPEED)) return 'thrown';
     return null;
   }
 
@@ -2658,7 +2657,10 @@ class ThirdPersonControllerManager {
         p.riding = mode;
         // Keep the same dog through the temporary person mode that owns
         // the skydive controls. The F prompt (peek) never starts a jump.
-        if (mode === 'helicopter' && this.dog?.riding) this.dog.companion.jump();
+        if (this.dog?.riding) {
+          if (jump === 'thrown') this.dog.companion.thrown(v);
+          else this.dog.companion.jump();
+        }
         return { mode: 'person', jump };
       }
       const car = mode === 'car' && !v.train;
@@ -3946,7 +3948,6 @@ class ThirdPersonControllerManager {
         }
         p.crowd.begin();
         p.crowd.add(p.rig, 0);
-        if (this.activeMode === 'dog') this.dog.control.submit(p.crowd);
         p.crowd.end();
         placeEarbuds(p.earbuds, p.rig, this.earbuds && !helmet?.visible && this.activeMode === 'person');
         const thrown = this.entities.cyclist?._thrown && this.entities.cyclist.helmet?.visible;
@@ -4431,6 +4432,7 @@ class ThirdPersonControllerManager {
       if (Math.hypot(vx, vz) > 1) p.heading = Math.atan2(vx, vz);
       p.rig.ragdolling = false;
       p.fallen = null;
+      if (this.dog?.companion?.fromCar) this.dog.companion.jump(p.heading);
     }
     p.jumping = p.launched = p.grounded = false;
     p.jumpPrep = 0;
