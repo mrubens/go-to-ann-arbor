@@ -138,7 +138,8 @@ function follow(d, dt, ox, oz, fx, fz, side) {
   d.x = tx + (x + vx * dt) * decay; d.z = tz + (z + vz * dt) * decay;
   d.vx = (d.vx - rate * vx * dt) * decay; d.vz = (d.vz - rate * vz * dt) * decay;
   const speed = Math.hypot(d.vx, d.vz);
-  const aim = speed > .19 ? Math.atan2(d.vx, d.vz) : Math.atan2(fx, fz);
+  const aim = speed > .19 ? Math.atan2(d.vx, d.vz)
+    : d.hello > .28 ? Math.atan2(d.visitor.x-d.x,d.visitor.z-d.z) : Math.atan2(fx, fz);
   const turn = aim - d.yaw;
   d.turn = clamp(turn - Math.round(turn / TAU) * TAU, -1.8, 1.8);
   d.yaw += d.turn * (1 - Math.exp(-dt * 9));
@@ -265,6 +266,8 @@ function runStride(d, dt, ground, s, close) {
       z -= .045 * raise + .282 * kick;
       tilt += .91 * raise + .75 * kick;
     }
+    // Reach the forepaws out, keeping the hind feet planted for a bow.
+    if (front && d.bow) z += .119*d.bow;
     if (r.sit) {
       x += a * .037 * r.sit;
       z += (front ? .05 : .178) * r.sit;
@@ -309,6 +312,10 @@ function pose(d, dt, s, move) {
   const stride = Math.sin(gait) * move, bob = Math.cos(2 * gait - .93) * move;
   let roll = -.026 * stride, y = .493 + .011 * bob + .0028 * Math.sin(t * 4.7 + seed);
   let bodyTilt = pitch + .014 * bob;
+  if (d.bow) {
+    y -= .103*d.bow;
+    bodyTilt += .365*d.bow;
+  }
   if (r) {
     const bound = r.gallop * (1-r.air) * (1-r.swim);
     y += .045 * Math.sin(2*gait-1.4) * bound - .058 * bound - r.swim * (.555 - .009 * stride);
@@ -345,11 +352,12 @@ function pose(d, dt, s, move) {
     glance = glance * (1 - r.interest) + r.look + .18 * r.shake * Math.sin(t*30);
     nod += .46*r.sniff + .593*r.slip - .25*r.bark - r.up - .07*r.wind + .48*r.sit + .22*r.squat - .22*r.swim;
     nod -= r.pitch*.56 + r.gallop*.072*Math.sin(gait);
-  } else if (d.hello > 0) {
-    const p = d.visitor.position;
-    const a = Math.atan2(p.x-d.x,p.z-d.z) - d.yaw;
-    glance += clamp(Math.atan2(Math.sin(a),Math.cos(a)),-1,1)*d.hello;
-    nod += d.hello*.34;
+  }
+  if (d.hello > 0) {
+    const p = d.visitor, a = Math.atan2(p.x-d.x,p.z-d.z) - d.yaw;
+    const weight = clamp(Math.min(1.83-d.hello,d.hello)*4,0,1);
+    glance += (clamp(Math.atan2(Math.sin(a),Math.cos(a)),-1,1)-glance)*weight;
+    nod += (.12 + .064*Math.sin(11*d.hello) + .25*(s-p.breed.scale))*weight - .28*d.bow;
   }
   q.multiply(delta.setFromAxisAngle(Y, clamp((r ? .2 : .56) * d.turn + glance, -.98, .98)));
   q.multiply(delta.setFromAxisAngle(X, nod));
@@ -409,7 +417,8 @@ function pose(d, dt, s, move) {
   const carry = d.breed.carry ?? 0;
   for (let i = 0; i < 4; i++) {
     const wave = Math.sin(t * (6.4 + d.id * .013) + seed - i * .37)
-      + (r ? r.wag*.65*Math.sin(16*t - .49*i) + r.shake*.58*Math.sin(t*30 - .47*i) : 0);
+      + (r ? r.wag*.65*Math.sin(16*t - .49*i) + r.shake*.58*Math.sin(t*30 - .47*i) : 0)
+      + (d.hello>0 ? .78*Math.sin(19*t-.46*i) : 0);
     const turn = (.176 + .102 * i) * wave + .09 * Math.sin(.82 * t + seed);
     let lift = r?.ride ? -.16 + .19*Math.sin(t*14) : pitch + carry + (d.breed.curl ?? 0)*i + .112*Math.cos(t*5-.3*i);
     if (r?.swim) lift += (-.12 - lift)*r.swim;
@@ -428,6 +437,21 @@ function pose(d, dt, s, move) {
 
 export function stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close) {
   dt = clamp(dt, 0, .1);
+  d.bow = 0;
+  if (d.again > 0) d.again -= dt;
+  if (d.visitor) {
+    const b = d.visitor;
+    d.hello -= dt;
+    if (!draw || !b.active || b.visitor !== d || d.hello <= 0 || d.speed>2.8 ||
+        (b.x-d.x)**2+(b.z-d.z)**2>2.66**2 || d.chase || d.play?.ride) {
+      d.visitor = null;
+      d.hello = 0;
+    } else if (d.play && d.site && d.speed<.5) {
+      // Stagger the invitation and response between two park dogs.
+      const t = d.hello - (d.id < b.id ? .95 : .56);
+      d.bow = ease(clamp(1-Math.abs(t)*2.55,0,1));
+    }
+  }
   if (d.play) d.age += dt;
   else follow(d, dt, ox, oz, fx, fz, side);
   if (!draw) { d.active = false; return; }

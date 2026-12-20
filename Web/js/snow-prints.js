@@ -155,7 +155,7 @@ export function simplePawPrints(scene, cover, ground) {
     }
   }
   function update(cm,people,eye,now) {
-    const d = cm.dog, active = cm.activeMode === 'dog';
+    const d = cm.dog, active = cm.activeMode === 'dog' || d?.following;
     if (cover.value < .15) {
       if (end) for (let i = 0; i <= cap; i++) marks[i].until = -1;
       end = 0;

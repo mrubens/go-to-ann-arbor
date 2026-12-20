@@ -75,6 +75,7 @@ class TouchControls {
         event.stopPropagation();
         this.buttonPointers.set(event.pointerId, { button, action });
         if (action === 'down' && this.mode === 'dog') this.controller.dog.nose.sniffAir();
+        if (action === 'down' && this.controller.dog?.following) this.controller.dog.family.play(true);
         button.setPointerCapture(event.pointerId);
         this.updateButton(button, action);
       });
@@ -179,7 +180,7 @@ class TouchControls {
     this.reset();
     if (!this.root) return;
     if (this.horn) {
-      const bark = this.controller.dog?.active;
+      const bark = this.controller.dog?.controlling;
       this.horn.hidden = mode !== 'car' && !bark;
       this.horn.setAttribute('aria-label', bark ? 'Bark' : 'Horn');
       this.setIcon('horn', bark ? 'i-bark' : 'i-horn');
@@ -242,11 +243,20 @@ class TouchControls {
   // what the tow button would do now, in words; '' hides it
   setTow(words) {
     if (!this.tow) return;
-    this.tow.hidden = (this.mode !== 'car' && this.mode !== 'dog') || !words;
+    const walking = this.mode === 'person' && this.controller.dog?.following;
+    this.tow.hidden = (this.mode !== 'car' && this.mode !== 'dog' && !walking) || !words;
     if (words) this.tow.setAttribute('aria-label', words);
-    if (this.mode === 'dog') {
+    if (walking) {
+      const other = this.root.querySelector('[data-touch-action="down"]');
+      if (other) {
+        other.hidden = words !== 'Throw ball' && words !== 'Throw Frisbee';
+        other.setAttribute('aria-label',words === 'Throw ball' ? 'Throw Frisbee' : 'Throw ball');
+        this.setIcon('down',words === 'Throw ball' ? 'i-disc' : 'i-fetch');
+      }
+    }
+    if (this.mode === 'dog' || walking) {
       const disc = words === 'Throw Frisbee' || (words === 'Throw again' && this.controller.dog?.fetch?.disc);
-      this.setIcon('tow', disc ? 'i-disc' : words === 'Fetch' || words === 'Throw again' ? 'i-fetch' : 'i-paw');
+      this.setIcon('tow', disc ? 'i-disc' : words === 'Fetch' || words === 'Throw ball' || words === 'Water fetch' || words === 'Throw again' ? 'i-fetch' : 'i-paw');
     }
   }
 

@@ -15,8 +15,8 @@ export class DogNose {
   }
 
   clear() {
-    this.scent = this.mark = this.last = this.prey = this.friend = null;
-    this.t = this.pause = this.cool = this.next = this.social = this.greet = this.focus = 0;
+    this.scent = this.mark = this.last = this.prey = null;
+    this.t = this.pause = this.cool = this.next = this.focus = 0;
     this.look = this.up = this.tug = this.step = 0;
     this.side = this.yaw = this.orbit = this.breath = 0;
     this.target = null;
@@ -213,21 +213,12 @@ export class DogNose {
       this.scent = o;
     } else this.scent = null;
 
-    if (this.social > 0) return;
-    const crowd = g.traffic.peds;
-    for (let i = 0; i < crowd.length; i++) {
-      const w = crowd[i], d = w.dog;
-      if (!w.placed || !d?.active || reach(p,d) > 4.55**2 || Math.abs(p.y-d.y)>1.2) continue;
-      this.friend = d;
-      this.social = 9; this.greet = 1.82;
-      break;
-    }
   }
 
   update(dt) {
     const g = this.game, p = g.position, r = g.rig.play, keys = g.cm.keys;
     r.raise = r.squat = r.kick = this.step = this.tug = 0;
-    this.cool -= dt; this.social -= dt; this.greet -= dt; this.focus -= dt;
+    this.cool -= dt; this.focus -= dt;
     this.breath -= dt;
     r.tilt = 0;
     if (this.trace > 0) {
@@ -257,7 +248,7 @@ export class DogNose {
       this.tug = clamp(angle*6,-4,4);
     }
     if (g.owner.playing || g.fetch.busy || g.shake || g.owner.state === 'clip' || g.owner.state === 'approach') {
-      this.prey = this.scent = this.friend = null;
+      this.prey = this.scent = null;
       this.next = this.pause = this.focus = 0;
       return;
     }
@@ -267,9 +258,8 @@ export class DogNose {
     }
     const post = this.scent, prey = this.prey;
     if (post?.down) this.scent = null;
-    const greeting = this.greet > 0 && this.friend?.active && reach(p,this.friend) < 5*5;
     const interesting = post && (post.kind === 'hydrant' || reach(p,post)<2.1**2);
-    const target = greeting ? this.friend : interesting && (!prey || post.kind === 'hydrant' || !keys.forward) ? post : prey || post;
+    const target = interesting && (!prey || post.kind === 'hydrant' || !keys.forward) ? post : prey || post;
     if (!target) {
       this.pause = 0;
       this.look *= Math.exp(-dt*8); this.up *= Math.exp(-dt*8);
@@ -279,7 +269,7 @@ export class DogNose {
     const dx = target.x-p.x, dz = target.z-p.z, dist = Math.hypot(dx,dz);
     const angle = wrap(Math.atan2(dx,dz)-g.heading);
     const steering = Math.abs(keys.left-keys.right);
-    const appeal = target === post ? post.kind === 'hydrant' ? 1.26 : .58 : greeting ? 1.08 : 1.54;
+    const appeal = target === post ? post.kind === 'hydrant' ? 1.26 : .58 : 1.54;
     const chase = target === prey, beyond = chase && (target.mode === 'trunk' || target.mode === 'air' || target.mode === 'wire');
     const canPull = !this.trace && Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
     // Even the strongest chase leaves room to countersteer at a sprint.
@@ -287,7 +277,7 @@ export class DogNose {
       this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
     }
     const look = clamp(angle,-.85,.85);
-    let up = chase ? clamp(Math.atan2(target.y-p.y-.47,dist),-.42,.69) : -.16;
+    const up = chase ? clamp(Math.atan2(target.y-p.y-.47,dist),-.42,.69) : -.16;
     if (target === post && !g.swim) {
       const idle = this.breath <= 0 && !keys.forward && !keys.backward && !steering && !keys.boost && !keys.up && !g.airborne;
       const close = dist <= radius(post)+.88;
@@ -299,11 +289,6 @@ export class DogNose {
       if (close && this.breath <= 0 && (this.pause > .3 || (keys.forward && !keys.boost && !steering && Math.abs(angle)<.72 && !keys.up))) this.sniff();
       if (dist < 2) r.sniff = .24;
     } else this.pause = 0;
-    if (greeting && dist < 1.62) {
-      r.sniff = .34;
-      up = -.25;
-      target.visitor = g; target.hello = .8;
-    }
     this.look += (look-this.look)*(1-Math.exp(-dt*12));
     this.up += (up-this.up)*(1-Math.exp(-dt*11));
     r.interest = .98; r.look = this.look; r.up = this.up;

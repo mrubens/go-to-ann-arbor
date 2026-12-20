@@ -84,7 +84,7 @@ export class Sledding {
     this.waiting = null;
     this.hill = hill;
     const dog = this.cm.dog;
-    if (this.cm.activeMode === 'dog' && dog?.active) {
+    if (dog?.following || (this.cm.activeMode === 'dog' && dog?.active)) {
       dog.companion.board('person','sled');
       dog.select('person');
     }

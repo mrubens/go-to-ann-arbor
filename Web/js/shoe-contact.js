@@ -123,7 +123,7 @@ export function createShoeContacts(scene) {
     player(cm);
     const dog = cm.dog;
     if (dog) {
-      if (cm.activeMode === 'dog' && !dog.airborne && !dog.swim) paws(dog.rig, 1);
+      if ((cm.activeMode === 'dog' || dog.following) && !dog.airborne && !dog.swim) paws(dog.rig, 1);
       const patch = dog.stain;
       if (patch.pending) {
         patch.pending = false;

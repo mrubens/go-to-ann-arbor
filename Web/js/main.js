@@ -1796,7 +1796,7 @@ async function initApp() {
   let hornKey = false;
   function honk() {
     if (mapSystem.isFullMapOpen) return;
-    if (dog.active) dog.bark();
+    if (dog.controlling) dog.bark();
     else horn.press(controllerManager.getActiveEntity());
   }
   touchControls.onHorn = honk;
@@ -1804,7 +1804,7 @@ async function initApp() {
   // and the trailer's, as G
   touchControls.onTow = () => {
     if (mapSystem.isFullMapOpen) return;
-    if (controllerManager.activeMode === 'dog') dog.actionKey();
+    if (controllerManager.activeMode === 'dog' || dog.following) dog.actionKey();
     else if (detachBoat()) towHold.done = true;
   };
   touchControls.onTowHold = (on) => { towHold.touch = on; };
@@ -1850,7 +1850,7 @@ async function initApp() {
     // flips them too)
     onSiren: () => {
       if (mapSystem.isFullMapOpen) return;
-      if (controllerManager.activeMode === 'dog') { dog.actionKey(); return; }
+      if (controllerManager.activeMode === 'dog' || dog.following) { dog.actionKey(); return; }
       if (detachBoat()) towHold.done = true;
       else if (towingNow()) towHold.padSiren = true;
       else toggleSiren();
@@ -1877,7 +1877,8 @@ async function initApp() {
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['ShiftLeft'], pad: [TRIGGER.RT], does: 'Run', run: true },
-      { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }],
+      { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyG'], pad: [BUTTON.UP], dog: true }, { keys: ['KeyQ'], pad: [TRIGGER.LT], otherToy: true }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
       { keys: ['ShiftLeft'], pad: [BUTTON.RSTICK], does: 'NOS', nos: true },
@@ -1983,7 +1984,7 @@ async function initApp() {
     const paws = mode === 'dog', swimming = paws && dog.swim;
     const jumping = !!controllerManager.exitJump();
     const getIn = getInNow();
-    const action = paws ? dog.action : '';
+    const action = paws || dog.following ? dog.action : '';
     const sniff = paws && dog.nose.canSniff;
     // Changing from a fall to a glide also changes the steering hints.
     const diving = mode === 'person' && (controllerManager.entities.person.chute ? 'glide' : controllerManager.canParachute() && 'fall');
@@ -1997,7 +1998,7 @@ async function initApp() {
     if (paws) touchControls.setSniff(sniff);
     dogWords = action;
     swimHint = swimming;
-    if (paws) touchControls.setTow(action);
+    if (paws || dog.following) touchControls.setTow(action);
     jumpOut = jumping;
     getInWords = getIn;
     renderControlHints(mode);
@@ -2096,8 +2097,9 @@ async function initApp() {
     const pad = on.kind === 'controller';
     const items = (controlHints[mode] || []).filter((hint) => (pad ? hint.pad : hint.keys) && !(hint.getIn && !getInWords) && !(hint.dog && !dogWords)
       && !(hint.sniff && !sniffHint)
+      && !(hint.otherToy && dogWords !== 'Throw ball' && dogWords !== 'Throw Frisbee')
       && !(hint.siren && !sirenCan()) && !(hint.boat && !towWords) && !(hint.nos && !controllerManager.entities.car.nos)
-      && !(hint.passenger && !dog.riding) && !(hint.human && getInWords === hint.does) && !(hint.land && dog.swim)
+      && !(hint.passenger && !(dog.controlling && dog.riding)) && !(hint.human && getInWords === hint.does) && !(hint.land && dog.swim)
       && !(hint.run && !controllerManager.entities.person.stamina?.available)).map((hint) => {
       const item = document.createElement('span');
       item.className = 'hint';
@@ -2115,7 +2117,8 @@ async function initApp() {
       const words = document.createElement('span');
       words.className = 'hint-label';
       words.textContent = mode === 'person' && skydiving && hint.does === 'Jump' ? 'Parachute'
-        : dog.swim && hint.does === 'Trot' ? 'Swim' : dog.riding && (hint.does === 'Horn' || hint.does === 'Bell') ? 'Bark' : hint.dog ? dogWords : hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
+        : hint.otherToy ? (dogWords === 'Throw ball' ? 'Throw Frisbee' : 'Throw ball')
+        : dog.swim && hint.does === 'Trot' ? 'Swim' : dog.controlling && dog.riding && (hint.does === 'Horn' || hint.does === 'Bell') ? 'Bark' : hint.dog ? dogWords : hint.getIn ? getInWords : hint.getOut && jumpOut ? 'Jump out' : hint.boat ? towWords : hint.getOut && boatLoad ? 'Load the boat'
         : hint.siren && controllerManager.entities.car.sirenKind === 'beacon' ? 'Strobes' : hint.does;
       item.appendChild(words);
       return item;
@@ -2168,7 +2171,7 @@ async function initApp() {
     endChampionFlyover();
     selectingMode = true;
     try { controllerManager.setMode(mode, exit); } finally { selectingMode = false; }
-    showMode(mode);
+    showMode(controllerManager.activeMode);
 
     // If currently on a static scenic camera, switch to 3rd-Person Chase so user sees their selected character/vehicle
     const currentCam = cameraSystem.getActivePreset();
@@ -2187,7 +2190,7 @@ async function initApp() {
     gamepadControls.reset();
     // The controller also uses person mode for a bus passenger or a
     // sled rider. Keep Dog selected until the player returns to Human.
-    const selected = dog.companion.activity ? 'dog' : mode;
+    const selected = dog.companion.activity ? dog.exitMode : mode;
     modeButtons.forEach((btn) => {
       const id = btn.dataset.mode;
       if (id === 'dog') btn.hidden = !dog.active;
@@ -2199,6 +2202,7 @@ async function initApp() {
     });
     document.querySelector('#cam-chase kbd').hidden = dog.active;
     document.body.dataset.mode = mode;
+    document.body.classList.toggle('walking-dog', dog.following);
     placeModeIndicator();
     // the touch bar's first button shows how the player travels now, its list which one
     const modeIcon = document.querySelector(`#mode-switch [data-mode="${selected}"] use`)?.getAttribute('href');
@@ -2206,7 +2210,7 @@ async function initApp() {
     const ent = controllerManager.getActiveEntity();
     if (elMode) setDialName(ent.label);
     jumpOut = skydiving = false;
-    if (mode === 'dog') watchAction(mode, true);
+    if (mode === 'dog' || dog.following) watchAction(mode, true);
     else {
       if (mode === 'car') watchBoat(true);
       dogWords = getInWords = '';
@@ -2222,10 +2226,18 @@ async function initApp() {
     // A dog is only chosen on foot. While riding, return to that
     // same dog through the normal exit, including the door hop for cars.
     if (mode === 'dog') {
-      if (dog.riding) getInOrOut();
+      if (dog.riding) {
+        if (dog.family) dog.family.human = false;
+        getInOrOut();
+      } else if (dog.following && dog.family.free && !cm.entities.person.jumping) selectMode('dog');
       return;
     }
     if (mode === 'car' && GROUND_KINDS.has(cm.entities.car.machine) && !airportPart.made.groundHeld) retakeGround();
+    if (mode === 'person' && dog.family && dog.companion.activity) {
+      dog.family.human = true;
+      getInOrOut();
+      return;
+    }
     if (mode === 'person' && (dog.walk || dog.companion.activity)) {
       // A borrowed dog's walker returns to their route. Detach the
       // passenger first so it cannot move the original player next frame.
@@ -2278,7 +2290,10 @@ async function initApp() {
     save('slowWork', null);
     cm.dropChute();
     if (p.onBus) cm.getOffBus(trafficSystem.leaveBus());
-    if (dog.companion.activity) dog.stop();
+    if (dog.companion.activity) {
+      if (dog.family) dog.companion.leave();
+      else dog.stop();
+    }
     if (p.rig) p.rig.ragdolling = false;
     const guest = avatars.resetGuest();
     if (guest) cm.applyAvatar(guest.look);
@@ -2674,7 +2689,7 @@ async function initApp() {
       const ride = trafficSystem.boardBus(from.x, from.z, 5);
       if (!ride && nearby?.onBus) return;
       if (ride) {
-        if (nearby?.onBus) {
+        if (nearby?.onBus || dog.following) {
           dog.companion.board('person','bus');
           selectMode('person');
         }
@@ -2927,8 +2942,8 @@ async function initApp() {
     }
     if (choice.mode === 'car' && !choice.ground && !choice.parked && !choice.moving && !choice.rack && !choice.machine &&
       GROUND_KINDS.has(car.machine) && !airportPart.made.groundHeld) airportPart.made.claimGround?.(car.position.x, car.position.z, car.machine);
-    if (was === 'dog') dog.board(choice.mode);
-    selectMode(dog.riding && choice.mode === 'person' && !choice.jump ? 'dog' : choice.mode, choice.exit);
+    if (was === 'dog' || dog.following) dog.board(choice.mode);
+    selectMode(dog.riding && choice.mode === 'person' && !choice.jump ? dog.exitMode : choice.mode, choice.exit);
     if (choice.rack && !choice.rack.from) cm.beginPickup(choice.rack.slot);
     const stairsLeft = choice.mode === 'person' && was === 'car' && GROUND_KINDS.has(car.machine) && airportPart.made.groundHeld;
     if (stairsLeft) parkGround();
@@ -3484,7 +3499,7 @@ async function initApp() {
     if (fishing.active) fishing.quit();
     if (hookGame.active) hookGame.quit();
     if (cm.entities.person.swing) cm.leaveSwing(false);
-    visit(hill.x, hill.z, hill.heading, 0, dog.active ? 'dog' : 'person');
+    visit(hill.x, hill.z, hill.heading, 0, dog.active ? dog.exitMode : 'person');
     sledding.start(hill);
     if (touchControls.available) showNotice('Push up to go · Pull back to brake · ↺ for the top', 4);
   }
@@ -3495,7 +3510,7 @@ async function initApp() {
       const loc = TELEPORT_LOCATIONS[key];
       if (loc?.hill) toSledHill(loc.hill);
       else if (loc) {
-        const current = dog.companion?.mode === 'person' ? 'dog' : controllerManager.activeMode;
+        const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
         const mode = loc.bike ? 'cyclist' : loc.foot ? footArrivalMode(current, key) : null;
         const at = mode ? visit(loc.x, loc.z, loc.heading, loc.lookUp, mode)
           : teleportTo(loc.x, loc.z, loc.heading, loc.lookUp);
@@ -3549,6 +3564,7 @@ async function initApp() {
       gamepadControls.setEnabled(!controllerManager.keysSuspended);
       hornKey = false;
       horn.cancel();
+      if (!open && dog.setFamily(avatars.dog)) showMode(controllerManager.activeMode);
     }
   });
 
@@ -3607,11 +3623,12 @@ async function initApp() {
         break;
       case 'KeyQ':
         if (!e.repeat && controllerManager.activeMode === 'dog') dog.nose.sniffAir();
+        else if (!e.repeat && dog.following) dog.family.play(true);
         break;
       case 'KeyG':
         // (the key's own repeat isn't another press: held, the car just lifted would be set down again at once)
         if (e.repeat) break;
-        if (controllerManager.activeMode === 'dog') { dog.actionKey(); break; }
+        if (controllerManager.activeMode === 'dog' || dog.following) { dog.actionKey(); break; }
         towHold.key = true;
         if (detachBoat()) towHold.done = true;
         break;
@@ -3639,6 +3656,7 @@ async function initApp() {
   });
 
   // Initialize the UI and chase camera around the restored player, or the default taxi on a first visit.
+  dog.setFamily(avatars.dog);
   selectMode(controllerManager.activeMode);
   // The HUD names what the player is holding, and changes as soon as they pick up something else.
   onInput((on) => {
@@ -4095,7 +4113,7 @@ async function initApp() {
     if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
     gamepadControls.update(dt);
-    if (mapSystem.isFullMapOpen || dog.active) horn.cancel();
+    if (mapSystem.isFullMapOpen || dog.controlling) horn.cancel();
     else horn.update(dt, controllerManager.getActiveEntity(), hornKey || gamepadControls.hornHeld || touchControls.hornHeld);
     golf.update(dt);
     fishing.update(dt);
@@ -4158,7 +4176,7 @@ async function initApp() {
     {
       const cm = controllerManager;
       waterSplash.paddle(cm.activeMode === 'kayak' ? cm.entities.kayak : null, dt);
-      waterSplash.dogSplash(cm.activeMode === 'dog' ? dog : null, dt);
+      waterSplash.dogSplash(cm.activeMode === 'dog' || dog.following ? dog : null, dt);
       waterSplash.update(dt, cameraSystem.camera);
     }
     tickRecording(rawDt);
@@ -4297,7 +4315,7 @@ async function initApp() {
       precipitation.setShelters([...(walkInsPart.made.shelters?.() ?? []), ...pavilionRoofs(pavilions.sites, groundHeight), ...boarding.roofs]);
     }
     precipitation.update(cameraSystem.camera, elapsed);
-    fallingLeaves.update(cameraSystem.camera, elapsed, controllerManager.activeMode === 'dog' ? dog : null);
+    fallingLeaves.update(cameraSystem.camera, elapsed, controllerManager.activeMode === 'dog' || dog.following ? dog : null);
     audioSystem.update(dt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight');
     outdoors.update(dt, elapsed, cameraSystem.camera);
     {

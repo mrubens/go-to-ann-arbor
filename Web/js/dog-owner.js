@@ -10,7 +10,7 @@ const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(x, hi));
 
 function humanPose() {
-  return { brace: 0, wave: 0, kneel: 0, toss: 0, hold: 0, pat: 0 };
+  return { brace: 0, wave: 0, kneel: 0, toss: 0, hold: 0, pat: 0, target: null };
 }
 
 // A circular trail of safe positions for the two runners. When you round
@@ -127,10 +127,12 @@ export class DogOwner {
     this.reuniting = true;
   }
 
-  start() {
+  start(keepMotion = false) {
     const p = this.human;
-    p.speed = p.verticalVel = p.jumpPrep = 0;
-    p.rig.placed = p.jumping = p.swimming = false;
+    if (!keepMotion) {
+      p.speed = p.verticalVel = p.jumpPrep = 0;
+      p.rig.placed = p.jumping = p.swimming = false;
+    }
     p.rig.pet = this.pose;
     this.pose.brace = this.pose.wave = this.pose.pat = this.pose.hold = this.pose.toss = this.pose.kneel = 0;
     this.age = this.effort = this.speed = this.clip = 0;
@@ -151,8 +153,10 @@ export class DogOwner {
     this.human.rig.pet = null;
     this.human.rig.leash = 0;
     this.human.rig.placed = false;
-    this.human.speed = 0;
-    this.human.swimming = false;
+    if (!this.game.following) {
+      this.human.speed = 0;
+      this.human.swimming = false;
+    }
     this.game.rig.play.end = null;
     this.clip = 0;
   }
@@ -166,7 +170,7 @@ export class DogOwner {
     return Math.hypot(a.x-b.x, a.z-b.z);
   }
 
-  change(state) {
+  change(state, quiet = false) {
     this.t = 0;
     this.state = state;
     if (state !== 'approach' && state !== 'clip') this.reuniting = false;
@@ -178,7 +182,7 @@ export class DogOwner {
       this.game.rig.play.slip = this.game.rig.play.tension = this.effort = 0;
     }
     if (state === 'led') this.clip = 1;
-    if (state === 'loose') {
+    if (state === 'loose' && !quiet) {
       this.game.sound('whistle', this.position, 1);
       this.game.notice('Your human is calling!', 1.45);
     }

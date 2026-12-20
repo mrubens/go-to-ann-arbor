@@ -10,73 +10,8 @@ import { bumpNormal } from './surface-tile.js';
 import { dogModel } from './dog-model.js';
 import { dogRig, stepDog, DOG_ROWS, PALETTE } from './dog-stride.js';
 
-// Weight w sets how often a walker in town has this breed. Body, ear,
-// leg and tail scales are applied to the joints. The smaller variations
-// in coat length, blaze and muzzle share the same geometry within a family.
-function breed(name, dogName, sex, scale, coat, bib, back, w, traits = {}) {
-  const family = traits.family ?? 'hound';
-  return {
-    name, dogName, sex, scale, coat, bib, back, w, family,
-    curly: family === 'curly', pointed: family === 'pointed',
-    long: 1, thick: 1, chest: 1, skull: 1, leg: 1, ear: 1, fold: 1,
-    tail: 1, plume: 1, carry: 0, curl: -.078,
-    short: 0, muzzle: 1, mask: 0, blaze: 0, shag: 0, ...traits
-  };
-}
-
-// Keep each dog's identity with its look across park visits and sidewalk walks.
-export const breeds = [
-  breed('Westie', 'Maisie', 'female', .55, 0xeae6dd, 0xfff6e7, 0xd1c4b4, 1,
-    { family: 'pointed', short: .33, muzzle: 1.09, skull: 1.04, leg: .77, ear: .72,
-      tail: .58, plume: .74, carry: 1.12, curl: .089, shag: 1 }),
-  breed('Dachshund', 'Otto', 'male', .62, 0x302825, 0xc17a40, 0x211b19, 1,
-    { long: 1.31, chest: .87, skull: .799, muzzle: .85, leg: .535, thick: .829, ear: 1.118, fold: 1.22,
-      tail: .926, plume: .66, carry: -.27, curl: .147 }),
-  breed('Beagle', 'Scout', 'female', .72, 0x995729, 0xfff1da, 0x292321, 1,
-    { short: .132, skull: .953, leg: .886, ear: 1.17, fold: 1.17, carry: .65, curl: .305, blaze: .926 }),
-  breed('Golden Retriever', 'Teddy', 'male', .95, 0xcf933d, 0xf5d39e, 0xb3763a, 1.5,
-    { short: .017, skull: 1.02, plume: 1.32, carry: -.38, curl: .044, shag: .96 }),
-  breed('Yellow Lab', 'Maple', 'female', .95, 0xe2bf88, 0xf6e7cb, 0xc79e65, 2.5,
-    { short: .059, muzzle: 1.05, chest: 1.06, skull: 1.06, ear: .882, fold: .96, plume: 1.16, carry: -.16 }),
-  breed('Black Lab Mix', 'Dolly', 'female', .88, 0x23252a, 0x343538, 0x1b1c20, 2.5,
-    { thick: .956, skull: .984, chest: .971, ear: .79, fold: .907, muzzle: .938, curl: .021 }),
-  breed('Chocolate Lab', 'Moose', 'male', .95, 0x623d2d, 0x87553d, 0x39251e, 1.5,
-    { short: .049, chest: 1.08, thick: 1.04, skull: 1.091, ear: .91, plume: 1.18, carry: -.32 }),
-  breed('German Shepherd', 'Rex', 'male', 1, 0xb5753e, 0xd7ac6e, 0x282222, .8,
-    { family: 'pointed', long: 1.09, muzzle: .973, skull: .969, leg: 1.018, mask: .887,
-      carry: -.81, curl: .103, plume: .865, shag: .55 }),
-  breed('Husky', 'Luna', 'female', .9, 0x80838a, 0xf6f4ee, 0x414144, .6,
-    { family: 'pointed', short: .09, chest: 1.079, skull: 1.043, ear: .85,
-      carry: .71, curl: .763, shag: .68, blaze: .896 }),
-  breed('Pug mix', 'Pickles', 'male', .85, 0xc2a77a, 0xebd7b2, 0x855a40, .8,
-    { long: .898, short: .64, muzzle: 1.34, mask: .973, thick: 1.07, skull: 1.167, chest: 1.132,
-      leg: .722, ear: .525, fold: .748, carry: .454, curl: 1.207, plume: .856, tail: .598 }),
-  breed('Goldendoodle', 'Winnie', 'female', .95, 0xd5aa67, 0xf5d3a2, 0xba8143, 2.2,
-    { family: 'curly', short: .078, thick: 1.17, skull: 1.04, leg: 1.023, ear: 1.01,
-      tail: .9, carry: .4, shag: .744 }),
-  breed('Labradoodle', 'Louie', 'male', .92, 0xdeccb2, 0xf9f1d9, 0xc09b70, 1.6,
-    { family: 'curly', short: .041, thick: 1.09, chest: 1.043, ear: .887,
-      tail: .95, carry: .169, shag: .361 }),
-  breed('Water Dog', 'River', 'female', .9, 0x614032, 0xb78e71, 0x402a22, 1.2,
-    { family: 'curly', short: .073, thick: .996, ear: .893,
-      tail: .934, carry: .442, curl: .225, blaze: .85, shag: .167 }),
-  breed('Cockapoo', 'Pip', 'male', .75, 0xba7641, 0xf4c590, 0x965631, .95,
-    { family: 'curly', long: .948, short: .252, thick: 1.11, leg: .83, ear: 1.058, fold: 1.2,
-      tail: .679, carry: .71, curl: .17, shag: .924 }),
-  breed('Standard Poodle', 'Pearl', 'female', 1, 0xedece6, 0xfffbf6, 0xc7b7a8, .8,
-    { family: 'curly', long: .939, chest: .86, muzzle: .776, thick: .847, skull: .908, leg: 1.075,
-      ear: 1.108, tail: .705, plume: .78, carry: .99, curl: .064, shag: -.682 }),
-  breed('Black Poodle', 'Jasper', 'male', 1, 0x28272a, 0x433c3a, 0x181619, .7,
-    { family: 'curly', long: .957, chest: .867, muzzle: .772, thick: .847, skull: .914, leg: 1.075,
-      ear: 1.082, tail: .716, plume: .78, carry: 1.04, curl: .064, shag: -.692 }),
-  breed('Cavapoo', 'Poppy', 'female', .6, 0xb7713c, 0xffe4bf, 0x8a4525, .7,
-    { family: 'curly', long: .94, short: .366, skull: 1.078, leg: .767, ear: .884,
-      tail: .674, carry: .642, curl: .423, blaze: .923, shag: .643 }),
-  breed('Miniature Poodle', 'Abby', 'female', .56, 0xcba98c, 0xeddac1, 0x997663, .7,
-    { family: 'curly', long: .989, chest: .863, leg: .994, thick: .862, skull: .938,
-      short: .054, muzzle: .694, ear: .97, fold: 1.041, shag: -.205, tail: .823,
-      plume: .493, carry: .076, curl: .11, miniPoodle: true, collar: 0x12655e })
-].map((breed, index) => ({ ...breed, index }));
+import { breeds } from './dog-looks.js';
+export { breeds };
 
 const total = breeds.reduce((sum, b) => sum + b.w, 0);
 const leads = [0xc02c22, 0x0e6773, 0x34468b, 0xaf3532, 0x7b4130, 0x347570];
@@ -89,7 +24,12 @@ function dress(d, pick) {
 }
 
 export function dressAs(d, index, lead = index) {
-  const b = d.breed = breeds[index];
+  return dressDog(d,breeds[index],lead);
+}
+
+export function dressDog(d, b, lead = b.index) {
+  const index = b.index;
+  d.breed = b;
   d.lead = b.collar ?? (index === 5 ? 0x15171a : leads[lead % leads.length]);
   const k = PALETTE * 12;
   color.setHex(b.coat).toArray(d.pose, k);
@@ -103,8 +43,11 @@ export function dressAs(d, index, lead = index) {
   d.pose[k + 16] = b.shag;
   d.pose[k + 17] = b.muzzle - 1;
   d.pose[k + 18] = b.miniPoodle ? 1 : 0;
+  d.pose[k + 19] = b.miniPoodle ? (b.boots !== false ? 1 : 0) + (b.clips !== false ? 2 : 0)
+    : index === 5 && b.markings && b.markings !== 'Original' ? 1 : 0;
   d.active = false;
-  d.reply = d.answerIn = d.hello = 0;
+  d.reply = d.answerIn = d.hello = d.again = 0;
+  d.visitor = null;
   d.placed = false;
   return d;
 }
@@ -132,7 +75,11 @@ function walkingCoat(pose, hair, curly) {
     const muzzle = vec3(p.x.mul(width),p.y,p.z.sub(p.z.sub(.453).max(0).mul(shape)));
     // The curly mesh carries Abby's boots and clips in the same slot
     // as the Lab harness on the hound mesh. No extra batches or textures.
-    const visible = cut.w.lessThan(-.98).select(curly ? style.z : gloss,1);
+    let visible = cut.w.lessThan(-.98).select(gloss,1);
+    if (curly) {
+      const accessory = p.y.lessThan(.3).select(style.w.mod(2),style.w.greaterThan(1.5).select(1,0));
+      visible = cut.w.lessThan(-.98).select(accessory,cut.w.lessThan(-.8).select(style.z,1));
+    }
     const point = vec4(muzzle.add(cut.xyz.mul(style.x).mul(127/1510)).mul(visible),1);
     const n = attribute('normal', 'vec3');
     const transform = joint => {
@@ -160,7 +107,7 @@ function walkingCoat(pose, hair, curly) {
   const white = cut.w.max(0).mul(pose.element(palette.add(3)).w);
   const coat = mix(marked,vec3(.893,.854,.798),white);
   const blaze = p.x.abs().mul(16).add(p.y.sub(.472).abs().mul(10)).oneMinus().smoothstep(.01,.65)
-    .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss);
+    .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss).mul(style.w.oneMinus());
   let tone = mix(coat,vec3(.79,.768,.715),blaze).add(finish.rgb).add(hue(3).mul(leather));
   if (curly) {
     // The half-negative cut mark tints only the nose leather warm brown.
@@ -182,11 +129,11 @@ function walkingCoat(pose, hair, curly) {
   return mat;
 }
 
-function batch(family, near, hair, max) {
+function batch(family, near, hair, max, geometry = dogModel(family, near)) {
   // As for PersonCrowd, WebGL needs the texture-backed buffer even
   // with just one animal in the draw, for arbitrary bone indices.
   const pose = attributeArray(max * DOG_ROWS, 'vec4').setPBO(true).toReadOnly();
-  const mesh = new THREE.Mesh(dogModel(family, near), walkingCoat(pose, near && hair, family === 'curly'));
+  const mesh = new THREE.Mesh(geometry, walkingCoat(pose, near && hair, family === 'curly'));
   mesh.name = 'Dogs-' + family + (near ? '' : '-distant');
   mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
   mesh.castShadow = near;
@@ -286,6 +233,18 @@ export function createDogs(walkers, lean = false, reserve = 0) {
   }
   return {
     meshes: [...batches.map(b => b.mesh), lines.mesh],
+    // The paused studio shares geometry and fur with the street dogs.
+    // Only the pose buffers belong to the preview.
+    preview(family) {
+      const b = batch(family,!lean,hair,2,(lean ? low : high)[family].mesh.geometry);
+      b.mesh.count = 1;
+      b.mesh.castShadow = b.mesh.receiveShadow = false;
+      return { mesh: b.mesh, pose(d) {
+        b.attr.array.set(d.pose);
+        upload(b.attr,d.pose.length);
+        if (b.attr.pbo) b.attr.pbo.needsUpdate = true;
+      } };
+    },
     get available() { return free.length; },
     take(pick) { return free.length ? dress(free.pop(), pick) : null; },
     release(d) { if (d) free.push(d); },
@@ -299,7 +258,6 @@ export function createDogs(walkers, lean = false, reserve = 0) {
         this.play?.sound('bark', d, d.breed.scale, d.breed.index);
         d.reply = 1;
       } else if (d.reply > 0) d.reply = Math.max(0,d.reply-4*dt);
-      if (d.hello > 0) d.hello = Math.max(0,d.hello-dt);
       stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close);
       if (draw) submit(d, hand, distance);
     },

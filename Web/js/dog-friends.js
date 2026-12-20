@@ -24,11 +24,15 @@ export class ParkDogs {
     }));
     this.area = this.near = this.away = null;
     this.visits = new Uint8Array(DOG_PARKS.length);
+    this.meetIn = 0;
+    this.walkers = [];
     this.cue = '';
   }
 
   // A repeatable scatter, with a greeter just inside the inner gate.
   reset(d, site) {
+    d.hello = d.again = 0;
+    d.visitor = null;
     const i = d.slot;
     const fx = Math.sin(site.aim), fz = Math.cos(site.aim);
     let side = !i ? -.99 : (i & 1 ? 1 : -1) * (i < 3 ? 2 : 3.6);
@@ -118,7 +122,10 @@ export class ParkDogs {
       d.chase = d.next = 0;
       d.rest = .39;
     }
-    if (d.chase) {
+    if (d.hello > 0 && !d.chase && !d.called) {
+      d.toX = d.visitor.x; d.toZ = d.visitor.z;
+      d.rest = .3;
+    } else if (d.chase) {
       // Aim for the first bounce, then follow the roll. Leave the
       // catch to the player and watch the ball from either flank.
       const target = ball.airborne ? ball.aim : ball.pos;
@@ -216,7 +223,7 @@ export class ParkDogs {
       r.up = Math.max(-.32,Math.min(.48,Math.atan2(ball.pos.y-d.y-.53,Math.hypot(x,z))));
     }
     r.wag = r.interest ? 1 : .39;
-    r.sniff += ((d.rest > .1 && !r.interest ? .87 : 0)-r.sniff) * (1-Math.exp(-dt*5));
+    r.sniff += ((d.rest > .1 && !r.interest && !d.hello ? .87 : 0)-r.sniff) * (1-Math.exp(-dt*5));
     stepDog(d, dt, 0,0,0,1, this.ground, true, 1, dist < 15);
   }
 
@@ -241,12 +248,12 @@ export class ParkDogs {
         this.reset(d,site);
       }
     }
-    if (!site) return;
+    if (!site) return this.meet(dt,eye,pet);
     let nearest = 2.36;
     for (let i = 0; i < this.pack.length; i++) {
       const d = this.pack[i];
       // A walker's dog can join while the pack is already in view.
-      if (!this.away && d.breed === pet?.breed) this.away = d;
+      if (!this.away && d.breed.index === pet?.breed.index) this.away = d;
       if (d === this.away) continue;
       this.romp(d, Math.min(dt,.08), eye, pet, sound);
       if (!canChoose || d.range >= nearest || Math.abs(eye.y-d.y)>1.7) continue;
@@ -254,6 +261,63 @@ export class ParkDogs {
       this.cue = playLabels[d.breed.index];
       nearest = d.range;
     }
+    this.meet(dt,eye,pet);
+  }
+
+  // A short greeting belongs to the two dogs. It never takes over
+  // steering or starts an automatic chase, and a throw takes priority.
+  meet(dt,eye,pet) {
+    const g = this.cm.dog;
+    if (!g || (this.meetIn -= dt) > 0) return;
+    this.meetIn = .21;
+    if (pet && (g.riding || g.passenger.exiting || g.fetch.busy || g.swim || g.shake ||
+        g.airborne || g.people.walker || g.nose.mark || g.nose.trace || g.owner.reuniting ||
+        (g.following && !g.family.free))) pet = null;
+    if (this.pack && !g.fetch.busy) {
+      for (let i=0; i<this.pack.length; i++) {
+        const a = this.pack[i];
+        if (a === this.away || !a.show || a.chase || a.range>16) continue;
+        if (pet && g.park === this.area && this.sayHi(a,pet)) continue;
+        for (let j=0; j<i; j++) {
+          const b = this.pack[j];
+          if (b !== this.away && b.show && !b.chase && this.sayHi(a,b)) break;
+        }
+      }
+    }
+    // Only pause walkers in the interior of a path, never at a
+    // crossing, at a curb or while stepping out of traffic's way.
+    // Keep the scratch slots between scans. Only [0, count) is read.
+    const walkers = this.walkers, all = g.traffic.peds;
+    let count = 0;
+    for (let i=0; i<all.length; i++) {
+      const q = all[i], d = q.dog;
+      if (!d || !q.placed || !d.active || q.node || q.waiting || q.ragdoll || q.rig.diving ||
+          q.dodge || q.dodgeTarget || q.seat || q.t<2 || q.len-q.t<2 ||
+          (d.x-eye.x)**2+(d.z-eye.z)**2 > 26**2) continue;
+      if (pet && !g.park && this.sayHi(d,pet)) {
+        q.pause = Math.max(q.pause || 0,1.42);
+        continue;
+      }
+      for (let j=0; j<count; j++) {
+        const other = walkers[j];
+        if (!this.sayHi(d,other.dog)) continue;
+        q.pause = Math.max(q.pause || 0,1.42);
+        other.pause = Math.max(other.pause || 0,1.42);
+        break;
+      }
+      walkers[count++] = q;
+    }
+  }
+
+  sayHi(a,b) {
+    if (a === b || !a.active || !b.active || a.again>0 || b.again>0 || a.speed>2.5 || b.speed>2.5 ||
+        (a.x-b.x)**2+(a.z-b.z)**2 > 1.86**2 || Math.abs(a.y-b.y)>.52 ||
+        !this.cm.dog.trail.clear(a,b,.14)) return false;
+    a.visitor = b;
+    b.visitor = a;
+    a.hello = b.hello = 1.83;
+    a.again = b.again = 10;
+    return true;
   }
 
   drawDogs(batch) {

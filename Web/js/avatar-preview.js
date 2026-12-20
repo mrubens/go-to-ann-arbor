@@ -6,19 +6,25 @@ import { PersonCrowd, PersonRig, setAvatarLook } from './pedestrians.js';
 import { rigLook, resolveLook } from './avatar-looks.js';
 import { makeAccessories, place, wear, setTints } from './avatar-accessories.js';
 import { headFit } from './avatar-shape.js';
+import { dogRig, freeStride, stepDog } from './dog-stride.js';
+import { dressDog } from './dog-walking.js';
 
 const floor = () => 0;
 const PORTRAIT = .49, FULL = 2.16;
 
 export class AvatarPreview {
-  constructor(renderer, phoneTarget) {
+  constructor(renderer, phoneTarget, dogs) {
     this.renderer = renderer;
+    this.dogs = dogs;
+    this.models = {};
     this.camera = new THREE.PerspectiveCamera(23, 1, .035, 32);
     this.scene = new THREE.Scene();
     this.rig = new PersonRig();
     this.crowd = new PersonCrowd(1, { farDistance: Infinity, player: true, castShadow: false });
-    this.scene.add(...this.crowd.meshes);
-    this.pieces = makeAccessories(this.scene, 'preview', 1);
+    this.person = new THREE.Group();
+    this.scene.add(this.person);
+    this.person.add(...this.crowd.meshes);
+    this.pieces = makeAccessories(this.person, 'preview', 1);
     this.look = {};
     this.rig.leanAt = Infinity;
     this.rig.leanTarget = .32;
@@ -49,7 +55,9 @@ export class AvatarPreview {
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, .78), shadow);
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.z = .045;
-    this.scene.add(this.shadow);
+    this.dogShadow = this.shadow.clone();
+    this.dogShadow.visible = false;
+    this.scene.add(this.shadow,this.dogShadow);
 
     // On phones the canvas itself has no depth buffer. Borrow the city's existing
     // colour/depth target and present it with a plain copy, with no extra full-size targets.
@@ -98,7 +106,13 @@ export class AvatarPreview {
     this.spanGoal = Math.min(FULL, Math.max(.295, this.spanGoal * factor));
   }
 
-  change(look, still = false) {
+  change(look, still = false, companion = null) {
+    if (this.model) {
+      this.model.mesh.visible = false;
+      this.model = null;
+      this.person.visible = this.shadow.visible = true;
+      this.dogShadow.visible = false;
+    }
     const r = resolveLook(look, this.look);
     setAvatarLook(r, still);
     this.rig.applyLook(rigLook(look));
@@ -109,20 +123,47 @@ export class AvatarPreview {
     // close zoom can still fill the frame with just the face.
     this.hatRise = r.headwear === 'elfHat' ? .14 : r.headwear === 'santaHat' ? .105 : 0;
     this.shadow.scale.setScalar(this.rig.s);
+    if (companion) this.showDog(companion,true);
+  }
+
+  showDog(breed, together = false) {
+    if (this.model) this.model.mesh.visible = false;
+    this.person.visible = this.shadow.visible = together;
+    this.dogShadow.visible = true;
+    const d = this.pet ??= freeStride(dogRig(20));
+    dressDog(d,breed);
+    d.x = together ? .69 : 0;
+    d.z = together ? .18 : 0;
+    d.yaw = together ? -.53 : 0;
+    d.baseline = 0;
+    d.play.wag = .66;
+    d.play.interest = .81;
+    d.play.up = .09;
+    let model = this.models[breed.family];
+    if (!model) {
+      model = this.models[breed.family] = this.dogs.preview(breed.family);
+      this.scene.add(model.mesh);
+    }
+    this.model = model;
+    model.mesh.visible = true;
+    this.dogShadow.rotation.set(-Math.PI/2,d.yaw,0,'YXZ');
+    this.dogShadow.scale.set(.55*breed.scale,1.46*breed.scale,1);
+    this.dogShadow.position.set(d.x,0,d.z);
   }
 
   // Render a small portrait from the same rig and lighting as the editor.
   // The caller restores layout and the selected look before presenting this frame.
-  portrait(look, canvas, showShoulders = false) {
+  portrait(look, canvas, showShoulders = false, breed = null) {
     const source = this.renderer.domElement;
     const side = Math.min(source.width, source.height);
     const left = (source.width - side) / 2, top = (source.height - side) / 2;
     const { yaw, pitch, span, yawGoal, pitchGoal, spanGoal } = this;
     this.layout(source.width, source.height, { left, top, width: side, height: side });
-    this.change(look, true);
-    this.yawGoal = -.19;
-    this.pitchGoal = .026;
-    this.spanGoal = showShoulders ? PORTRAIT : .396;
+    if (breed) this.showDog(breed);
+    else this.change(look, true);
+    this.yawGoal = breed ? -.49 : -.19;
+    this.pitchGoal = breed ? .093 : .026;
+    this.spanGoal = breed ? .77 : showShoulders ? PORTRAIT : .396;
     this.draw(1 / 60, true, .82);
     Object.assign(this, { yaw, pitch, span, yawGoal, pitchGoal, spanGoal });
     const ctx = canvas.getContext('2d');
@@ -133,11 +174,34 @@ export class AvatarPreview {
   }
 
   draw(dt, instant, smile = .34) {
-    const { camera, crowd, rig, focus, scene, renderer } = this;
+    const { crowd, rig, focus } = this;
     const gain = instant ? 1 : 1 - Math.exp(-15 * dt);
     this.yaw += (this.yawGoal - this.yaw) * gain;
     this.pitch += (this.pitchGoal - this.pitch) * gain;
     this.span += (this.spanGoal - this.span) * gain;
+    if (this.model) {
+      const d = this.pet, b = d.breed;
+      if (this.person.visible) {
+        // A brief glance up at the walker in the family picker.
+        const glance = Math.max(0,Math.sin(d.age*1.42))**4;
+        d.play.up = .09+.63*glance;
+        d.play.look = -.59*glance;
+      } else d.play.look = 0;
+      stepDog(d,dt,0,0,0,1,floor,true,1,true);
+      this.model.pose(d);
+      if (!this.person.visible) {
+        const body = Math.max(0,(this.span-.77)/(FULL-.77));
+        focus.set(0,.712,.39).applyMatrix4(d.head);
+        focus.x *= 1-body;
+        focus.y = focus.y*(1-body)+(.411+.22*(b.leg-1))*b.scale*body;
+        focus.z *= 1-body;
+        // Leave room for the nose and tail in profile while keeping
+        // a change in stature visible when adjusting the size.
+        const span = (1-body)*this.span*b.scale*1.08 + body*(.59+.77*b.scale);
+        this.render(span*Math.max(this.ratio,this.widthRatio*(1+body*.29)));
+        return;
+      }
+    }
     rig.update(dt, 0, 0, 0, floor);
     rig.showSmile(smile);
     crowd.begin();
@@ -153,12 +217,21 @@ export class AvatarPreview {
     // visible as a change in stature, not cancelled out by automatic zoom.
     const extra = this.hatRise * Math.min(1, Math.max(0, (this.span - .295) / .101));
     const span = (this.span + extra) * (s * this.fit * (1 - body) + 1.015 * body);
-    const size = span * Math.max(this.ratio, this.widthRatio * (.73 - body * .36));
-    const distance = size * .5 / Math.tan(camera.fov * Math.PI / 360);
+    const size = span * Math.max(this.ratio, this.widthRatio * (.73 + body * (this.model ? .19 : -.36)));
     const dy = .106 * this.fit - .056 * Math.min(1, Math.max(0, (this.span - .295) / .195));
     focus.y = (focus.y + (dy + extra * .45 * this.fit) * s) * (1 - body) + (.96 + extra * .5) * body;
     focus.x *= 1 - body;
     focus.z *= 1 - body;
+    if (this.model) {
+      focus.x += .36*body;
+      focus.z += .11*body;
+    }
+    this.render(size);
+  }
+
+  render(size) {
+    const { camera, focus, renderer, scene } = this;
+    const distance = size * .5 / Math.tan(camera.fov * Math.PI / 360);
     this.lights.rotation.y = this.yaw;
     camera.position.set(Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch),
       Math.cos(this.yaw) * Math.cos(this.pitch)).multiplyScalar(distance).add(focus);
@@ -174,6 +247,7 @@ export class AvatarPreview {
 
   dispose() {
     this.copy?.dispose();
+    for (const m of Object.values(this.models)) m.mesh.material.dispose();
     this.shadow.material.dispose();
     this.shadow.geometry.dispose();
     for (const mesh of this.crowd.meshes) mesh.material.dispose();

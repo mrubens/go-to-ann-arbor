@@ -3,7 +3,9 @@ import * as THREE from 'three/webgpu';
 import { waterLevel, riverDepth } from './terrain.js';
 import { TOWN_BOUNDS } from './city-config.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
-import { dressAs } from './dog-walking.js';
+import { dressAs, dressDog } from './dog-walking.js';
+import { familyLook, sameDog } from './dog-looks.js';
+import { FamilyDog } from './dog-family.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { ParkDogs, playLabels } from './dog-friends.js';
 import { DogPeople, DogWalk } from './dog-people.js';
@@ -50,6 +52,7 @@ export class PlayerDog {
     this.control = new DogControl(this, scene);
     this.people = new DogPeople(this);
     this.walk = null;
+    this.family = null;
     this.passenger = new DogPassenger(this);
     this.companion = new DogCompanion(this, scene, rideMaterial);
     this.wet = false;
@@ -76,8 +79,51 @@ export class PlayerDog {
 
   get trot() { return 2.27 + 1.47*this.rig.breed.scale; }
 
+  get following() { return this.active && !!this.family && this.cm.activeMode === 'person' && !this.riding; }
+  get controlling() { return this.active && !this.family?.human; }
+  get exitMode() { return this.family?.human ? 'person' : 'dog'; }
+
+  // Only a committed profile opts in. Browsing portraits or changing
+  // clothes must not unseat a passenger or end an unrelated park walk.
+  setFamily(profile) {
+    if (profile?.home) profile = null;
+    if (sameDog(this.family?.profile,profile)) return false;
+    const mode = this.cm.activeMode, h = this.owner.human;
+    const activity = this.companion.activity;
+    const onFoot = mode === 'person' && !activity;
+    const asHuman = !this.active || this.family?.human || onFoot;
+    if (this.active) this.stop();
+    if (!profile) {
+      if (mode === 'dog') this.select('person');
+      return true;
+    }
+    const pet = this.family = new FamilyDog(this,profile);
+    pet.human = !!asHuman;
+    this.active = true;
+    this.stamina.left = 1;
+    dressDog(this.rig,familyLook(profile));
+    this.breedChanged();
+    if (h.onBus || h.sled) this.companion.board('person',h.onBus ? 'bus' : 'sled');
+    else if (mode !== 'person' && mode !== 'dog') this.board(mode,true);
+    else pet.place();
+    return true;
+  }
+
+  // Preserve the pair's positions, lead and any live retrieve when
+  // transferring control. In particular, don't spend the walker's stamina.
+  handOver(human) {
+    this.family.human = human;
+    this.family.reset();
+    this.owner.human.speed = 0;
+    this.owner.human.rig.leash = this.owner.led ? this.owner.side : 0;
+    this.owner.human.rig.pet = this.owner.pose;
+    this.overShoulder = this.owner.led ? 1 : 0;
+    this.watchBall = 0;
+  }
+
   get action() {
     if (this.passenger.exiting) return '';
+    if (this.following) return this.family.action;
     if (this.fetch.here) return this.fetch.cue;
     return this.owner.action;
   }
@@ -124,6 +170,7 @@ export class PlayerDog {
   }
 
   teleported(keepOwner = false) {
+    this.endGreeting();
     if (!keepOwner) this.cm._personStanding?.clear();
     this.people.reset();
     this.control.reset();
@@ -151,7 +198,7 @@ export class PlayerDog {
     r.pitch = r.lean = r.sit = r.wind = r.air = r.slip = r.shake = r.grab = r.gallop = 0; r.size = 1; r.ride = null;
     this.trail.end = 0;
     this.trail.record(p);
-    this.owner.start();
+    this.owner.start(this.following);
     this.shoulder = this.owner.side;
     this.overShoulder = this.park ? 0 : 1;
     if (!this.park) this.owner.change('led');
@@ -173,6 +220,10 @@ export class PlayerDog {
   }
 
   startRide() {
+    this.endGreeting();
+    if (this.family && !this.riding && (this.cm.activeMode === 'person' || this.cm.activeMode === 'dog')) {
+      this.family.human = this.cm.activeMode === 'person';
+    }
     this.passenger.stop();
     this.companion.stop();
     this.people.reset();
@@ -188,8 +239,15 @@ export class PlayerDog {
     r.slip = r.swim = r.sniff = r.grab = r.raise = r.squat = r.kick = r.shake = r.scramble = r.land = r.gallop = 0;
   }
 
+  endGreeting() {
+    const d = this.rig;
+    d.visitor = null;
+    d.hello = d.bow = d.again = 0;
+  }
+
   stop() {
     if (!this.active) return;
+    this.endGreeting();
     this.nose.clear();
     this.fetch.clear();
     this.control.reset();
@@ -205,6 +263,7 @@ export class PlayerDog {
     }
     this.mesh.visible = false;
     this.active = this.riding = false;
+    this.family = null;
     this.park = null;
   }
 
@@ -216,6 +275,7 @@ export class PlayerDog {
 
   actionKey() {
     if (this.passenger.exiting) return;
+    if (this.following) return this.family.play();
     if (this.fetch.here) this.fetch.startThrow();
     else this.owner.slip();
   }
@@ -376,7 +436,7 @@ export class PlayerDog {
     this.barkTime = Math.max(0,this.barkTime-dt);
     this.shake = Math.max(0,this.shake-dt);
     r.sniff = 0; r.interest = 0; r.look = r.up = 0;
-    if (this.fetch.busy && !this.fetch.carrying) {
+    if (this.fetch.busy && !this.fetch.returning) {
       const ball = this.fetch.pos;
       const dx = ball.x - p.x, dz = ball.z - p.z;
       r.interest = .88;
@@ -384,15 +444,20 @@ export class PlayerDog {
         dx*Math.sin(this.heading)+dz*Math.cos(this.heading)), -.62,.62);
       r.up = clamp(Math.atan2(ball.y-p.y-.58, Math.hypot(dx,dz)), -.37, .52);
     }
-    this.nose.update(dt);
+    const follower = this.following;
+    if (!follower) this.nose.update(dt);
     if (this.nose.dip) r.sniff = Math.max(r.sniff,this.nose.dip/(1+Math.abs(this.speed)));
-    const sprint = this.cm.wantsRun(this.stamina) && !this.swim;
+    const sprint = !follower && this.cm.wantsRun(this.stamina) && !this.swim;
     const fromPark = this.park, inAir = this.airborne;
     this.people.collect();
-    this.move(dt, sprint);
-    this.trail.record(p);
-    this.owner.update(dt, fromPark, inAir);
-    const reset = this.control.update(dt);
+    let reset = false;
+    if (follower) this.family.update(dt);
+    else {
+      this.move(dt, sprint);
+      this.trail.record(p);
+      this.owner.update(dt, fromPark, inAir);
+      reset = this.control.update(dt);
+    }
     this.overShoulder = smooth(this.overShoulder, this.owner.playing || this.owner.loose ? 0 : 1, 6, dt);
     this.fetch.prepare(dt);
     // Lead a rising throw by a fraction of a second. Ease back to the
@@ -423,6 +488,7 @@ export class PlayerDog {
     r.swim = smooth(r.swim, this.swim ? 1 : 0, 16, dt);
     if (!this.swim && r.swim < .02) r.swim = 0;
     this.people.lookUp();
+    if (this.fetch.busy || this.nose.mark || this.nose.trace || this.people.walker || this.swim || this.airborne) d.hello = 0;
     stepDog(d,dt,0,0,0,1,this.ground,true,1,true);
     this.people.update(dt);
     const y = this.ground(p.x,p.z);
@@ -446,7 +512,7 @@ export class PlayerDog {
     if (this.mesh.visible) this.mesh.updateMatrixWorld();
     const eye = this.cm.getActiveEntity().position;
     this.fetch.strays?.update(dt,eye,this.cm);
-    this.friends.update(dt,eye,this.active ? this.rig : null,this.sound);
+    this.friends.update(dt,this.following ? this.position : eye,this.active ? this.rig : null,this.sound);
   }
 
   drawDogs(batch) {
@@ -456,7 +522,7 @@ export class PlayerDog {
     if (!this.active) return;
     // The passenger stays visible from the driver's seat. Once thrown,
     // the first-person lens is inside the dog's head and goggles.
-    if (this.cm.viewInside && (!this.riding || this.companion.inCrash)) {
+    if (this.cm.viewInside && this.controlling && (!this.riding || this.companion.inCrash)) {
       if (this.companion.gear) this.companion.gear.wear.visible = false;
       return;
     }

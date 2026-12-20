@@ -294,6 +294,7 @@ class GamepadControls {
 
     const mode = this.controller.activeMode;
     if (mode === 'dog' && sniff) this.controller.dog.nose.sniffAir();
+    if (this.controller.dog?.following && sniff) this.controller.dog.family.play(true);
     const driving = mode === 'car' || mode === 'cyclist';
     const movement = driving ? { x: steeringAxis(pad, pad.axes?.[0]), y: 0 } : stick(pad, 0);
     const look = stick(pad, 2);
@@ -323,7 +324,7 @@ class GamepadControls {
     // (towing, the pad's up held is the trailer let go at speed (main.js tickTowHold), not the zoom)
     const towing = mode === 'car' && !!(this.controller.entities?.car?.trailer || this.controller.entities?.car?.lifted);
     this.callbacks.onTowHold?.(mode === 'car' && Boolean(held(12)));
-    const zoom = Number(Boolean(held(13))) - Number(Boolean(held(12)) && !towing);
+    const zoom = Number(Boolean(held(13))) - Number(Boolean(held(12)) && !towing && mode !== 'dog' && !this.controller.dog?.following);
     this.camera.applyGamepadInput(look.x, look.y, zoom, Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0);
   }
 }

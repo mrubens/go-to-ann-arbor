@@ -1,0 +1,184 @@
+// The same dog can lead or follow. As a human we own our heading, footing
+// and stamina. The dog follows the walker's path using its own collision,
+// swim, paw placement and leash, including turns around a gate post.
+import { Vector3 } from 'three/webgpu';
+import { dogParkAt } from './dog-park-sites.js';
+
+const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
+const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+
+export class FamilyDog {
+  constructor(game, profile) {
+    this.game = game;
+    this.profile = profile;
+    this.human = true;
+    this.goal = new Vector3();
+    this.throwView = 0;
+    this.settled = false;
+    this.position = game.position;
+    this.from = this.sampleIn = this.stuck = this.pause = 0;
+    this.direct = true;
+  }
+
+  // A new walk, a teleport or an unreachable drop. Look for a legal
+  // spot on the same side of a fence before falling back to the feet.
+  place() {
+    const g = this.game, o = g.owner, h = o.human;
+    // Spawn in the walking formation when we can. The farther landing
+    // spots would make the dog turn all the way around to get in position.
+    const p = h.position, at = this.heelSpot();
+    if (at && dogParkAt(at.x,at.z) === dogParkAt(p.x,p.z) && !g.cm.openWater(at.x,at.z,.19))
+      g.position.copy(at);
+    else g.position.copy(o.landing(p,h.heading+Math.PI) ? o.goal : p);
+    g.heading = h.heading;
+    this.throwView = 0;
+    g.teleported(true);
+    this.reset();
+  }
+
+  reset() {
+    const g = this.game, o = g.owner;
+    this.settled = false;
+    this.from = this.sampleIn = this.stuck = this.pause = 0;
+    this.direct = true;
+    g.trail.end = 0;
+    g.trail.record(this.human ? o.position : g.position);
+    g.owner.sampleIn = g.owner.from = 0;
+    g.held = !!g.cm.keys.up;
+    g.nose.clear();
+    g.people.reset();
+    g.control.reset();
+    if (!g.fetch.busy) {
+      o.pose.toss = o.pose.kneel = o.pose.hold = o.pose.pat = 0;
+      o.pose.disc = null;
+    }
+    o.pose.brace = o.pose.wave = o.effort = 0;
+    const r = g.rig.play;
+    r.slip = r.scramble = r.tension = r.squat = r.raise = r.kick = 0;
+    if (g.fetch.busy && !g.park) o.change('fetch');
+    else if (g.park) o.change('park');
+    else if (o.distance <= 2.7 && o.canReach()) o.change('led');
+    else {
+      // Recalling a separated pet isn't an escape or a nuisance.
+      o.change('loose',true);
+      o.clip = 0;
+    }
+  }
+
+  get free() {
+    const h = this.game.owner.human;
+    return !(h.fallen || h.onBus || h.chute || h.sitting || h.swing || h.golf || h.fishing ||
+      h.hookGame || h.sled || this.game.cm.doorMove || this.game.passenger.exiting);
+  }
+
+  get canThrow() {
+    const g = this.game, h = g.owner.human;
+    return g.following && this.free && !h.jumping && !h.swimming && !g.airborne &&
+      !g.fetch.busy && g.owner.distance < 4 && g.owner.canReach();
+  }
+
+  get action() {
+    if (this.game.fetch.chasing && this.free) return 'Call back';
+    if (!this.canThrow) return '';
+    return this.profile.toy === 'disc' ? 'Throw Frisbee' : 'Throw ball';
+  }
+
+  // The favorite toy gets the same button as an ordinary game of
+  // Fetch. The other is always available without opening the editor.
+  play(other = false) {
+    const g = this.game;
+    if (g.fetch.chasing && !other && this.free) {
+      g.fetch.clear();
+      g.sound('whistle',g.owner.position,.75);
+    } else if (this.canThrow) g.fetch.throwOnWalk((this.profile.toy === 'disc') !== other);
+  }
+
+  // The dog trots just forward of the leash hand. Offset the goal
+  // rather than the dog so a tight corner naturally brings them in line.
+  heelSpot() {
+    const g = this.game, o = g.owner, h = o.human, p = h.position, b = g.rig.breed;
+    const sx = Math.sin(h.heading), sz = Math.cos(h.heading);
+    const side = o.side*(.61+.34*b.scale), ahead = this.free ? .73 + .12*Math.abs(h.speed) : -.26;
+    const aim = this.goal.set(p.x+sx*ahead+sz*side,p.y,p.z+sz*ahead-sx*side);
+    aim.y = g.cm.getGroundHeight(aim.x,aim.z,'person',p.y,true);
+    if ((!h.swimming && Math.abs(aim.y-p.y) > .66) ||
+        g.cm.dogContact(aim,g.radius,.8*b.scale,true) || !g.trail.clear(p,aim,g.radius)) return null;
+    return aim;
+  }
+
+  heel(dt) {
+    const g = this.game, o = g.owner, h = o.human, p = h.position;
+    let aim = this.heelSpot();
+    if (!aim) {
+      aim = this.goal.set(p.x-Math.sin(h.heading)*.8,p.y,p.z-Math.cos(h.heading)*.8);
+      if (g.cm.dogContact(aim,g.radius,.8*g.rig.breed.scale,true) || !g.trail.clear(p,aim,.2)) aim.copy(p);
+    }
+    if (o.distance < 3.4 && g.trail.clear(g.position,aim,g.radius)) return aim;
+    return g.trail.follow(this,p,dt);
+  }
+
+  runTo(dt, aim, pace, stop) {
+    const g = this.game, p = g.position, d = g.rig, r = d.play;
+    const dx = aim.x-p.x, dz = aim.z-p.z, gap = Math.hypot(dx,dz);
+    // At heel, don't keep circling to correct the last few centimeters.
+    // Turn to nose a visitor, then face the way the walker is facing.
+    const h = g.owner.human;
+    this.settled = !g.fetch.busy && Math.abs(h.speed)<.25 && gap < (this.settled ? .34 : .18);
+    const friend = this.settled && d.visitor;
+    const target = friend ? Math.atan2(friend.x-p.x,friend.z-p.z) :
+      this.settled ? h.heading : gap > .055 ? Math.atan2(dx,dz) : g.heading;
+    const a = wrap(target-g.heading), rate = this.settled ? 4 : 6;
+    g.turn = clamp(a*10,-rate,rate);
+    g.heading += g.turn*dt;
+    const speed = g.shake || this.settled || gap <= stop+.055 ? 0 :
+      Math.min(pace,(gap-stop)*5.3)*Math.max(0,Math.cos(a));
+    g.desired = speed;
+    g.speed += (speed-g.speed)*(1-Math.exp(-dt*12));
+    if (g.speed < .036) g.speed = 0;
+    const x = p.x, z = p.z;
+    g.advance(dt,17);
+    this.stuck = gap > 1.8 && speed > 1 && Math.hypot(x-p.x,z-p.z)<dt*.35 ? this.stuck+dt : 0;
+    if (this.stuck > .28) this.sampleIn = 0;
+    r.lean = clamp(r.lean,-.25,.25);
+  }
+
+  update(dt) {
+    const g = this.game, o = g.owner, h = o.human, p = h.position, d = g.rig, r = d.play;
+    if (o.distance > 32 || (this.stuck>3 && o.distance>5)) {
+      this.place();
+      return;
+    }
+    g.trail.record(p);
+    const fetching = g.fetch.busy;
+    this.throwView += ((fetching ? 1 : 0)-this.throwView)*(1-Math.exp(-dt*5));
+    const chasing = fetching && g.fetch.chasing;
+    const target = chasing ? (g.fetch.airborne || g.fetch.throwing ? g.fetch.aim : g.fetch.pos)
+      : fetching ? p : this.heel(dt);
+    // Watch the hand draw back. Set off as the arm comes forward.
+    const pace = g.fetch.windingUp ? 0 : g.swim ? 3.4+1.65*d.breed.scale : fetching ? 6.7+3.1*d.breed.scale :
+      Math.min(8,Math.max(g.trot,Math.abs(h.speed)+1.34,o.distance*2));
+    // Keep the muzzle within arm's reach even for a miniature dog.
+    const give = .51+.52*d.breed.scale+(g.fetch.disc ? .09 : 0);
+    this.runTo(dt,target,pace,g.fetch.returning ? give : .105);
+    if (this.stuck>1.4 && fetching) g.fetch.clear();
+    // A leash can't go through a wall. Let a lagging dog retrace our
+    // steps, and reconnect only once the whole line is in the clear.
+    const apart = g.park || dogParkAt(p.x,p.z) || fetching || !this.free || h.swimming || g.swim ||
+      o.distance>2.84 || Math.abs(p.y-g.position.y)>1.02 || !o.canReach();
+    const next = g.park ? 'park' : fetching ? 'fetch' : apart ? 'loose' : 'led';
+    if (o.state !== next) o.change(next,true);
+    o.clip = apart ? 0 : 1;
+    h.rig.leash = apart ? 0 : o.side;
+    h.rig.pet = o.pose;
+    if (!apart) o.constrain(Math.sin(g.heading),Math.cos(g.heading),dt);
+    else r.tension = 0;
+    this.pause = g.speed < .15 && !fetching && !g.swim ? this.pause+dt : 0;
+    if (!fetching) {
+      const rest = clamp((this.pause-.34)*2,0,1);
+      r.look = rest*.58*Math.sin(d.age*1.52);
+      r.up = rest*(.08+.11*Math.cos(d.age*1.52));
+      r.sniff = rest*.54*Math.max(0,Math.sin(d.age*1.27));
+      r.interest = rest*.6;
+    }
+  }
+}

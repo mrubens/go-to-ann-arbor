@@ -1719,6 +1719,18 @@ body.touch-enabled .hud-bottom-right { display: none; }
   padding-bottom: 0;
 }
 .touch-actions:has([data-touch-action="boost"]:not([hidden])) [data-touch-action] { order: 1; }
+/* Keep the walker’s thumb targets fixed during the throw, recall and
+   handoff. Losing a toy action must never put Jump under that finger. */
+.walking-dog .touch-actions {
+  display: grid;
+  grid-template: 'favorite other' 64px '. enter' 64px 'run jump' 64px / 64px 64px;
+  padding-bottom: 0;
+}
+.walking-dog [data-touch-tap="tow"] { grid-area: favorite; }
+.walking-dog [data-touch-action="down"] { grid-area: other; }
+.walking-dog [data-touch-tap="getinout"] { grid-area: enter; }
+.walking-dog [data-touch-action="boost"] { grid-area: run; }
+.walking-dog [data-touch-action="up"] { grid-area: jump; }
 .touch-action[data-touch-action="boost"] { position: relative; font-size: 15px; }
 .touch-action[data-touch-action="boost"][aria-label="Release"] { font-size: 12px; }
 .touch-action[aria-label="Release"]::after,
@@ -2055,7 +2067,7 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
 #av-sheet header button { background-color: #ffffff0b; }
 #av-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   padding: 0 var(--pad);
   border-bottom: 1px solid var(--divider);
@@ -2063,6 +2075,8 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
 #av-tabs button {
   position: relative;
   height: 53px;
+  flex-direction: column;
+  font-size: 12px;
   color: #b7bfc9;
   font-weight: 600;
   display: flex;
@@ -2104,6 +2118,75 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
 .av-value { font-size: 13px; color: #abb5bf; font-weight: 475; letter-spacing: 0; font-variant-numeric: tabular-nums; }
 .av-field:has(.av-range) .av-row { margin-bottom: 2px; }
 #av-details-panel { --space: 17px; }
+#av-grid small {
+  display: block;
+  color: #b7c4cd;
+  font-size: 12px;
+  font-weight: 520;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 3px;
+}
+#av-dogs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+#av-dogs button, #av-dog-panel [data-solo] {
+  display: grid;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  background: #ffffff0c;
+  border: 1px solid #ffffff1f;
+  border-radius: 14px;
+  overflow: hidden;
+}
+#av-dogs canvas { display: block; width: 100%; aspect-ratio: 1.19; object-fit: cover; background: #52616d; }
+#av-dogs span { padding: 9px 0; }
+#av-dog-panel [data-solo] {
+  display: flex;
+  width: 100%;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+}
+#av-dogs button[aria-pressed="true"], #av-dog-picker [data-solo][aria-pressed="true"] {
+  color: var(--taxi);
+  border-color: var(--taxi);
+  background: #ffcb050f;
+}
+#av-dog-panel [data-dog-back], #av-dog-panel [data-change-dog] {
+  color: var(--taxi);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-weight: 620;
+  border-radius: 10px;
+  background: #ffffff0b;
+  white-space: nowrap;
+}
+.av-dog-summary { display: flex; align-items: center; gap: 18px; margin-bottom: var(--space); }
+.av-dog-summary label { flex: 1; min-width: 0; font-size: 12px; color: #bac3cb; }
+#av-dog-name {
+  display: block;
+  width: 100%;
+  padding: 3px 0;
+  font: 650 21px/1.3 var(--font-sans);
+  color: var(--text);
+  user-select: text;
+  -webkit-user-select: text;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #ffffff36;
+  border-radius: 0;
+  outline: none;
+}
+#av-dog-name:focus { border-color: var(--taxi); }
+#av-dog-edit [data-solo] { margin-top: var(--space); color: #ffb3ac; }
+#av-dog-panel [data-pet="markings"] button { font-size: 12px; }
 .av-range {
   --track: linear-gradient(to right, #424951 0 var(--from), var(--taxi) var(--from) var(--to), #424951 var(--to) 100%);
   appearance: none;

@@ -87,7 +87,7 @@ export class DogPeople {
       const d = Math.hypot(x,z);
       const nx = d > 1e-5 ? x/d : fz, nz = d > 1e-5 ? z/d : -fx;
       let push = reach-d;
-      if (handler) {
+      if (handler && !g.following) {
         // The handler steps to the side on a head-on approach. In a
         // narrow passage, slide the dog instead of shoving them through.
         const lateral = dx*fz-dz*fx;
@@ -97,7 +97,7 @@ export class DogPeople {
           at.copy(this.spot);
           continue;
         }
-      } else if (q !== g.walk && !q.rig.sport && !q.seat && !q.node && q !== this.walker) {
+      } else if (!handler && q !== g.walk && !q.rig.sport && !q.seat && !q.node && q !== this.walker) {
         const share = push*.32, ax = nx*share, az = nz*share;
         const bx = (q.bx || 0)+ax, bz = (q.bz || 0)+az;
         this.spot.set(q.x+ax,y,q.z+az);

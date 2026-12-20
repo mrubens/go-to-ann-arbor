@@ -989,7 +989,7 @@ class CameraSystem {
     // A thrown dog and rider can land a long way apart. Follow the dog
     // from release, before the rider's wipeout can start a cinematic.
     const dog = this.controllerManager.dog;
-    const dogCrash = active.type === 'person' && dog?.companion?.inCrash;
+    const dogCrash = active.type === 'person' && dog?.companion?.inCrash && !dog.family?.human;
     const entity = dogCrash ? dog : active;
     const desiredPos = this._desiredPos;
     const desiredLook = this._desiredLook;
@@ -1080,6 +1080,24 @@ class CameraSystem {
         }
         if (entity.type === 'dog') {
           entity.view(desiredPos, desiredLook, totalYaw, this.orbitPitchOffset, this.zoomMultiplier, false);
+          break;
+        }
+        if (walking && dog?.following && dog.family.free && !entity.swimming && !back) {
+          // Frame the leash hand and both sets of feet. Look past that
+          // shoulder on a throw so the returning dog clears the walker.
+          const p = entity.position, s = Math.sin(totalYaw), c = Math.cos(totalYaw);
+          const zoom = this.zoomMultiplier, pitch = this.orbitPitchOffset;
+          const ahead = Math.max(0, Math.cos(totalYaw - yaw));
+          const toss = dog.family.throwView * ahead;
+          const side = dog.owner.side * ahead;
+          const arm = (3.67 + Math.min(.58, this.smoothedSpeed * .09)) * zoom;
+          const distance = Math.cos(pitch) * arm;
+          const across = side * (.55 + .88 * toss);
+          const x = p.x - s * distance + c * across, z = p.z - c * distance - s * across;
+          const height = .75 + (1.03 + .27 * toss)*zoom + Math.sin(pitch)*arm;
+          desiredPos.set(x,Math.max(floorUnder(x,z,p.y)+.58,p.y+height),z);
+          const lead = (.58 + 1.48 * ahead + 1.45 * toss) * Math.min(1,zoom);
+          desiredLook.set(p.x+s*lead+c*side*.38,p.y+.78+.25*toss+(this.lookUp || 0),p.z+c*lead-s*side*.38);
           break;
         }
         if (entity.sled) {

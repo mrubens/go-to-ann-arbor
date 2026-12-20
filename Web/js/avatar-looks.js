@@ -1,5 +1,7 @@
 // The saved ids are stable, including looks saved in the first version of the editor.
 // Height is relative to a 1.765 m adult. Geometry and wardrobe recipes are resolved on edit only.
+import { normalizeDog } from './dog-looks.js';
+
 export const AVATAR_KEY = 'a2-avatar-v1';
 // The player at scale 1 measures 1.765 m to the top of their hair (pedestrians.js draws a 1.75 m person)
 export const BASE_HEIGHT = 1.765;
@@ -383,7 +385,10 @@ export class AvatarProfiles {
         for (const [index, profile] of data.profiles.entries()) {
           if (!validLook(profile?.look)) continue;
           if (index === data.active) this.active = this.profiles.length;
-          this.profiles.push({ name: cleanName(profile.name) || this.nextName(), look: normalizeLook(profile.look) });
+          const saved = { name: cleanName(profile.name) || this.nextName(), look: normalizeLook(profile.look) };
+          const dog = normalizeDog(profile.dog);
+          if (dog) saved.dog = dog;
+          this.profiles.push(saved);
         }
       }
       if (!this.profiles.length && validLook(data?.look)) {
@@ -396,6 +401,7 @@ export class AvatarProfiles {
   }
 
   get look() { return this.profiles[this.active]?.look ?? null; }
+  get dog() { return this.profiles[this.active]?.dog ?? null; }
 
   // Browsing and cancelling must return to the same guest. Only a new
   // game draws another, and saving any avatar takes precedence immediately.
@@ -423,11 +429,13 @@ export class AvatarProfiles {
     return 'Player ' + i;
   }
 
-  save(index, name, look) {
+  save(index, name, look, pet = this.profiles[index]?.dog) {
     if (index !== -1 && !this.profiles[index]) return false;
     const label = cleanName(name) || this.profiles[index]?.name || this.nextName();
     const slot = index === -1 ? this.profiles.length : index;
     this.profiles[slot] = { name: label, look: normalizeLook(look) };
+    const dog = normalizeDog(pet);
+    if (dog) this.profiles[slot].dog = dog;
     return this.select(slot);
   }
 

@@ -878,10 +878,22 @@ class ThirdPersonControllerManager {
     const person = this.entities.person;
     person.pullPressed = false;
     person.jumpHeld = !!this.keys?.up;
-    if (this.dog?.active && mode !== 'dog' && this.dog.rideMode !== mode) this.dog.stop();
+    const dog = this.dog;
+    if (dog?.family) {
+      // A bus, sled, ejection or jump temporarily uses the human controller
+      // for both riders. Give the controls back to whoever boarded.
+      if (mode === 'dog' && dog.family.human && dog.rideMode === 'person' && this.activeMode === 'person') {
+        dog.companion.leave();
+        dog.handOver(true);
+        this.onModeChange?.('person','person');
+        return;
+      }
+      if (mode !== 'dog' && mode !== 'person' && dog.rideMode !== mode) dog.board(mode,true);
+    } else if (dog?.active && mode !== 'dog' && dog.rideMode !== mode) dog.stop();
     if (person.onBus && mode !== 'person') this.getOffBus(this.traffic?.leaveBus());
     // On foot from inside something: out beside it
-    const withDog = mode === 'dog' && this.dog?.riding && this.activeMode !== 'dog';
+    const withDog = dog?.riding && this.activeMode !== 'dog' &&
+      (mode === 'dog' || (mode === 'person' && dog.family && dog.rideMode !== 'person'));
     const ridden = (withDog || mode === 'person') && person.riding ? this.entities[person.riding] : null;
     if (mode !== 'person') {
       // straight into something else (the mode keys, the bumpers): the player is in it, and what they were in is left
@@ -930,6 +942,7 @@ class ThirdPersonControllerManager {
         if (this.dog.companion.mode) this.dog.companion.leave();
         else this.dog.passenger.leave();
       } else if (into && car.dogPassenger) car.dogPassenger.door();
+      if (dog?.family && !dog.riding && (mode === 'dog' || mode === 'person')) dog.handOver(mode === 'person');
     }
     // a car left with a bike's ways by an earlier swap loses them
     if (car?.bike && this.carLook && !MOTO_SPECS[this.carLook.kind]) { car.riderMesh?.removeFromParent(); delete car.bike; delete car.quiet; delete car.riderMesh; delete car.riderPose; }
@@ -1042,6 +1055,7 @@ class ThirdPersonControllerManager {
       ent.tiltPivot.position.y = HELI_REST;
     }
     if (this.activeMode === 'dog') this.dog.teleported();
+    else if (this.dog?.following) this.dog.family.place();
     ent.mesh.position.copy(ent.position);
     ent.mesh.rotation.y = ent.heading;
     return { x: ent.position.x, z: ent.position.z };
@@ -3804,7 +3818,10 @@ class ThirdPersonControllerManager {
     const rl = rigLook(look);
     const custom = isCustom(look);
     const p = this.entities.person, b = this.entities.cyclist, k = this.entities.kayak;
-    for (const [rig, set] of [[p?.rig, p?.avatar], [b?.riderRig, b?.avatar], [k?.paddlerRig, k?.avatar]]) {
+    // Playing as a passing dog temporarily puts its walker's rig on p.
+    // An avatar edit still belongs to the person at the meeting point.
+    const human = this.dog?.walk?.rig ?? p?.rig;
+    for (const [rig, set] of [[human, p?.avatar], [b?.riderRig, b?.avatar], [k?.paddlerRig, k?.avatar]]) {
       if (!rig) continue;
       rig.applyLook(rl);
       if (set) wear(set, custom ? r : { headwear: 'none', hairAddOn: 'none', eyewear: 'none' });
@@ -4076,6 +4093,7 @@ class ThirdPersonControllerManager {
       this.updatePerson(dt, elapsed);
       const p = this.entities.person;
       if (!p.riding && !p.sitting && !p.swing && !p.sled && !p.golf && !p.fishing && !p.hookGame && !p.onBus) this.trainStrike(p, 0.4);
+      if (this.dog?.following) this.dog.update(dt);
     } else if (this.entities.person.riding) {
       // In something: carried along with it, out of sight
       const p = this.entities.person;

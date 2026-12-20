@@ -1,6 +1,8 @@
 import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, OUTFITS, RANGES, STARTERS, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
 import { illustration } from './avatar-icons.js';
 import { AvatarPreview } from './avatar-preview.js';
+import { dogEditor, dogPanel } from './dog-editor.js';
+import { familyLook, normalizeDog, sameDog } from './dog-looks.js';
 
 const sections = {
   face: [
@@ -22,7 +24,8 @@ const sections = {
   style: [
     ['top', 'Top'], ['topColor', 'Top color'], ['bottom', 'Pants'], ['shoes', 'Shoes'],
     ['headwear', 'Hat'], ['accent', 'Accessory color'], ['costume', 'Costume beard'], ['bag', 'Bag']
-  ]
+  ],
+  dog: []
 };
 
 function outfits() {
@@ -116,7 +119,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   const undo = [], redo = [];
   const photos = new WeakMap(), portraits = [];
   const name = el('name'), library = el('library'), grid = el('grid'), confirm = el('confirm');
-  let draft, selected, starter, returnToPicker, editing, stage, points, resize;
+  let draft, selected, starter, returnToPicker, editing, stage, points, resize, refreshDog;
   let pending = false, instant = false;
   controllerManager.applyAvatar(saves.playLook);
 
@@ -147,17 +150,26 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     }
     el('undo').disabled = !undo.length;
     el('redo').disabled = !redo.length;
+    if (!el('dog-panel').hidden) refreshDog(draft.dog);
     pending = true;
+  }
+
+  // Each dog edit replaces its value, so both editors can share the same
+  // shallow undo snapshots. A name or slider gesture is a single change.
+  function editDog(value, drag) {
+    if (value?.base !== draft.dog?.base) frameDog(value);
+    edit('dog',value,drag);
   }
 
   function edit(field, value, drag) {
     if (draft[field] === value) return;
-    if (!drag || editing !== field) {
+    const gesture = field === 'dog' ? drag : field;
+    if (!drag || editing !== gesture) {
       undo.push({ ...draft });
       if (undo.length > 80) undo.shift();
       redo.length = 0;
     }
-    editing = drag ? field : null;
+    editing = drag ? gesture : null;
     editLook(draft, field, value);
     if (field === 'hairStyle') stage.showCut(value);
     if (field === 'facial') stage.faceForward();
@@ -170,14 +182,23 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     to.push(draft);
     const previous = draft;
     draft = from.pop();
+    if (previous.dog?.base !== draft.dog?.base && !el('dog-panel').hidden) frameDog(draft.dog);
     if (previous.hairStyle !== draft.hairStyle && !el('hair-panel').hidden) stage.showCut(draft.hairStyle);
     refresh();
   }
 
   function frame(full) {
     stage.frame(full);
+    if (library.hidden && !el('dog-panel').hidden && draft?.dog) stage.pitchGoal = full ? .13 : .065;
     el('portrait').setAttribute('aria-pressed', !full);
     el('full').setAttribute('aria-pressed', full);
+  }
+
+  function frameDog(pet) {
+    frame(true);
+    stage.yawGoal = pet ? -.68 : -.2;
+    stage.pitchGoal = pet ? .13 : .064;
+    instant = true;
   }
 
   function zoom(factor) {
@@ -194,7 +215,11 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       el(key).setAttribute('aria-selected', current);
       el(key + '-panel').hidden = !current;
     }
-    frame(section === 'body' || section === 'style');
+    if (section === 'dog') {
+      refreshDog(draft.dog);
+      frameDog(draft.dog);
+    } else frame(section === 'body' || section === 'style');
+    pending = true;
     if (section === 'face' || section === 'details') stage.faceForward();
     if (section === 'hair') stage.showCut(draft.hairStyle);
   }
@@ -207,13 +232,15 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     editing = null;
     const profile = saves.profiles[index];
     draft = normalizeLook(profile?.look ?? starter?.look);
+    draft.dog = profile?.dog ?? null;
     name.value = profile?.name ?? '';
     name.placeholder = saves.profiles.length ? saves.nextName() : 'Your name';
     library.hidden = true;
     el('customize').hidden = false;
     // Retired pieces belong only to the save that already wears them.
     panels.innerHTML = tabs.map(key =>
-      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'style' ? outfits() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
+      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'style' ? outfits() : key === 'dog' ? dogPanel() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
+    refreshDog = dogEditor(el('dog-panel'),portraits,photos,editDog,() => { editing = null; });
     stage.reset();
     tab('face');
     refresh();
@@ -255,6 +282,11 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       b.setAttribute('aria-pressed', 'false');
       const label = document.createElement('span');
       label.textContent = profile.name;
+      if (profile.dog) {
+        const companion = document.createElement('small');
+        companion.textContent = profile.dog.name + (profile.dog.home ? ' · At home' : '');
+        label.append(companion);
+      }
       b.title = profile.name;
       let picture = photos.get(profile);
       if (!picture) {
@@ -271,7 +303,6 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       if (b) choose(Number(creating ? b.dataset.starter : b.dataset.profile));
     };
     stage.reset();
-    frame(creating);
     if (creating) stage.yawGoal = -.24;
     choose(index);
     if (editor.open) focusSelection();
@@ -283,6 +314,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       grid.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
       grid.children[i].setAttribute('aria-pressed', 'true');
       if (!creating) el('play').firstElementChild.textContent = 'Play as ' + profile.name;
+      frame(creating || !!profile.dog && !profile.dog.home);
       draft = profile.look;
       pending = instant = true;
     }
@@ -298,7 +330,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     const profile = saves.profiles[selected];
     const label = name.value.trim() || profile?.name || saves.nextName();
     const original = profile?.look ?? starter?.look ?? DEFAULT_LOOK;
-    if (!remove && name.value.trim() === (profile?.name ?? '') && sameLook(draft, original)) {
+    if (!remove && name.value.trim() === (profile?.name ?? '') && sameLook(draft, original)
+      && sameDog(normalizeDog(draft.dog),profile?.dog)) {
       picker(profile ? selected : saves.active);
       return;
     }
@@ -311,7 +344,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     el('accept').onclick = () => {
       dismiss();
       if (remove) saves.remove(selected);
-      else saves.save(selected, name.value, draft);
+      else saves.save(selected, name.value, draft, draft.dog);
       picker();
     };
     confirm.hidden = false;
@@ -348,7 +381,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   }
 
   function prepare() {
-    stage = new AvatarPreview(renderer, phoneTarget);
+    stage = new AvatarPreview(renderer, phoneTarget, controllerManager.dog.traffic.dogs);
     resize = new ResizeObserver(layout);
     points = orbit(view, stage, zoom);
     el('left').onclick = () => stage.yawGoal -= Math.PI / 4;
@@ -361,7 +394,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     el('redo').onclick = () => history(redo, undo);
     el('cancel').onclick = cancel;
     el('save').onclick = () => {
-      saves.save(selected, name.value, draft);
+      saves.save(selected, name.value, draft, draft.dog);
       finish();
     };
     el('avatars').onclick = () => confirmChange(false);
@@ -400,7 +433,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     editor.onkeyup = e => e.stopPropagation();
     editor.onkeydown = e => {
       e.stopPropagation();
-      if (e.target === name) {
+      if (e.target === name || e.target.id === 'av-dog-name') {
         if (e.key === 'Enter' && !e.isComposing) el('tabs').querySelector('[aria-selected="true"]').focus();
         return;
       }
@@ -447,13 +480,19 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       // One missing thumbnail at a time. The next draw puts the selected
       // model back before the browser presents the frame.
       if (portraits.length) {
-        const { profile, picture, creating } = portraits.shift();
-        stage.portrait(profile.look, picture, creating);
-        photos.set(profile, picture);
+        const { profile, picture, creating, breed } = portraits.shift();
+        stage.portrait(profile?.look, picture, creating, breed);
+        photos.set(breed || profile, picture);
         layout();
         pending = true;
       }
-      if (pending) stage.change(draft);
+      if (pending) {
+        if (library.hidden && !el('dog-panel').hidden && draft.dog) stage.showDog(familyLook(draft.dog));
+        else {
+          const pet = !library.hidden && saves.profiles[selected]?.dog;
+          stage.change(draft,false,pet && !pet.home ? familyLook(pet) : null);
+        }
+      }
       stage.draw(dt, instant);
       pending = instant = false;
     },

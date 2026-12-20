@@ -573,7 +573,13 @@ export function dogModel(family, fine = true) {
     const normal = g.attributes.normal;
     for (let i = 0; i < normal.count; i++) {
       const k = i*4, id = skin[k];
-      if (i >= gearStart) { cut[k+3] = -127; continue; }
+      if (i >= gearStart) {
+        // The poodle's forelock and ear curls stay when the boots or
+        // barrettes are removed. Only the clips blend the two joints.
+        const hair = curly && id < LEG && (id !== HEAD || skin[k+1] === HEAD);
+        cut[k+3] = hair ? -110 : -127;
+        continue;
+      }
       if (skin[k+3] === 0) continue;
       const x = pos[i*3], ax = Math.abs(x), y = pos[i*3+1], z = pos[i*3+2];
       // Seed each tuft from position so it closes at the UV seam.
