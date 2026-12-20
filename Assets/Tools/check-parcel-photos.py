@@ -228,6 +228,41 @@ try:
     check(cn == cs and en and not es, "the newer questions change only the extra, never the code's bits 0-27")
     check(H[K['mapped']][1] == 0 and H[K['mapped']][0] >> 21, 'a house with only the assessor keeps its year, extra 0')
 
+    # Partial-visibility assessor photo (e.g., street tree in yard, visible=0.19) with split-vote material/color:
+    # should pack confident fields & nearby-shade color clusters while still rejecting cant_tell / uniform spreads.
+    tree_blocked = {
+        'visible': nl(0.19),
+        'material': {'type': 'choice', 'choice': 'brick', 'confidence': 0.44,
+                     'probabilities': {'brick': 0.53, 'clapboard': 0.46, 'cant_tell': 0.0}},
+        'color': {'type': 'choice', 'choice': 'red', 'confidence': 0.35,
+                  'probabilities': {'red': 0.38, 'brown': 0.22, 'light_brown': 0.09, 'dark_red': 0.08, 'cant_tell': 0.01}},
+        'trim_color': {'type': 'choice', 'choice': 'white', 'confidence': 0.21,
+                       'probabilities': {'white': 0.30, 'cream': 0.22, 'gray': 0.21, 'tan': 0.15, 'dark_green': 0.12, 'cant_tell': 0.0}},
+        'accent_color': {'type': 'choice', 'choice': 'cant_tell', 'confidence': 0.78,
+                         'probabilities': {'red': 0.02, 'cant_tell': 0.80}},
+        'roof_color': {'type': 'choice', 'choice': 'light_gray', 'confidence': 0.72,
+                       'probabilities': {'light_gray': 0.76, 'charcoal': 0.12, 'brown': 0.10, 'cant_tell': 0.0}},
+        'chimney': ch('exterior', 0.67),
+        'porch': nl(0.15), 'shutters': nl(0.08), 'dormers': nl(0.16), 'roof': ch('gabled', 0.54)
+    }
+    uniform_color = {'type': 'choice', 'choice': 'red', 'confidence': 0.2,
+                     'probabilities': {'red': 0.25, 'navy': 0.25, 'yellow': 0.25, 'white': 0.25, 'cant_tell': 0.0}}
+    open(answers, 'w').write(
+        entry(K['house'], {'source': 'assessor', 'image': 'tree.jpg', 'answers': tree_blocked})
+        + entry(K['920'], {'source': 'assessor', 'image': 'confuse.jpg', 'answers': {
+            'visible': nl(0.8), 'material': ch('clapboard', 0.9), 'color': uniform_color}}))
+    r = run(root, cache, '--parcel-photos', photos, '--pack', '--out', out)
+    check(r.returncode == 0, 'packs tree-partially-blocked assessor photo and split-vote colors')
+    d = json.load(open(out))
+    H = {f"{d['houses'][i]:.1f},{d['houses'][i + 1]:.1f}": (d['houses'][i + 2], d['houses'][i + 3])
+         for i in range(0, len(d['houses']), 4)}
+    c_tb, e_tb = H[K['house']]
+    check(c_tb & 7 == 2 and (c_tb >> 3 & 63) > 0, 'tree-blocked assessor photo packs mixed brick + warm red-brown cluster color')
+    check((e_tb & 15) == 1 and (e_tb >> 4 & 15) == 0 and (e_tb >> 8 & 7) == 3 and (e_tb >> 15 & 3) == 3,
+          'tree-blocked assessor photo packs white trim, skips cant_tell door, keeps light_gray roof and exterior chimney')
+    c_unif, _ = H[K['920']]
+    check((c_unif & 7) == 1 and (c_unif >> 3 & 63) == 0, 'uniform unrelated color split is still rejected')
+
     print('asking (--classify, with Jev answered here: nothing leaves this computer):')
     open(answers, 'w').write('')
     fake = os.path.join(tmp, 'fake_jev.py')

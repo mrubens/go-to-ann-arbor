@@ -739,7 +739,8 @@ if os.path.exists(ANSWERS):
             e = json.loads(line)
             answers[e['key']] = e
 _answers_lock = threading.Lock()
-VISIBLE = 0.5  # below this, the photo doesn't show the building: ignore its answers
+VISIBLE = 0.5  # below this, a street photo doesn't reliably show the right building: ignore its answers
+ASSESSOR_VISIBLE = 0.1  # assessor parcel photos are guaranteed to be the right parcel; allow tree-partially-blocked fronts
 BOX_SURE = 0.5  # a Box answer less sure than this keeps the usual crop
 photos_by_id = {}
 
@@ -1052,6 +1053,56 @@ def classify_assessor(b, photos, folder, tries=()):
     return e
 
 
+def pick_choice(ans, q):
+    x = ans.get(q)
+    if not x or x['choice'] == 'cant_tell':
+        return None
+    if x['confidence'] >= CONFIDENT[q]:
+        return x['choice']
+    # Mixed-material houses (e.g. half brick, half clapboard) split Jev's probability across two real materials
+    # even when cant_tell is near zero; accept the leading material when Jev clearly sees the walls.
+    if q == 'material':
+        probs = x.get('probabilities')
+        if probs and probs.get('cant_tell', 1.0) <= 0.15 and probs.get(x['choice'], 0.0) >= 0.45:
+            return x['choice']
+    return None
+
+
+def pick_color(ans, q, cmap, sigma=52.0, min_support=0.45):
+    """Pick a color using local RGB neighborhood support across Jev's probability distribution so split votes
+    between adjacent shades (e.g. red/brown brick or white/cream trim) aren't discarded when cant_tell is low."""
+    x = ans.get(q)
+    if not x or x['choice'] == 'cant_tell':
+        return None
+    probs = x.get('probabilities')
+    if not probs:
+        return x['choice'] if x['confidence'] >= CONFIDENT[q] else None
+    if probs.get('cant_tell', 0.0) >= 0.35:
+        return None
+    best_k, best_s = None, 0.0
+    inv = 1.0 / (2.0 * sigma * sigma)
+    for k, hk in cmap.items():
+        if probs.get(k, 0.0) <= 0:
+            continue
+        rk = rgb(hk)
+        s = sum(p * math.exp(-np.sum((rk - rgb(cmap[j])) ** 2) * inv)
+                for j, p in probs.items() if j in cmap and p > 0)
+        if s > best_s:
+            best_k, best_s = k, s
+    return best_k if best_s >= min_support else None
+
+
+def pick_noul(ans, q):
+    x = ans.get(q)
+    return 0 if not x else 2 if x['noul'] >= YES else 1 if x['noul'] <= NO else 0
+
+
+CONFIDENT = {'material': 0.5, 'color': 0.4, 'roof': 0.55, 'facade': 0.5, 'windows': 0.5, 'frame': 0.5,
+             'trim_color': 0.4, 'accent_color': 0.4, 'roof_color': 0.4, 'porch_style': 0.5, 'dormer_style': 0.5,
+             'chimney': 0.5, 'secondary_material': 0.5}
+YES, NO = 0.7, 0.3
+
+
 def parcel_photo_summary(b, rel, e):
     """One line: the photo, its address and PIN, the building, and what Jev saw."""
     a = b['assessor'] or {}
@@ -1062,12 +1113,14 @@ def parcel_photo_summary(b, rel, e):
     t = next((t for t in reversed(e['tries']) if t.get('source') == 'assessor'), e['tries'][-1])
     ans, tok = t['answers'], (t.get('usage') or {}).get('input_tokens', 0)
     vis = ans['visible']['noul']
-    if vis < VISIBLE:
+    has_fields = 'material' in ans or 'facade' in ans
+    if vis < (ASSESSOR_VISIBLE if t.get('source') == 'assessor' and has_fields else VISIBLE):
         return f"{head} -> not clearly shown (visible {vis:.2f}), {tok:,} tokens"
     c = lambda q: (f"{ans[q]['choice']} {ans[q]['confidence']:.2f}" if q in ans else '-')
     y = lambda q: (f"{ans[q]['noul']:.2f}" if q in ans else '-')
     if b['house']:
-        mat, col = (ans.get('material') or {}).get('choice'), (ans.get('color') or {}).get('choice')
+        mat = pick_choice(ans, 'material') or (ans.get('material') or {}).get('choice')
+        col = pick_color(ans, 'color', COLORS) or (ans.get('color') or {}).get('choice')
         hexs = f" #{MATERIALS[mat][1][nearest(COLORS[col], MATERIALS[mat][1])]:06x}" if mat in MATERIALS and col in COLORS else ''
         body = (f"material {c('material')}, color {c('color')}{hexs}, trim {c('trim_color')}, accent {c('accent_color')}, "
                 f"roof {c('roof')} / {c('roof_color')}, porch {y('porch')} ({c('porch_style')}), shutters {y('shutters')}, "
@@ -1076,7 +1129,8 @@ def parcel_photo_summary(b, rel, e):
     else:
         body = f"facade {c('facade')}" + (f", awning {y('awning')}, windows {c('windows')}, frame {c('frame')}"
                                           if not b['campus'] else '')
-    return f"{head} -> visible {vis:.2f}: {body}; {tok:,} tokens (${tok * 0.042e-6:.4f})"
+    tag = ' (partial)' if vis < VISIBLE else ''
+    return f"{head} -> visible {vis:.2f}{tag}: {body}; {tok:,} tokens (${tok * 0.042e-6:.4f})"
 
 
 if args.parcel_photos:
@@ -1191,10 +1245,6 @@ if args.report:
 # display windows 2 (1 small, 2 medium, 3 large), shopfront frame color 4 (1 + index into SHOP_FRAMES), year built 7.
 # A building with answers from more than one photo takes each field from its parcel photo (the right building for
 # sure) where that's sure of it, else from its street photo.
-CONFIDENT = {'material': 0.5, 'color': 0.4, 'roof': 0.55, 'facade': 0.5, 'windows': 0.5, 'frame': 0.5,
-             'trim_color': 0.4, 'accent_color': 0.4, 'roof_color': 0.4, 'porch_style': 0.5, 'dormer_style': 0.5,
-             'chimney': 0.5, 'secondary_material': 0.5}
-YES, NO = 0.7, 0.3
 SHOP_FACADES = ['red_brick', 'tan_brick', 'stone', 'painted', 'glass_metal']
 SHOP_WINDOWS = ['small', 'medium', 'large']
 SHOP_FRAMES = list(SHOP_COLORS)
@@ -1207,38 +1257,32 @@ def year_code(a):
 
 
 def best_tries(e):
-    """The answers to read, best first: the last parcel photo that clearly shows the building, then the last street
-    photo that does. (A street-photo-only entry is read as before: its last try, when that shows the building.)"""
+    """The answers to read, best first: the last clearly visible parcel photo, then the last clearly visible street
+    photo, then a partially tree-obstructed parcel photo (visible >= ASSESSOR_VISIBLE with full answers, since parcel
+    photos are guaranteed to be the right building and per-field cant_tell still guards hidden parts)."""
     if not e:
         return []
-    seen = [t for t in e['tries'] if t['answers'].get('visible', {}).get('noul', 0) >= VISIBLE]
-    mine = [t for t in seen if t.get('source') == 'assessor']
-    street = [t for t in seen if t.get('source') != 'assessor']
-    return [t['answers'] for t in mine[-1:] + street[-1:]]
-
-
-def pick_choice(ans, q):
-    x = ans.get(q)
-    if not x or x['choice'] == 'cant_tell' or x['confidence'] < CONFIDENT[q]:
-        return None
-    return x['choice']
-
-
-def pick_noul(ans, q):
-    x = ans.get(q)
-    return 0 if not x else 2 if x['noul'] >= YES else 1 if x['noul'] <= NO else 0
+    clear_assessor = [t for t in e['tries'] if t.get('source') == 'assessor'
+                      and t['answers'].get('visible', {}).get('noul', 0) >= VISIBLE]
+    clear_street = [t for t in e['tries'] if t.get('source') != 'assessor'
+                    and t['answers'].get('visible', {}).get('noul', 0) >= VISIBLE]
+    partial_assessor = [t for t in e['tries'] if t.get('source') == 'assessor'
+                        and ASSESSOR_VISIBLE <= t['answers'].get('visible', {}).get('noul', 0) < VISIBLE
+                        and ('material' in t['answers'] or 'facade' in t['answers'])]
+    return [t['answers'] for t in clear_assessor[-1:] + clear_street[-1:] + partial_assessor[-1:]]
 
 
 def house_code(best, a):
     """A house's code and extra (above) from its best answers and its assessor's record."""
     choice = lambda q: next((c for c in (pick_choice(x, q) for x in best) if c), None)
+    color_of = lambda q, cmap: next((c for c in (pick_color(x, q, cmap) for x in best) if c), None)
     noul = lambda q: next((c for c in (pick_noul(x, q) for x in best) if c), 0)
     code = extra = 0
     mat = choice('material')
     if mat:
         kind, palette = MATERIALS[mat]
         code |= kind
-        col = choice('color')
+        col = color_of('color', COLORS)
         if col:
             code |= (1 + nearest(COLORS[col], palette)) << 3
     porch, dormers = noul('porch'), noul('dormers')
@@ -1252,7 +1296,7 @@ def house_code(best, a):
         code |= ROOFS[roof] << 15
     code |= STOREY_CODE.get(a and a.get('storeys'), 0) << 18 | year_code(a) << 21
     for q, names, shift in (('trim_color', TRIMS, 0), ('accent_color', ACCENTS, 4), ('roof_color', ROOF_COLORS, 8)):
-        c = choice(q)
+        c = color_of(q, names)
         if c in names:
             extra |= (1 + list(names).index(c)) << shift
     if ps in PORCH_STYLES and porch == 2:
@@ -1298,7 +1342,7 @@ def pack():
             w = choice('windows')
             if w:
                 code |= (1 + SHOP_WINDOWS.index(w)) << 5
-            fr = choice('frame')
+            fr = next((c for c in (pick_color(x, 'frame', SHOP_COLORS) for x in best) if c), None)
             if fr:
                 code |= (1 + SHOP_FRAMES.index(fr)) << 7
             code |= year_code(a) << 11
