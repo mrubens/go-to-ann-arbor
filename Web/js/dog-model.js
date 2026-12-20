@@ -2,7 +2,7 @@
 // the brisket low, the waist tucked up and the head narrower behind
 // the jaw. The far shape keeps the same silhouette and joint positions.
 import * as THREE from 'three/webgpu';
-import { BODY, HEAD, JAW, EAR, TAIL, LEG, EYES, legs } from './dog-stride.js';
+import { BODY, HEAD, JAW, EAR, TAIL, LEG, EYES, legs, neckWeight } from './dog-stride.js';
 
 const tau = 2 * Math.PI, sides = [1, -1], max = Math.max, min = Math.min;
 const ink = (hex, rough = .53) => {
@@ -141,27 +141,29 @@ export function dogModel(family, fine = true) {
       for (let i = 0; i < 3; i++) m.mix[i] = lerp(m.mix[i], tint[i], t);
       return m;
     };
+    const throat = (c,s,x,y) => bind(BODY, HEAD, neckWeight(y));
     loft(true, level(16), [
       [0, .423, .203, .079, .089],
       [0, .493, .218, .122 * fluff, .133],
       [0, .542, .223, .119 * fluff, .123],
-      [0, .578, .233, .113 * fluff, .122, bind(BODY, HEAD, .04)],
-      [0, .618, .255, .107, .121, bind(BODY, HEAD, .12)],
-      [0, .662, .292, .091, .116, bind(BODY, HEAD, .47)],
-      [0, .704, .321, .09, .111, bind(BODY, HEAD, .92)],
+      [0, .578, .233, .113 * fluff, .122, throat],
+      [0, .618, .255, .107, .121, throat],
+      [0, .662, .292, .091, .116, throat],
+      [0, .704, .321, .09, .111, throat],
       [0, .738, .351, .064, .078, head],
       [0, .754, .36, .041, .054, head]
     ], body, neck, frizz);
     blends.push([0, pos.length / 3]);
-    // A plain leather band slopes down toward the chest.
-    const band = (y, z, w, pad, paint) => loft(true, level(20), [
-      [0, y - w, z - w * .63, .111 + pad, .095 + pad, body, paint, .607],
-      [0, y + w, z + w * .63, .104 + pad, .094 + pad, body, paint, .624]
-    ], body, paint, 0, false);
-    band(.633, .274, .017, .0005, leather);
+    // The clasp sits high on the nape while the front rests on the bib.
+    // Follow the same neck joints as the coat, including when looking up.
+    const band = (offset, w, pad, paint) => loft(true, level(20), [-w,w].map(edge => {
+      const t = edge + offset, r = .08 - .33*t + pad;
+      return [0, .633 + t, .274 + .63*t, .109 - .2*t + pad, r, throat, paint, .056 / r];
+    }), throat, paint, 0, false);
+    band(0, .017, 0, leather);
     if (!fine) return;
-    band(.62, .266, .0012, .004, piping);
-    band(.646, .282, .0012, .002, piping);
+    band(-.013, .0012, .002, piping);
+    band(.013, .0012, .002, piping);
   }
 
   // Round, dark irises are set into the plane of the face. A raised

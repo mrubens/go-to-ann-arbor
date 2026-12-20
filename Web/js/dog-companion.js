@@ -127,11 +127,11 @@ export class DogCompanion {
     // Rest the front paws on the padded rim of the carrier.
     d.x = -.042;
     d.z = -.31;
-    r.base = .216+.14*(.79-s)-.339*s;
+    r.base = .194+.23*(.79-s)-.339*s;
     for (let i=0; i<4; i++) {
       const front = i < 2, side = i%2 ? -1 : 1;
-      this.paws[i].set(front ? (side>0 ? -.055 : -.206) : side*s*.116,
-        front ? .318 : -.08,front ? -.072 : -.29);
+      this.paws[i].set(front ? (side>0 ? -.051 : -.175) : side*s*.116,
+        front ? .275 : -.08,front ? -.095 : -.29);
     }
   }
 
@@ -306,11 +306,12 @@ export class DogCompanion {
       this.matrix.compose(this.at,this.rotation,unit);
       // Level the gaze as the rider leans over the bars.
       const slope = Math.asin(clamp(this.matrix.elements[9],-.9,.9));
-      r.pitch = -.27;
-      r.up = -.26 - slope*.9 + .053*Math.cos(t*4.1);
+      const brace = .12 * clamp(-slope,0,1);
+      r.pitch = -.27 - brace;
+      r.up = -.26 - slope*.9 - .44*brace + .053*Math.cos(t*4.1);
       r.wind = Math.min(.67,speed*.066);
       // Offset the head to the rider's right so the muzzle clears the helmet.
-      r.lean = .46 - .053*this.turn;
+      r.lean = .415 - .053*this.turn;
     } else if (this.activity === 'sled') {
       const {run,root} = v.sled;
       this.matrix.copy(root.matrixWorld);

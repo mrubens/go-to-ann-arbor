@@ -26,6 +26,11 @@ function carrier(b) {
   b.skin([row(.236,.21,.182),row(.251,.205,.18),row(.257,.193,.166),inner],EDGE);
   b.skin([inner,hem],INK);
   b.cap(hem,INK);
+  // Rounded back pad rests against the rider between the two straps.
+  const back = row(-.104,.118,.052,.141), shoulder = row(.215,.128,.04,.118);
+  b.cap(back,INK,undefined,true);
+  b.skin([back,row(-.054,.144,.071,.119),row(.17,.149,.065,.113),shoulder],INK);
+  b.cap(shoulder,INK);
   const pocket = (y,w,d) => row(y,w,d,.467);
   b.skin([pocket(-.062,.117,.018),pocket(-.043,.145,.038),
     pocket(.065,.149,.04),pocket(.092,.147,.033)],0x193f46);
@@ -35,9 +40,11 @@ function carrier(b) {
     // Padded shoulder loops and the narrow lower webbing.
     const loop = (y,z,w=.033) => ring((u,v)=>[s*.132+u*w,y+.009*v,z],8);
     const chest = (y,z) => ring((u,v)=>[s*.132+u*.03,y,z-.012*v],8);
-    b.skin([loop(.192,.126),loop(.323,.091),loop(.372,.037),loop(.376,-.041),
-      loop(.341,-.098),chest(.253,-.13),chest(.152,-.13)],INK);
-    b.rod([s*.132,.152,-.13],[s*.183,-.03,.168],.014,EDGE);
+    b.skin([loop(.192,.126),loop(.284,.091),loop(.324,.037),loop(.325,-.041),
+      loop(.291,-.098),chest(.228,-.118),chest(.143,-.107)],INK);
+    const web = (x,y,z) => ring((u,v)=>[s*x+.006*u,y+.019*v,z],8);
+    b.skin([web(.132,.157,-.106),web(.148,.11,-.089),web(.155,.064,-.047),
+      web(.156,.018,.021),web(.146,-.023,.088),web(.14,-.042,.18)],EDGE);
     b.box(.031,.289,.013,s*.158,.082,.443,INK);
     b.box(.041,.041,.026,s*.158,.135,.446,EDGE);
     b.box(.029,.013,.028,s*.158,.143,.45,TAPE);
@@ -180,9 +187,15 @@ function helmet(b,paint,curly) {
       });
       for (let i=0;i<3;i++) b.rod(slit[i],slit[i+1],i ? .007 : .003,INK,undefined,8,i===2 ? .003 : .007);
     }
-    const strap = [side*.084,.645,.385];
-    for (const z of [.315,.43]) b.rod([side*.109,.788,z],strap,.007,INK);
-    b.rod(strap,[side*.038,.609,.39],.006,INK);
+    // Route the webbing around the cheeks before it turns under the jaw.
+    const w = side*(curly ? 1.09 : 1), strap = [w*.105,.663,.383];
+    for (const z of [.317,.425]) {
+      const cheek = [w*.119,.715,z];
+      b.rod([side*.115,.788,z],cheek,.006,INK);
+      b.rod(cheek,strap,.006,INK);
+    }
+    b.rod(strap,[w*.079,.635,.386],.007,INK);
+    b.rod([w*.079,.635,.386],[w*.035,.609,.39],.006,INK);
     b.rod([side*.042,.795,.214],[side*.006,.795,.209],.004,TAPE);
   }
 }

@@ -8,13 +8,22 @@ export const PALETTE = EYES + 1, DOG_ROWS = PALETTE * 3 + 9;
 const point = (x, y, z) => new Vector3(x, y, z);
 const X = point(1, 0, 0), Y = point(0, 1, 0), Z = point(0, 0, 1);
 const centre = point(0, .493, 0), nape = point(0, .65, .292), hinge = point(0, .668, .415);
-const snap = point(0, .706, .181), eyelid = point(0, .742, .461);
+const snap = point(0, .689, .194), eyelid = point(0, .742, .461);
 const ears = [point(.089, .78, .344), point(-.089, .78, .344)];
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = t => t * t * (3 - 2 * t);
 const unit = v => v - Math.floor(v);
 const side = i => i & 1 ? -1 : 1;
+
+// Interpolate the neck rings for the sloped collar and its leash clip.
+export function neckWeight(y) {
+  if (y < .618) return clamp(.12 + 2*(y - .618),0,.12);
+  if (y < .662) return .12 + .35*(y - .618)/.044;
+  if (y < .704) return .47 + .45*(y - .662)/.042;
+  return Math.min(1,.92 + .08*(y - .704)/.034);
+}
+const snapWeight = neckWeight(snap.y);
 
 // Scapula / elbow / wrist and hip / stifle / hock, then paw and toes.
 // Forward is +Z, the dog's left is +X. The two knees bend in opposite
@@ -113,8 +122,8 @@ function solveLeg(d, i, s) {
   const reach = s*(d.breed.leg ?? 1);
   if (front && d.play?.ride?.packed) {
     // The bag supports both elbows. Rest the wrists on its padded lip.
-    lower.set(end.x,.365,-.124);
-    middle.set(end.x*.91,.225,-.209);
+    lower.set(end.x,.322,-.143);
+    middle.set(end.x*.91,.257,-.214);
   } else knee(upper, lower, (front ? .204 : .205)*reach, (front ? .196 : .189)*reach, front, middle);
   link(d, j, rest[0], rest[1], upper, middle, scale);
   link(d, j + 1, rest[1], rest[2], middle, lower, scale);
@@ -375,9 +384,8 @@ function pose(d, dt, s, move) {
     // An upright torso tips the throat back into the ruff. Reach the
     // neck over the rim, leaving room for a panting jaw above the bib.
     q.multiply(delta.setFromAxisAngle(Z,-.88*roll));
-    a.x -= .041;
-    a.y -= .088;
-    a.z += .115;
+    a.x -= .033;
+    a.z += .028;
   } else if (r?.ride && !r.ride.mode) a.z += .117*r.ride.out;
   const width = s*(d.breed.skull ?? 1);
   anchor(d.head, q, b.set(width,s,s), nape, a.applyMatrix4(d.torso));
@@ -394,7 +402,7 @@ function pose(d, dt, s, move) {
   a.applyMatrix4(d.head);
   b.set(width, s * (1 - .978 * shut), s * (1 - .67 * shut));
   write(d, EYES, anchor(matrix, q, b, eyelid, a));
-  d.snap.copy(snap).applyMatrix4(d.torso);
+  d.snap.copy(snap).applyMatrix4(d.torso).lerp(a.copy(snap).applyMatrix4(d.head),snapWeight);
   a.copy(hinge).applyMatrix4(d.head);
   let open = (.198 + .143 * move + (.051 + .019*move) * Math.sin(t * 8.77 + seed)) * (1 - sniff);
   // Hold the same ball steady between the teeth. A smaller jaw needs

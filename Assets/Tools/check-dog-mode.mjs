@@ -960,7 +960,16 @@ for (const b of breeds) {
           assert.ok(gaze.dot(forward) > .42, 'Looking along the road ' + b.name);
           assert.ok(h.y > .4 && h.x < -.12 && nose.distanceTo(bike.riderRig.headPosition) > .18,
             'Clear the helmet over the right shoulder ' + b.name);
-          assert.ok(d.paws[0].p.y > .25 && d.paws[1].p.z < 0, 'Over the rim ' + b.name);
+          // Keep the body behind the rider. The toes can curl past the
+          // front lip, but both wrists must stay within the padded rim.
+          assert.ok(h.z < -.125, 'Behind the rider ' + b.name);
+          for (const {p} of d.paws.slice(0,2)) {
+            assert.ok(Math.abs(p.y-.257)<.035 && Math.abs(p.x)<.19 && Math.abs(p.z+.11)<.03,
+              'Rest on the carrier rim ' + b.name);
+          }
+          const clasp = v(0,.689,.194);
+          const at = clasp.clone().applyMatrix4(d.torso).applyMatrix4(ride.matrix).lerp(clasp.applyMatrix4(d.head),.76);
+          assert.ok(d.snap.distanceTo(at)<.002, 'Leash clip travels with the collar');
         } else {
           assert.ok(h.z > .95 && h.y > .56 && d.paws.every(f => f.p.y === .35), 'Bow ' + b.name);
         }
@@ -1478,7 +1487,7 @@ for (const family of new Set(breeds.map(b => b.family))) {
     const {groom,skin,position} = mesh.attributes;
     assert.equal(groom.count,count);
     const dyes = new Set();
-    let trimmed = 0, roots = 0;
+    let trimmed = 0, roots = 0, collarLow = 1, collarHigh = 0;
     for (let i=0; i<count; i++) {
       const at = i*4;
       const length = Math.hypot(groom.array[at],groom.array[at+1],groom.array[at+2])/4000;
@@ -1493,6 +1502,14 @@ for (const family of new Set(breeds.map(b => b.family))) {
       if (skin.array[at+3]===0) assert.equal(length,0,'a haircut cannot move gear or eyes');
       if (family==='hound' && (joint===HEAD || joint===EAR || joint===EAR+1) && position.getY(i)>.775)
         assert(length<.003,'keep the ear roots attached to the head');
+      if (joint===BODY && mesh.attributes.coat.getW(i)>.8) {
+        assert.equal(skin.array[at+1],HEAD);
+        const weight = skin.getZ(i);
+        collarLow = Math.min(collarLow,weight);
+        collarHigh = Math.max(collarHigh,weight);
+        if (position.getY(i)>.685) assert.ok(weight>.7,'the back of the collar stays on the nape');
+        if (position.getY(i)<.59) assert.ok(weight<.1,'the front rests on the chest');
+      }
       if (joint===BODY && skin.array[at+1]===TAIL && skin.array[at+2]>0) ++roots;
       if (joint>=TAIL && joint<LEG && family==='hound') {
         const r = Math.hypot(position.getX(i),position.getY(i)-.547);
@@ -1500,6 +1517,7 @@ for (const family of new Set(breeds.map(b => b.family))) {
       }
     }
     assert.deepEqual(dyes,new Set([1,2,3,4]));
+    assert.ok(collarLow<.1 && collarHigh>.85,'both collar edges are present');
     assert(trimmed>0 && roots>=5,'a blended tail root travels with the hips');
     {
       const {skin,cut} = mesh.attributes;
