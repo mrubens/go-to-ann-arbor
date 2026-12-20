@@ -137,6 +137,11 @@ export function poseTransfer(move, car, person) {
   pose.head[0] = side * (.57 * step(.02, .18) * (1 - step(.226, .566)) - .56 * step(.55, .73) * (1 - step(.85, .98)));
   const low = clamp((seat.y + .96 - cp.layout.top) * 8, 0, 1);
   pose.head[1] = .87 * step(.039, .226) * (1 - step(.365, .71)) + .16 * low * bend + .091 * stand + .928 * liftOver;
+  // Keep the seated headroom while passing under the rail and across
+  // the passenger seat. Unfold the hat once the head is outside.
+  const rail = step(.056, .22) * (1 - step(.25, .38));
+  const tuck = .168 * rail + .06 * (liftOver + shuffle * (1 - rail));
+  pose.ceiling = t < .5 ? cp.layout.top - y - tuck + .35 * step(.3, .5) : Infinity;
   pose.grip = driver.grip;
   pose.hand = driver.hand;
   const release = Math.max(step(.01, .17), smoothstep(shuffle, 0, .21));

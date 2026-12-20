@@ -247,7 +247,7 @@ export class Fetch {
   // Aim where the person is looking, cutting the throw short for a
   // fence, wall or drop. A dog asking to play at the bank must actually
   // be pointing into open water, with the thrower on dry land.
-  aimWalk(waterOnly, disc) {
+  aimWalk(waterOnly, disc, length = disc ? 15 : 13) {
     const g = this.game, h = g.owner.human, origin = h.position;
     const angle = g.following ? h.heading : g.heading;
     const sx = Math.sin(angle), sz = Math.cos(angle);
@@ -256,24 +256,25 @@ export class Fetch {
     field.park = dogParkAt(origin.x,origin.z);
     field.disc = disc;
     let last = origin.y, range = 0;
-    for (let i=1; i<=32; i++) {
+    for (let i=1; i<=length*2; i++) {
       const n = i*.5, x = origin.x+sx*n, z = origin.z+sz*n;
       if (!field.canThrow(origin,x,z)) break;
       const ground = g.ground(x,z), water = field.floor(x,z), y = Math.max(ground,water);
       if (Math.abs(y-last)>.66 || Math.abs(y-origin.y)>3.5 ||
           g.cm.dogContact(this.test.set(x,y+.08,z),g.radius+.1,.86,true)) break;
       last = y;
-      if (n>=4 && n<=(disc ? 15 : 13) && (!waterOnly || ground<water-.34)) {
+      if (n>=4 && (!waterOnly || ground<water-.34)) {
         this.aim.set(x,y+(disc ? DISC_REST : BALL_RADIUS),z);
         range = n;
       }
     }
+    field.range = range;
     return range > 0;
   }
 
-  throwOnWalk(disc) {
+  throwOnWalk(disc, length) {
     const g = this.game, owner = g.owner;
-    if (!this.aimWalk(this.byWater && !g.following,disc)) {
+    if (!this.aimWalk(this.byWater && !g.following,disc,length)) {
       if (g.following) g.notice('Face an open space to throw',1.4);
       return;
     }

@@ -5,8 +5,8 @@ import { groundHeight, riverDepth, waterLevel } from './terrain.js';
 import { random } from '../lamp-game.js';
 
 // Lamp: what parked cars carry, as car-bikes.js does their bikes: now and then an SUV, a minivan or a wagon has a kayak
-// or a canoe (upside down) strapped to crossbars on its roof, and a pickup lumber, a ladder or a few boxes on its bed's
-// cover, sticking out past the tailgate. A hard enough hit (CARGO_OFF_DV) throws it off: each piece (the boat, every
+// or a canoe (upside down) strapped to crossbars on its roof, and a pickup boxes in its bed, or lumber
+// or a ladder on crossbars extending past the tailgate. A hard enough hit (CARGO_OFF_DV) throws it off: each piece (the boat, every
 // board, the ladder, each box) flies tumbling, bounces and slides to rest where it lands, and lies there; a kayak that
 // comes down in the Huron floats, and can be got into and paddled as a beached one is (kayak-launches.js adopt).
 
@@ -107,24 +107,19 @@ function placeOf(kind, cargo) {
         : [['canoe', at(0, y + 0.37, z, 0, 0, Math.PI)]];
       return { pieces, bars: at(0, y, z) };
     }
-    // on a pickup's bed cover, from just behind the cab, out past the tailgate
-    const edge = s.edge, deck = s.cabin.deck;
-    const topAt = (z) => {
-      for (let i = 1; i < edge.length; i++) if (edge[i][0] <= z) {
-        const [z0, y0] = edge[i - 1], [z1, y1] = edge[i];
-        return y0 + (y1 - y0) * (z - z0) / (z1 - z0 || 1);
-      }
-      return edge[edge.length - 1][1];
-    };
-    const y = topAt((deck + s.zRear) / 2) + 0.06;
+    // Boxes sit down in the bed. Long loads bridge the closed tailgate
+    // on a pair of removable bars resting on the two side rails.
+    const deck = s.cabin.deck, bed = s.bed;
+    const y = cargo === BOXES ? bed.floor+.008 : bed.rail+.035;
+    const bars = at(0,bed.rail+.0175,(bed.front+bed.rear)*.5).scale(new THREE.Vector3((bed.width+.08)/.65,1,1));
     if (cargo === LUMBER) {
       const pieces = [], zc = deck - 0.05 - 1.8;
       for (let row = 0; row < 2; row++) for (let k = 0; k < (row ? 3 : 4); k++) {
         pieces.push(['board', at((k - (row ? 1 : 1.5)) * 0.1, y + 0.02 + row * 0.04, zc + (random() - 0.5) * 0.06)]);
       }
-      return { pieces, bars: null };
+      return { pieces, bars };
     }
-    if (cargo === LADDER) return { pieces: [['ladder', at(0.3, y, deck - 0.05 - 1.8)]], bars: null };
+    if (cargo === LADDER) return { pieces: [['ladder', at(0.3, y, deck - 0.05 - 1.8)]], bars };
     return { pieces: [['box', at(-0.35, y, deck - 0.45, 0, 0.1)], ['box', at(0.3, y, deck - 0.5, 0, -0.06)], ['box', at(0, y, deck - 1.05, 0, 0.3)],
       ['box', at(-0.3, y + 0.4, deck - 0.5, 0, 0.5)]], bars: null };
   })();
@@ -155,7 +150,7 @@ function createCarCargo(group, room) {
     add(kind, cargo, hex, matrix, on = true) {
       const p = placeOf(kind, cargo);
       if (!p) return;
-      if (p.bars && meshes.bars.count < room) meshes.bars.setMatrixAt(meshes.bars.count++, m4.multiplyMatrices(matrix, p.bars));
+      if (p.bars && (on || cargo<=CANOE) && meshes.bars.count < room) meshes.bars.setMatrixAt(meshes.bars.count++, m4.multiplyMatrices(matrix, p.bars));
       if (!on) return;
       for (const [n, local] of p.pieces) {
         const m = meshes[n];
@@ -215,11 +210,11 @@ function carCargoGroup(kind, cargo, hex, lost = 0) {
 
 // The player's own car's cargo, one step (`c` the car as it's driven): what's on a pickup's bed isn't tied down, so
 // it rides the car's moves as loose things do. Shoved forward and back and side to side by its braking, its pulling
-// away and its turns harder than it grips the bed cover (sliding up against the cab, or back over the tailgate and off
+// away and its turns harder than it grips the bed (sliding up against the cab, or back over the tailgate and off
 // the side), hopping on a bump, a crash or a landing, lifted and dragged back by the wind at highway speed. A boat on
 // the roof is strapped down: only a hard crash or the car going over takes it. A piece that goes off the bed (or over
 // the cab) is `off`'s (its index, its shape, its matrix in the world and its velocity), and lies where it lands.
-const GRIP = 0.65, SLIDE = 0.55; // (pine on a bed cover: as much as it grips before it slides, and as it slides)
+const GRIP = 0.65, SLIDE = 0.55; // (pine on a truck bed: as much as it grips before it slides, and as it slides)
 const _w = new THREE.Matrix4(), _t = new THREE.Matrix4(), _r = new THREE.Matrix4();
 function stepCarried(grp, c, dt, off) {
   const L = grp?.userData.load;

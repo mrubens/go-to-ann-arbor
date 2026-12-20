@@ -13,7 +13,7 @@ const fur = (base, bib = 0, back = 0, soft = 1) => ({ mix: [base, bib, back, 0],
 const hair = fur(1), ear = fur(.38, 0, .48);
 const piping = ink(0x52514c,.63);
 const leather = { mix: [0, 0, 0, 1], rgb: [0, 0, 0, .45] };
-const steel = ink(0xaeb4ab, .26), gold = ink(0xb88847, .34);
+const gold = ink(0xb88847, .34);
 const lip = ink(0x20161a, .56), tongue = ink(0xbe606d, .44);
 const liner = ink(0x211a19,.42), darkIris = ink(0x361f15,.29);
 const walnut = ink(0x432714,.25), irisLight = ink(0xb7956c,.26);
@@ -27,7 +27,7 @@ const lerp = (a, b, r) => a + (b - a) * r;
 
 export function dogModel(family, fine = true) {
   const curly = family === 'curly', pointed = family === 'pointed';
-  const noseLeather = [];
+  const noseLeather = [], groom = [];
   const pos = [], skin = [], mask = [], surface = [], flow = [], index = [], seams = [];
   // A sweep is a sequence of horizontal or vertical sections.
   // Sections may share a skin blend or specify one along the ring.
@@ -53,6 +53,23 @@ export function dogModel(family, fine = true) {
         if (shape) [u,v,w] = shape(u,v,w,c,s,j);
         const paint = typeof f === 'function' ? f(c, s, u, v, w) : f;
         const b = typeof bone === 'function' ? bone(c, s, u, v, w) : bone;
+        // A clip follows each ring toward its own centre. Reversing the
+        // long coat's downward tufts instead lifts the ears off the skull
+        // and can turn the narrow end of the tail inside out. Keep all
+        // attachment points and the face fixed, even at the closest cut.
+        const id = b[0];
+        let trim = 0;
+        if (paint.soft) {
+          if (id >= LEG && id < EYES) trim = .16*unit((y-.069)*13)*unit((.465-y)*10);
+          else if (id >= TAIL && id < LEG) trim = .24*unit((-z-.296)*12);
+          else if (id === BODY) trim = .06*unit((.54-y)*12)*unit((.08-z)*9);
+          else if (id === EAR || id === EAR+1) trim = .105*unit((.763-y)*24);
+          // Smooth the peaks of the curls, without shrinking the joints.
+          trim = (trim + .78*tuft)/(1+tuft);
+        }
+        // Signed bytes, in units of 1/4000 m. WebGPU uses a four-byte stride.
+        groom.push(Math.round(rx*(1+tuft)*c*trim*4000),Math.round((vertical ? slope*r : r)*trim*4000),
+          Math.round((vertical ? -r : slope*r)*trim*4000),0);
         if (curly && paint===nose) noseLeather.push(pos.length/3);
         pos.push(u, v, w);
         // The joint identifiers, blend and fur response fit in four
@@ -132,8 +149,7 @@ export function dogModel(family, fine = true) {
       [0, .754, .36, .041, .054, head]
     ], body, neck, frizz);
     blends.push([0, pos.length / 3]);
-    // The brass ring sits at the nape. A leather band slopes down
-    // toward the chest with a keeper and a small enamel licence.
+    // A plain leather band slopes down toward the chest.
     const band = (y, z, w, pad, paint) => loft(true, level(20), [
       [0, y - w, z - w * .63, .111 + pad, .095 + pad, body, paint, .607],
       [0, y + w, z + w * .63, .104 + pad, .094 + pad, body, paint, .624]
@@ -142,14 +158,6 @@ export function dogModel(family, fine = true) {
     if (!fine) return;
     band(.62, .266, .0012, .004, piping);
     band(.646, .282, .0012, .002, piping);
-    for (const side of sides) {
-      oval(side * .107, .634, .264, .0056, .021, .013, body, gold, 7, 3, .012);
-      oval(side * .101, .612, .296, .004, .004, .004, body, steel, 6, 3);
-    }
-    oval(0, .571, .367, .009, .019, .009, body, steel, 7, 4);
-    oval(0, .547, .369, .024, .025, .005, body, gold, 10, 6);
-    oval(0, .546, .374, .0175, .0185, .002, body, ink(0x81dbd7, .31), 8, 5);
-    oval(0, .697, .192, .008, .013, .014, body, steel, 7, 4);
   }
 
   // Round, dark irises are set into the plane of the face. A raised
@@ -385,9 +393,9 @@ export function dogModel(family, fine = true) {
       [ankle.x, ankle.y, ankle.z, .028 * wool, .032 * wool, hock, shin, front ? .18 : -.21],
       join(ankle, knee, .16, .026 * wool, (front ? .029 : .04)*wool, bind(j + 1, j + 2, .138), shin),
       join(ankle, knee, .55, .029 * wool, (front ? .036 : .061) * wool, calf, shin, front ? 0 : -.006),
-      join(ankle, knee, .84, .038 * wool, front ? .046 : .071, bind(j, j + 1, .81), hair, front ? 0 : -.018),
-      [knee.x, knee.y, knee.z-(front ? 0 : .024), (front ? .041 : .047) * wool, front ? .054 : .074, elbow, hair, front ? -.132 : .24],
-      join(knee, root, .2, front ? .047 : .055, front ? .067 : .089, bind(j, j + 1, .204), hair, front ? .01 : -.014),
+      join(ankle, knee, .84, .038 * wool, front ? .046 : .065, bind(j, j + 1, .78), hair, front ? 0 : -.012),
+      [knee.x, knee.y, knee.z-(front ? 0 : .013), (front ? .041 : .047) * wool, front ? .054 : .074, elbow, hair, front ? -.132 : .115],
+      join(knee, root, .2, front ? .047 : .055, front ? .067 : .082, bind(j, j + 1, .248), hair, front ? .01 : -.009),
       join(knee, root, .43, front ? .052 : .066, front ? .086 : .114, thigh, mantle, front ? .009 : -.004),
       join(knee, root, .73, front ? .048 : .062, front ? .082 : .108, bind(BODY, j, .71), mantle),
       [root.x, root.y, root.z, front ? .044 : .055, front ? .079 : .099, shoulder, mantle],
@@ -429,15 +437,15 @@ export function dogModel(family, fine = true) {
 
   // Abby's soft boot uppers follow the lower leg while the rubber soles
   // stay on the planted paws. Each separate piece has one fixed binding
-  // so it collapses to a point on other curly dogs.
-  function poodleAccessories() {
+  // so it collapses to a point when that accessory is off.
+  function accessories() {
     const sole = ink(0x23242a,.88), grey = ink(0x484b50,.79), edge = ink(0x676967);
     const web = ink(0x343539,.73), lime = ink(0xabbe43), yellow = ink(0xffc542);
     const panels = (c,s) => s<-.33 && Math.abs(c)>.29 ? lime : grey;
     for (let i=0; i<4; i++) {
       const j = LEG+i*4, paw = bind(j+3), wrist = bind(j+2);
       const [,,ankle,tip] = legs[i], {x,z} = tip;
-      const n = level(14);
+      const first = pos.length, n = level(14);
       loft(true,n,[
         [x,0,z+.022,.042,.07,paw,sole],
         [x,.006,z+.022,.052,.081,paw,sole],
@@ -483,15 +491,26 @@ export function dogModel(family, fine = true) {
           band(.095,.057,web),band(.101,.061,lime),band(.109,.062,lime),
           band(.116,.059,web),band(.124,.05,web)],wrist,web);
       }
+      // Short-coated dogs have narrower ankles than poodles. Cinch
+      // the upper around the pastern, leaving the sole over the toes.
+      if (!curly) for (let k=first; k<pos.length; k+=3) {
+        const f = unit((pos[k+1]-.025)*23);
+        const centre = lerp(z,ankle.z,(pos[k+1]-tip.y)/(ankle.y-tip.y));
+        const fit = 1-.21*f;
+        pos[k] = x+(pos[k]-x)*fit;
+        pos[k+2] = centre+(pos[k+2]-centre)*fit;
+      }
     }
 
     // Soft forelock in front of the clipped crown.
-    const tuft = fur(.76,.15,.04,1.25);
-    oval(0,.812,.411,.086,.046,.046,head,tuft,level(14),fine ? 6 : 4,.009,.13);
-    if (fine) for (const s of sides) {
-      oval(s*.043,.813,.428,.044,.028,.034,head,tuft,9,5,.012,.17);
-      oval(s*.08,.806,.39,.032,.037,.046,head,tuft,9,5,.008,.15);
-      oval(s*.069,.84,.363,.044,.031,.059,head,tuft,9,5,.009,.13);
+    if (curly) {
+      const tuft = fur(.76,.15,.04,1.25);
+      oval(0,.812,.411,.086,.046,.046,head,tuft,level(14),fine ? 6 : 4,.009,.13);
+      if (fine) for (const s of sides) {
+        oval(s*.043,.813,.428,.044,.028,.034,head,tuft,9,5,.012,.17);
+        oval(s*.08,.806,.39,.032,.037,.046,head,tuft,9,5,.008,.15);
+        oval(s*.069,.84,.363,.044,.031,.059,head,tuft,9,5,.009,.13);
+      }
     }
 
     // Pleated teal barrettes high on both ear folds, with a cluster of
@@ -503,7 +522,7 @@ export function dogModel(family, fine = true) {
       const clip = bind(HEAD,earIndex,.71);
       // Longer locks sweep down the flap and round its lower edge.
       // The inner strands are deeper in colour than the outer curls.
-      const ends = fine ? 6 : 3;
+      const ends = !curly ? 0 : fine ? 6 : 3;
       for (let j=0; j<ends; j++) {
         const t = 2*j/(ends-1)-1, phase = j*2.48+side*.62;
         const shade = .08*Math.sin(phase), r = fine ? .019 : .028;
@@ -521,8 +540,10 @@ export function dogModel(family, fine = true) {
         ],bind(earIndex),lock,.14,true,(u,v,w,c,s,k) =>
           [u+.005*Math.sin(phase+1.79*k),v+.005*c,w+.007*Math.cos(phase+2.3*k)]);
       }
-      const place = (x,y,z) => [
-        side*(.156-.31*y-.21*z)+.95*x,
+      const place = (x,y,z) => pointed ? [
+        side*(.097+.28*y)+.97*z, .82+.82*y-.4*x, .383+.56*y+side*x
+      ] : [
+        side*((curly ? .156 : .143)-.31*y-.21*z)+.95*x,
         .781+.91*y+.415*z,
         .347-.415*y+.91*z+side*.31*x
       ];
@@ -554,12 +575,15 @@ export function dogModel(family, fine = true) {
     for (let i = 0; i <= 13; i++) {
       const t = 1 - i / 13, j = min(3, Math.floor(4 * t));
       const id = TAIL + j, weight = t * 4 - j;
-      const skin = weight > .5 ? bind(id, min(id + 1, TAIL + 3), weight - .5)
+      const skin = i === 13 ? bind(BODY,TAIL,.52) : weight > .5 ? bind(id, min(id + 1, TAIL + 3), weight - .5)
         : bind(id, max(id - 1, TAIL), .5 - weight);
       const width = (.045 - .036 * t) * (pointed || curly ? 1 + .82 * Math.sin(t * Math.PI) : 1);
       const plume = (c, s) => s < -.2 || t > .83 ? fur(.46, .482) : fur(.474, 0, .391);
       rows.push([0, .547, -.266 - t * .412, width, width * (pointed ? 1.28 : 1.04), skin, plume]);
     }
+    // Root the brush inside the rump. The last two rings travel with
+    // the hips even at full wag, while the first joint bends out of them.
+    rows.push([0,.536,-.239,.043,.043,body,mantle],[0,.517,-.214,.027,.028,body,mantle]);
     loft(false, level(10), rows, body, hair, curly ? .129 : .051);
     if (curly) oval(0, .547, -.63, .057, .055, .071, bind(TAIL + 3), hair, level(11), 6, 0, .164);
   }
@@ -576,8 +600,8 @@ export function dogModel(family, fine = true) {
       if (i >= gearStart) {
         // The poodle's forelock and ear curls stay when the boots or
         // barrettes are removed. Only the clips blend the two joints.
-        const hair = curly && id < LEG && (id !== HEAD || skin[k+1] === HEAD);
-        cut[k+3] = hair ? -110 : -127;
+        const fixed = i < extraStart || (curly && id < LEG && (id !== HEAD || skin[k+1] === HEAD));
+        cut[k+3] = fixed ? -110 : -127;
         continue;
       }
       if (skin[k+3] === 0) continue;
@@ -637,10 +661,13 @@ export function dogModel(family, fine = true) {
   torso(); face(); brush();
   for (let i = 0; i < 4; i++) limb(i);
   const gearStart = pos.length / 3;
-  if (curly) poodleAccessories();
-  else if (!pointed) harness();
+  if (!curly && !pointed) harness();
+  const extraStart = pos.length / 3, plainCount = index.length;
+  accessories();
   const g = new THREE.BufferGeometry();
+  g.userData.plainCount = plainCount;
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('groom', new THREE.Int8BufferAttribute(groom, 4, true));
   g.setAttribute('skin', new THREE.Uint8BufferAttribute(skin, 4, true));
   g.setAttribute('coat', new THREE.Uint8BufferAttribute(mask.map(n => min(255, max(0, Math.round(n * 224)))), 4, true));
   g.setAttribute('surface', new THREE.Uint8BufferAttribute(surface.map(n => Math.round(n * 255)), 4, true));

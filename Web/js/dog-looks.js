@@ -1,3 +1,5 @@
+import { customHex, rgb, GEAR_COLORS } from './avatar-colors.js';
+
 // Weight w sets how often a walker in town has this breed. Body, ear,
 // leg and tail scales are applied to the joints. The smaller variations
 // in coat length, blaze and muzzle share the same geometry within a family.
@@ -6,7 +8,7 @@ function breed(name, dogName, sex, scale, coat, bib, back, w, traits = {}) {
   return {
     name, dogName, sex, scale, coat, bib, back, w, family,
     curly: family === 'curly', pointed: family === 'pointed',
-    long: 1, thick: 1, chest: 1, skull: 1, leg: 1, ear: 1, fold: 1,
+    long: 1, thick: 1, chest: 1, depth: 1, skull: 1, leg: 1, ear: 1, fold: 1,
     tail: 1, plume: 1, carry: 0, curl: -.078,
     short: 0, muzzle: 1, mask: 0, blaze: 0, shag: 0, ...traits
   };
@@ -27,7 +29,9 @@ export const breeds = [
   breed('Yellow Lab', 'Maple', 'female', .95, 0xe2bf88, 0xf6e7cb, 0xc79e65, 2.5,
     { short: .059, muzzle: 1.05, chest: 1.06, skull: 1.06, ear: .882, fold: .96, plume: 1.16, carry: -.16 }),
   breed('Black Lab Mix', 'Dolly', 'female', .88, 0x23252a, 0x343538, 0x1b1c20, 2.5,
-    { thick: .956, skull: .984, chest: .971, ear: .79, fold: .907, muzzle: .938, curl: .021 }),
+    // Dolly has a standard poodle's long legs and tucked waist under a Lab coat.
+    { leg: 1.145, thick: .837, chest: .84, depth: .946, skull: .96, plume: .85,
+      ear: .79, fold: .907, muzzle: .938, curl: .021 }),
   breed('Chocolate Lab', 'Moose', 'male', .95, 0x623d2d, 0x87553d, 0x39251e, 1.5,
     { short: .049, chest: 1.08, thick: 1.04, skull: 1.091, ear: .91, plume: 1.18, carry: -.32 }),
   breed('German Shepherd', 'Rex', 'male', 1, 0xb5753e, 0xd7ac6e, 0x282222, .8,
@@ -74,12 +78,21 @@ export const COATS = [
   ['Cream',0xe4c9a4,0xffebcd,0xc19c79], ['White',0xf1efe8,0xfff8ea,0xdddad3],
   ['Silver',0x848a95,0xe0e0da,0x555763]
 ];
+const leads = [0xc02c22, 0x0e6773, 0x34468b, 0xaf3532, 0x7b4130, 0x347570];
+export const leadColor = (b, lead = b.index) => b.collar ?? (b.index === 5 ? 0x15171a : leads[lead % leads.length]);
+
 export const COLLARS = [
   ['Original'], ['Graphite',0x262930], ['Poppy',0xd84239], ['Rose',0xf08ba3],
   ['Gold',0xffb51c], ['Teal',0x128e85], ['Blue',0x3e77d5], ['Violet',0x9157bd]
 ];
+export const DOG_GLASSES = [['ride','On rides'],['none','None'],['round','Round'],['shades','Shades'],['goggles','Goggles']];
+export const JACKETS = [['none','None'],['rain','Raincoat'],['fleece','Fleece'],['puffer','Puffer']];
+export const jacketDye = id => id === 'fleece' ? 'Teal' : id === 'puffer' ? 'Poppy' : 'Gold';
+export const DOG_HELMETS = [['none','None'],['ride','On rides'],['always','Always']];
 export const MARKINGS = ['Original','Solid','Blaze','Mask'];
 const named = (list,id) => list.find(([key]) => key === id) ?? list[0];
+const colorId = (list,id) => customHex(id) || named(list,id)[0];
+export const dogDye = (list,id,base) => customHex(id) ? rgb(id) : named(list,id)[1] ?? base;
 const limit = (x,low,high,fallback) => Number.isFinite(x) ? Math.max(low,Math.min(high,Math.round(x))) : fallback;
 const dogName = s => typeof s === 'string' ? s.trim().replace(/\s+/g,' ').slice(0,24) : '';
 export const starterDog = base => breeds.find(b => b.dogName === base);
@@ -91,10 +104,17 @@ export function normalizeDog(value) {
     base: b.dogName, name: dogName(value.name) || b.dogName, home: value.home === true,
     sex: value.sex === 'male' || value.sex === 'female' ? value.sex : b.sex,
     size: limit(value.size,55,100,Math.round(100*b.scale)),
+    build: limit(value.build,-100,100,0), legs: limit(value.legs,-100,100,0),
     ears: limit(value.ears,-20,20,0), fluff: limit(value.fluff,-100,100,Math.round(100*b.shag)),
-    coat: named(COATS,value.coat)[0], collar: named(COLLARS,value.collar)[0],
+    coat: colorId(COATS,value.coat), collar: colorId(COLLARS,value.collar),
+    jacket: named(JACKETS,value.jacket)[0],
+    jacketColor: colorId(GEAR_COLORS,value.jacketColor ?? jacketDye(value.jacket)),
+    eyewear: named(DOG_GLASSES,value.eyewear)[0], helmet: named(DOG_HELMETS,value.helmet)[0],
+    frameColor: colorId(GEAR_COLORS,value.frameColor ?? 'Tangerine'),
+    helmetColor: colorId(GEAR_COLORS,value.helmetColor ?? 'Teal'),
     markings: MARKINGS.includes(value.markings) ? value.markings : 'Original',
-    boots: !!b.miniPoodle && value.boots !== false, clips: !!b.miniPoodle && value.clips !== false,
+    boots: value.boots === true || (!!b.miniPoodle && value.boots !== false),
+    clips: value.clips === true || (!!b.miniPoodle && value.clips !== false),
     toy: value.toy === 'disc' ? 'disc' : 'ball'
   };
 }
@@ -105,12 +125,29 @@ export function sameDog(a,b) {
 
 // Derived only while editing or switching players. The city, studio and
 // every passenger seat all dress the same rig with the same proportions.
+export const dogLegs = (b, legs = 0) => b.leg + legs*.01 *
+  (legs < 0 ? Math.min(.18,b.leg-.45) : Math.min(.2,1.32-b.leg));
+
 export function familyLook(dog) {
   const b = starterDog(dog.base);
-  const [,coat=b.coat,bib=b.bib,back=b.back] = named(COATS,dog.coat);
-  const collar = named(COLLARS,dog.collar)[1] ?? b.collar;
+  let [,coat=b.coat,bib=b.bib,back=b.back] = named(COATS,dog.coat);
+  if (customHex(dog.coat)) {
+    coat = rgb(dog.coat);
+    // Keep a lighter chest and darker saddle on a dyed coat.
+    const tint = (k,v) => Math.round((coat>>16)*k+v)*65536 +
+      Math.round(((coat>>8)&255)*k+v)*256 + Math.round((coat&255)*k+v);
+    bib = tint(.65,89);
+    back = tint(.73,0);
+  }
+  const collar = dogDye(COLLARS,dog.collar,b.collar);
+  const build = (dog.build ?? 0)*.01;
   const look = { ...b, dogName: dogName(dog.name) || b.dogName, sex: dog.sex,
+    leg: dogLegs(b,dog.legs), chest: b.chest*(1+.19*build), depth: b.depth*(1+.082*build),
+    thick: b.thick*(1+.14*build),
     scale: dog.size/100, ear: b.ear*(1+dog.ears/100), shag: dog.fluff/100,
+    jacket: dog.jacket, jacketColor: dogDye(GEAR_COLORS,dog.jacketColor),
+    eyewear: dog.eyewear, helmet: dog.helmet, frameColor: dogDye(GEAR_COLORS,dog.frameColor),
+    helmetColor: dogDye(GEAR_COLORS,dog.helmetColor),
     coat, bib, back, collar, boots: dog.boots, clips: dog.clips, markings: dog.markings };
   if (dog.markings !== 'Original') {
     look.blaze = dog.markings === 'Blaze' ? 1 : 0;

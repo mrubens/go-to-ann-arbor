@@ -120,7 +120,7 @@ function solveLeg(d, i, s) {
   link(d, j + 1, rest[1], rest[2], middle, lower, scale);
   link(d, j + 2, rest[2], rest[3], lower, end, scale);
   rot.copy(yaw).multiply(delta.setFromAxisAngle(X, f.pitch));
-  write(d, j + 3, anchor(matrix, rot, a.setScalar(s), rest[3], end));
+  write(d, j + 3, anchor(matrix, rot, a.setScalar(s*Math.sqrt(d.breed.thick ?? 1)), rest[3], end));
 }
 
 // The lead is a damped constraint on the chest. Solve the spring
@@ -165,7 +165,7 @@ function advance(d, dt, ground, s, close) {
   for (let i = 0; i < 4; i++) {
     const front = i < 2, f = d.paws[i], rest = legs[i][3];
     const u = unit(d.phase + (i === 1 || i === 2 ? .5 : 0) + (front ? 0 : .22 * (1 - trot)));
-    const px = rest.x * s, pz = rest.z * s * d.breed.long;
+    const px = rest.x * s * Math.sqrt(d.breed.chest ?? 1), pz = rest.z * s * d.breed.long;
     const x = d.x + px * c + pz * si, z = d.z - px * si + pz * c;
     const invalid = !d.active || Math.hypot(x - f.p.x, z - f.p.z) > s * .43;
     const t = clamp((u - duty) / (1 - duty), 0, 1);
@@ -205,7 +205,7 @@ function advance(d, dt, ground, s, close) {
 export function freeStride(d) {
   d.play = {
     base: 0, air: 0, pitch: 0, lean: 0, land: 0, swim: 0, wind: 0, slip: 0, shake: 0,
-    sniff: 0, raise: 0, squat: 0, kick: 0, interest: 0, look: 0, up: 0, tilt: 0, grab: 0, bark: 0, wag: 0,
+    sniff: 0, stalk: 0, low: false, raise: 0, squat: 0, kick: 0, interest: 0, look: 0, up: 0, tilt: 0, grab: 0, bark: 0, wag: 0,
     scramble: 0, gallop: 0, sit: 0, ride: null, size: 1, tension: 0, speed: 0
   };
   return d;
@@ -221,7 +221,7 @@ function runStride(d, dt, ground, s, close) {
   const gallop = r.gallop, air = r.air;
   const move = Math.min(1, Math.max(speed * 1.47, Math.abs(d.turn), swim, r.scramble)) * (1-r.squat);
   const cadence = (1 - swim) * (Math.min(4.5, 1.42 + speed * .69) - gallop * .67 + .86*r.scramble)
-    + swim * (1.13 + .245 * Math.min(5, speed));
+    + swim * (1.13 + .245 * Math.min(5, speed)) - .54*r.stalk;
   d.phase = unit(d.phase + dt * cadence * move * (1 - .8 * air));
   const si = Math.sin(d.yaw), cs = Math.cos(d.yaw);
   const stride = Math.min(.58, speed / cadence * .48) * (1 - .56 * r.scramble);
@@ -234,8 +234,11 @@ function runStride(d, dt, ground, s, close) {
     const offset = i === 1 ? .5 - gallop * .37 : i === 2 ? .5 : i === 3 ? -.37 * gallop : 0;
     const t = unit(d.phase + offset);
     const u = clamp((t - duty) / (1 - duty), 0, 1), lift = Math.sin(Math.PI * u);
-    let x = rest.x, z = rest.z * d.breed.long + (front ? 0 : .058*r.sit);
+    let x = rest.x * Math.sqrt(d.breed.chest ?? 1), z = rest.z * d.breed.long + (front ? 0 : .058*r.sit);
     let h = (.077 + .084*gallop) * lift * move, tilt = lift * Math.sin(TAU*u) * .75 * move;
+    // Creep with shallow, deliberate steps and weight over the forepaws.
+    h *= 1-.58*r.stalk;
+    z += (front ? .034 : -.02)*r.stalk;
     const range = Math.min(.61, stride + .11 * r.scramble);
     z += (t < duty ? .5 - t / duty : ease(u) - .5) * range;
     if (air > 0) {
@@ -294,6 +297,7 @@ function runStride(d, dt, ground, s, close) {
     }
     f.ground = y;
     f.pitch = tilt;
+    if (r.vault) r.vault.paw(f,a,front,s);
     f.swing = swing;
     f.load = swing ? 0 : 1;
   }
@@ -321,6 +325,8 @@ function pose(d, dt, s, move) {
     y += .045 * Math.sin(2*gait-1.4) * bound - .058 * bound - r.swim * (.555 - .009 * stride);
     y -= .165*r.sniff + .092*r.slip + .154*r.sit + .098*r.land;
     bodyTilt += .142*Math.sin(gait)*bound + r.pitch + .497*r.sniff + .235*r.slip - .682*r.sit - .111*r.swim;
+    y -= .097*r.stalk*d.breed.leg;
+    bodyTilt += .178*r.stalk;
     if (r.squat) {
       // Bend both hind legs over the planted paws, keeping the chest higher.
       const drop = r.squat * d.breed.leg;
@@ -340,7 +346,7 @@ function pose(d, dt, s, move) {
   q.multiply(delta.setFromAxisAngle(X, bodyTilt));
   if (!r?.ride?.packed) q.multiply(delta.setFromAxisAngle(Z, roll));
   const origin = a.set(d.x, d.baseline + y * s, d.z);
-  anchor(d.torso, q, b.set(s*(d.breed.chest ?? 1), s, s * d.breed.long), centre, origin);
+  anchor(d.torso, q, b.set(s*(d.breed.chest ?? 1), s*(d.breed.depth ?? 1), s * d.breed.long), centre, origin);
   write(d, BODY, d.torso);
 
   // Anticipate turns with the eyes and head. A resting dog sniffs,
@@ -351,7 +357,7 @@ function pose(d, dt, s, move) {
   if (r) {
     glance = glance * (1 - r.interest) + r.look + .18 * r.shake * Math.sin(t*30);
     nod += .46*r.sniff + .593*r.slip - .25*r.bark - r.up - .07*r.wind + .48*r.sit + .22*r.squat - .22*r.swim;
-    nod -= r.pitch*.56 + r.gallop*.072*Math.sin(gait);
+    nod -= .158*r.stalk + r.pitch*.56 + r.gallop*.072*Math.sin(gait);
   }
   if (d.hello > 0) {
     const p = d.visitor, a = Math.atan2(p.x-d.x,p.z-d.z) - d.yaw;
@@ -419,8 +425,9 @@ function pose(d, dt, s, move) {
     const wave = Math.sin(t * (6.4 + d.id * .013) + seed - i * .37)
       + (r ? r.wag*.65*Math.sin(16*t - .49*i) + r.shake*.58*Math.sin(t*30 - .47*i) : 0)
       + (d.hello>0 ? .78*Math.sin(19*t-.46*i) : 0);
-    const turn = (.176 + .102 * i) * wave + .09 * Math.sin(.82 * t + seed);
+    const turn = ((.176 + .102 * i) * wave + .09 * Math.sin(.82 * t + seed))*(1-.93*(r?.stalk || 0));
     let lift = r?.ride ? -.16 + .19*Math.sin(t*14) : pitch + carry + (d.breed.curl ?? 0)*i + .112*Math.cos(t*5-.3*i);
+    if (r?.stalk) lift += (.04 - lift)*r.stalk;
     if (r?.swim) lift += (-.12 - lift)*r.swim;
     if (r?.squat) lift += Math.max(0, .46 - .13*i - lift)*r.squat;
     q.copy(yaw).multiply(delta.setFromAxisAngle(Y, turn)).multiply(delta.setFromAxisAngle(X, lift));

@@ -5,6 +5,7 @@
 // none adds a shader. Changing the look only rewrites the colours of the pieces worn (setTints), never per frame.
 // controllers.js gives each of the player's rigs one set and places it on the head every frame (place).
 import * as THREE from 'three/webgpu';
+import { buildHelmetGeometry } from './motorcycles.js';
 import { headFit, jawWidthMM } from './avatar-shape.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -15,9 +16,9 @@ CLOTH.name = 'AvatarCloth';
 GLOSS.name = 'AvatarGloss';
 export const ACCESSORY_MATERIALS = [CLOTH, GLOSS];
 
-// Colour slots: the accent, the hair's, or a fixed colour of the piece's own
-const SLOT = { ACCENT: 0, HAIR: 1, FIXED: 2 };
-const tints = { accent: new THREE.Color(0x2a8a8a), hair: new THREE.Color(0x3a2a1a) };
+// Fixed trim and the independently editable dyes.
+const SLOT = { ACCENT: 0, HAIR: 1, FIXED: 2, FRAME: 3, HELMET: 4 };
+const tints = [new THREE.Color(0x2a8a8a),new THREE.Color(0x3a2a1a),null,new THREE.Color(0x18191b),new THREE.Color(0xe6ecee)];
 const _c = new THREE.Color();
 
 // One part of a piece: a geometry in the bind pose's metres (moved to the head joint's space here), its colour slot,
@@ -62,7 +63,7 @@ function paint(geo) {
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (s === SLOT.FIXED) _c.fromArray(fixed, i * 3);
-    else _c.copy(s === SLOT.ACCENT ? tints.accent : tints.hair);
+    else _c.copy(tints[s]);
     col.setXYZ(i, _c.r * shades[i], _c.g * shades[i], _c.b * shades[i]);
   }
   col.needsUpdate = true;
@@ -218,6 +219,16 @@ const BUILD = {
     }
     return { geo: piece(parts), mat: CLOTH };
   },
+  helmet() {
+    // The actual vented riding shell, with the strap and liner left dark.
+    const geo = buildHelmetGeometry('bike'), parts = geo.attributes.motoPart;
+    const slots = new Uint8Array(parts.count);
+    for (let i=0; i<parts.count; i++) slots[i] = parts.getX(i) ? SLOT.HELMET : SLOT.FIXED;
+    geo.userData = { slots, fixed:geo.attributes.color.array.slice(), shades:new Float32Array(parts.count).fill(1) };
+    geo.computeBoundingBox();
+    paint(geo);
+    return {geo,mat:CLOTH};
+  },
   cap() {
     const crown = hatShell([
       [1649, 76, 85, -12, 12, .34], [1647, 92, 104, -14, 13, .48],
@@ -248,14 +259,16 @@ const BUILD = {
     return { geo: piece([wool]), mat: CLOTH };
   },
   santaHat() {
+    // Drape to the right, clear of the driver's window. Keeping the same
+    // cut on foot and seated avoids a side swap halfway through the door.
     const crown = hatShell([
       [1657, 96, 107, -14, 19, .5], [1678, 99, 111, -14, 18, .68],
-      [1691, 98, 112, -15, 16, .88], [1706, 99, 110, -16, 14, 1, 2, 4],
-      [1725, 95, 105, -18, 11, .97, 7, 8], [1746, 89, 95, -19, 8, 1, 15, 15],
-      [1770, 81, 84, -20, 6, 1, 27, 24], [1794, 68, 70, -22, 4, .98, 46, 40],
-      [1810, 56, 59, -23, 2, 1, 66, 61], [1816, 46, 48, -23, 0, 1, 88, 86],
-      [1810, 37, 39, -22, 0, 1, 110, 109], [1793, 28, 31, -21, 0, 1, 130, 134],
-      [1770, 19, 22, -19, 0, 1, 143, 154], [1740, 9, 11, -17, 0, .8, 151, 170]
+      [1691, 98, 112, -15, 16, .88], [1706, 99, 110, -16, 14, 1, -2, -4],
+      [1725, 95, 105, -18, 11, .97, -7, -8], [1746, 89, 95, -19, 8, 1, -15, -15],
+      [1770, 81, 84, -20, 6, 1, -27, -24], [1794, 68, 70, -22, 4, .98, -46, -40],
+      [1810, 56, 59, -23, 2, 1, -66, -61], [1816, 46, 48, -23, 0, 1, -88, -86],
+      [1810, 37, 39, -22, 0, 1, -110, -109], [1793, 28, 31, -21, 0, 1, -130, -134],
+      [1770, 19, 22, -19, 0, 1, -143, -154], [1740, 9, 11, -17, 0, .8, -151, -170]
     ]);
     const band = hatShell([
       [1639, 73, 80, -11, 20, .48], [1633, 94, 105, -13, 22, .71], [1635, 101, 112, -13, 22, .91],
@@ -267,7 +280,7 @@ const BUILD = {
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const tuft = 1 + .031 * Math.sin(x * 380 + z * 115) * Math.cos(y * 415) + .027 * Math.cos(z * 377 + y * 231);
-      p.setXYZ(i, .154 + x * tuft, 1.721 + y * tuft * 1.08, -.016 + z * tuft);
+      p.setXYZ(i, -.154 + x * tuft, 1.721 + y * tuft * 1.08, -.016 + z * tuft);
     }
     pom.computeVertexNormals();
     return { geo: piece([crown, band, part(pom, SLOT.FIXED, 0xfff7e9)]), mat: CLOTH };
@@ -423,7 +436,6 @@ const BUILD = {
 // head's axis): round wire frames, or shades with dark lenses, and their arms back to the ears
 function glasses(shades, square = false) {
   const y = 1.627, z = 0.097, ex = 0.032;
-  const frame = shades || square ? 0x18191b : 0x3a2a20;
   const parts = [];
   for (const side of [-1, 1]) {
     const cx = side * ex, rim = square ? .024 : shades ? 0.024 : 0.021;
@@ -436,7 +448,7 @@ function glasses(shades, square = false) {
     if (shades) ring.scale(1.1, 0.86, 1);
     ring.rotateY(side * 0.12);
     ring.translate(cx, y, z - 0.002);
-    parts.push(part(ring, SLOT.FIXED, frame));
+    parts.push(part(ring, SLOT.FRAME));
     if (shades) {
       const lens = new THREE.CircleGeometry(rim, 24);
       lens.scale(1.1, 0.86, 1);
@@ -449,13 +461,13 @@ function glasses(shades, square = false) {
     // the arm, from the frame's outer edge back over the ear
     const arm = loft([[side * (ex + rim * (shades ? 1.08 : 1)), y + 0.002, z - 0.006], [side * 0.08, y + 0.004, 0.06],
       [side * .088, y + .004, -.002], [side * .083, y - .008, -.027]], () => .0016, { segments: 16, radial: 7 });
-    parts.push(part(arm, SLOT.FIXED, frame));
+    parts.push(part(arm, SLOT.FRAME));
   }
   // Join the two inner rims at their actual width, leaving the lenses clear.
   const inner = square ? .0084 : shades ? .0063 : .0116;
   const bridge = loft([[-inner, y + .004, z + .001], [0, y + .008, z + .004], [inner, y + .004, z + .001]],
     t => (shades ? .0022 : square ? .0019 : .00135) * (1 - .22 * Math.sin(t * Math.PI)), { segments: 12, radial: 8 });
-  parts.push(part(bridge, SLOT.FIXED, frame));
+  parts.push(part(bridge, SLOT.FRAME));
   return parts;
 }
 
@@ -468,14 +480,18 @@ function pieceOf(id) {
 
 // The colours the worn pieces take (a resolved look's accent and hair), rewritten into the pieces already built
 const silver = new THREE.Color(0xcecbc4);
-let latestAccent, latestHair, latestGray;
-export function setTints(accent, hair, gray = 0) {
-  if (latestAccent === accent && latestHair === hair && latestGray === gray) return;
+let latestAccent, latestHair, latestGray, latestFrame, latestHelmet;
+export function setTints(accent, hair, gray = 0, frame = 0x18191b, helmet = 0xe6ecee) {
+  if (latestAccent === accent && latestHair === hair && latestGray === gray && latestFrame === frame && latestHelmet === helmet) return;
   latestAccent = accent;
   latestHair = hair;
   latestGray = gray;
-  tints.accent.setHex(accent);
-  tints.hair.setHex(hair).lerp(silver, (gray * .01) ** 1.6);
+  latestFrame = frame;
+  latestHelmet = helmet;
+  tints[SLOT.FRAME].setHex(frame);
+  tints[SLOT.HELMET].setHex(helmet);
+  tints[SLOT.ACCENT].setHex(accent);
+  tints[SLOT.HAIR].setHex(hair).lerp(silver, (gray * .01) ** 1.6);
   for (const { geo } of cache.values()) paint(geo);
 }
 
@@ -543,8 +559,6 @@ export function place(set, rig, on, hat = true) {
     m.scale.setScalar(s * set.fit);
     if (kind === 'costume') m.scale.x *= set.beardWidth;
     if (rig.perched && Number.isFinite(rig.headroom) && (kind === 'headwear' || kind === 'hair')) {
-      // Tuck Santa's pom-pom toward the passenger, away from the side glass.
-      if (kind === 'headwear' && set.worn.headwear === 'santaHat') m.scale.x *= -1;
       // Fold down from the band only as far as the sloping roof requires.
       const peak = m.geometry.boundingBox.max.y, band = .14;
       const room = (rig.headroom - .024) / m.scale.y;

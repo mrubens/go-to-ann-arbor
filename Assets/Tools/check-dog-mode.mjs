@@ -11,8 +11,8 @@ const { drivingPosition } = await import('../../Web/js/cockpit-layout.js');
 const { PEDALLED } = await import('../../Web/js/cycle-transfer.js');
 const { createPedestrianSystem } = await import('../../Web/js/pedestrian-system.js');
 const { PersonRig } = await import('../../Web/js/pedestrians.js');
-const { dogRig, stepDog, HEAD, LEG, EAR, PALETTE } = await import('../../Web/js/dog-stride.js');
-const { dressAs, breeds } = await import('../../Web/js/dog-walking.js');
+const { dogRig, stepDog, BODY, HEAD, TAIL, LEG, EAR, PALETTE } = await import('../../Web/js/dog-stride.js');
+const { dressAs, breeds, createDogs } = await import('../../Web/js/dog-walking.js');
 const { footArrivalMode, TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
 const { buildDogParks } = await import('../../Web/js/dog-parks.js');
 const { dogParkAt, dogParkFixture, DOG_PARKS } = await import('../../Web/js/dog-park-sites.js');
@@ -326,6 +326,40 @@ dog.heading = -1.51;
 dog.teleported();
 step(10);
 assert.ok(dog.owner.led);
+// First person hides the body. A clipped lead still enters the view
+// and follows the actual animated hand, including while looking back.
+const checkLead = attached => {
+  const batch = createDogs(0,true,2);
+  const cam = new THREE.PerspectiveCamera(68,16/9,.055,100);
+  const prev = dog.camera.camera;
+  dog.camera.camera = cam;
+  batch.play = dog;
+  cm.viewInside = true;
+  for (const yaw of [dog.heading,dog.heading+Math.PI]) {
+    const target = v();
+    dog.view(cam.position,target,yaw,0,1,true);
+    cam.lookAt(target);
+    cam.updateMatrixWorld();
+    batch.begin(); batch.end();
+    const line = batch.meshes.at(-1);
+    assert.equal(line.visible,attached);
+    assert(batch.meshes.slice(0,-1).every(m=>!m.count));
+    if (!attached) continue;
+    const pos = line.geometry.attributes.position;
+    const grip = dog.owner.grip();
+    let visible = 0;
+    for (let i=0; i<17*6; i++) {
+      const point = v().fromBufferAttribute(pos,i);
+      if (i<6) assert(point.distanceTo(grip)<.02);
+      point.project(cam);
+      if (point.z>0 && point.z<1 && Math.abs(point.x)<1 && Math.abs(point.y)<.97) visible++;
+    }
+    assert(visible>=6,'leash visible in dog cockpit');
+  }
+  cm.viewInside = false;
+  dog.camera.camera = prev;
+};
+checkLead(true);
 const slack = dog.owner.grip().distanceTo(dog.rig.snap);
 cm.keys.forward = cm.keys.boost = 1;
 step(25);
@@ -336,6 +370,7 @@ dog.actionKey();
 step(14);
 dog.bark();
 assert.ok(dog.owner.loose && !dog.owner.grip());
+checkLead(false);
 const start = p.position.clone();
 step(65);
 assert.ok(dog.owner.loose && dog.owner.distance > 8 && p.position.distanceTo(start) > 7);
@@ -1135,6 +1170,27 @@ for (const spec of Object.values(BODY_SPECS)) {
 }
 assert.ok(cabins > 0);
 
+// At touchdown the dog should see the handler reach down first. The
+// line grows from the leash hand to the collar as the clip goes on.
+function checkReclip(cm, dog) {
+  cm.resetInput();
+  const o = dog.owner, h = o.human;
+  assert.ok(!o.led && !o.grip() && !h.rig.leash, 'free on touchdown');
+  let reached = false, fastening = false;
+  for (let i = 0; i < 160 && !o.led; i++) {
+    dog.update(.025);
+    h.rig.update(.025, h.position.x, h.position.z, h.heading, dog.ground);
+    const hand = o.grip();
+    if (o.pose.kneel > .9 && hand && hand.distanceTo(dog.rig.snap) < .08) reached = true;
+    if (o.clip > 0 && o.clip < 1) {
+      assert.ok(hand && o.canReach() && h.rig.leash === o.side);
+      fastening = true;
+    }
+  }
+  assert.ok(reached && fastening && o.led && o.grip(), 'kneel, fasten and stand up with the leash');
+  assert.ok(!o.pose.kneel && !o.pose.target && o.clip === 1);
+}
+
 // F on a jump uses the ordinary car exit. Both occupants leave, and a
 // soft landing or a tumble returns control to whoever boarded the car.
 const { normalizeDog } = await import('../../Web/js/dog-looks.js');
@@ -1178,11 +1234,58 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
       assert.ok(dog.airborne && dog.position.y > 18 && cm.canParachute());
       assert.ok(dog.position.x < car.position.x && p.position.x > car.position.x);
     }
-    canopy ||= !!ride.air?.canopy?.visible;
+    if (ride.air?.canopy?.visible) {
+      assert.ok(!dog.owner.grip() && !p.rig.leash);
+      canopy = true;
+    }
   }
   assert.equal(canopy,pull);
+  if (pull) checkReclip(cm, dog);
   assert.equal(cm.activeMode,who === 'human' ? 'person' : 'dog');
   assert.ok(dog.active && !dog.riding && !p.chute && !p.fallen && !ride.flightKit?.canopy?.visible);
+}
+
+// A human-controlled walk must wait for dry, clear ground too. A
+// change of control mid-reach must not instantly finish the animation.
+{
+  const { cm, dog, p } = setup();
+  dog.setFamily(normalizeDog({base:'Abby'}));
+  const owner = dog.owner;
+  p.position.set(35,0,121);
+  dog.position.set(34.25,0,121);
+  dog.teleported(true);
+  p.swimming = true;
+  owner.afterLanding(true);
+  dog.handOver(true);
+  for (let i = 0; i < 50; i++) dog.update(.025);
+  assert.ok(!owner.grip() && !owner.led && !owner.pose.kneel);
+  p.swimming = false;
+  const fence = {solid:true,minX:34.53,maxX:34.6,minZ:120,maxZ:122,maxY:2};
+  cm.nearColliders = () => [fence];
+  for (let i = 0; i < 50; i++) dog.update(.025);
+  assert.ok(!owner.grip() && !owner.led && !owner.canReach());
+  cm.nearColliders = () => [];
+  p.speed = 6;
+  for (let i = 0; i < 50; i++) {
+    p.position.z += p.speed*.025;
+    dog.update(.025);
+    assert.ok(!owner.grip() && !owner.pose.kneel, 'no crouching during a sprint');
+  }
+  p.speed = 0;
+  for (let i = 0; i < 80 && !owner.clip; i++) dog.update(.025);
+  const clip = owner.clip;
+  assert.ok(clip > 0 && clip < 1);
+  cm.setMode('dog');
+  assert.equal(owner.clip,clip);
+  for (let i = 0; i < 60; i++) dog.update(.025);
+  assert.ok(owner.led && owner.grip());
+  for (const site of DOG_PARKS) {
+    dog.position.set(site.x,0,site.z);
+    dog.teleported();
+    owner.afterLanding(true);
+    for (let i = 0; i < 50; i++) dog.update(.025);
+    assert.ok(owner.playing && !owner.grip() && !owner.pose.kneel);
+  }
 }
 
 // Aircraft seats, release and canopy controls use the real character
@@ -1274,6 +1377,7 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
       if (!p.chute) break;
       if (press) assert.equal(p.chute.pulled, i !== 92, craft + ' missed canopy press at ' + i);
       assert.equal(!!flight.canopy?.visible,canopy.visible);
+      assert.ok(!dog.owner.grip() && !p.rig.leash);
       if (i < 30) assert(!canopy.visible, 'climbing is not a pull');
       if (i === 121) folded = !canopy.visible;
       if (p.chute.open === 1) {
@@ -1285,7 +1389,8 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
     }
     assert(opened && folded);
     assert(!flight.canopy.visible && !flight.gear.wear.visible && !flight.gear.base.visible);
-    assert(dog.active && !dog.riding && !p.chute && dog.owner.led && cm.activeMode === 'dog');
+    assert(dog.active && !dog.riding && !p.chute && cm.activeMode === 'dog');
+    checkReclip(cm, dog);
     assert(dog.owner.distance > .65 && dog.owner.distance < 2.7);
     assert.equal(dog.rig.breed.index,breeds.at(-1).index);
     if (craft === 'helicopter') {
@@ -1320,7 +1425,25 @@ for (const family of new Set(breeds.map(b => b.family))) {
   for (const fine of [true,false]) {
     const mesh = dogModel(family,fine);
     const count = mesh.attributes.position.count;
-    if (family==='curly') {
+    const {groom,skin,position} = mesh.attributes;
+    assert.equal(groom.count,count);
+    let trimmed = 0, roots = 0;
+    for (let i=0; i<count; i++) {
+      const at = i*4;
+      const length = Math.hypot(groom.array[at],groom.array[at+1],groom.array[at+2])/4000;
+      const joint = skin.array[at];
+      if (length>0) ++trimmed;
+      if (skin.array[at+3]===0) assert.equal(length,0,'a haircut cannot move gear or eyes');
+      if (family==='hound' && (joint===HEAD || joint===EAR || joint===EAR+1) && position.getY(i)>.775)
+        assert(length<.003,'keep the ear roots attached to the head');
+      if (joint===BODY && skin.array[at+1]===TAIL && skin.array[at+2]>0) ++roots;
+      if (joint>=TAIL && joint<LEG && family==='hound') {
+        const r = Math.hypot(position.getX(i),position.getY(i)-.547);
+        assert(length<=r*.33,'trimming the tail must preserve its core');
+      }
+    }
+    assert(trimmed>0 && roots>=5,'a blended tail root travels with the hips');
+    {
       const {skin,cut} = mesh.attributes;
       const parts = new Set();
       for (let i=0; i<count; i++) if (cut.getW(i)===-1) {

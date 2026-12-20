@@ -279,7 +279,7 @@ BODY_SPECS.pickup = {
   sign: false,
   rails: false,
   rearWiper: false,
-  bedCover: true
+  bed: { front: -1.05, rear: -2.79, width: .76, floor: .85, rail: 1.343 }
 };
 // High-roof delivery van (a full-size high-roof van): short sloped nose, a tall wide windshield, glass
 // only in the cab doors, flat cargo sides & a flat rear (spec.cargo, see buildCargoCabin). spec.cabin describes the cab
@@ -806,7 +806,7 @@ BODY_SPECS.wedgetruck = Object.assign({}, BODY_SPECS.pickup, {
   bumperLine: [1.0, 0.86],
   chrome: false,
   cladding: 0.66,
-  bedCover: false,
+  bed: null,
   noRearGlass: true // the vault's cover runs from the cab's peak to the tailgate: no window there
 });
 
@@ -862,7 +862,7 @@ BODY_SPECS.evpickup = Object.assign({}, BODY_SPECS.pickup, EV_ADVENTURE, {
   plates: [0.66, 0.9],
   bumperLine: [1.1, 0.8],
   cladding: 0.5,
-  bedCover: true
+  bed: { front: -1.12, rear: -2.68, width: .74, floor: .79, rail: 1.206 }
 });
 
 for (const spec of Object.values(BODY_SPECS)) {
@@ -1110,6 +1110,10 @@ function bodyStations(spec, detail) {
     add(cab.cowl);
     add(cab.deck);
   }
+  if (spec.bed) {
+    add(spec.bed.front);
+    add(spec.bed.rear);
+  }
   zs.sort((a, b) => b - a);
   const eps = detail ? 0.004 : 0.04;
   const out = [];
@@ -1198,9 +1202,16 @@ function buildBodyLoft(spec, detail = 1, driven = false) {
   const body = bodyProfile(spec);
   const rake = bodyRake(spec);
   const stations = bodyStations(spec, detail);
+  const bed = spec.bed;
   const sections = stations.map((z) => {
     const s = body(z);
     const section = mirrorSection(bodyHalfProfile(s, detail, spec), [0, s.yT], z);
+    if (bed && z <= bed.front+.004 && z >= bed.rear-.004) {
+      const mid = (section.length - 1) / 2;
+      for (const side of [-1,1]) section[mid+side].set(side*bed.width,s.yE,z);
+      // Move the next pair of vertices out to the cap on the detailed loft.
+      if (detail) for (const side of [-1,1]) section[mid+2*side].set(side*(bed.width+.085),s.yE,z);
+    }
     // The player needs a tub below the windows. Keep a narrow
     // painted ledge on each door where the sill meets the glass.
     if (driven && z <= spec.cabin.cowl + .004 && z >= spec.cabin.deck - .004) {
@@ -1216,11 +1227,11 @@ function buildBodyLoft(spec, detail = 1, driven = false) {
   const loft = new LoftGeometry(sections, { closed: false });
   const under = new LoftGeometry(sections.map((sec, i) => {
     const right = sec[sec.length - 1], left = sec[0];
-    if (!spec.fenderRise) return [right, left];
+    if (!spec.fenderRise && !bed) return [right, left];
     // Close the wheel wells independently. A flat sheet at arch
     // height here would show through the dipped centre of the hood.
     const s = body(stations[i]);
-    const w = Math.min(right.x * .93, spec.wheelX - spec.wheelRadius * .36);
+    const w = bed ? bed.width-.1 : Math.min(right.x * .93, spec.wheelX - spec.wheelRadius * .36);
     const inner = (x, y) => new THREE.Vector3(x, y, right.z);
     return [right, inner(w, right.y), inner(w - .053, s.ySill),
       inner(.053 - w, s.ySill), inner(-w, right.y), left];
@@ -1229,14 +1240,16 @@ function buildBodyLoft(spec, detail = 1, driven = false) {
   const ring = sections[0].length;
   const row = cols + 1;
   const nRight = (ring - 1) / 2;
-  if (driven) {
+  if (driven || bed) {
     // Open only the top four strips between cowl and parcel shelf.
     // The opaque sheet is still useful under the fleet's dark glass.
     const ix = loft.index.array, keep = [];
     for (let i = 0; i < ix.length; i += 6) {
       const row = Math.floor(ix[i] / ring);
       const col = ix[i] % ring - nRight;
-      if (col >= -2 && col < 2 && stations[row] <= spec.cabin.cowl + .004 &&
+      if (bed && col >= -1 && col < 1 && stations[row] <= bed.front+.004 &&
+          stations[row+1] >= bed.rear-.004) continue;
+      if (driven && col >= -2 && col < 2 && stations[row] <= spec.cabin.cowl + .004 &&
           stations[row + 1] >= spec.cabin.deck - .004) continue;
       for (let j = i; j < i + 6; j++) keep.push(ix[j]);
     }
@@ -1591,26 +1604,24 @@ function buildTaxiSign(spec) {
   return [part(sign, CAR_PARTS.SIGN), part(mount, CAR_PARTS.TRIM)];
 }
 
-// Matte-black tonneau cover and bed-side rail caps over a pickup truck's bed (behind cabin.deck)
-function buildBedCover(spec) {
-  const body = bodyProfile(spec);
-  const zs = [spec.cabin.deck - 0.01, spec.zRear + 0.42, spec.zRear + 0.08];
-  const sections = zs.map((z) => {
-    const s = body(z);
-    const x = s.xE - 0.045;
-    const y = s.yE + 0.014;
-    return [
-      [-x, y],
-      [-x + 0.006, y + 0.032],
-      [-x + 0.056, y + 0.032],
-      [-x + 0.068, y + 0.02],
-      [x - 0.068, y + 0.02],
-      [x - 0.056, y + 0.032],
-      [x - 0.006, y + 0.032],
-      [x, y]
-    ].map(([px, py]) => new THREE.Vector3(px, py, z));
-  });
-  return [part(new LoftGeometry(sections, { closed: false, capStart: false, capEnd: true }), CAR_PARTS.TRIM)];
+// The liner joins the same body draw, including on phones. The bed's
+// inside half-width, floor and rails also define where a rider can stand.
+function buildPickupBed(spec, detail) {
+  const {front, rear, width:w, floor, rail} = spec.bed;
+  const parts = [], span = front-rear, mid = (front+rear)*.5, height = rail-floor;
+  const box = (x,y,z,dx,dy,dz) => parts.push(new THREE.BoxGeometry(dx,dy,dz).translate(x,y,z));
+  box(0,floor-.018,mid,2*w+.05,.036,span+.04);
+  for (const s of [-1,1]) {
+    box(s*(w+.02),floor+height*.5,mid,.04,height,span);
+    box(0,floor+height*.5,mid+s*(span*.5+.02),2*w+.08,height,.04);
+    if (!detail) continue;
+    // Rolled caps, wheel tubs and two tie-downs on each side.
+    box(s*(w+.046),rail-.017,mid,.132,.034,span+.09);
+    box(s*(w-.067),floor+.058,-spec.wheelZ,.148,.128,.86);
+    for (const z of [rear+.17,front-.17]) box(s*(w-.012),rail-.086,z,.046,.043,.076);
+  }
+  if (detail) for (let i=-5; i<=5; i++) box(.106*i,floor+.003,mid,.031,.008,span-.074);
+  return part(mergeGeometries(parts),CAR_PARTS.TRIM);
 }
 
 // Details on the low two-door car seen from the chase camera. All the
@@ -1661,7 +1672,7 @@ function buildCarGeometry(spec, includeWheels = true, driven = false) {
     }
   }
   if (spec.rails) parts.push(...buildRoofRails(spec));
-  if (spec.bedCover) parts.push(...buildBedCover(spec));
+  if (spec.bed) parts.push(buildPickupBed(spec,true));
   if (spec.sign) parts.push(...buildTaxiSign(spec));
   return mergeGeometries(parts);
 }
@@ -1671,6 +1682,7 @@ function buildCarGeometry(spec, includeWheels = true, driven = false) {
 // model, so it renders with the same material and per-instance paint.
 function buildCarProxyGeometry(spec) {
   const parts = [buildCarBody(spec, 0), buildCarCabin(spec, 0)];
+  if (spec.bed) parts.push(buildPickupBed(spec,false));
   const r = spec.wheelRadius;
   for (const side of [-1, 1]) {
     for (const z of [-spec.wheelZ, spec.wheelZ]) {
@@ -2525,7 +2537,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
         const clad = max(smoothstep(spec.cladding + 0.01, spec.cladding - 0.01, p.y), smoothstep(archR + 0.068, archR + 0.052, wheelDist));
         bCol.assign(mix(bCol, color(0x1d2024), clad));
       }
-      if (spec.bedCover) {
+      if (spec.bed) {
         const bedTop = cov(p.z.sub(cab.deck - 0.01), fwZ).mul(cov(float(spec.zRear + 0.08).sub(p.z), fwZ)).mul(smoothstep(0.68, 0.85, n.y)).mul(cov(ax.sub(0.88), fwX));
         bCol.assign(mix(bCol, color(0x16191d), bedTop));
       }
@@ -2699,7 +2711,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
         bCol.assign(mix(bCol, bCol.mul(pocketShade), platePocket));
 
         const { tlUV, taillight, tailLens, turnRearSection, reverseRearSection, ledBar: ledBarMask } = taillightMasks();
-        const tailgateHandle = spec.bedCover
+        const tailgateHandle = spec.bed
           ? rrect(vec2(p.x, p.y.sub(tlY + tlH * 0.42)), vec2(0.085, 0.016), 0.005, fwXY).mul(rear)
           : spec.barnDoors
             ? rrect(vec2(p.x.add(0.072), p.y.sub(1.04)), vec2(0.013, 0.056), 0.005, fwXY).mul(rear)

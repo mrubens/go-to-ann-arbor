@@ -47,6 +47,8 @@ const band = i => ((i >> 1) - 1.5) * 1.12;
 // starts on the rounded roof and slides over the rail, not out of a door.
 function surface(spec, z) {
   const layout = carLayout(spec), cab = spec.cabin;
+  const bed = spec.bed;
+  if (bed && z < bed.front && z > bed.rear) return { y: bed.floor, edge: bed.width - .15 };
   if (z > cab.cowl || (z < cab.deck && !spec.cargo)) {
     const b = layout.body(z);
     return { y: b.yT, edge: b.W - .04 };

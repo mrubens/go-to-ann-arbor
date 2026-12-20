@@ -40,7 +40,7 @@ export class DogNose {
 
   get canSniff() {
     const g = this.game;
-    return this.onPaws && !g.airborne && !g.swim && !g.shake && !this.mark &&
+    return this.onPaws && !g.footing?.riding && !g.airborne && !g.swim && !g.shake && !this.mark &&
       (g.owner.led || g.owner.loose || g.owner.playing);
   }
 
@@ -270,6 +270,10 @@ export class DogNose {
     const steering = Math.abs(keys.left-keys.right);
     const appeal = target === post ? post.kind === 'hydrant' ? 1.26 : .58 : 1.54;
     const chase = target === prey, beyond = chase && (target.mode === 'trunk' || target.mode === 'air' || target.mode === 'wire');
+    // Lower into a stalk when watching prey, without taking speed or
+    // steering away from the player. A sprint breaks out immediately.
+    r.low = chase && !beyond && dist < 9 && Math.abs(angle)<1.2 &&
+      Math.abs(g.speed)<2.45 && !keys.boost && !keys.backward && !this.trace;
     const canPull = !this.trace && Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
     // Even the strongest chase leaves room to countersteer at a sprint.
     if (canPull && (keys.forward || (this.breath <= 0 && this.pause > .22 && !chase && !keys.boost && Math.abs(g.speed)<1))) {

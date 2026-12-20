@@ -10,11 +10,10 @@ import { bumpNormal } from './surface-tile.js';
 import { dogModel } from './dog-model.js';
 import { dogRig, stepDog, DOG_ROWS, PALETTE } from './dog-stride.js';
 
-import { breeds } from './dog-looks.js';
+import { breeds, leadColor } from './dog-looks.js';
 export { breeds };
 
 const total = breeds.reduce((sum, b) => sum + b.w, 0);
-const leads = [0xc02c22, 0x0e6773, 0x34468b, 0xaf3532, 0x7b4130, 0x347570];
 const color = new THREE.Color();
 
 function dress(d, pick) {
@@ -30,7 +29,7 @@ export function dressAs(d, index, lead = index) {
 export function dressDog(d, b, lead = b.index) {
   const index = b.index;
   d.breed = b;
-  d.lead = b.collar ?? (index === 5 ? 0x15171a : leads[lead % leads.length]);
+  d.lead = leadColor(b,lead);
   const k = PALETTE * 12;
   color.setHex(b.coat).toArray(d.pose, k);
   d.pose[k + 3] = index === 5 ? 1 : 0; // short glossy coat, small white chest patch
@@ -42,9 +41,9 @@ export function dressDog(d, b, lead = b.index) {
   d.pose[k + 15] = b.blaze;
   d.pose[k + 16] = b.shag;
   d.pose[k + 17] = b.muzzle - 1;
-  d.pose[k + 18] = b.miniPoodle ? 1 : 0;
-  d.pose[k + 19] = b.miniPoodle ? (b.boots !== false ? 1 : 0) + (b.clips !== false ? 2 : 0)
-    : index === 5 && b.markings && b.markings !== 'Original' ? 1 : 0;
+  d.pose[k + 18] = b.miniPoodle || (index === 5 && b.markings && b.markings !== 'Original') ? 1 : 0;
+  d.pose[k + 19] = ((b.boots ?? b.miniPoodle) ? 1 : 0) + ((b.clips ?? b.miniPoodle) ? 2 : 0)
+    + (b.jacket && b.jacket !== 'none' ? 4 : 0);
   d.active = false;
   d.reply = d.answerIn = d.hello = d.again = 0;
   d.visitor = null;
@@ -73,14 +72,14 @@ function walkingCoat(pose, hair, curly) {
       width = width.mul(trim.mul(style.z).mul(-.18).add(1));
     }
     const muzzle = vec3(p.x.mul(width),p.y,p.z.sub(p.z.sub(.453).max(0).mul(shape)));
-    // The curly mesh carries Abby's boots and clips in the same slot
-    // as the Lab harness on the hound mesh. No extra batches or textures.
-    let visible = cut.w.lessThan(-.98).select(gloss,1);
-    if (curly) {
-      const accessory = p.y.lessThan(.3).select(style.w.mod(2),style.w.greaterThan(1.5).select(1,0));
-      visible = cut.w.lessThan(-.98).select(accessory,cut.w.lessThan(-.8).select(style.z,1));
-    }
-    const point = vec4(muzzle.add(cut.xyz.mul(style.x).mul(127/1510)).mul(visible),1);
+    // Optional pieces stay in this draw. The boots follow the ankles
+    // and paws, the barrettes follow the ear roots. Keep the Lab harness
+    // and the miniature poodle's forelock independent of those toggles.
+    const accessory = p.y.lessThan(.3).select(style.w.mod(2),style.w.mod(4).greaterThan(1.5).select(1,0));
+    const visible = cut.w.lessThan(-.98).select(accessory,cut.w.lessThan(-.8).select(curly ? style.z : style.w.lessThan(4).select(gloss,0),1));
+    const trim = attribute('groom','vec4').xyz.mul(127/4000);
+    const offset = style.x.lessThan(0).select(trim,cut.xyz.mul(127/1510));
+    const point = vec4(muzzle.add(offset.mul(style.x)).mul(visible),1);
     const n = attribute('normal', 'vec3');
     const transform = joint => {
       const off = base.add(int(joint.mul(255).add(.5)).mul(3));
@@ -107,7 +106,7 @@ function walkingCoat(pose, hair, curly) {
   const white = cut.w.max(0).mul(pose.element(palette.add(3)).w);
   const coat = mix(marked,vec3(.893,.854,.798),white);
   const blaze = p.x.abs().mul(16).add(p.y.sub(.472).abs().mul(10)).oneMinus().smoothstep(.01,.65)
-    .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss).mul(style.w.oneMinus());
+    .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss).mul(style.z.oneMinus());
   let tone = mix(coat,vec3(.79,.768,.715),blaze).add(finish.rgb).add(hue(3).mul(leather));
   if (curly) {
     // The half-negative cut mark tints only the nose leather warm brown.
@@ -166,11 +165,15 @@ function makeLeads(max) {
   mesh.receiveShadow = true;
   const fields = [p, normal, rgb];
   let num = 0;
-  function add(d, hand) {
+  // A dog sees from in front of the collar. Bring just the clipped end
+  // into the lower periphery and arc the strap round the cheek when
+  // looking away. Keep the other end in the actual moving hand.
+  const chin = new THREE.Vector3(), bend = new THREE.Vector3(), dir = new THREE.Vector3();
+  function add(d, hand, camera, side) {
     if (num >= max) return;
     const snap = d.play?.end || d.snap;
     const dx = snap.x - hand.x, dy = snap.y - hand.y, dz = snap.z - hand.z;
-    const h = Math.max(.0001, Math.hypot(dx, dz)), c = dz/h, s = dx/h;
+    const h = Math.max(.0001, Math.hypot(dx, dz));
     const slack = Math.max(0, 1.135 - Math.hypot(h, dy));
     const sag = Math.min(slack * .57, Math.max(.022, -dy * .25 + .039));
     // Take in spare line in the hand. A catenary runs between the
@@ -179,16 +182,43 @@ function makeLeads(max) {
     const a = bow > .006 ? h*h / (8 * bow) : 0;
     const m = a ? h*.5 - a * Math.asinh(dy / (2*a*Math.sinh(h/(2*a)))) : 0;
     const offset = a ? Math.cosh(m/a) : 0;
+    const pov = camera && !play.end;
+    if (pov) {
+      const eye = camera.position, q = camera.quaternion, proj = camera.projectionMatrix.elements;
+      dir.subVectors(hand,eye).normalize();
+      const forward = bend.set(0,0,-1).applyQuaternion(q).dot(dir);
+      const face = THREE.MathUtils.smoothstep(forward,.02,.74);
+      const across = bend.set(1,0,0).applyQuaternion(q).dot(dir);
+      const edge = side*(1-face) + face*across;
+      chin.set(.24*.44*edge/proj[0],-.24*1.1/proj[5],-.24).applyQuaternion(q).add(eye);
+      bend.set(.62*1.24*side/proj[0],-.62*(.05+.14*(1-play.tension))/proj[5],-.62).applyQuaternion(q).add(eye);
+      dir.lerpVectors(chin,hand,.5);
+      dir.y -= 2*bow;
+      bend.lerp(dir,face);
+    }
     for (let i = 0; i <= count; i++) {
-      const t = i / count, x = hand.x + t * dx, z = hand.z + t * dz;
-      const y = hand.y + (a ? a * (Math.cosh((h*t-m)/a) - offset) : t*dy - (play ? 0 : t*(1-t)*4*sag));
-      const slope = a ? h * Math.sinh((h*t-m)/a) : dy - (play ? 0 : 4*sag*(1-2*t));
-      const len = Math.hypot(h, slope);
-      const end = i === count, width = (i < 2 ? .013 : end ? .01 : .0076) * (play ? 1.33 : 1);
+      const t = i / count, u = 1-t;
+      let x, y, z, tx, tz, slope;
+      if (pov) {
+        x = u*u*hand.x + 2*u*t*bend.x + t*t*chin.x;
+        y = u*u*hand.y + 2*u*t*bend.y + t*t*chin.y;
+        z = u*u*hand.z + 2*u*t*bend.z + t*t*chin.z;
+        tx = u*(bend.x-hand.x) + t*(chin.x-bend.x);
+        slope = u*(bend.y-hand.y) + t*(chin.y-bend.y);
+        tz = u*(bend.z-hand.z) + t*(chin.z-bend.z);
+      } else {
+        x = hand.x + t * dx; z = hand.z + t * dz;
+        y = hand.y + (a ? a * (Math.cosh((h*t-m)/a) - offset) : t*dy - (play ? 0 : t*(1-t)*4*sag));
+        slope = a ? h * Math.sinh((h*t-m)/a) : dy - (play ? 0 : 4*sag*(1-2*t));
+        tx = dx; tz = dz;
+      }
+      const flat = pov ? Math.max(.0001,Math.hypot(tx,tz)) : h, c = tz/flat, s = tx/flat;
+      const len = Math.hypot(flat, slope);
+      const end = i === count, width = (i < 2 ? .013 : end ? .01 : .0076) * (play ? 1.33 : 1) * (pov ? 1-.62*t*t : 1);
       color.setHex(end ? 0xb4aa8a : i < 2 ? 0x312727 : d.lead);
       for (let k = 0; k < ring; k++) {
         const u = radial[k][0], v = radial[k][1], j = num * size + i * ring + k;
-        const a = u * c - v * s * slope / len, b = v * h / len, e = -u * s - v * c * slope / len;
+        const a = u * c - v * s * slope / len, b = v * flat / len, e = -u * s - v * c * slope / len;
         p.setXYZ(j, x + a * width, y + b * width, z + e * width);
         normal.setXYZ(j, a, b, e);
         const edge = (k + (play ? i : 0)) % 3 === 0 ? .53 : 1;
@@ -225,9 +255,16 @@ export function createDogs(walkers, lean = false, reserve = 0) {
   const byShape = near => Object.fromEntries(families.map(f => [f, batch(f, near, hair, max)]));
   const low = byShape(false), high = lean ? {} : byShape(true);
   const batches = [...Object.values(low), ...Object.values(high)];
+  // Skip the extra vertices on ordinary street dogs. A studio preview
+  // shares these geometries while the city is paused.
+  function drawRange(batch) {
+    const g = batch.mesh.geometry;
+    g.setDrawRange(0,batch.extras ? g.index.count : g.userData.plainCount);
+  }
   function submit(d, hand, distance = 0) {
     const b = (!lean && distance < 19 ? high : low)[d.breed.family];
     if (b.mesh.count >= max) return;
+    b.extras ||= d.breed.miniPoodle || d.breed.boots || d.breed.clips;
     b.attr.array.set(d.pose, b.mesh.count++ * DOG_ROWS * 4);
     if (hand) lines.add(d, hand);
   }
@@ -240,6 +277,8 @@ export function createDogs(walkers, lean = false, reserve = 0) {
       b.mesh.count = 1;
       b.mesh.castShadow = b.mesh.receiveShadow = false;
       return { mesh: b.mesh, pose(d) {
+        b.extras = d.breed.miniPoodle || d.breed.boots || d.breed.clips;
+        drawRange(b);
         b.attr.array.set(d.pose);
         upload(b.attr,d.pose.length);
         if (b.attr.pbo) b.attr.pbo.needsUpdate = true;
@@ -250,7 +289,10 @@ export function createDogs(walkers, lean = false, reserve = 0) {
     release(d) { if (d) free.push(d); },
     begin() {
       lines.begin();
-      for (let i = 0; i < batches.length; i++) batches[i].mesh.count = 0;
+      for (let i = 0; i < batches.length; i++) {
+        batches[i].mesh.count = 0;
+        batches[i].extras = false;
+      }
     },
     step(d, dt, ox, oz, fx, fz, ground, draw, hand, side = 1, distance = 0) {
       const close = !lean && distance < 19;
@@ -261,13 +303,14 @@ export function createDogs(walkers, lean = false, reserve = 0) {
       stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close);
       if (draw) submit(d, hand, distance);
     },
-    submit, play: null,
+    submit, submitLead: lines.add, play: null,
     end() {
       this.play?.drawDogs(this);
       for (let i = 0; i < batches.length; i++) {
         const { mesh, attr } = batches[i];
         mesh.visible = mesh.count > 0;
         if (!mesh.visible) continue;
+        drawRange(batches[i]);
         upload(attr, mesh.count * DOG_ROWS * 4);
         if (attr.pbo) attr.pbo.needsUpdate = true;
       }

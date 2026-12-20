@@ -414,6 +414,39 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   }
 }
 
+// Custom dyes persist independently of the cut and its fixed trim.
+{
+  const draft = L.normalizeLook({ headwear:'helmet', eyewear:'round', helmetColorHex:'#F49102',
+    frameColorHex:'#07eAe0', bottom:'stripes', bottomHex:'#A8FFCF', shoes:'santaBoots', shoesHex:'#042178',
+    skinHex:'red', irisHex:'#abcdef0', ageHex:'#abcdef' });
+  assert.equal(draft.frameColorHex,'#07eae0');
+  assert(!draft.skinHex && !draft.irisHex && !draft.ageHex);
+  const look = L.resolveLook(draft);
+  assert.deepEqual([look.frame,look.helmet,look.stripes,look.legs,look.upper,look.bootTrim],
+    [0x07eae0,0xf49102,1,0xa8ffcf,0x042178,1]);
+  const store = { getItem() { return this.data; }, setItem(k,v) { this.data=v; } };
+  const family = new L.AvatarProfiles(store);
+  family.save(-1,'Lou',draft);
+  L.editLook(draft,'shoes',draft.shoes);
+  assert(!draft.shoesHex && draft.helmetColorHex && !L.sameLook(draft,family.playLook));
+  family.save(-1,'Sam',draft);
+  const copy = new L.AvatarProfiles(store);
+  assert(!copy.playLook.shoesHex);
+  copy.select(0);
+  assert.equal(copy.playLook.shoesHex,'#042178');
+  const set = A.makeAccessories(new THREE.Group(),'custom',7);
+  A.wear(set,look);
+  const shell = set.headwear.geometry.attributes.color.array, frame = set.eyes.geometry.attributes.color.array;
+  A.setTints(0,0,0,0xff0000,0xff0000);
+  const initial = shell.slice(), eyes = frame.slice();
+  A.setTints(0,0,0,0x00ff00,0xff0000);
+  assert.deepEqual(shell,initial);
+  assert.notDeepEqual(frame,eyes);
+  A.setTints(0,0,0,0x00ff00,0x0000ff);
+  assert(shell.some((v,i)=>v!==initial[i]));
+  assert(shell.some((v,i)=>i%3===0 && v===initial[i] && v>0),'helmet retains its trim');
+}
+
 // 4. Head pieces: under a helmet only the glasses and beard, none on a hidden rig or from inside the head, scaled with the rig
 {
   const scene = new THREE.Group();
@@ -594,18 +627,18 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   const { cm, scene } = player();
   const texture0 = new THREE.Texture().id, material0 = new THREE.Material().id;
   // every piece on once: each rig's set then holds its one mesh per piece, and no edit after adds another
-  for (const id of ['catEars', 'cap', 'beanie', 'headband', 'crown']) cm.applyAvatar(L.normalizeLook({ ...L.DEFAULT_LOOK, headwear: id, eyewear: id === 'cap' ? 'shades' : 'round', hairStyle: id === 'cap' ? 'ponytail' : 'puffs' }));
+  for (const id of ['catEars', 'cap', 'beanie', 'headband', 'crown', 'helmet']) cm.applyAvatar(L.normalizeLook({ ...L.DEFAULT_LOOK, headwear: id, eyewear: id === 'cap' ? 'shades' : 'round', hairStyle: id === 'cap' ? 'ponytail' : 'puffs' }));
   cm.applyAvatar({ hairStyle: 'bun', eyewear: 'frames' });
   cm.applyAvatar(L.OUTFITS.santa);
   cm.applyAvatar(L.OUTFITS.elf);
   const meshes0 = scene.children.length;
-  assert.equal(scene.children.filter((c) => c.name.startsWith('PlayerAvatar-')).length, 3 * 14, 'one mesh per piece per rig');
+  assert.equal(scene.children.filter((c) => c.name.startsWith('PlayerAvatar-')).length, 3 * 15, 'one mesh per piece per rig');
   for (let k = 0; k < 3; k++) for (const look of looks) cm.applyAvatar(L.isCustom(look) ? L.normalizeLook(look) : null);
   assert.equal(new THREE.Texture().id, texture0 + 1, 'an edit made a texture');
   assert.equal(new THREE.Material().id, material0 + 1, 'an edit made a material');
   assert.equal(scene.children.length, meshes0, 'an edit added meshes');
   const geometries = new Set(scene.children.map((m) => m.geometry));
-  assert.ok(geometries.size === 14, 'one geometry per piece, shared by the rigs');
+  assert.ok(geometries.size === 15, 'one geometry per piece, shared by the rigs');
 
   // what runs every frame: placing the pieces and framing the preview, written without `new`, literals or closures
   const bodies = [A.place.toString(), (await import('../../Web/js/avatar-preview.js')).AvatarPreview.prototype.draw.toString()];

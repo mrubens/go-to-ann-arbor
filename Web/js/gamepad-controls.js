@@ -173,7 +173,14 @@ class GamepadControls {
     }
   }
 
+  cancelThrow() {
+    const family = this.controller.dog?.family;
+    family?.cancelThrow('padG');
+    family?.cancelThrow('padQ');
+  }
+
   reset() {
+    this.cancelThrow();
     this.hornHeld = false;
     this.revision++;
     this.controller.clearGamepadInput();
@@ -200,6 +207,7 @@ class GamepadControls {
     const connected = Boolean(pad);
     const changedPad = pad ? pad.index !== this.padIndex || pad.id !== this.padId : this.connected;
     if (changedPad) {
+      this.cancelThrow();
       this.controller.clearGamepadInput();
       this.padIndex = pad ? pad.index : null;
       this.padId = pad ? pad.id : null;
@@ -235,6 +243,7 @@ class GamepadControls {
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
     if (away || typing) {
+      this.cancelThrow();
       this.suppressedButtons = pressed.slice();
       this.controller.clearGamepadInput();
       // in the map's search field the pad still has B (back to the map's cursor) and Menu (close the map)
@@ -289,12 +298,18 @@ class GamepadControls {
     if (recenter && !rightAction) this.camera.resetOrbit();
     this.hornHeld = held(1);
     if (horn) this.callbacks.onHorn?.();
-    if (siren) this.callbacks.onSiren?.();
+    if (siren && !this.controller.dog?.following) this.callbacks.onSiren?.();
     if (radio) this.callbacks.onRadio?.(radio);
 
     const mode = this.controller.activeMode;
     if (mode === 'dog' && sniff) this.controller.dog.nose.sniffAir();
-    if (this.controller.dog?.following && sniff) this.controller.dog.family.play(true);
+    if (this.controller.dog?.following) {
+      const family = this.controller.dog.family;
+      if (siren) family.pressThrow('padG');
+      if (sniff) family.pressThrow('padQ',true);
+      if (!held(12)) family.releaseThrow('padG');
+      if (!held(6)) family.releaseThrow('padQ');
+    }
     const driving = mode === 'car' || mode === 'cyclist';
     const movement = driving ? { x: steeringAxis(pad, pad.axes?.[0]), y: 0 } : stick(pad, 0);
     const look = stick(pad, 2);

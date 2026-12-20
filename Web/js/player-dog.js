@@ -5,12 +5,14 @@ import { TOWN_BOUNDS } from './city-config.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
 import { dressAs, dressDog } from './dog-walking.js';
 import { familyLook, sameDog } from './dog-looks.js';
+import { footing } from './car-footing.js';
 import { FamilyDog } from './dog-family.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { ParkDogs, playLabels } from './dog-friends.js';
 import { DogPeople, DogWalk } from './dog-people.js';
 import { dogCab } from './dog-seats.js';
 import { DogPassenger } from './dog-passenger.js';
+import { DogAccessories } from './dog-gear.js';
 import { DogCompanion } from './dog-companion.js';
 import { DogNose } from './dog-instincts.js';
 import { DogScents } from './dog-scents.js';
@@ -29,7 +31,7 @@ export class PlayerDog {
     this.chaseDistance = 2.5; this.chaseHeight = .91;
     this.heading = this.speed = this.desired = this.vy = 0;
     this.age = this.idle = this.turn = this.barkTime = this.shake = this.cool = 0;
-    this.airborne = this.held = this.swim = this.active = this.riding = false;
+    this.airborne = this.held = this.jumpPressed = this.swim = this.active = this.riding = false;
     this.park = null;
     this.radius = .31;
     this.stamina = { left: 1, running: false, empty: false, available: true };
@@ -41,7 +43,11 @@ export class PlayerDog {
     this.rig = freeStride(dressAs(dogRig(20),3));
     this.friends = new ParkDogs(cm);
     this.trail = new ScentTrail(cm);
-    this.ground = (x,z) => cm._personStanding?.size ? cm.personFloor(x,z,true) : cm.getGroundHeight(x,z,'person',this.position.y,true);
+    footing(cm,this);
+    this.ground = (x,z) => {
+      const floor = cm._personStanding?.size ? cm.personFloor(x,z,true) : cm.getGroundHeight(x,z,'person',this.position.y,true);
+      return this.footing.support ? Math.max(floor,this.footing.surface(x,z)) : floor;
+    };
     this.owner = new DogOwner(this);
     this.fetch = new Fetch(this, scene);
     this.animals = animals; this.findScent = findScent;
@@ -52,6 +58,7 @@ export class PlayerDog {
     this.family = null;
     this.passenger = new DogPassenger(this);
     this.companion = new DogCompanion(this, scene, rideMaterial);
+    this.accessories = new DogAccessories(scene,rideMaterial);
     this.wet = false;
     // Share the foot-shadow material, including its phone fallback.
     this.mesh = new THREE.Group();
@@ -69,6 +76,7 @@ export class PlayerDog {
   }
 
   breedChanged() {
+    this.accessories.dress(this.rig.breed);
     this.radius = .14 + .18*this.rig.breed.scale;
     this.label = this.rig.breed.dogName;
     this.rig.active = false;
@@ -112,7 +120,7 @@ export class PlayerDog {
     this.family.human = human;
     this.family.reset();
     this.owner.human.speed = 0;
-    this.owner.human.rig.leash = this.owner.led ? this.owner.side : 0;
+    this.owner.human.rig.leash = this.owner.clip > 0 ? this.owner.side : 0;
     this.owner.human.rig.pet = this.owner.pose;
     this.overShoulder = this.owner.led ? 1 : 0;
     this.watchBall = 0;
@@ -167,6 +175,7 @@ export class PlayerDog {
   }
 
   teleported(keepOwner = false) {
+    this.footing.reset();
     this.endGreeting();
     if (!keepOwner) this.cm._personStanding?.clear();
     this.people.reset();
@@ -181,7 +190,7 @@ export class PlayerDog {
       human.position.copy(this.owner.goal);
       human.heading = this.heading;
     }
-    this.airborne = this.held = this.swim = false;
+    this.airborne = this.held = this.jumpPressed = this.swim = false;
     this.stamina.running = this.stamina.empty = false;
     this.stamina.available = true;
     this.stain.pending = false;
@@ -190,7 +199,7 @@ export class PlayerDog {
     this.speed = this.vy = this.desired = this.turn = this.age = this.shake = this.barkTime = 0;
     this.rig.active = false;
     const r = this.rig.play;
-    r.base = floor; r.swim = r.land = r.scramble = r.sniff = r.raise = r.squat = r.kick = r.tension = 0;
+    r.base = floor; r.stalk = r.swim = r.land = r.scramble = r.sniff = r.raise = r.squat = r.kick = r.tension = 0;
     r.pitch = r.lean = r.sit = r.wind = r.air = r.slip = r.shake = r.grab = r.gallop = 0; r.size = 1; r.ride = null;
     this.trail.end = 0;
     this.trail.record(p);
@@ -209,6 +218,7 @@ export class PlayerDog {
   // F boards a nearby ride. The mode keys can also go directly from
   // one ride to another, retaining the selected dog and its stamina.
   board(mode, seated = false) {
+    this.footing.reset();
     const v = this.cm.entities[mode];
     if (mode === 'helicopter' || mode === 'cyclist' || (mode === 'car' && (dogCab(v) || this.passenger.bike(this.cm.carLook?.kind))) ||
         mode === 'kayak') this.companion.board(mode);
@@ -241,6 +251,7 @@ export class PlayerDog {
   }
 
   stop() {
+    this.footing.reset();
     if (!this.active) return;
     this.endGreeting();
     this.nose.clear();
@@ -310,7 +321,7 @@ export class PlayerDog {
     const all = this.traffic.vehicles;
     for (let i = 0; i < all.length; i++) {
       const c = all[i];
-      if (!c?.edge || Math.abs(c.x-p.x)>13 || Math.abs(c.z-p.z)>13 || Math.abs(c._gy-p.y)>2.6) continue;
+      if (!c?.edge || (p === this.position && c === this.footing.over) || Math.abs(c.x-p.x)>13 || Math.abs(c.z-p.z)>13 || Math.abs(c._gy-p.y)>2.6) continue;
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       const dx = p.x-c.x, dz = p.z-c.z;
       const s = dx*fx+dz*fz, t = dx*fz-dz*fx;
@@ -330,24 +341,36 @@ export class PlayerDog {
   move(dt, sprint) {
     const p = this.position, d = this.rig, r = d.play, scale = d.breed.scale;
     const keys = this.cm.keys, owner = this.owner;
-    const step = +keys.forward - .58*keys.backward;
+    const foot = this.footing;
+    const pressed = this.jumpPressed;
+    this.jumpPressed = false;
+    if (foot.begin(dt)) {
+      this.park = dogParkAt(p.x,p.z);
+      this.held = keys.up > .3;
+      return;
+    }
+    const step = foot.hold ? 0 : +keys.forward - .58*keys.backward;
     const steer = this.nose.mark ? 0 : +keys.left - keys.right;
     let speed = this.swim ? 3.42+1.66*scale : sprint ? 7.2 + 4.65*scale : this.trot;
     this.desired = speed * step;
-    if (owner.state === 'approach') speed = Math.min(speed,1.58);
+    if (owner.state === 'approach' && !this.swim && !owner.human.swimming) speed = Math.min(speed,1.58);
     if (owner.state === 'clip' || this.shake > 0) speed = 0;
     const rate = (4.61 - scale*1.07) / (1+.077*Math.abs(this.speed));
     this.turn = smooth(this.turn, steer * rate + this.nose.tug, this.nose.mark ? 25 : 15, dt);
     this.heading += this.turn * dt * (this.airborne ? .65 : 1);
-    const jump = keys.up > .3;
+    const jump = pressed || keys.up > .3;
     if (jump && !this.nose.mark && !this.held && !this.airborne && !this.swim && this.shake <= 0 && owner.state !== 'clip') {
-      this.airborne = true;
+      this.held = true;
       this.vy = (5.05 + 1.64*scale) * (this.owner.led ? .92 : 1);
+      this.vy = foot.leap(this.vy,17);
+      if (!this.vy) { foot.begin(dt); return; }
+      this.airborne = true;
     }
     this.held = jump;
     const drive = !speed ? 0 : this.nose.mark || this.nose.step ? this.nose.step : step*speed;
     if (this.nose.mark) this.desired = drive;
     this.speed = smooth(this.speed, drive, this.airborne ? 1.25 : (sprint ? 7.62 : 11.53), dt);
+    if (this.speed>foot.limit) this.speed = foot.limit;
     if (Math.abs(this.speed) < .018) this.speed = 0;
     this.advance(dt,17);
   }
@@ -355,17 +378,20 @@ export class PlayerDog {
   advance(dt, gravity) {
     const p = this.position, d = this.rig, r = d.play, scale = d.breed.scale;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    let vx = fx*this.speed, vz = fz*this.speed;
+    const foot = this.footing;
+    let vx = fx*this.speed+foot.coastX, vz = fz*this.speed+foot.coastZ;
     const radius = this.riding ? Math.max(this.radius,.62*scale) : this.radius;
-    const n = Math.max(1, Math.ceil(Math.abs(this.speed)*dt/.18)), t = dt/n;
+    const n = Math.max(1, Math.ceil(Math.hypot(vx,vz)*dt/.18)), t = dt/n;
     let floor = p.y;
     for (let i = 0; i < n; i++) {
       p.x = clamp(p.x+vx*t,TOWN_BOUNDS.minX+4,TOWN_BOUNDS.maxX-4);
       p.z = clamp(p.z+vz*t,TOWN_BOUNDS.minZ+4,TOWN_BOUNDS.maxZ+760);
       const tx = p.x, tz = p.z;
+      const carried = foot.support;
+      if (!this.riding && !this.following) foot.step(this.airborne);
       if (!this.park) this.clearTraffic(p,radius);
       if (!this.riding) this.people.contact(fx,fz);
-      const hit = this.cm.dogContact(p,radius,.79*scale);
+      const hit = this.cm.dogContact(p,radius,.79*scale,false,foot.skip);
       // Passive flight after a bike impact. Keep glancing momentum along a
       // wall, with a small rebound instead of pushing the muzzle into it.
       if (this.riding && (p.x !== tx || p.z !== tz)) {
@@ -382,7 +408,11 @@ export class PlayerDog {
         }
       }
       if (!this.riding && hit?.knock?.kind === 'chair' && this.speed > 7.3) this.tipChair(hit,vx,vz);
-      floor = this.ground(p.x,p.z);
+      floor = Math.max(this.ground(p.x,p.z),foot.floor);
+      if (carried && !foot.support && p.y>floor+.34 && !this.airborne) {
+        this.airborne = true;
+        this.vy = 0;
+      }
       const a = this.park?.agility;
       if (a && Math.abs(p.x-a.x) < 1.5) {
         // Leaving a side of the A-frame is a short drop. The slope
@@ -407,11 +437,16 @@ export class PlayerDog {
         this.vy -= gravity*t;
       }
       if (!this.airborne || p.y <= surface) {
-        if (this.airborne && !water) r.land = 1;
+        const landing = this.airborne && !water;
+        if (landing) r.land = 1;
         this.airborne = false;
         this.vy = 0;
         p.y = surface;
-        if (water) this.wet = true;
+        if (landing) {
+          foot.land();
+          if (foot.support) vx = vz = 0;
+        }
+        if (water) { this.wet = true; foot.reset(); }
         else if (this.wet && (level == null || floor >= level+.012 || riverDepth(p.x,p.z) < .015)) {
           this.shake = 1; this.wet = false; this.sound('splash',p,.37);
         }
@@ -440,7 +475,7 @@ export class PlayerDog {
     this.age += dt;
     this.barkTime = Math.max(0,this.barkTime-dt);
     this.shake = Math.max(0,this.shake-dt);
-    r.sniff = 0; r.interest = 0; r.look = r.up = 0;
+    r.sniff = 0; r.interest = 0; r.look = r.up = 0; r.low = false;
     if (this.fetch.busy && !this.fetch.returning) {
       const ball = this.fetch.pos;
       const dx = ball.x - p.x, dz = ball.z - p.z;
@@ -450,7 +485,7 @@ export class PlayerDog {
       r.up = clamp(Math.atan2(ball.y-p.y-.58, Math.hypot(dx,dz)), -.37, .52);
     }
     const follower = this.following;
-    if (!follower) this.nose.update(dt);
+    if (!follower && !this.footing.riding) this.nose.update(dt);
     if (this.nose.dip) r.sniff = Math.max(r.sniff,this.nose.dip/(1+Math.abs(this.speed)));
     const sprint = !follower && this.cm.wantsRun(this.stamina) && !this.swim;
     const fromPark = this.park, inAir = this.airborne;
@@ -475,7 +510,8 @@ export class PlayerDog {
     this.watchBall = smooth(this.watchBall, tilt, 11, dt);
     d.x = p.x; d.z = p.z; d.yaw = this.heading;
     d.turn = this.turn*.29;
-    d.vx = (p.x-x)/Math.max(.001,dt); d.vz = (p.z-z)/Math.max(.001,dt);
+    d.vx = (p.x-x-this.footing.dx)/Math.max(.001,dt);
+    d.vz = (p.z-z-this.footing.dz)/Math.max(.001,dt);
     const speed = Math.hypot(d.vx,d.vz);
     // Only spend a burst on forward distance actually gained. A fence
     // or a taut lead can stop the dog while Shift is still held.
@@ -485,6 +521,8 @@ export class PlayerDog {
     if ((this.owner.led || this.people.blocked) && Math.abs(this.speed) > speed) this.speed = Math.sign(this.speed)*speed;
     d.speed = smooth(d.speed,speed,19,dt);
     r.base = p.y;
+    r.stalk = smooth(r.stalk,r.low && !this.airborne && !this.swim && speed<2.8 ? 1 : 0,11,dt);
+    if (r.stalk < .001) r.stalk = 0;
     r.wag = this.fetch.busy || this.barkTime > 0 || this.people.walker ? 1 : .5;
     r.bark = Math.sin(Math.PI*this.barkTime/.33);
     r.shake = Math.sin(Math.PI*this.shake);
@@ -500,6 +538,14 @@ export class PlayerDog {
     this.mesh.rotation.y = this.heading;
     const size = d.breed.scale;
     this.shadow.scale.set(.85*size,1,size*1.48);
+  }
+
+  poseOnCar() {
+    const p = this.position, d = this.rig;
+    d.x = p.x; d.z = p.z; d.yaw = this.heading;
+    d.play.base = p.y;
+    this.mesh.position.set(p.x,p.y+.016,p.z);
+    stepDog(d,0,0,0,0,1,this.ground,true,1,true);
   }
 
   // Right-hand targets are ready after poseCharacters. Submit together
@@ -522,14 +568,21 @@ export class PlayerDog {
     if (this.busStep != null && this.companion.activity === 'bus') this.companion.update(this.busStep);
     this.busStep = null;
     this.friends.drawDogs(batch);
+    this.accessories.hide();
     if (!this.active) return;
     // The passenger stays visible from the driver's seat. Once thrown,
     // the first-person lens is inside the dog's head and goggles.
+    const hand = this.riding || this.passenger.exiting ? null : this.owner.grip();
+    const ride = this.companion;
+    const goggles = ride.air?.gear || (ride.packed && ride.gear);
+    if (goggles && this.family) goggles.wear.visible = false;
     if (this.cm.viewInside && this.controlling && (!this.riding || this.companion.inCrash)) {
+      if (hand) batch.submitLead(this.rig,hand,this.camera.camera,this.owner.side);
       if (this.companion.gear) this.companion.gear.wear.visible = false;
       return;
     }
-    batch.submit(this.rig,this.riding || this.passenger.exiting ? null : this.owner.grip());
+    this.accessories.place(this.rig,this.riding && !!(ride.packed || ride.air));
+    batch.submit(this.rig,hand);
   }
 
   view(out, look, yaw, pitch, zoom, pov) {
@@ -546,6 +599,7 @@ export class PlayerDog {
       return;
     }
     const line = this.overShoulder;
+    const aboard = this.footing.over && this.footing.riding ? 1 : 0;
     // Float over the swinging gate while the owner catches up, keeping
     // the camera out of the mesh even when the second leaf shuts behind us.
     const site = this.friends.area;
@@ -556,10 +610,10 @@ export class PlayerDog {
     // Come beside the dog's shoulder as it points. The usual wide
     // leash shot would sweep through the handler when the dog turns.
     const focus = this.nose.watch;
-    const dist = (2.1 + 1.45*chase + .48*size + 1.92*line - (1.92*line+.15)*focus + Math.min(1.13,Math.abs(this.speed)*.102))*zoom;
+    const dist = (2.1 + 1.85*aboard + 1.45*chase + .48*size + 1.92*line - (1.92*line+.15)*focus + Math.min(1.13,Math.abs(this.speed)*.102))*zoom;
     const along = Math.cos(pitch)*dist, side = this.shoulder*(line*1.75*(1-focus)+.92*focus) + lift*.47*(1-line);
     const x = p.x - sx*along + sz*side, z = p.z - sz*along - sx*side;
-    const y = this.swim ? .66 : .646 + .292*size + .66*chase + .49*focus;
+    const y = this.swim ? .66 : .646 + 1.44*aboard + .292*size + .66*chase + .49*focus;
     out.set(x, Math.max(this.ground(x,z)+.29, p.y + y*zoom + dist*Math.sin(pitch) + 1.94*lift), z);
     const a = site?.agility;
     if (a && Math.abs(x-a.x) < 1 && Math.abs(p.x-a.x) < 1) {
@@ -573,7 +627,7 @@ export class PlayerDog {
     }
     // At tight zoom, aim closer to the paws. Looking two metres ahead
     // can put a small dog below the frame on a steep downward orbit.
-    const ahead = (1.9 - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
+    const ahead = (1.9 - 1.1*aboard - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
     const rise = this.fetch.airborne ? clamp((this.fetch.pos.y-p.y-.73)*.51,0,1.5) : 0;
     look.set(p.x+sx*ahead, p.y + h*.68 + rise*chase, p.z+sz*ahead);
     this.nose.watchScent(out,look);

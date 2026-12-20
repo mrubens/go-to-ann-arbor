@@ -4,7 +4,8 @@ import * as THREE from 'three/webgpu';
 import { color, dot, fract, length, mix, screenCoordinate, screenUV, smoothstep, texture, uniform, uv, vec2 } from 'three/tsl';
 import { PersonCrowd, PersonRig, setAvatarLook } from './pedestrians.js';
 import { rigLook, resolveLook } from './avatar-looks.js';
-import { makeAccessories, place, wear, setTints } from './avatar-accessories.js';
+import { DogAccessories } from './dog-gear.js';
+import { ACCESSORY_MATERIALS, makeAccessories, place, wear, setTints } from './avatar-accessories.js';
 import { headFit } from './avatar-shape.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
 import { dressDog } from './dog-walking.js';
@@ -19,6 +20,7 @@ export class AvatarPreview {
     this.models = {};
     this.camera = new THREE.PerspectiveCamera(23, 1, .035, 32);
     this.scene = new THREE.Scene();
+    this.accessories = new DogAccessories(this.scene,ACCESSORY_MATERIALS[0]);
     this.rig = new PersonRig();
     this.crowd = new PersonCrowd(1, { farDistance: Infinity, player: true, castShadow: false });
     this.person = new THREE.Group();
@@ -55,9 +57,9 @@ export class AvatarPreview {
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1.3, .78), shadow);
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.z = .045;
-    this.dogShadow = this.shadow.clone();
-    this.dogShadow.visible = false;
-    this.scene.add(this.shadow,this.dogShadow);
+    this.pawShadows = [this.shadow.clone(),this.shadow.clone()];
+    for (const shadow of this.pawShadows) shadow.visible = false;
+    this.scene.add(this.shadow,...this.pawShadows);
 
     // On phones the canvas itself has no depth buffer. Borrow the city's existing
     // colour/depth target and present it with a plain copy, with no extra full-size targets.
@@ -108,15 +110,16 @@ export class AvatarPreview {
 
   change(look, still = false, companion = null) {
     if (this.model) {
+      this.accessories.hide();
       this.model.mesh.visible = false;
       this.model = null;
       this.person.visible = this.shadow.visible = true;
-      this.dogShadow.visible = false;
+      for (const shadow of this.pawShadows) shadow.visible = false;
     }
     const r = resolveLook(look, this.look);
     setAvatarLook(r, still);
     this.rig.applyLook(rigLook(look));
-    setTints(r.accent, r.hair, look.gray);
+    setTints(r.accent, r.hair, look.gray, r.frame, r.helmet);
     wear(this.pieces, r);
     this.fit = headFit(r);
     // Include the tip in both the editor and the saved portrait. A deliberate
@@ -126,10 +129,11 @@ export class AvatarPreview {
     if (companion) this.showDog(companion,true);
   }
 
-  showDog(breed, together = false) {
+  showDog(breed, together = false, riding = false) {
+    this.accessories.dress(breed);
+    this.riding = riding;
     if (this.model) this.model.mesh.visible = false;
     this.person.visible = this.shadow.visible = together;
-    this.dogShadow.visible = true;
     const d = this.pet ??= freeStride(dogRig(20));
     dressDog(d,breed);
     d.x = together ? .69 : 0;
@@ -146,9 +150,15 @@ export class AvatarPreview {
     }
     this.model = model;
     model.mesh.visible = true;
-    this.dogShadow.rotation.set(-Math.PI/2,d.yaw,0,'YXZ');
-    this.dogShadow.scale.set(.55*breed.scale,1.46*breed.scale,1);
-    this.dogShadow.position.set(d.x,0,d.z);
+    // Centre the same soft contact shadows on each pair of paws.
+    for (let i=0; i<2; i++) {
+      const shadow = this.pawShadows[i];
+      const z = ((i ? -.277 : .218)*breed.long+.018)*breed.scale;
+      shadow.visible = true;
+      shadow.rotation.set(-Math.PI/2,d.yaw,0,'YXZ');
+      shadow.scale.set(.68*breed.scale*Math.sqrt(breed.chest),.49*breed.scale,1);
+      shadow.position.set(d.x+Math.sin(d.yaw)*z,0,d.z+Math.cos(d.yaw)*z);
+    }
   }
 
   // Render a small portrait from the same rig and lighting as the editor.
@@ -189,6 +199,7 @@ export class AvatarPreview {
       } else d.play.look = 0;
       stepDog(d,dt,0,0,0,1,floor,true,1,true);
       this.model.pose(d);
+      this.accessories.place(d,this.riding);
       if (!this.person.visible) {
         const body = Math.max(0,(this.span-.77)/(FULL-.77));
         focus.set(0,.712,.39).applyMatrix4(d.head);
@@ -246,6 +257,7 @@ export class AvatarPreview {
   }
 
   dispose() {
+    this.accessories.dispose();
     this.copy?.dispose();
     for (const m of Object.values(this.models)) m.mesh.material.dispose();
     this.shadow.material.dispose();

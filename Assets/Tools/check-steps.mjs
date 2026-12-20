@@ -205,7 +205,7 @@ for (const fps of [20, 30, 60, 120]) {
   const p = { position: new THREE.Vector3(), speed: 0, heading: 0, verticalVel: 0, jumpPrep: 0,
     cameraTargetOffset: new THREE.Vector3(), chaseDistance: 0, chaseHeight: 0 };
   const cm = Object.assign(Object.create(ThirdPersonControllerManager.prototype), {
-    entities: { person: p }, keys: {}, resolveHorizontalCollision() {}, groundShadow() {},
+    entities: { person: p }, keys: {}, nearColliders: () => [], resolveHorizontalCollision() {}, groundShadow() {},
     getGroundHeight: () => 0, personRoof: () => 0
   });
   function step(seconds, keys) {

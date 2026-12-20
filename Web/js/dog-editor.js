@@ -1,20 +1,25 @@
-import { breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
+import { colorPicker, showColor, customHex, GEAR_COLORS } from './avatar-colors.js';
+import { DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
 
 const starters = [starterDog('Abby'), starterDog('Dolly'), ...breeds.filter(b => b.dogName !== 'Abby' && b.dogName !== 'Dolly')];
-const sliders = { size: ['Size',55,100], ears: ['Ear length',-20,20], fluff: ['Fluff',-100,100] };
+const sliders = { size: ['Size',55,100], build: ['Build',-100,100], legs: ['Leg length',-100,100],
+  ears: ['Ear length',-20,20], fluff: ['Fluff',-100,100] };
 const options = {
   home: ['Companion', [[false,'Bring along'],[true,'Stay home']]],
   sex: ['Sex', [['female','Female'],['male','Male']]],
   toy: ['Fetch toy', [['ball','Tennis ball'],['disc','Frisbee']]],
-  coat: ['Coat', COATS], markings: ['Markings',MARKINGS.map(m => [m,m])], collar: ['Collar', COLLARS]
+  coat: ['Fur color', COATS], markings: ['Markings',MARKINGS.map(m => [m,m])], collar: ['Collar', COLLARS],
+  jacket: ['Jacket', JACKETS], jacketColor: ['Jacket color', GEAR_COLORS],
+  eyewear: ['Glasses', DOG_GLASSES], frameColor: ['Frame color', GEAR_COLORS],
+  helmet: ['Helmet', DOG_HELMETS], helmetColor: ['Helmet color', GEAR_COLORS]
 };
 
 // Only known palette entries and template names become markup. Editable names
 // are assigned as plain input values and never used as selectors.
 function field(key) {
-  const color = key === 'coat' || key === 'collar';
+  const color = key === 'coat' || key === 'collar' || key.endsWith('Color');
   const [title,items] = options[key] || sliders[key];
-  const head = '<div class="av-row"><span>' + title + '</span><span class="av-value"></span></div>';
+  const head = '<div class="av-row"><span>' + title + '</span><span class="av-value"></span>' + (color ? colorPicker(title) : '') + '</div>';
   if (sliders[key]) {
     const [,min,max] = sliders[key];
     return `<label class="av-field" data-pet="${key}">${head}
@@ -40,8 +45,11 @@ export function dogPanel() {
       <label>Dog name<input id="av-dog-name" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done"></label>
       <button type="button" data-change-dog>Change dog</button>
     </div>
-    ${field('home')}${field('toy')}${field('sex')}${field('size')}${field('coat')}${field('markings')}
+    ${field('home')}${field('toy')}${field('sex')}${field('size')}${field('build')}${field('legs')}
+    ${field('coat')}${field('markings')}
     ${field('ears')}${field('fluff')}${field('collar')}
+    ${field('jacket')}${field('jacketColor')}
+    ${field('eyewear')}${field('frameColor')}${field('helmet')}${field('helmetColor')}
     <div class="av-field" id="av-dog-gear"><div class="av-row">Accessories</div>
       <div class="av-options" style="--cols:2"><button type="button" data-gear="boots">Boots</button>
         <button type="button" data-gear="clips">Barrettes</button></div>
@@ -105,13 +113,16 @@ export function dogEditor(panel, portraits, photos, change, endEdit) {
     } else if (data.pick !== undefined) {
       const key = button.closest('[data-pet]').dataset.pet;
       const value = options[key][1][data.pick][0];
-      if (value !== dog[key]) change({ ...dog,[key]: value });
+      if (value === dog[key]) return;
+      const next = { ...dog,[key]: value };
+      if (key === 'jacket' && dog.jacketColor === jacketDye(dog.jacket)) next.jacketColor = jacketDye(value);
+      change(next);
     }
   };
   panel.oninput = e => {
     e.stopPropagation();
     const key = e.target === name ? 'name' : e.target.closest('[data-pet]').dataset.pet;
-    change({ ...dog,[key]: key === 'name' ? name.value : e.target.valueAsNumber },key);
+    change({ ...dog,[key]: key === 'name' ? name.value : e.target.type === 'color' ? e.target.value : e.target.valueAsNumber },key);
   };
   name.onfocus = () => name.select();
   name.onblur = endEdit;
@@ -130,15 +141,19 @@ export function dogEditor(panel, portraits, photos, change, endEdit) {
         const fill = (v-input.min)*100/(input.max-input.min), base = input.min<0 ? 50 : 0;
         input.style.setProperty('--from',Math.min(base,fill)+'%');
         input.style.setProperty('--to',Math.max(base,fill)+'%');
-        const label = key === 'size' ? Math.round(v*.62)+' cm' : (v>0 ? '+' : '')+v;
+        const label = key === 'size' ? Math.round(v*(.62+.389*(dogLegs(starterDog(dog.base),dog.legs)-1)))+' cm' : (v>0 ? '+' : '')+v;
         input.setAttribute('aria-valuetext',label);
         text.textContent = label;
       } else {
         for (const b of row.querySelectorAll('button')) b.setAttribute('aria-pressed',options[key][1][b.dataset.pick][0] === v);
-        if (key === 'coat' || key === 'collar') text.textContent = v;
+        row.hidden = (key === 'jacketColor' && dog.jacket === 'none') || (key === 'frameColor' && dog.eyewear === 'none') || (key === 'helmetColor' && dog.helmet === 'none');
+        if (row.querySelector('.av-custom')) {
+          const breed = starterDog(dog.base);
+          const fallback = key === 'collar' ? leadColor(breed) : breed.coat;
+          showColor(row,customHex(v),dogDye(options[key][1],v,fallback),v);
+        }
       }
     }
-    form.querySelector('#av-dog-gear').hidden = !starterDog(dog.base).miniPoodle;
     for (const b of form.querySelectorAll('[data-gear]')) b.setAttribute('aria-pressed',dog[b.dataset.gear]);
   };
 }

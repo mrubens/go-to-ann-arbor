@@ -94,7 +94,7 @@ function frame(a, s, l, detail) {
   const rows = [s.zRear + .19, -z, -z + l.archR + .025, z - l.archR - .025, z, s.zFront - .19].map(t => {
     const axle = Math.abs(t) === z, end = Math.abs(t) > z;
     const form = l.body(t);
-    const top = axle && s.fenderRise ? form.ySill + .176 : form.yB + (axle ? .025 : .003);
+    const top = axle && (s.fenderRise || (s.bed && t < 0)) ? form.ySill + .176 : form.yB + (axle ? .025 : .003);
     const y = end ? top - .067 : bottom;
     const x = w * (end ? .84 : 1);
     return [[-x, y, t], [x, y, t], [x, top, t], [-x, top, t]];
@@ -202,8 +202,8 @@ const strokes = {
 };
 function lettering(a, s, rear) {
   const name = electricBody(s) ? 'EV' : s.name === 'muscle' ? 'V8' : s.name === 'gt' || s.name === 'supercar'
-    ? 'GT' : s.name === 'sports' || s.name === 'roadster' ? 'S' : s.bedCover ? 'XL' : s.cargo ? 'L' : 'LX';
-  const size = s.bedCover || s.cargo ? .051 : .039;
+    ? 'GT' : s.name === 'sports' || s.name === 'roadster' ? 'S' : s.bed ? 'XL' : s.cargo ? 'L' : 'LX';
+  const size = s.bed || s.cargo ? .051 : .039;
   const mid = s.cargo ? 1.066 : Math.min(s.plates[1], s.taillight[1] - s.taillight[3] * 1.23 - .063);
   const first = s.cargo ? -.651 : -.547;
   for (let i = 0; i < name.length; i++) {
@@ -227,7 +227,7 @@ function lettering(a, s, rear) {
 }
 function boot(a, s, l, rear, detail) {
   if (detail > 1) lettering(a, s, rear);
-  const truck = s.bedCover || s.name === 'wedgetruck';
+  const truck = s.bed || s.name === 'wedgetruck';
   const [, y, w, h] = s.taillight;
   const bar = s.plates[1] + .101;
   const sill = s.tail.sill[1];
@@ -282,7 +282,7 @@ function boot(a, s, l, rear, detail) {
 function sidesOfCar(a, s, l, width, detail) {
   const { cowl, deck } = l.belt;
   const finish = s.chrome ? nickel : steel;
-  const truck = s.bedCover || s.name === 'wedgetruck', van = s.cargo;
+  const truck = s.bed || s.name === 'wedgetruck', van = s.cargo;
   for (const sign of sides) {
     for (const z of s.handles) {
       if (s.slidingDoor && sign > 0 && z < s.slidingDoor[0]) continue;

@@ -1442,16 +1442,9 @@ class CameraSystem {
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);
-    const nose = entity.type === 'dog' && entity.nose;
-    if (nose?.target && nose.watch > .5) {
-      // Let the ordinary foliage fade follow the dog's gaze. Stay
-      // inside the 18 m foreground limit even on a long sight line.
-      const at = this._sight ??= new THREE.Vector3();
-      at.copy(nose.target);
-      at.y += .14;
-      at.sub(this.currentPos).clampLength(0,17.9).add(this.currentPos);
-      this.camera.userData.sightLine = at;
-    } else if (this.activePresetId === 'chase') {
+    // A sniff can point the lens deep into a crown. Only clear the
+    // path to the player, leaving the squirrel's tree intact.
+    if (this.activePresetId === 'chase') {
       // Aim through foreground leaves at the player. Use the visible
       // hip while walking a bike out, before rider and bike coincide.
       const at = entity.fall?.pose?.hip || this.controllerManager.cycleMove?.pose.hip;

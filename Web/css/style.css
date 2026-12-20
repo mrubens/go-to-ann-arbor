@@ -1890,6 +1890,26 @@ body.touch-enabled .pop-item { min-height: 44px; }
 .golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
+/* G and Q share one landing mark and the fishing power rhythm. */
+#throw-aim { position: fixed; inset: 0; z-index: 11; pointer-events: none; }
+.throw-guide {
+  position: absolute; top: max(84px, env(safe-area-inset-top) + 68px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-radius: 24px;
+  font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; color: white; pointer-events: none;
+}
+.throw-guide .icon { width: 19px; height: 19px; color: var(--taxi); }
+.throw-guide .golf-meter { order: 0; width: min(36vw, 158px); height: 6px; opacity: 1; }
+.throw-guide .golf-meter i { background: var(--taxi); }
+.throw-guide span { min-width: 4ch; text-align: right; white-space: nowrap; }
+.throw-spot {
+  position: absolute; width: 24px; height: 24px; border: 2px solid white; border-radius: 50%;
+  transform: translate(-50%, -50%); filter: drop-shadow(0 1px 2px #000c);
+}
+.throw-spot::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: #ffcb05; }
+@media (max-width: 700px) {
+  .throw-guide { top: calc(120px + env(safe-area-inset-top)); }
+}
+
 /* Lamp: chased by a cruiser (city-map.js setPursuer): the radar's edge flashes red and blue */
 #minimap-card.chased { animation: chase-flash 0.5s steps(1, end) infinite; }
 @keyframes chase-flash {
@@ -2105,6 +2125,17 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
   letter-spacing: -.01em;
 }
 .av-value { font-size: 13px; color: #abb5bf; font-weight: 475; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+.av-row:has(.av-custom) { align-items: center; margin: -4px 0 4px; }
+.av-row .av-value { margin-left: auto; }
+.av-custom { position: relative; display: grid; place-items: center; width: 34px; height: 34px; }
+.av-custom input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.av-custom span {
+  width: 24px; height: 24px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, var(--dye) 42%, #111a26 44% 49%, transparent 51%),
+    conic-gradient(#ff6475,#ffc453,#e9ff76,#46d888,#27dbf2,#748aff,#dd82ff,#ff6475);
+}
+.av-custom:is(.chosen,:focus-within) span { outline: 2px solid var(--taxi); outline-offset: 3px; }
+.av-custom:hover span { filter: brightness(1.2); }
 .av-field:has(.av-range) .av-row { margin-bottom: 2px; }
 #av-details-panel { --space: 17px; }
 #av-grid small {
@@ -2220,8 +2251,6 @@ body.avatar-open :is(.hud, #touch-controls, .notice, #hud-fps) { visibility: hid
   background: #ffcb050f;
   box-shadow: inset 0 0 0 1.75px var(--taxi);
 }
-.av-outfits button { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.av-outfits svg { width: 27px; height: 23px; }
 .av-sketch { width: 76%; max-width: 45px; height: auto; margin: 6px 0; }
 [data-field="eyes"] .av-sketch, [data-field="brows"] .av-sketch { margin: 10px 0; }
 [data-field="build"] button, [data-field="facial"] button { font-size: 12px; }

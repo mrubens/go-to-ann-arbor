@@ -31,17 +31,19 @@ function panel(b, nx, ny, point, hex, finish, closed = false) {
 
 function straps(b, low) {
   for (const s of [-1, 1]) {
-    const buckle = [s * .071, .028, .034];
-    const web = pts => panel(b, 1, pts.length - 1, (u, v) => {
+    const buckle = [s * .065, .026, .037];
+    const web = pts => panel(b, 4, pts.length - 1, (u, v) => {
       const [x, y, z] = pts[Math.round(v * (pts.length - 1))];
-      return [x, y, z + (s * u - s * .5) * .013];
-    }, 0x242528, RUBBER);
-    web([[0, -.018, .054], [s * .043, -.012, .053], buckle, [s * .079, .053, .049],
-      [s * .084, .09, .054], [s * .094, low, .052]]);
-    web([buckle, [s * .086, .052, -.023], [s * .101, low - .022, -.07]]);
-    b.box(.011, .013, .022, ...buckle, DARK, TRIM);
+      // Give the webbing a narrow edge so it reads from the front too.
+      const corner = Math.round(4*u);
+      return [x + s * (corner < 2 ? -.0015 : .0015), y, z + (corner === 1 || corner === 2 ? .0065 : -.0065)];
+    }, 0x242528, RUBBER, true);
+    web([[0, -.018, .054], [s * .043, -.012, .053], buckle, [s * .074, .053, .049],
+      [s * .081, .09, .054], [s * .089, low, .052]]);
+    web([buckle, [s * .08, .052, -.023], [s * .094, low - .022, -.07]]);
+    b.box(.007, .01, .018, ...buckle, DARK, TRIM);
   }
-  b.box(.02, .01, .018, -.044, -.012, .053, 0xa01e15, RUBBER);
+  b.box(.015, .008, .015, -.044, -.012, .053, 0x731a15, RUBBER);
 }
 
 function bicycle(b) {
@@ -50,15 +52,15 @@ function bicycle(b) {
   // the front to leave the eyes clear when the rider leans forward.
   const hoop = (a, t, h = 0) => {
     const f = Math.cos(t), r = Math.sin(t);
-    return [(.119 + h) * r * Math.sin(a), .121 + .024 * f + (.144 + h) * r * Math.cos(a),
-      -.016 + (.155 + h) * f];
+    return [(.108 + h) * r * Math.sin(a), .122 + .022 * f + (.120 + h) * r * Math.cos(a),
+      -.013 + (.137 + h) * f];
   };
   panel(b, 20, 20, (u, v) => hoop((u - .5) * PI, .002 + v * (PI - .004)), 0x22242a, RUBBER);
   // Lower roll of the EPS liner, taken back inside the skull.
   panel(b, 28, 3, (u, v) => {
     const [dr, dy] = [[-.034, -.005], [-.012, -.014], [-.002, -.009], [0, .002]][Math.round(v * 3)];
     const a = PI * 2 * u;
-    return [(.119 + dr) * Math.sin(a), .121 + .024 * Math.cos(a) + dy, -.016 + (.155 + dr) * Math.cos(a)];
+    return [(.108 + dr) * Math.sin(a), .122 + .022 * Math.cos(a) + dy, -.013 + (.137 + dr) * Math.cos(a)];
   }, DARK, RUBBER, true);
   // Each intake narrows into the rim, its two walls rolling back
   // down to the foam. A long reflective flash on either flank.
@@ -70,28 +72,28 @@ function bicycle(b) {
       return hoop(mid + width * (2 * u - 1), t, height);
     }, ink, ink === 0 ? PAINT : TRIM);
   }
-  rib(0, .207, 0, .28, PI - .22, .010);
+  rib(0, .207, 0, .28, PI - .22, .006);
   for (const s of [-1, 1]) {
-    rib(.413 * s, .206, 0, .34, PI - .28, .013);
-    rib(.849 * s, .23, 0, .52, PI - .41, .012);
-    rib(1.33 * s, .25, 0, .63, PI - .49, .008);
-    rib(1.34 * s, .054, 0x466888, 1.46, 2.76, .011);
-    b.disc(.009, .009, .115 * s, .14, -.033, DARK, TRIM, 10);
+    rib(.413 * s, .206, 0, .34, PI - .28, .007);
+    rib(.849 * s, .23, 0, .52, PI - .41, .006);
+    rib(1.33 * s, .25, 0, .63, PI - .49, .005);
+    rib(1.34 * s, .054, 0x466888, 1.46, 2.76, .007);
+    b.disc(.009, .009, .104 * s, .14, -.033, DARK, TRIM, 10);
   }
   // Painted brow joins the intakes at the leading edge. Its arch
   // thickens the rim above the temples, with a short central badge.
   panel(b, 20, 5, (u, v) => {
     const a = (u - .5) * PI;
-    return hoop(a, .02 + (.36 + .32 * Math.sin(a) ** 2) * v, .0045 * (1 - v * v));
+    return hoop(a, .02 + (.44 + .32 * Math.sin(a) ** 2) * v, .0045 * (1 - v * v));
   }, 0, PAINT);
-  b.blob(.021, .007, .006, 0, .158, .142, 0x325673, TRIM);
+  b.blob(.021, .007, .006, 0, .156, .127, 0x325673, TRIM);
   // Small curved peak and rear adjuster.
   panel(b, 12, 2, (u, v) => {
     const a = u * 2 - 1;
-    return [.096 * a, .139 - .016 * a * a + .002 * v, .176 - .105 * a * a - .057 * v];
+    return [.087 * a, .139 - .016 * a * a + .002 * v, .153 - .096 * a * a - .046 * v];
   }, DARK, RUBBER);
-  b.box(.053, .02, .022, 0, .104, -.169, DARK, RUBBER);
-  b.box(.044, .011, .005, 0, .106, -.181, 0xc62218, TRIM);
+  b.box(.053, .02, .022, 0, .104, -.148, DARK, RUBBER);
+  b.box(.044, .011, .005, 0, .106, -.16, 0xc62218, TRIM);
   straps(b, .126);
 }
 

@@ -1,4 +1,5 @@
-import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, OUTFITS, RANGES, STARTERS, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
+import { AvatarProfiles, BASE_HEIGHT, DEFAULT_LOOK, LOOK_FIELDS, RANGES, STARTERS, editLook, heightLabel, normalizeLook, sameLook } from './avatar-looks.js';
+import { colorPicker, showColor } from './avatar-colors.js';
 import { illustration } from './avatar-icons.js';
 import { AvatarPreview } from './avatar-preview.js';
 import { dogEditor, dogPanel } from './dog-editor.js';
@@ -7,7 +8,7 @@ import { familyLook, normalizeDog, sameDog } from './dog-looks.js';
 const sections = {
   face: [
     ['age', 'Age'], ['skin', 'Skin tone'], ['face', 'Face shape'], ['iris', 'Eye color'],
-    ['eyes', 'Eye shape'], ['brows', 'Eyebrows'], ['eyewear', 'Glasses'], ['freckles', 'Freckles']
+    ['eyes', 'Eye shape'], ['brows', 'Eyebrows'], ['eyewear', 'Glasses'], ['frameColor', 'Frame color'], ['freckles', 'Freckles']
   ],
   details: [
     ['jaw', 'Jaw width'], ['chin', 'Chin length'], ['cheeks', 'Cheek fullness'], ['eyeSize', 'Eye size'], ['eyeSpacing', 'Eye spacing'],
@@ -23,25 +24,10 @@ const sections = {
   ],
   style: [
     ['top', 'Top'], ['topColor', 'Top color'], ['bottom', 'Pants'], ['shoes', 'Shoes'],
-    ['headwear', 'Hat'], ['accent', 'Accessory color'], ['costume', 'Costume beard'], ['bag', 'Bag']
+    ['headwear', 'Headwear'], ['helmetColor', 'Helmet color'], ['accent', 'Accessory color'], ['costume', 'Costume beard'], ['bag', 'Bag']
   ],
   dog: []
 };
-
-function outfits() {
-  const santa = `<path fill="#ea4850" d="M5 19Q7 6 17 4C23 3 27 9 28 15L22 12L24 18Z"/>
-    <path fill="#fff5e6" d="M5 16Q14 13 24 16Q28 19 24 22Q14 20 5 23Q1 21 5 16Z"/>
-    <circle fill="#fff5e6" cx="27.5" cy="15.5" r="3.5"/>`;
-  const elf = `<path fill="#3db88a" d="M6 19Q11 3 24 3L28 4Q21 8 24 18Z"/>
-    <path fill="#ee5354" d="M4 23L5 13L10 17L14 10L19 16L24 12L26 22Q16 19 4 23Z"/>
-    <circle fill="#ffcc59" cx="27" cy="5" r="3"/>`;
-  return `<div class="av-field" role="group" aria-labelledby="av-outfits">
-    <div class="av-row" id="av-outfits">Outfits</div>
-    <div class="av-options av-outfits" style="--cols:2">
-      <button type="button" data-outfit="santa"><svg viewBox="0 0 32 26" aria-hidden="true">${santa}</svg>Santa</button>
-      <button type="button" data-outfit="elf"><svg viewBox="0 0 32 26" aria-hidden="true">${elf}</svg>Elf</button>
-    </div></div>`;
-}
 
 function format(field, n) {
   if (field === 'height') return heightLabel(n) + ' · ' + Math.round(n * BASE_HEIGHT * 100) + ' cm';
@@ -55,14 +41,14 @@ function control([field, title], saved) {
   // Existing saves can still wear accessories retired from the main collection.
   const items = LOOK_FIELDS[field]?.filter(o => !o.legacy || saved?.[field] === o.id);
   const id = 'av-' + field;
-  const header = `<div class="av-row"><span id="${id}-name">${title}</span><span class="av-value"></span></div>`;
+  const color = items?.[0]?.hex !== undefined;
+  const header = `<div class="av-row"><span id="${id}-name">${title}</span><span class="av-value"></span>${color ? colorPicker(title) : ''}</div>`;
   if (!items) {
     const [min, max, step = 1] = RANGES[field];
     return `<label class="av-field" data-field="${field}">${header}
       <input class="av-range" type="range" min="${min}" max="${max}" step="${step}" aria-labelledby="${id}-name"></label>`;
   }
 
-  const color = items[0].hex !== undefined;
   const cols = field === 'hairStyle' ? 6 : field === 'hairColor' ? 7
     : field === 'top' || (field === 'headwear' && items.length > 4) ? 3 : items.length;
   const options = items.map(opt => {
@@ -124,10 +110,6 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   controllerManager.applyAvatar(saves.playLook);
 
   function refresh() {
-    for (const button of panels.querySelectorAll('[data-outfit]')) {
-      const pieces = OUTFITS[button.dataset.outfit];
-      button.setAttribute('aria-pressed', Object.keys(pieces).every(k => pieces[k] === draft[k]));
-    }
     for (const row of panels.querySelectorAll('[data-field]')) {
       const field = row.dataset.field, value = draft[field];
       const output = row.querySelector('.av-value');
@@ -142,10 +124,14 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
         output.textContent = format(field, value);
       } else {
         const options = row.querySelectorAll('button');
-        for (const b of options) b.setAttribute('aria-pressed', b.dataset.value === value);
-        output.textContent = LOOK_FIELDS[field].find(o => o.id === value).name;
+        const hex = draft[field+'Hex'], choice = LOOK_FIELDS[field].find(o => o.id === value);
+        for (const b of options) b.setAttribute('aria-pressed', !hex && b.dataset.value === value);
+        if (choice.hex !== undefined) showColor(row,hex,choice.hex,choice.name);
+        else output.textContent = choice.name;
       }
-      row.hidden = (field === 'accent' && draft.headwear === 'none' && draft.bag === 'none')
+      row.hidden = (field === 'accent' && (draft.headwear === 'none' || draft.headwear === 'helmet') && draft.bag === 'none')
+        || (field === 'frameColor' && draft.eyewear === 'none')
+        || (field === 'helmetColor' && draft.headwear !== 'helmet')
         || (field === 'hairline' && draft.hairStyle === 'none');
     }
     el('undo').disabled = !undo.length;
@@ -156,13 +142,21 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
 
   // Each dog edit replaces its value, so both editors can share the same
   // shallow undo snapshots. A name or slider gesture is a single change.
+  let previewRide = false;
   function editDog(value, drag) {
+    previewRide = !!value && ((value.helmet === 'ride' && (value.helmet !== draft.dog?.helmet || value.helmetColor !== draft.dog?.helmetColor))
+      || (value.eyewear === 'ride' && (value.eyewear !== draft.dog?.eyewear || value.frameColor !== draft.dog?.frameColor)));
+    if (value?.base !== draft.dog?.base) previewRide = false;
     if (value?.base !== draft.dog?.base) frameDog(value);
+    else if (value?.jacket !== draft.dog?.jacket || value?.boots !== draft.dog?.boots) {
+      frame(true);
+      if (Math.abs(Math.sin(stage.yawGoal)) < .55) stage.yawGoal = -1.16;
+    }
     edit('dog',value,drag);
   }
 
   function edit(field, value, drag) {
-    if (draft[field] === value) return;
+    if (draft[field] === value && !draft[field+'Hex']) return;
     const gesture = field === 'dog' ? drag : field;
     if (!drag || editing !== gesture) {
       undo.push({ ...draft });
@@ -209,6 +203,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   }
 
   function tab(section) {
+    previewRide = false;
     for (const key of tabs) {
       const current = key === section;
       el(key).tabIndex = current ? 0 : -1;
@@ -239,7 +234,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     el('customize').hidden = false;
     // Retired pieces belong only to the save that already wears them.
     panels.innerHTML = tabs.map(key =>
-      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'style' ? outfits() : key === 'dog' ? dogPanel() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
+      `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'dog' ? dogPanel() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
     refreshDog = dogEditor(el('dog-panel'),portraits,photos,editDog,() => { editing = null; });
     stage.reset();
     tab('face');
@@ -414,17 +409,14 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     name.onfocus = () => name.select();
     for (const key of tabs) el(key).onclick = () => tab(key);
     panels.onclick = e => {
-      const outfit = e.target.closest('[data-outfit]');
-      if (outfit) {
-        if (outfit.getAttribute('aria-pressed') !== 'true') edit('outfit', outfit.dataset.outfit, false);
-        stage.faceForward();
-        frame(true);
-        return;
-      }
       const choice = e.target.closest('[data-value]');
       if (choice) edit(choice.closest('[data-field]').dataset.field, choice.dataset.value, false);
     };
-    panels.oninput = e => edit(e.target.closest('[data-field]').dataset.field, e.target.valueAsNumber, true);
+    panels.oninput = e => {
+      const field = e.target.closest('[data-field]').dataset.field;
+      if (e.target.type === 'color') edit(field+'Hex',e.target.value,true);
+      else edit(field,e.target.valueAsNumber,true);
+    };
     panels.onchange = () => { editing = null; };
     editor.oncancel = e => {
       e.preventDefault();
@@ -487,7 +479,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
         pending = true;
       }
       if (pending) {
-        if (library.hidden && !el('dog-panel').hidden && draft.dog) stage.showDog(familyLook(draft.dog));
+        if (library.hidden && !el('dog-panel').hidden && draft.dog) stage.showDog(familyLook(draft.dog),false,previewRide);
         else {
           const pet = !library.hidden && saves.profiles[selected]?.dog;
           stage.change(draft,false,pet && !pet.home ? familyLook(pet) : null);

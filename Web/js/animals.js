@@ -275,6 +275,15 @@ function buildAnimals(group) {
   function gatherThreats(ctx, dt) {
     threats.length = 0;
     playerThreat(player, ctx.player, ctx.mode, dt);
+    if (ctx.mode === 'person' && ctx.dog?.following) dogThreat(ctx.dog);
+  }
+  function dogThreat(ent) {
+    const p = ent.position;
+    canine.x = p.x; canine.y = p.y; canine.z = p.z;
+    canine.vx = ent.rig.vx; canine.vz = ent.rig.vz;
+    canine.speed = Math.abs(ent.speed); canine.r = RADIUS.dog;
+    canine.dog = ent; canine.calling = ent.barkTime > .2;
+    threats.push(canine);
   }
   function playerThreat(player, ent, mode, dt) {
     if (ent?.position) {
@@ -290,14 +299,7 @@ function buildAnimals(group) {
       player.still = mode === 'person' && speed < 0.35 ? player.still + dt : 0;
       const r = mode === 'car' && ent.bike ? 1.1 : RADIUS[mode] ?? 1;
       const vehicle = mode === 'car' || mode === 'cyclist';
-      if (mode === 'dog') {
-        canine.x = p.x; canine.y = p.y; canine.z = p.z;
-        canine.vx = ent.rig.vx; canine.vz = ent.rig.vz;
-        canine.speed = Math.abs(ent.speed); canine.r = r;
-        canine.dog = ent; canine.calling = ent.barkTime > .2;
-        threats.push(canine);
-        return;
-      }
+      if (mode === 'dog') return dogThreat(ent);
       threats.push({ x: p.x, y: p.y, z: p.z, vx: player.vx, vz: player.vz, speed, r, loud: vehicle && speed > 2, air: mode === 'helicopter', player: true, foot: mode === 'person', bike: mode === 'cyclist', still: player.still,
         lawn: vehicle && speed > 2 && habitat.lawnAt(p.x, p.z) });
     }
@@ -349,7 +351,7 @@ function buildAnimals(group) {
       if (t.dog) {
         if (Math.abs(s.y-t.y) > 5) continue;
         if (t.calling && d < 18) k = 2.6;
-        else if (d < 2.45 || (closing > .57 && d < Math.min(12, 3.7+closing*1.27))) k = 1.7;
+        else if (d < 2.45 || (closing > .57 && t.dog.rig.play.stalk < .6 && d < Math.min(12, 3.7+closing*1.27))) k = 1.7;
       } else if (closing > 0.6 && d < (3 + closing * 1.7) * reach) k = 1 + closing / Math.max(0.5, d);
       else if (d < 2.4 * reach && t.speed > 0.45) k = 0.8; // walking right up to it
       else if (t.loud && d < 11 * reach) k = 0.6; // an engine, a bike rushing by

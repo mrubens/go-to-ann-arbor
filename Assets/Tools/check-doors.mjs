@@ -9,6 +9,7 @@ const { outfitCar, driverMaterials } = await import('../../Web/js/cockpit.js');
 const { doorLayout, openDoor } = await import('../../Web/js/car-door.js');
 const { beginTransfer, advanceTransfer, poseTransfer, transferView } = await import('../../Web/js/door-transfer.js');
 const { PersonRig, PERSON_BONES } = await import('../../Web/js/pedestrians.js');
+const { DEFAULT_LOOK, OUTFITS } = await import('../../Web/js/avatar-looks.js');
 const { groundHeight } = await import('../../Web/js/terrain.js');
 globalThis.__menorahWatch?.unref();
 
@@ -120,6 +121,43 @@ function cycle(cm, p, car, hz, reverse) {
   assert.equal(move, null);
   assert.equal(latches, 1, 'One sound when the door closes');
   assert.ok(car.cockpit.panels.shell.visible);
+}
+
+// The body and accessories are drawn separately from the foot shadow.
+// Exercise the actual door animation and the first fully seated frame.
+{
+  const cm = setup(BODY_SPECS.supercar);
+  cm.scene = new THREE.Group();
+  cm.activeMode = 'car';
+  const { car } = cm.entities;
+  const p = cm.entities.person = cm.createPersonEntity();
+  const exit = cm.carExit(car);
+  p.position.set(exit.x, exit.y, exit.z);
+  p.riding = 'car';
+  cm.applyAvatar({ ...DEFAULT_LOOK, ...OUTFITS.santa, eyewear: 'round' });
+  const point = v(), shape = car.cockpit.panels.shape;
+  cm.doorMove = beginTransfer(cm, car, p, false);
+  assert.ok(cm.doorMove);
+  const check = on => {
+    cm.poseCharacters(1 / 60);
+    for (const piece of ['headwear', 'eyes', 'costume']) {
+      assert.equal(p.avatar[piece].visible, on, piece + ' during entry or driving');
+    }
+    if (!on) return;
+    const hat = p.avatar.headwear, pos = hat.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const { x, y, z } = point.fromBufferAttribute(pos, i).applyMatrix4(hat.matrixWorld).sub(car.position);
+      const section = shape.cabin(z);
+      if (Math.abs(x) < section.railX) assert.ok(y < shape.cabinTop(section, x), 'hat clears the roof');
+    }
+  };
+  for (let i = 0; i < 120 && cm.doorMove; i++) check(true);
+  assert.ok(!cm.doorMove && !p.mesh.visible);
+  check(true);
+  cm.viewInside = true;
+  check(false);
+  cm.viewInside = false;
+  check(true);
 }
 
 for (const [kind, spec] of Object.entries(BODY_SPECS)) {

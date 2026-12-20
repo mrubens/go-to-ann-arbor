@@ -846,7 +846,7 @@ function coachwork() {
   for (const name of ['sedan', 'evsedan', 'wedgetruck', 'pickup']) {
     const ev = name === 'evsedan' || name === 'wedgetruck';
     const s = { name, zFront: 2.24, zRear: -2.24, wheelZ: 1.4, wheelX: .786, wheelRadius: .35,
-      tail: { sill: [.18, .272] }, handles: [-.19, -.86], bedCover: name === 'pickup',
+      tail: { sill: [.18, .272] }, handles: [-.19, -.86], bed: name === 'pickup',
       cabin: { cowl: .86, deck: -1.74 }, grille: [.734, ev ? .001 : .36, .09],
       intake: [.395, .518, .065], plates: [.42, .64], taillight: [.59, .84, .245, .066] };
     assert.equal(electricBody(s), ev);

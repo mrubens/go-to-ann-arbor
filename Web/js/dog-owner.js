@@ -114,19 +114,23 @@ export class DogOwner {
       p.rig.placed = p.jumping = p.swimming = false;
     }
     p.rig.pet = this.pose;
+    p.rig.leash = 0;
+    this.pose.target = null;
     this.pose.brace = this.pose.wave = this.pose.pat = this.pose.hold = this.pose.toss = this.pose.kneel = 0;
     this.age = this.effort = this.speed = this.clip = 0;
     this.state = 'park';
     this.change('park');
   }
 
-  // Separate landings leave the dog free to run while the handler
-  // follows. Reserve the slow walk to the leash for a deliberate handoff.
-  afterLanding() {
+  // After a glide, walk up and fasten the lead at the collar. Keep
+  // ordinary falls and bike crashes free to end in a running chase.
+  afterLanding(deployed = false) {
     const wet = this.human.swimming;
     this.start();
     this.human.swimming = wet;
-    if (!this.game.park) this.change(this.distance < 2.65 && this.canReach() ? 'led' : 'loose');
+    if (this.game.park) return;
+    if (deployed) this.change('approach');
+    else this.change(this.distance < 2.65 && this.canReach() ? 'led' : 'loose');
   }
 
   stop() {
@@ -143,6 +147,7 @@ export class DogOwner {
 
   get side() { return this.game.walk?.side ?? -1; }
   get loose() { return this.state === 'loose' || this.state === 'slip'; }
+  get fastening() { return this.state === 'approach' || this.state === 'clip'; }
   get led() { return this.state === 'led'; }
   get playing() { return this.state === 'park' || this.state === 'fetch'; }
   get distance() {
@@ -151,6 +156,11 @@ export class DogOwner {
   }
 
   change(state, quiet = false) {
+    if (this.state === 'clip') {
+      this.pose.target = null;
+      this.pose.kneel = this.pose.pat = 0;
+      this.clip = 0;
+    }
     this.t = 0;
     this.state = state;
     this.from = Math.max(0, this.game.trail.end-14);
@@ -172,7 +182,31 @@ export class DogOwner {
     return !this.game.airborne && this.game.trail.clear(this.position, this.game.position, .245);
   }
 
+  // Both control modes use the same reach, hand target and timing.
+  // Wait for dry footing and an unobstructed path to the collar.
+  fasten(distance, ready) {
+    const g = this.game, h = this.human;
+    if (this.state !== 'clip' && distance >= (g.following ? .86 : 1.1)) return;
+    if (!ready || g.swim || h.swimming || Math.abs(h.position.y-g.position.y) >= 1.15 ||
+        distance > 2.65 || !this.canReach()) {
+      if (this.state === 'clip') this.change('approach');
+      return;
+    }
+    if (this.state !== 'clip') {
+      this.speed = 0;
+      this.change('clip');
+    }
+    this.pose.target = g.rig.snap;
+    const bend = Math.sin(Math.PI * this.t/.96);
+    this.pose.pat = Math.min(1, bend * 1.12);
+    const collar = (g.rig.snap.y - h.position.y) / h.rig.s;
+    this.pose.kneel = bend * (1 + clamp(.5 - collar, 0, .22));
+    this.clip = clamp((this.t-.27)/.31, 0, 1);
+    if (this.t >= .96) this.change('led');
+  }
+
   slip() {
+    if (this.game.footing?.riding) return;
     if (this.led) {
       this.change('slip');
       this.end.copy(this.game.rig.snap);
@@ -180,6 +214,7 @@ export class DogOwner {
   }
 
   get action() {
+    if (this.game.footing?.riding) return '';
     if (this.led) return 'Slip leash';
     if (this.loose && this.distance < 2.35 && this.canReach()) return 'Clip leash';
     return '';
@@ -232,26 +267,23 @@ export class DogOwner {
       }
     }
     const inside = dogParkAt(pos.x,pos.z);
-    const close = !inside && (this.loose || this.state === 'approach') &&
-      distance < 1.29 && Math.abs(pos.y-pet.y) < 1.15 && this.canReach();
-    if (close && (this.state === 'approach' || (this.state === 'loose' && this.t > 1.05 && Math.abs(game.speed) < 5.2))) {
-      this.speed = 0;
-      this.change('clip');
-    }
-    if (this.state === 'clip') {
-      if (!this.canReach() || distance > 2.65) {
-        this.clip = 0;
-        this.change('approach');
-      } else {
-        this.clip = clamp((this.t-.27)/.31, 0, 1);
-        if (this.t > .96) this.change('led');
-      }
+    if (!game.footing?.riding && (this.fastening || (this.state === 'loose' && this.t > 1.05 && Math.abs(game.speed) < 5.2))) {
+      this.fasten(distance, !inside);
     }
 
     const sin = Math.sin(game.heading), cos = Math.cos(game.heading);
     let to = this.goal.copy(pet), pace, turnToDog = false;
     const fetching = game.fetch.busy;
-    if (this.led && game.fetch.returning && distance < 3 && Math.abs(game.speed) < 3 && this.canReach()) {
+    if (game.footing?.over && game.footing.riding) {
+      // Keep clear of the tailgate. Wait facing the dog when parked and
+      // follow from behind when the vehicle rolls away.
+      const f = game.footing.frame;
+      const side = (pos.x-f.x)*f.cs-(pos.z-f.z)*f.sn < 0 ? -1 : 1;
+      to.x = f.x+side*1.76*f.cs-3.25*f.sn;
+      to.z = f.z-side*1.76*f.sn-3.25*f.cs;
+      pace = clamp(Math.hypot(to.x-pos.x,to.z-pos.z)*2,0,5.03);
+      turnToDog = distance<5;
+    } else if (this.led && game.fetch.returning && distance < 3 && Math.abs(game.speed) < 3 && this.canReach()) {
       // Stop circling behind a dog that has just brought a ball to us.
       pace = clamp((distance-1.08)*3,0,1.6);
       turnToDog = true;
@@ -279,10 +311,12 @@ export class DogOwner {
     } else if (this.state === 'clip') {
       // Step alongside the collar to fasten it, leaving the camera a
       // clear view down the path even when both stop outside the gate.
-      to.x -= .64*game.shoulder*cos + .74*sin;
-      to.z += .64*game.shoulder*sin - .74*cos;
+      const back = clamp((this.t-.64)/.28, 0, 1);
+      const side = game.shoulder * (.57*p.rig.s + .21*back), behind = .18 + .32*back;
+      to.x -= side*cos + behind*sin;
+      to.z += side*sin - behind*cos;
       turnToDog = true;
-      pace = this.t < .4 && this.canReach() ? 1.6 : 0;
+      pace = this.t < .4 ? 1.85 : back ? 1.4 : 0;
     } else if (this.led) {
       // Walk a little to the left of the line. At its limit the pulling
       // component depends steeply on breed size, with a skidding brace.
@@ -329,9 +363,8 @@ export class DogOwner {
     p.prevX = ox; p.prevZ = oz;
     const k = 1 - Math.exp(-dt*9);
     pose.brace += ((d.breed.scale >= .85 ? this.effort : this.effort*.25)-pose.brace)*k;
-    pose.wave += ((this.loose && this.t < 1.75 ? 1 : 0)-pose.wave)*k;
-    pose.kneel = this.state === 'clip' ? Math.sin(Math.PI * this.t/.96) : 0;
-    pose.pat = pose.kneel;
+    pose.wave += ((this.loose && !game.footing?.riding && this.t < 1.75 ? 1 : 0)-pose.wave)*k;
+    if (this.state !== 'clip') pose.pat = pose.kneel = 0;
     p.rig.leash = this.clip > 0 ? this.side : 0;
     this.cm.groundShadow(p, h);
     if (p.swimming) p.shadow.visible = false;

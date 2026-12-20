@@ -1804,10 +1804,17 @@ async function initApp() {
   // and the trailer's, as G
   touchControls.onTow = () => {
     if (mapSystem.isFullMapOpen) return;
-    if (controllerManager.activeMode === 'dog' || dog.following) dog.actionKey();
+    if (dog.following) dog.family.pressThrow('touchG');
+    else if (controllerManager.activeMode === 'dog') dog.actionKey();
     else if (detachBoat()) towHold.done = true;
   };
-  touchControls.onTowHold = (on) => { towHold.touch = on; };
+  touchControls.onTowHold = (on, cancel) => {
+    if (!on && dog.family) {
+      if (cancel) dog.family.cancelThrow('touchG');
+      else dog.family.releaseThrow('touchG');
+    }
+    towHold.touch = on;
+  };
   touchControls.onSiren = () => { if (!mapSystem.isFullMapOpen) toggleSiren(); };
 
   // the frame rate, between the name and the GitHub link (made here too, for a page opened before it was in index.html)
@@ -1850,7 +1857,7 @@ async function initApp() {
     // flips them too)
     onSiren: () => {
       if (mapSystem.isFullMapOpen) return;
-      if (controllerManager.activeMode === 'dog' || dog.following) { dog.actionKey(); return; }
+      if (controllerManager.activeMode === 'dog') { dog.actionKey(); return; }
       if (detachBoat()) towHold.done = true;
       else if (towingNow()) towHold.padSiren = true;
       else toggleSiren();
@@ -1979,6 +1986,34 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return !(c && !c.sit);
   }
+  const aimGuide = document.getElementById('throw-aim');
+  const aimSpot = aimGuide?.querySelector('.throw-spot'), aimAt = new THREE.Vector3();
+  const aimFill = aimGuide?.querySelector('i'), aimMeter = aimGuide?.querySelector('[role=meter]');
+  const aimDistance = aimGuide?.querySelector('span');
+  function showThrowAim() {
+    if (!aimGuide) return;
+    const f = dog.following && dog.family;
+    if (!f?.aiming || controllerManager.keysSuspended) {
+      if (!aimGuide.hidden) aimGuide.hidden = true;
+      return;
+    }
+    if (aimGuide.hidden) {
+      aimGuide.hidden = false;
+      aimMeter.setAttribute('aria-label',f.disc ? 'Frisbee power' : 'Tennis ball power');
+      aimGuide.querySelector('use').setAttribute('href',f.disc ? '#i-disc' : '#i-fetch');
+    }
+    aimMeter.setAttribute('aria-valuenow',Math.round(f.power*100));
+    aimFill.style.transform = `scaleX(${f.power})`;
+    const label = f.range ? `${Math.round(f.range/.3048)} ft` : 'Blocked';
+    if (aimDistance.textContent !== label) aimDistance.textContent = label;
+    aimAt.copy(dog.fetch.aim).project(cameraSystem.camera);
+    aimSpot.hidden = !f.range || aimAt.z>1 || aimAt.z<0;
+    if (!aimSpot.hidden) {
+      aimSpot.style.left = `${50 + 50*aimAt.x}%`;
+      aimSpot.style.top = `${50 - 50*aimAt.y}%`;
+    }
+  }
+
   function watchAction(mode, force = false) {
     const paws = mode === 'dog', swimming = paws && dog.swim;
     const jumping = !!controllerManager.exitJump();
@@ -3611,14 +3646,18 @@ async function initApp() {
         hornKey = true;
         honk();
         break;
+      case 'Escape':
+        dog.family?.cancelThrow();
+        break;
       case 'KeyQ':
         if (!e.repeat && controllerManager.activeMode === 'dog') dog.nose.sniffAir();
-        else if (!e.repeat && dog.following) dog.family.play(true);
+        else if (dog.following) dog.family.pressThrow('KeyQ',true);
         break;
       case 'KeyG':
         // (the key's own repeat isn't another press: held, the car just lifted would be set down again at once)
         if (e.repeat) break;
-        if (controllerManager.activeMode === 'dog' || dog.following) { dog.actionKey(); break; }
+        if (dog.following) { dog.family.pressThrow('KeyG'); break; }
+        if (controllerManager.activeMode === 'dog') { dog.actionKey(); break; }
         towHold.key = true;
         if (detachBoat()) towHold.done = true;
         break;
@@ -3630,6 +3669,7 @@ async function initApp() {
 
   window.addEventListener('keyup', (e) => {
     if (e.code === 'KeyG') towHold.key = false;
+    if (e.code === 'KeyG' || e.code === 'KeyQ') dog.family?.releaseThrow(e.code);
     if (e.code === 'KeyB' || e.key === 'Meta') hornKey = false;
   });
   window.addEventListener('blur', () => {
@@ -3970,7 +4010,7 @@ async function initApp() {
   let fpsTimer = 0;
   let nextPlayerSave = 0;
   let heardStrokes = 0;
-  const animalCtx = { camera: cameraSystem.camera, player: null, mode: 'car', look: 'midday', cars: trafficSystem.cars, buses: trafficSystem.buses, paddlers: riverPeoplePart.made.people || [], trains: railways.trains, colliders: allColliders, cue: (k, at, i) => audioSystem?.cue(k, at, i) };
+  const animalCtx = { camera: cameraSystem.camera, dog, player: null, mode: 'car', look: 'midday', cars: trafficSystem.cars, buses: trafficSystem.buses, paddlers: riverPeoplePart.made.people || [], trains: railways.trains, colliders: allColliders, cue: (k, at, i) => audioSystem?.cue(k, at, i) };
   let warmedUp = false; // see the first frame below
 
   if (elFps) elFps.textContent = '60';
@@ -4163,6 +4203,7 @@ async function initApp() {
       }
     }
     cameraSystem.update(dt, elapsed);
+    showThrowAim();
     {
       const cm = controllerManager;
       waterSplash.paddle(cm.activeMode === 'kayak' ? cm.entities.kayak : null, dt);

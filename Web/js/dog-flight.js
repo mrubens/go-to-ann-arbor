@@ -55,6 +55,7 @@ export class DogFlight {
   jump(heading) {
     const g = this.game, d = g.rig;
     this.diving = true;
+    this.deployed = false;
     this.clock = 0;
     this.yaw = heading;
     d.active = false;
@@ -70,6 +71,7 @@ export class DogFlight {
   descend(dt) {
     const g = this.game, p = g.owner.human, at = p.position, ch = p.chute;
     const d = g.rig, r = d.play, open = ch?.open || 0;
+    if (open > 0) this.deployed = true;
     this.clock += dt;
     const angle = p.heading-this.yaw;
     this.yaw += Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-dt*9));
@@ -153,6 +155,9 @@ export class DogFlight {
     g.swim = g.wet = level != null && level > floor+.32*d.breed.scale && riverDepth(p.x,p.z) > .34*d.breed.scale;
     p.y = g.swim ? level : floor;
     g.park = dogParkAt(p.x,p.z);
+    // descend() lands to the handler's right, regardless of which
+    // door they used last. Reaching across the dog would cross its paws.
+    g.shoulder = -1;
     g.airborne = g.riding = false;
     g.vy = g.turn = g.desired = g.speed = g.overShoulder = 0;
     g.held = !!g.cm.keys.up;
@@ -164,7 +169,7 @@ export class DogFlight {
     r.land = g.swim ? 0 : 1;
     d.active = false;
     g.trail.record(p);
-    g.owner.afterLanding();
+    g.owner.afterLanding(this.deployed);
     stepDog(d,0,0,0,0,1,g.ground,true,1,true);
   }
 

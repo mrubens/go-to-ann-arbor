@@ -75,12 +75,12 @@ class TouchControls {
         event.stopPropagation();
         this.buttonPointers.set(event.pointerId, { button, action });
         if (action === 'down' && this.mode === 'dog') this.controller.dog.nose.sniffAir();
-        if (action === 'down' && this.controller.dog?.following) this.controller.dog.family.play(true);
+        if (action === 'down' && this.controller.dog?.following) this.controller.dog.family.pressThrow('touchQ',true);
         button.setPointerCapture(event.pointerId);
         this.updateButton(button, action);
       });
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-        button.addEventListener(type, (event) => this.releaseButton(event.pointerId));
+        button.addEventListener(type, (event) => this.releaseButton(event.pointerId,type === 'pointerup'));
       }
     }
 
@@ -125,7 +125,7 @@ class TouchControls {
       this.onTowHold?.(true);
     });
     // held: the trailer let go at speed (main.js tickTowHold)
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.tow?.addEventListener(type, () => this.onTowHold?.(false));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.tow?.addEventListener(type, () => this.onTowHold?.(false,type !== 'pointerup'));
 
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('resize', () => this.reset());
@@ -309,10 +309,14 @@ class TouchControls {
     this.controller.setTouchInput(action, held.some((pointer) => pointer.action === action) ? 1 : 0);
   }
 
-  releaseButton(pointerId) {
+  releaseButton(pointerId, released = false) {
     const pointer = this.buttonPointers.get(pointerId);
     if (!pointer) return;
     this.buttonPointers.delete(pointerId);
+    if (pointer.action === 'down' && this.controller.dog?.family) {
+      if (released) this.controller.dog.family.releaseThrow('touchQ');
+      else this.controller.dog.family.cancelThrow('touchQ');
+    }
     this.releaseCapture(pointer.button, pointerId);
     this.updateButton(pointer.button, pointer.action);
   }
@@ -328,7 +332,7 @@ class TouchControls {
     }
     this.controller.clearTouchInput();
     // (and the tow button let go of: a hold isn't left running through a blur or a reset)
-    this.onTowHold?.(false);
+    this.onTowHold?.(false,true);
   }
 }
 

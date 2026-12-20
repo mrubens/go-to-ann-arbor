@@ -1,6 +1,7 @@
 // Use real dog, walker, park and toy rigs without building the entire city.
 import assert from 'node:assert/strict';
 import './offline-scene.mjs';
+const {Color} = await import('three/webgpu');
 const {setup} = await import('./dog-fixture.mjs');
 const {PersonRig} = await import('../../Web/js/pedestrians.js');
 const {buildDogParks} = await import('../../Web/js/dog-parks.js');
@@ -38,6 +39,24 @@ reloaded.select(1);
 reloaded.save(1,'',human,null);
 assert.equal(new AvatarProfiles(memory).dog,null);
 
+assert.equal(normalizeDog({base:'Dolly',legs:Infinity,build:null}).legs,0);
+const dolly = familyLook(normalizeDog({base:'Dolly'}));
+assert(dolly.leg>1.1 && dolly.chest<.9 && dolly.thick<.9);
+for (const {dogName:base} of breeds) {
+  const normal = familyLook(normalizeDog({base}));
+  for (const boots of [true,false]) for (const clips of [true,false]) {
+    const dressed = familyLook(normalizeDog({base,boots,clips}));
+    assert.equal(dressed.boots,boots);
+    assert.equal(dressed.clips,clips);
+  }
+  const tall = familyLook(normalizeDog({base,build:-100,legs:100,fluff:-100}));
+  const sturdy = familyLook(normalizeDog({base,build:100,legs:-100,fluff:100}));
+  assert(tall.leg>normal.leg && normal.leg>sturdy.leg && sturdy.leg>=.45 && tall.leg<=1.32);
+  assert(tall.chest<normal.chest && normal.chest<sturdy.chest);
+  assert.equal(tall.scale,sturdy.scale);
+  assert.equal(tall.skull,sturdy.skull);
+}
+
 function pair(base = 'Abby') {
   const {dog:g,p,cm,notices} = setup();
   const f = g.fetch;
@@ -58,6 +77,62 @@ function pair(base = 'Abby') {
   };
   step(32);
   return {g,f,p,cm,step,notices};
+}
+
+// Custom colours and accessories belong to one dog. Keep one mesh per
+// shape and check the fit transform for each breed in motion.
+{
+  const {g,step} = pair();
+  const gear = g.accessories;
+  assert.equal(normalizeDog({base:'Abby',coat:'#xyz',helmet:'constructor'}).coat,'Original');
+  for (const b of breeds) {
+    const custom = normalizeDog({base:b.dogName,coat:'#A2cEb3',collar:'#000000',eyewear:'round',
+      frameColor:'#09fa12',helmet:'always',helmetColor:'#5092f4'});
+    saves.save(1,'Test',human,custom);
+    assert.deepEqual(new AvatarProfiles(memory).dog,custom);
+    const look = familyLook(custom);
+    assert.deepEqual([look.coat,look.collar,look.frameColor,look.helmetColor],[0xa2ceb3,0,0x09fa12,0x5092f4]);
+    g.setFamily(custom);
+    step(2);
+    gear.place(g.rig,false);
+    assert.equal(g.rig.lead,0);
+    for (const m of [gear.shell,gear.eyes]) {
+      assert(m.visible && m.matrix.equals(g.rig.head));
+      assert(m.matrix.elements.every(Number.isFinite));
+      const attr = m.geometry.attributes.color;
+      assert(m.userData.paint.length && m.userData.paint.length < attr.count);
+      assert.equal(new Color().fromBufferAttribute(attr,m.userData.paint[0]).getHex(),m===gear.shell ? look.helmetColor : look.frameColor);
+    }
+    g.setFamily({...custom,eyewear:'ride',helmet:'ride'});
+    gear.place(g.rig,false);
+    assert(!gear.eyes.visible && !gear.shell.visible);
+    gear.place(g.rig,true);
+    assert(gear.eyes.visible && gear.shell.visible);
+    g.setFamily({...custom,eyewear:'shades',helmet:'none'});
+    gear.place(g.rig,true);
+    assert(!gear.shell && gear.eyes.visible);
+    g.setFamily({...custom,eyewear:'none',helmet:'none'});
+    assert([...gear.pieces.values()].every(m=>!m.visible));
+  }
+  assert.equal(gear.pieces.size,5);
+  for (const base of ['Dolly','Abby','Rex']) for (const jacket of ['fleece','puffer','rain']) {
+    const layer = normalizeDog({base,jacket,jacketColor:'#6789AB',boots:true,clips:true,fluff:-100,build:-75,legs:75});
+    g.setFamily(layer);
+    step(3);
+    gear.place(g.rig,false);
+    const coat = gear.coat;
+    assert(coat.visible && coat.matrix.equals(g.rig.torso));
+    assert.equal(coat.userData.hex,0x6789ab);
+    assert(coat.geometry.attributes.position.array.every(Number.isFinite));
+    saves.save(1,'Coat',human,layer);
+    assert.deepEqual(new AvatarProfiles(memory).dog,layer);
+    g.setFamily({...layer,jacketColor:'#112233'});
+    assert.equal(gear.coat,coat);
+    assert.equal(coat.userData.hex,0x112233);
+  }
+  assert.equal(gear.pieces.size,11);
+  gear.dress(breeds[0]);
+  assert([...gear.pieces.values()].every(m=>!m.visible));
 }
 
 for(const breed of breeds) {
@@ -148,6 +223,76 @@ for(const breed of breeds) {
   assert(p.position.equals(start) && !q.dog.play);
   assert(g.setFamily({...g.family.profile,home:true}));
   assert(!g.active && !g.family && cm.activeMode==='person' && !p.rig.pet);
+}
+
+// On the human end of the leash, watch a real target off to one side,
+// creep, follow a dash, look up the trunk, then return to heel.
+for (const name of ['Dolly','Abby']) {
+  const {g,p,step,cm} = pair(name);
+  const at = g.position.clone(), pet = g.family;
+  const a = {mode:'ground',state:'forage',x:at.x+4,y:.04,z:at.z+.5};
+  let visible = false;
+  cm.dogSight = () => visible ? 1 : .3;
+  g.animals = {nearestSquirrel:(x,z,fx,fz,range,seen)=>seen(a) ? a : null};
+  step(10);
+  assert(!pet.squirrel && !g.rig.play.stalk);
+  visible = true;
+  step(6);
+  assert(pet.squirrel === a && g.rig.play.stalk > .65 && g.rig.play.interest === 1);
+  assert(g.position.distanceTo(at)<.1,'freeze before creeping');
+  step(18);
+  assert(g.speed>.4 && g.speed<1.3 && g.position.x>at.x+.28);
+  a.state = 'bolt';
+  step(6);
+  assert(g.speed>2 && g.rig.play.stalk<.15);
+  for (let i=0;i<12;i++) {
+    step();
+    assert(g.owner.led && g.owner.distance<2.75 && !p.position.length());
+  }
+  a.mode = 'trunk'; a.y = 4;
+  step(7);
+  assert(g.rig.play.up>.46);
+  step(76);
+  assert(!pet.squirrel && !g.rig.play.stalk && g.position.distanceTo(at)<.3);
+  assert(g.owner.led && g.owner.grip());
+}
+
+// Taps, short and long holds, switching toys, a blocked throw and
+// control changes. Preview and release must agree on the landing spot.
+for (const [key,other] of [['KeyG',false],['KeyQ',true]]) {
+  const {g,p,cm,f,step} = pair();
+  const pet = g.family;
+  pet.pressThrow(key,other); step(2);
+  assert(!pet.aiming && !f.busy);
+  pet.releaseThrow(key);
+  assert(f.throwing && !!f.disc===other && f.aim.z===(other ? 15 : 13));
+  f.clear(); pet.place();
+  for(const frames of [11,35]) {
+    pet.pressThrow(key,other);
+    pet.pressThrow('ignored',!other);
+    p.heading = Math.PI/4;
+    step(frames);
+    assert(pet.aiming && !f.busy);
+    assert(frames===11 ? pet.range<8 : pet.range>17);
+    const aim = f.aim.clone();
+    assert(Math.abs(aim.x-aim.z)<.01);
+    pet.releaseThrow('ignored');
+    assert(!f.busy);
+    pet.releaseThrow(key);
+    assert(!pet.aiming && f.throwing && f.aim.equals(aim) && !!f.disc===other);
+    step(280);
+    assert(!f.busy);
+  }
+  cm.dogContact = q => q.z>1.8;
+  p.heading = 0;
+  pet.pressThrow(key,other); step(22);
+  assert(pet.aiming && !pet.range);
+  pet.releaseThrow(key);
+  assert(!f.busy);
+  pet.pressThrow(key,other); step(8);
+  pet.reset();
+  pet.releaseThrow(key);
+  assert(!f.busy && !pet.throwKey);
 }
 
 // Model a gradually sloping bank and a submerged bed. The ball must

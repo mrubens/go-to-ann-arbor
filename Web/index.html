@@ -200,11 +200,11 @@
         { src: 'img/loading/river-tubing.jpg', label: 'River Tubing · Huron River', pos: '46% 56%' },
         { src: 'img/loading/airport-takeoff.jpg', label: 'Ann Arbor Municipal Airport', pos: '52% 48%' }
       ];
-      // One shuffled deck kept across loads, so every picture is seen once before any comes round again. Each load
-      // deals the next four (a slow load shows those four round and round: over a slow connection a long load fetched
-      // a new picture, about 200 KB, every six seconds alongside the city's own files; these four come from the
-      // browser's cache again). A spent deck is shuffled anew, with the last four kept out of the next deal's start.
-      const DEAL = 4, DECK_KEY = 'loadingDeck';
+      // One shuffled deck kept across loads, so every picture is seen once before any comes round again. A picture
+      // is drawn from the deck as it's shown, so a slow load goes on through the whole list rather than repeating,
+      // and the next load starts where this one stopped. A spent deck is shuffled anew, with the last few shown
+      // kept to its end.
+      const DECK_KEY = 'loadingDeck', RECENT = 4;
       const shuffled = (list) => {
         for (let i = list.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1));
@@ -217,21 +217,22 @@
         try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
       };
       let deck = stored(DECK_KEY).filter((src, i, all) => names.includes(src) && all.indexOf(src) === i);
-      const last = stored(DECK_KEY + 'Last');
-      const dealt = [];
-      while (dealt.length < Math.min(DEAL, names.length)) {
+      let recent = stored(DECK_KEY + 'Last').filter((src) => names.includes(src)).slice(-RECENT);
+      const peek = () => {
         if (!deck.length) {
-          const unseen = names.filter((src) => !dealt.includes(src));
-          const recent = (src) => last.includes(src);
-          deck = shuffled(unseen.filter((src) => !recent(src))).concat(shuffled(unseen.filter(recent)));
+          const old = (src) => recent.includes(src);
+          deck = shuffled(names.filter((src) => !old(src))).concat(shuffled(names.filter(old)));
         }
-        dealt.push(deck.shift());
-      }
-      try {
-        localStorage.setItem(DECK_KEY, JSON.stringify(deck));
-        localStorage.setItem(DECK_KEY + 'Last', JSON.stringify(dealt));
-      } catch {}
-      slides.splice(0, slides.length, ...dealt.map((src) => slides.find((s) => s.src === src)));
+        return slides.find((s) => s.src === deck[0]);
+      };
+      const spend = (slide) => {
+        deck = deck.filter((src) => src !== slide.src);
+        recent = recent.filter((src) => src !== slide.src).concat(slide.src).slice(-RECENT);
+        try {
+          localStorage.setItem(DECK_KEY, JSON.stringify(deck));
+          localStorage.setItem(DECK_KEY + 'Last', JSON.stringify(recent));
+        } catch {}
+      };
 
       const slots = [0, 1].map(() => {
         const img = document.createElement('img');
@@ -243,7 +244,7 @@
       });
 
       const HOLD_MS = 6200;
-      let index = -1;
+      let shown = 0;
       let activeSlot = 1;
       let timer = 0;
       let preloadTimer = 0;
@@ -252,20 +253,19 @@
       let stopped = false;
       let lastAdvance = 0;
 
-      const preloadNext = (nextIndex) => {
+      const preloadNext = () => {
         if (stopped) return;
-        const next = slides[nextIndex];
+        const next = peek();
         if (!next) return;
         if (!preloader) preloader = new Image();
         preloader.decoding = 'async';
         preloader.src = next.src;
       };
 
-      const show = (nextIndex) => {
-        if (stopped) return;
+      const show = (slide) => {
+        if (stopped || !slide) return;
         clearTimeout(timer);
         clearTimeout(preloadTimer);
-        const slide = slides[nextIndex];
         const prevSlot = activeSlot;
         const nextSlot = 1 - activeSlot;
         const incoming = slots[nextSlot];
@@ -277,10 +277,10 @@
           revealed = true;
           incoming.onload = incoming.onerror = null;
           activeSlot = nextSlot;
-          index = nextIndex;
+          spend(slide);
           lastAdvance = performance.now();
           incoming.style.objectPosition = slide.pos;
-          incoming.className = `loader-slide kb-${nextIndex % 4}`;
+          incoming.className = `loader-slide kb-${shown++ % 4}`;
           // Force style flush so the Ken Burns animation starts cleanly from frame 0
           void incoming.offsetWidth;
           incoming.classList.add('is-active');
@@ -292,18 +292,19 @@
             caption.classList.add('is-visible');
           }
           clearTimeout(timer);
-          timer = setTimeout(() => show((index + 1) % slides.length), HOLD_MS);
+          timer = setTimeout(() => show(peek()), HOLD_MS);
           // Warm only the single upcoming image shortly before the next crossfade
           clearTimeout(preloadTimer);
-          preloadTimer = setTimeout(() => preloadNext((nextIndex + 1) % slides.length), 1200);
+          preloadTimer = setTimeout(preloadNext, 1200);
         };
 
         incoming.onload = reveal;
         incoming.onerror = () => {
           if (stopped || revealed) return;
           incoming.onload = incoming.onerror = null;
+          spend(slide);
           clearTimeout(timer);
-          timer = setTimeout(() => show((nextIndex + 1) % slides.length), 1500);
+          timer = setTimeout(() => show(peek()), 1500);
         };
         incoming.src = slide.src;
         if (incoming.complete && incoming.naturalWidth > 0) reveal();
@@ -311,7 +312,7 @@
 
       const onTap = () => {
         if (stopped || performance.now() - lastAdvance < 500) return;
-        show((index + 1) % slides.length);
+        show(peek());
       };
       overlay.addEventListener('click', onTap);
 
@@ -339,7 +340,7 @@
         else cleanupTimer = setTimeout(releaseImages, 750);
       };
 
-      show(0);
+      show(peek());
     })();
   </script>
 
@@ -593,6 +594,15 @@
       <span class="radar-north" aria-hidden="true">N</span>
       <kbd class="radar-key" data-key="KeyM" data-pad="MENU">M</kbd>
     </aside>
+  </div>
+
+  <div id="throw-aim" hidden>
+    <div class="throw-spot" aria-hidden="true"></div>
+    <div class="throw-guide panel" role="meter" aria-label="Throw power" aria-valuemin="0" aria-valuemax="100">
+      <svg class="icon" aria-hidden="true"><use href="#i-fetch"/></svg>
+      <div class="golf-meter"><i></i></div>
+      <span></span>
+    </div>
   </div>
 
   <!-- Bottom-Center: Third-Person Mode Switcher & Controls Guide -->

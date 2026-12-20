@@ -2475,6 +2475,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const _rb = { x: 0, z: 0, yaw: 0, y: 0 }, _rbList = [_rb], rollbacksOut = [];
   function collideWithPlayer(v, player) {
     const pe = player.entity;
+    if (pe.footing?.over === v) return;
     const reach = v.half + player.halfL + player.halfW;
     const prevX = pe.prevX ?? pe.position.x, prevZ = pe.prevZ ?? pe.position.z;
     const dx = pe.position.x - prevX - v.x + v.prevX;
@@ -4692,7 +4693,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       up = Math.abs(y - (Number.isFinite(on) ? Math.max(raw, on) : raw));
       if (entity.airborne && (mode === 'car' || mode === 'cyclist') && y > raw && y - raw < 30) up = 0;
     }
-    rec.active = up < 2.6;
+    // A rider is already accounted for by the carrying car.
+    rec.active = up < 2.6 && !entity?.footing?.over;
     rec.entity = entity;
     // Lamp: driving a cruiser or the ambulance with its lights and siren on (main.js toggleSiren); `lights` too a plow's
     // or a tow truck's amber strobes, which are only lights: nobody pulls over for them, and the police don't let them be
@@ -4979,6 +4981,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (visibleBuses > 0) flagRange(busStates, visibleBuses);
     updateTrafficLights();
 
+    // Carry riders through this frame's turns before submitting either rig.
+    const foot = playerEntity?.footing;
+    if (foot?.riding && foot.over?.bodyType) foot.afterTraffic(dt,focusPos);
     // 2. Pedestrians
     pedestrianSystem.update(dt, elapsed, focusX, focusZ, jump, hasView, activeMode);
 

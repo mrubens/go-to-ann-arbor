@@ -1,5 +1,6 @@
 // The saved ids are stable, including looks saved in the first version of the editor.
 // Height is relative to a 1.765 m adult. Geometry and wardrobe recipes are resolved on edit only.
+import { customHex, rgb, GEAR_COLORS } from './avatar-colors.js';
 import { normalizeDog } from './dog-looks.js';
 
 export const AVATAR_KEY = 'a2-avatar-v1';
@@ -105,7 +106,8 @@ export const HAIR_COLORS = [
   { id: 'lavender', name: 'Lavender', hex: 0xb79bd8 },
   { id: 'rose', name: 'Rose Pink', hex: 0xd98aa6 },
   { id: 'sky', name: 'Sky Blue', hex: 0x86b6dc },
-  { id: 'mint', name: 'Mint', hex: 0x96d3b6 }
+  { id: 'mint', name: 'Mint', hex: 0x96d3b6 },
+  { id: 'purple', name: 'Purple', hex: 0x6c3a9e }
 ];
 
 // Cuts feed the existing person material in wardrobe.js. The hem is in metres.
@@ -131,6 +133,7 @@ export const TOP_COLORS = [
   { id: 'forest', name: 'Forest', hex: 0x2f4a3a },
   { id: 'crimson', name: 'Crimson', hex: 0x8c1d2c },
   { id: 'cream', name: 'Cream', hex: 0xe4dcc8 },
+  { id: 'purple', name: 'Purple', hex: 0x5e2f8f },
   holly, pine
 ];
 
@@ -141,6 +144,7 @@ export const BOTTOMS = [
   { id: 'black', name: 'Black', hex: 0x121214 },
   { id: 'khaki', name: 'Khaki', hex: 0xb3a07c },
   { id: 'olive', name: 'Olive', hex: 0x55583a },
+  { id: 'purple', name: 'Purple', hex: 0x47266e },
   holly,
   { id: 'stripes', name: 'Striped tights', hex: holly.hex, swatch: 'repeating-linear-gradient(165deg, #f9edda 0 16%, #c92635 16% 32%)' }
 ];
@@ -153,6 +157,7 @@ export const SHOES = [
   { id: 'navy', name: 'Navy', hex: 0x1d2b48, sole: 0xe2ded5, sneaker: 1 },
   { id: 'rose', name: 'Rose', hex: 0xd29aa6, sole: 0xe2ded5, sneaker: 1 },
   { id: 'black', name: 'Black', hex: 0x1c1b1a, sole: 0x2a1c14, sneaker: 0 },
+  { id: 'purple', name: 'Purple', hex: 0x5b2f8c, sole: 0xe2ded5, sneaker: 1 },
   { id: 'santaBoots', name: 'Santa boots', hex: 0x211d20, sole: 0x161317, sneaker: 0, trim: 1, swatch: 'linear-gradient(#f9edda 27%, #211d20 27%)' },
   { id: 'elfShoes', name: 'Elf shoes', hex: 0x126444, sole: 0x432920, sneaker: 0, trim: 2, swatch: 'linear-gradient(#c92635 27%, #efb74e 27% 34%, #126444 34%)' }
 ];
@@ -166,7 +171,8 @@ export const HEADWEAR = [
   { id: 'headband', name: 'Headband', flat: 0.8 },
   { id: 'crown', name: 'Crown', flat: 0.8, legacy: true },
   { id: 'santaHat', name: 'Santa hat', flat: 1 },
-  { id: 'elfHat', name: 'Elf hat', flat: 1 }
+  { id: 'elfHat', name: 'Elf hat', flat: 1 },
+  { id: 'helmet', name: 'Bike helmet', flat: 1 }
 ];
 
 // Worn over the face. Putting on or taking off a costume leaves facial hair alone.
@@ -195,6 +201,7 @@ export const ACCENTS = [
   { id: 'navy', name: 'Navy', hex: 0x00274c },
   { id: 'lavender', name: 'Lavender', hex: 0xb59ad6 },
   { id: 'charcoal', name: 'Charcoal', hex: 0x3a3a3c },
+  { id: 'purple', name: 'Purple', hex: 0x6a35a3 },
   holly, pine
 ];
 
@@ -204,13 +211,16 @@ export const OUTFITS = {
   elf: { top: 'elfTunic', topColor: 'pine', bottom: 'stripes', shoes: 'elfShoes', headwear: 'elfHat', accent: 'pine', costume: 'none' }
 };
 
+const gearColors = GEAR_COLORS.map(([name,hex]) => ({id:name.toLowerCase(),name,hex}));
 export const LOOK_FIELDS = {
+  frameColor: gearColors, helmetColor: gearColors,
   shape: SHAPES, build: BUILDS, skin: SKIN_TONES, face: FACES, eyes: EYES, iris: IRIS, brows: BROWS,
   facial: FACIAL_HAIR, hairStyle: HAIR_STYLES, hairColor: HAIR_COLORS, eyewear: EYEWEAR,
   top: TOPS, topColor: TOP_COLORS, bottom: BOTTOMS, shoes: SHOES, headwear: HEADWEAR, costume: COSTUMES, bag: BAGS, accent: ACCENTS
 };
 
 export const DEFAULT_LOOK = {
+  frameColor: 'ink', helmetColor: 'pearl',
   age: 28, fixedHeight: false, fixedGray: false, skin: 'warm', height: 1, build: 'regular', shape: 'classic', shoulders: 0, waist: 0, hips: 0,
   face: 'oval', jaw: 0, chin: 0, cheeks: 0, mouth: 0, eyes: 'almond', eyeSize: 0, iris: 'brown',
   brows: 'soft', browHeight: 0, eyeSpacing: 0, nose: 0, bridge: 0, noseLength: 0, lips: 0, hairline: 0,
@@ -271,6 +281,9 @@ const guests = STARTERS.filter(s => s.guestId);
 
 const pick = (field, id) => LOOK_FIELDS[field].find(o => o.id === id) || LOOK_FIELDS[field].find(o => o.id === DEFAULT_LOOK[field]);
 
+const dyes = Object.keys(LOOK_FIELDS).filter(k => LOOK_FIELDS[k][0].hex !== undefined);
+const tint = (n,key) => n[key+'Hex'] ? rgb(n[key+'Hex']) : pick(key,n[key]).hex;
+
 export function normalizeLook(look) {
   const out = {};
   for (const [field, [min, max, step]] of Object.entries(RANGES)) {
@@ -278,6 +291,10 @@ export function normalizeLook(look) {
     out[field] = Number.isFinite(v) ? Math.max(min, Math.min(max, step ? v : Math.round(v))) : DEFAULT_LOOK[field];
   }
   for (const field of Object.keys(LOOK_FIELDS)) out[field] = pick(field, look?.[field]).id;
+  for (const field of dyes) {
+    const hex = customHex(look?.[field+'Hex']);
+    if (hex) out[field+'Hex'] = hex;
+  }
   out.fixedHeight = look?.fixedHeight === true;
   out.fixedGray = look?.fixedGray === true;
   return out;
@@ -287,13 +304,17 @@ export function normalizeLook(look) {
 // match a manually chosen value must not start moving that control again.
 export function editLook(draft, field, value) {
   if (field === 'outfit') {
+    for (const key of Object.keys(OUTFITS[value])) delete draft[key+'Hex'];
     Object.assign(draft, OUTFITS[value]);
     return;
   }
   // Start each piece in its usual colour. Both dyes are still editable.
   if (field === 'top' || field === 'headwear') {
     const dye = field === 'top' ? 'topColor' : 'accent';
-    for (const pieces of Object.values(OUTFITS)) if (pieces[field] === value) draft[dye] = pieces[dye];
+    for (const pieces of Object.values(OUTFITS)) if (pieces[field] === value) {
+      draft[dye] = pieces[dye];
+      delete draft[dye+'Hex'];
+    }
   }
   if (field === 'age') {
     // Older saves can already have independent height and hair choices.
@@ -303,10 +324,12 @@ export function editLook(draft, field, value) {
     if (!draft.fixedGray) draft.gray = graying(value);
   } else if (field === 'height') draft.fixedHeight = true;
   else if (field === 'gray') draft.fixedGray = true;
+  if (dyes.includes(field)) delete draft[field+'Hex'];
   draft[field] = value;
 }
 
-export const sameLook = (a, b) => Object.keys(DEFAULT_LOOK).every(k => a[k] === b[k]);
+export const sameLook = (a, b) => Object.keys(DEFAULT_LOOK).every(k => a[k] === b[k]) &&
+  dyes.every(k => a[k+'Hex'] === b[k+'Hex']);
 // Null keeps the original seeded rig. Both guests and saved avatars use the editor's material.
 export const isCustom = look => !!look;
 
@@ -329,19 +352,21 @@ export function rigLook(look) {
 export function resolveLook(look, out = {}) {
   const n = normalizeLook(look);
   const top = pick('top', n.top), style = pick('hairStyle', n.hairStyle), shoe = pick('shoes', n.shoes);
-  const accent = pick('accent', n.accent).hex;
+  const accent = tint(n,'accent');
+  out.frame = tint(n,'frameColor');
+  out.helmet = tint(n,'helmetColor');
   out.look = n;
   out.face = pick('face', n.face);
-  out.iris = pick('iris', n.iris).hex;
+  out.iris = tint(n,'iris');
   out.build = pick('build', n.build);
   out.young = Math.max(0, (19 - n.age) / 11);
   out.age = Math.min(1, Math.max(0, (n.age - 28) / 53));
-  out.skin = pick('skin', n.skin).hex;
-  out.hair = pick('hairColor', n.hairColor).hex;
-  out.top = pick('topColor', n.topColor).hex;
+  out.skin = tint(n,'skin');
+  out.hair = tint(n,'hairColor');
+  out.top = tint(n,'topColor');
   out.shirt = n.topColor === 'cream' ? 0xb9c5d6 : 0xe8e6e0;
-  out.legs = pick('bottom', n.bottom).hex;
-  out.upper = shoe.hex;
+  out.legs = tint(n,'bottom');
+  out.upper = tint(n,'shoes');
   out.sole = shoe.sole;
   out.pack = accent;
   out.accent = accent;
