@@ -62,12 +62,15 @@ for (const hz of [20, 24, 30, 60, 120]) {
 const splash = createWaterSplash(scene);
 const camera = new THREE.PerspectiveCamera();
 const mesh = scene.getObjectByName('River bubbles and silt');
+const wash = scene.getObjectByName('Surface wash');
 const dt = 1/60;
 start(938, -736, 7, Math.PI / 2, 2.2);
 camera.position.copy(car.position).x -= 5;
 splash.track(car, 'car', dt);
 splash.update(dt, camera, 0);
 assert.equal(mesh.count, 0);
+assert.equal(wash.count, 0);
+car.position.x += car.speed * dt;
 car.position.y -= 2.2;
 assert(splash.track(car, 'car', dt).in);
 for (let i = 0; i < 80; i++) {
@@ -76,6 +79,13 @@ for (let i = 0; i < 80; i++) {
   splash.track(car, 'car', dt);
   splash.update(dt, camera, submergedDepth(camera.position));
 }
+// The bow wash should extend along the path of travel, here due east.
+assert(wash.count > 0 && wash.instanceMatrix.array.every(Number.isFinite));
+const wake = new THREE.Matrix4();
+wash.getMatrixAt(0, wake);
+const along = new THREE.Vector3().setFromMatrixColumn(wake, 2);
+const across = new THREE.Vector3().setFromMatrixColumn(wake, 0);
+assert(Math.abs(along.x) > across.length() && Math.abs(along.z) < .001);
 const fade = mesh.geometry.getAttribute('waterFade').array.slice(0, mesh.count);
 assert(fade.some(a => a > 0) && fade.some(a => a < 0), 'expected both air and silt');
 assert(mesh.instanceMatrix.array.every(Number.isFinite));
@@ -91,4 +101,5 @@ assert.equal(splash.track(car, 'car', dt).in, false);
 for (let i = 0; i < 190; i++) splash.update(dt, camera, 0);
 assert.equal(mesh.count, 0);
 assert.equal(mesh.visible, false);
+assert.equal(wash.count, 0, 'surface wash should dissipate on shore');
 console.log('Underwater entry, forward, reverse, banks, bridge, pool, bubbles and dry recovery passed at 20–120 Hz.');

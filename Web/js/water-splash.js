@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu';
+import { gravel } from './surface-tile.js';
 import { createRiverBubbles } from './river-bubbles.js';
 import { riverDepth, waterLevel } from './terrain.js';
 import { random } from '../lamp-game.js';
 import { createPuffMaterial, transparentEffectMRT } from './tsl-materials.js';
-import { float, vec3, uv, time, sin, positionLocal, normalView, positionViewDirection, dot, abs, smoothstep, clamp, attribute, uniform, mx_noise_float } from 'three/tsl';
+import { float, vec2, vec3, texture, positionWorld, uv, time, sin, positionLocal, normalView, positionViewDirection, dot, abs, smoothstep, attribute, uniform } from 'three/tsl';
 
 // The player's car, sport bike or bicycle meeting the river (main.js): going in, a crown of water thrown up and out
 // ahead of it, a curtain of drops breaking off its rim and raining back, a haze of spray and foam rings spreading
@@ -40,22 +41,30 @@ function createWaterSplash(scene, night) {
   mist.frustumCulled = false;
   mist.count = 0;
 
-  // foam: a broken white ring lying on the water, spreading and thinning as it goes
-  const ringMat = new THREE.MeshStandardNodeMaterial({ color: 0xf4f7f8, roughness: 0.9, metalness: 0, transparent: true,
+  // Break up the wash with the same tile as the riverbed. Its red channel
+  // measures distance from a cell edge. The green channel gives drifting
+  // patches at several scales. Keep the small features in world metres so
+  // the air pockets don't inflate with the spreading wave.
+  const ringMat = new THREE.MeshStandardNodeMaterial({ color: 0xcfe3de, roughness: .78, transparent: true,
     depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   {
-    const c = uv().sub(0.5).mul(2), r = c.length(), fadeA = attribute('fade', 'float');
-    const band = smoothstep(0.55, 0.85, r).mul(smoothstep(1.0, 0.88, r));
-    const inner = smoothstep(0.85, 0.2, r).mul(0.22); // the churned water inside it
-    const lace = mx_noise_float(vec3(c.x.mul(7), c.y.mul(7), fadeA.mul(3))).mul(0.5).add(0.5);
-    ringMat.opacityNode = clamp(band.add(inner).mul(smoothstep(0.35, 0.7, lace)).mul(fadeA).mul(0.85), 0, 0.85);
-    ringMat.emissive = new THREE.Color(0x202426);
+    const c = uv().sub(.5).mul(2), fade = attribute('fade', 'float');
+    const water = positionWorld.xz.sub(vec2(.085, .022).mul(time));
+    const swirls = texture(gravel(), water.mul(.27).add(c.mul(.11)));
+    const froth = texture(gravel(), water.mul(.86).add(swirls.g.mul(.052)));
+    const radius = c.length().add(swirls.g.sub(.5).mul(.21));
+    const lip = smoothstep(0, .038, abs(radius.sub(.774))).oneMinus();
+    const wash = smoothstep(.57, .94, radius).oneMinus().mul(smoothstep(.05, .63, radius).mul(.64).add(.36));
+    const lace = smoothstep(.29, .69, swirls.g.mul(.53).add(froth.g.mul(.47)));
+    const cells = froth.r.oneMinus().mul(.7).add(froth.b.mul(.5));
+    ringMat.opacityNode = wash.mul(lace).mul(cells).mul(.86).add(lip.mul(lace).mul(.16)).mul(fade);
   }
   const ringGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const ringFade = new THREE.InstancedBufferAttribute(new Float32Array(MAX_RINGS), 1);
   ringFade.setUsage(THREE.DynamicDrawUsage);
   ringGeo.setAttribute('fade', ringFade);
   const rings = new THREE.InstancedMesh(ringGeo, ringMat, MAX_RINGS);
+  rings.name = 'Surface wash';
   rings.frustumCulled = false;
   rings.count = 0;
   rings.renderOrder = 2;
@@ -73,15 +82,16 @@ function createWaterSplash(scene, night) {
       depthWrite: false, side: THREE.DoubleSide });
     mat.mrtNode = transparentEffectMRT;
     const y = uv().y, ang = uv().x.mul(Math.PI * 2);
-    const flare = float(1).add(y.mul(y).mul(0.9));
-    mat.positionNode = vec3(positionLocal.x.mul(flare), positionLocal.y, positionLocal.z.mul(flare));
-    const tear = mx_noise_float(vec3(sin(ang).mul(3), y.mul(4), seedU.add(time.mul(0.6)))).mul(0.5).add(0.5);
-    const streak = sin(ang.mul(23).add(seedU.mul(9))).mul(0.5).add(0.5);
+    // Leave gaps between jets of different heights. The old continuous
+    // rim could read as a flared cylinder before the spray broke up.
+    const crest = sin(ang.mul(5).add(seedU)).mul(.21).add(sin(ang.mul(11).sub(seedU)).mul(.19)).add(.64);
+    const flare = y.mul(y).mul(crest).mul(.8).add(1);
+    mat.positionNode = vec3(positionLocal.x.mul(flare), positionLocal.y.mul(crest), positionLocal.z.mul(flare));
+    const film = texture(gravel(), vec2(uv().x.mul(4).add(seedU), y.mul(.46).add(time.mul(.3))));
+    const jets = smoothstep(.27, .72, film.g.add(film.b.mul(.22)).sub(y.mul(.19)));
     const edge = float(1).sub(abs(dot(normalView, positionViewDirection))).pow(1.4);
-    const rim = smoothstep(0.55 + 0.0, 1.0, y).mul(tear.mul(1.6)); // the top breaks up
-    mat.opacityNode = clamp(edge.mul(0.6).add(0.14).add(streak.mul(0.12)).mul(smoothstep(1, 0.0, rim.add(y.mul(0.35))))
-      .mul(fadeU).mul(0.75), 0, 0.6);
-    mat.emissiveNode = vec3(0.08, 0.095, 0.105).mul(streak.mul(0.4).add(0.6));
+    const veil = smoothstep(.03, .89, y).oneMinus().mul(fadeU);
+    mat.opacityNode = edge.mul(.29).add(.085).mul(jets).mul(veil);
     const mesh = new THREE.Mesh(crownGeo, mat);
     mesh.visible = false;
     mesh.frustumCulled = false;
@@ -93,21 +103,27 @@ function createWaterSplash(scene, night) {
 
   const D = Array.from({ length: MAX_DROPS }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, age: 0, floor: 0 }));
   const M = Array.from({ length: MAX_MIST }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, age: 0 }));
-  const R = Array.from({ length: MAX_RINGS }, () => ({ life: 0, x: 0, y: 0, z: 0, r: 0, grow: 0, age: 0, a: 0 }));
+  const R = Array.from({ length: MAX_RINGS }, () => ({ life: 0, x: 0, y: 0, z: 0, r: 0, grow: 0, age: 0, a: 0, heading: 0, stretch: 1 }));
   let dropCursor = 0, mistCursor = 0, ringCursor = 0, live = false; // live: something is in the air, so update runs
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3(), flat = new THREE.Quaternion();
-  const drop = () => { live = true; const d = D[dropCursor]; d.streak = .04; dropCursor = (dropCursor + 1) % MAX_DROPS; return d; };
+  const drop = (shutter = .04) => {
+    live = true;
+    const d = D[dropCursor];
+    d.streak = shutter;
+    dropCursor = (dropCursor + 1) % MAX_DROPS;
+    return d;
+  };
   const puff = (x, y, z, r, life, vx = 0, vy = 0.3, vz = 0) => {
     live = true;
     const s = M[mistCursor]; mistCursor = (mistCursor + 1) % MAX_MIST;
     Object.assign(s, { x, y, z, vx, vy, vz, r, life, age: 0 });
   };
-  const ring = (x, y, z, r, grow, life, a = 1) => {
+  const ring = (x, y, z, r, grow, life, a = 1, heading = 0, stretch = 1) => {
     live = true;
     const g = R[ringCursor]; ringCursor = (ringCursor + 1) % MAX_RINGS;
     g.x = x; g.y = y+.03; g.z = z; g.r = r;
-    g.grow = grow; g.life = life; g.age = 0; g.a = a;
+    g.grow = grow; g.life = life; g.age = 0; g.a = a; g.heading = heading; g.stretch = stretch;
   };
 
   // going in: v the vehicle's velocity, size its half width (bike about 0.4, car about 1)
@@ -123,13 +139,17 @@ function createWaterSplash(scene, night) {
     c.mesh.visible = true;
     // the curtain of drops: thrown up and out, most of them forward and to the sides
     const n = Math.round(500 + 1300 * s * size);
+    // A fast entry scatters droplets around the bow. Limit the carry
+    // from the vehicle so the spray separates before it reaches the bank.
+    const carry = Math.min(sp, 13);
     for (let i = 0; i < n; i++) {
-      const d = drop();
+      const d = drop(.012);
       const a = random() * Math.PI * 2, out = 1.5 + random() * 5 * s;
       const rr = size * (0.8 + random() * 0.9);
       d.x = c.x + Math.cos(a) * rr; d.z = c.z + Math.sin(a) * rr; d.y = level + random() * 0.3;
       const ahead = Math.max(0, Math.cos(a) * ux + Math.sin(a) * uz);
-      d.vx = Math.cos(a) * out + vx * (0.35 + 0.4 * ahead); d.vz = Math.sin(a) * out + vz * (0.35 + 0.4 * ahead);
+      d.vx = Math.cos(a) * out + ux * carry * (.35 + .4 * ahead);
+      d.vz = Math.sin(a) * out + uz * carry * (.35 + .4 * ahead);
       d.vy = (2.5 + random() * 6.5) * (0.5 + s * 0.7) * (random() < 0.15 ? 1.5 : 1);
       d.r = 0.005 + random() * 0.011 * (0.6 + s * 0.5); d.age = 0; d.life = 3.5; d.floor = level;
     }
@@ -138,9 +158,12 @@ function createWaterSplash(scene, night) {
       puff(c.x + Math.cos(a) * rr, level + 0.3 + random() * 1.5 * s, c.z + Math.sin(a) * rr, (0.8 + random()) * (0.6 + s * 0.8),
         1.8 + random() * 1.8, vx * 0.25 + Math.cos(a) * 0.8, 0.2 + random() * 0.6, vz * 0.25 + Math.sin(a) * 0.8);
     }
-    ring(c.x, level, c.z, size * 1.3, 2 + s * 3.5, 3.2, 1);
-    ring(c.x, level, c.z, size * 0.8, 1 + s * 2, 4.5, 0.8);
-    ring(c.x - ux * size, level, c.z - uz * size, size, 0.8 + s, 5, 0.7);
+    const heading = Math.atan2(ux, uz), motion = Math.min(sp / 10, 1);
+    ring(c.x, level, c.z, size * 1.3, 1 + s * 2, 2.7, .8, heading, 1 + .26 * motion);
+    // A moving vehicle parts the water to either side of the bow.
+    for (const side of [-1, 1]) {
+      ring(c.x - uz * side * size, level, c.z + ux * side * size, size, .56 + s, 2.2, .88, heading - .24 * side, 1 + .65 * motion);
+    }
   }
 
   // coming out: water pours off the body and streams back down, a lighter wash where it leaves the surface
@@ -149,7 +172,7 @@ function createWaterSplash(scene, night) {
     const ux = sp > 0.1 ? vx / sp : 1, uz = sp > 0.1 ? vz / sp : 0;
     const n = Math.round(300 + 600 * size * s);
     for (let i = 0; i < n; i++) {
-      const d = drop();
+      const d = drop(.012);
       const along = (random() - 0.5) * 2 * length, across = (random() - 0.5) * 2 * size;
       d.x = x + ux * along - uz * across; d.z = z + uz * along + ux * across;
       d.y = level + 0.2 + random() * (0.4 + size * 0.8);
@@ -160,7 +183,7 @@ function createWaterSplash(scene, night) {
     }
     // the wheels' wash flung up behind
     for (let i = 0; i < 160 * s * size; i++) {
-      const d = drop(), a = random() - 0.5;
+      const d = drop(.012), a = random() - 0.5;
       d.x = x - ux * length + (random() - 0.5) * size; d.z = z - uz * length + (random() - 0.5) * size; d.y = level + 0.1;
       d.vx = -ux * (0.5 + random()) * sp * 0.15 - uz * a * 3 + vx * 0.4; d.vz = -uz * (0.5 + random()) * sp * 0.15 + ux * a * 3 + vz * 0.4;
       d.vy = 2 + random() * 3.5 * s;
@@ -168,7 +191,7 @@ function createWaterSplash(scene, night) {
     }
     for (let i = 0; i < 8 + 10 * s; i++) puff(x - ux * length * random(), level + 0.4 + random() * 0.8, z - uz * length * random(),
       0.7 + random() * 0.8, 1 + random(), vx * 0.2, 0.3, vz * 0.2);
-    ring(x - ux * length, level, z - uz * length, size * 1.2, 1.5 + s * 2, 3.5, 0.9);
+    ring(x - ux * length, level, z - uz * length, size, .78 + s, 2.8, .89, Math.atan2(ux, uz), 1.65);
   }
 
   // driving through: a bow wave peeling off both sides and churned foam behind, as often as it moves
@@ -180,7 +203,7 @@ function createWaterSplash(scene, night) {
     wakeCarry += dt * (60 + 520 * s) * (0.5 + size * 0.5);
     while (wakeCarry >= 1) {
       wakeCarry--;
-      const d = drop(), side = random() < 0.5 ? -1 : 1;
+      const d = drop(.012), side = random() < 0.5 ? -1 : 1;
       d.x = x + ux * length * 0.9 - uz * side * size * (0.7 + random() * 0.4);
       d.z = z + uz * length * 0.9 + ux * side * size * (0.7 + random() * 0.4);
       d.y = level + 0.05;
@@ -192,7 +215,7 @@ function createWaterSplash(scene, night) {
     ringCarry += dt * (2 + sp * 0.35);
     while (ringCarry >= 1) {
       ringCarry--;
-      ring(x - ux * length * 0.6, level, z - uz * length * 0.6, size * 0.9, 0.8 + s, 2.6, 0.6);
+      ring(x - ux * length * .6, level, z - uz * length * .6, size, .58 + s * .6, 2.2, .78, Math.atan2(ux, uz), 1.8);
     }
     if (random() < dt * 6 * s) puff(x + ux * length, level + 0.4, z + uz * length, 0.6 + random() * 0.6, 1 + random() * 0.8, vx * 0.4, 0.3, vz * 0.4);
   }
@@ -426,7 +449,8 @@ function createWaterSplash(scene, night) {
       live = true;
       const r = g.r + g.grow * Math.sqrt(g.age) * 1.4;
       ringFade.array[n] = g.a * (1 - k) * (1 - k) * Math.min(1, g.age * 8);
-      rings.setMatrixAt(n++, m.compose(p.set(g.x, g.y, g.z), flat, sc.set(r * 2, 1, r * 2)));
+      flat.setFromAxisAngle(up, g.heading);
+      rings.setMatrixAt(n++, m.compose(p.set(g.x, g.y, g.z), flat, sc.set(r * 2, 1, r * 2 * g.stretch)));
     }
     rings.count = n;
     rings.instanceMatrix.needsUpdate = true;

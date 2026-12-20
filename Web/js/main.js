@@ -3856,7 +3856,7 @@ async function initApp() {
   // The shaders left for later, one at a time between frames: each takes the scene pass's target and every object
   // drawn unculled only while it's taken (compileAsync reads them at once, then waits for the GPU's compile)
   // (`detached`: objects made only to compile, in no scene: the cars a player might take, controllers.js)
-  async function compileLater(jobs, { detached = false, what = 'far parts' } = {}) {
+  async function compileLater(jobs, { detached = false, reveal = false, what = 'far parts' } = {}) {
     const began = performance.now();
     let count = 0;
     // one of each material and geometry layout (as warmAhead does): the objects that share one share its shader
@@ -3871,7 +3871,7 @@ async function initApp() {
       }
       await nextTask();
       if (!object.parent && !detached) continue;
-      await warmObject(object, false, detached);
+      await warmObject(object, reveal, detached);
       if (detached) object.traverse((o) => o.geometry?.dispose());
       count++;
     }
@@ -4528,6 +4528,10 @@ async function initApp() {
         if (loadingOverlay) loadingOverlay.classList.add('hidden');
         window.stopLoadingSlides?.(!!window.lampPreview);
         warm.compiled = true;
+        // The phone skips hidden and zero-count meshes at startup and
+        // omits their first draws while linking. Prepare the short-lived
+        // splash effects in the background before the first river entry.
+        if (mobile) compileLater([waterSplash.group.children], { reveal: true, what: 'river spray' });
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         // (not on a phone, where each is compiled when the player first gets into one)
         if (TIER.name !== 'phone') compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
