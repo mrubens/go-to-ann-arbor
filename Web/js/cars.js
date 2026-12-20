@@ -1,5 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { cityUniforms } from './tsl-materials.js';
+import { drivingPosition } from './cockpit-layout.js';
+import { trafficDriver } from './cabin-driver.js';
 import { carFittings, electricBody } from './coachwork.js';
 import { localReflections, streetRadiance } from './street-reflections.js';
 import {
@@ -2382,7 +2384,18 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     const window = smoothstep(bc.y - 0.18, bc.y + 0.12, back.y).mul(smoothstep(rm.y + 0.05, rm.y - 0.11, back.y));
     const day = smoothstep(1.54, 0.43, cityUniforms.uInteriorGlow);
     const glow = mix(vec3(0.003, 0.004, 0.007), vec3(0.052, 0.068, 0.071), day);
-    return vec4(glow.mul(window.mul(0.44).add(0.082)).mul(one.sub(seat.mul(0.77))), seat);
+    const upholstery = glow.mul(window.mul(.44).add(.082)).mul(one.sub(seat.mul(.77)));
+    const interior = vec4(upholstery,seat.mul(.064)).toVar();
+    // Live and parked cars share one material. Brake lights can change
+    // in a queue, but only an empty parked car writes the engine-off flag.
+    if (!fixed) If(engineOn, () => {
+      const driver = trafficDriver(p,ray,drivingPosition(spec,L),vPlate,
+        max(isPolice,max(isPoliceEV,isAmbulance)),day,localReflections);
+      const behind = seat.mul(smoothstep(.1,.65,ray.z));
+      const cover = driver.a.mul(behind.oneMinus());
+      interior.assign(mix(interior,vec4(driver.rgb,.65),cover));
+    });
+    return interior;
   };
 
   // Lamp, roof-sign & CHMSL masks shared by the colour and emissive graphs (each evaluates them in its own branch)
@@ -2961,7 +2974,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
           const frit = smoothstep(-0.052, -0.006, edge);
           const pass = glass.mul(frit.mul(-0.8).add(1)).mul(lines.mul(-0.58).add(1));
           light.assign(cabin.rgb.mul(pass));
-          const silver = fresnel.mul(0.51).add(0.123).mul(cabin.a.mul(-0.064).add(1));
+          const silver = fresnel.mul(0.51).add(0.123).mul(cabin.a.oneMinus());
           amount.assign(mix(amount, silver.mul(frit.mul(-0.6).add(1)).mul(lines.mul(-0.34).add(1)), glass));
         });
       }).ElseIf(isMirror.greaterThan(0.5), () => {
@@ -2987,6 +3000,21 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     return light;
   });
 
+  // On low tiers there is no reflection pass. Draw a simpler figure
+  // only in nearby, occupied glass, with the same seat and window rays.
+  const cabin = Fn(() => {
+    const light = vec3(0).toVar();
+    const toEye = cameraPosition.sub(positionWorld), dist = length(toEye);
+    If(engineOn.and(isWindow.greaterThan(.5)).and(dist.lessThan(36)), () => {
+      const { glass } = evalWindowGlass();
+      If(glass.greaterThan(0), () => {
+        const view = cabinLight(normalize(toEye),normalize(normalWorldGeometry));
+        light.assign(view.rgb.mul(glass).mul(smoothstep(36,22,dist)));
+      });
+    });
+    return light;
+  });
+
   const mat = new THREE.MeshStandardNodeMaterial();
   mat.envMapIntensity = localReflections ? 0.68 : 1.15;
   if (fixed) { mat.userData.carState = stateUniform; mat.userData.paint = paintUniform; mat.userData.style = styleUniform; }
@@ -3005,7 +3033,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     mat.roughnessNode = mix(mat.roughnessNode, 0.21, isBrightwork);
     mat.metalnessNode = mix(mat.metalnessNode, 0.92, isBrightwork);
   }
-  mat.emissiveNode = localReflections ? emissiveFn().add(coat()) : emissiveFn();
+  mat.emissiveNode = localReflections ? emissiveFn().add(coat()) : fixed ? emissiveFn() : emissiveFn().add(cabin());
 
   // Two low beams can push a whole trunk lid past the bloom threshold.
   // Give pale paint and reflective plates more headroom than dark trim.
