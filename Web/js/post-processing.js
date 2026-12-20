@@ -20,6 +20,7 @@ import {
   fract,
   abs
 } from 'three/tsl';
+import { throughWater } from './river-optics.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
 // Filter the half-size GTAO texture directly. Passing the node itself to
@@ -141,6 +142,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     // Normalize by the corner radius so the lens falloff remains subtle in portrait and landscape.
     const aspect = screenSize.x.div(screenSize.y);
     const radius = length(screenUV.sub(0.5).mul(vec2(aspect, 1))).div(length(vec2(aspect, 1).mul(0.5)));
+    if (options.lighting) throughWater(color, radius, options);
     const vignette = float(1).sub(smoothstep(0.35, 1.0, radius).mul(.12));
     return vec4(color.mul(vignette), 1.0);
   })();

@@ -368,8 +368,8 @@ const MODELS = {
     b.tube(head, [0, 0.98, f - 0.24], 0.013, METAL, DARKMETAL);
     b.tube([-0.22, 0.98, f - 0.22], [0.22, 0.98, f - 0.22], 0.012, BLACK, DARKMETAL);
     grips(b, [.169, .98, f - .22], [.271, .98, f - .22], .017);
-    b.tube(seatTop, [0, 0.95, -0.22], 0.013, ALU, SHINY);
-    b.shell([[-0.08, 0.97, 0.03, 0.02], [-0.18, 0.97, 0.05, 0.022], [-0.32, 0.98, 0.075, 0.03]], SEAT, { rough: 0.8 });
+    b.tube(seatTop, [0, 0.88, -0.22], 0.013, ALU, SHINY);
+    b.shell([[-0.08, 0.90, 0.03, 0.02], [-0.18, 0.90, 0.05, 0.022], [-0.32, 0.91, 0.075, 0.03]], SEAT, { rough: 0.8 });
     cycleFittings(b, s, false);
     b.blob(0.03, 0.025, 0.02, 0, 0.9, f - 0.1, 0xfff6e0, { lamp: 1, rough: 0.15 });
     b.blob(0.02, 0.02, 0.012, 0, 0.82, -0.26, 0x6a0a0e, { lamp: 2, rough: 0.2 });
@@ -406,8 +406,8 @@ const MODELS = {
     b.tube([-0.26, 1.05, f - 0.33], [0, 1.04, f - 0.27], 0.012, BLACK, DARKMETAL, [0.26, 1.05, f - 0.33]);
     grips(b, [.19, 1.05, f - .315], [.29, 1.05, f - .345], .018);
     b.box(0.06, 0.012, 0.04, 0.07, 1.06, f - 0.27, 0x141518, { rough: 0.2, metal: 0.3 });
-    b.tube(seatTop, [0, 0.95, -0.24], 0.014, BLACK, DARKMETAL);
-    b.shell([[-0.1, 0.97, 0.04, 0.025], [-0.2, 0.97, 0.07, 0.03], [-0.33, 0.98, 0.095, 0.035]], SEAT, { rough: 0.8 });
+    b.tube(seatTop, [0, 0.88, -0.24], 0.014, BLACK, DARKMETAL);
+    b.shell([[-0.1, 0.90, 0.04, 0.025], [-0.2, 0.90, 0.07, 0.03], [-0.33, 0.91, 0.095, 0.035]], SEAT, { rough: 0.8 });
     cycleFittings(b, s, true);
     b.blob(0.035, 0.03, 0.025, 0, 0.95, f - 0.12, 0xfff6e0, { lamp: 1, rough: 0.15 });
     b.blob(0.03, 0.015, 0.012, 0, 0.84, -f - 0.15, 0x6a0a0e, { lamp: 2, rough: 0.2 });
@@ -754,14 +754,14 @@ export function distantRackBike(spec) {
   }
   tube(r, -f, 0.3, 0.02, 0.018);
   tube(r, -f, 0.82, -0.18, 0.018);
-  tube(0.3, 0.02, 0.96, -0.225, 0.023);
+  tube(0.3, 0.02, 0.89, -0.225, 0.023);
   if (electric) tube(.447, -.045, .71, f - .18, .027);
   else tube(.82, -.18, .85, f - .2, .023);
   tube(0.3, 0.02, 0.72, f - 0.16, electric ? 0.054 : 0.026);
   const h = electric ? 1.045 : 0.98, z = f - (electric ? 0.27 : 0.24);
   tube(r, f, h, z, 0.025);
   bar([-0.24, h, z], [0.24, h, z], 0.019, BLACK, DARKMETAL);
-  parts.push(finish(new THREE.BoxGeometry(0.135, 0.055, 0.24).translate(0, 0.975, -0.2), SEAT));
+  parts.push(finish(new THREE.BoxGeometry(0.135, 0.055, 0.24).translate(0, 0.905, -0.2), SEAT));
   if (electric) parts.push(finish(new THREE.BoxGeometry(0.15, 0.025, 0.36).translate(0, 0.82, -f + 0.02), BLACK));
   return mergeGeometries(parts);
 }

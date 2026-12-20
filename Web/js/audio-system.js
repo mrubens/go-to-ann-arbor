@@ -250,7 +250,12 @@ class CityAudioSystem {
     this.compressor.release.value = 0.22;
     this.master = context.createGain();
     this.master.gain.value = 0;
-    this.mix.connect(this.compressor).connect(this.master).connect(context.destination);
+    // At Nyquist the lowpass passes the dry mix unchanged.
+    this.waterFilter = context.createBiquadFilter();
+    this.waterFilter.type = 'lowpass';
+    this.waterFilter.frequency.value = context.sampleRate / 2;
+    this.waterFilter.Q.value = -3;
+    this.mix.connect(this.waterFilter).connect(this.compressor).connect(this.master).connect(context.destination);
     this.reflections = context.createGain();
     this.reflections.gain.value = 0.02;
     this.reverb = context.createConvolver();
@@ -838,7 +843,40 @@ class CityAudioSystem {
     smooth(v.lfo.frequency, 0.3 + rate * 0.5, now, 0.2);
   }
 
-  update(dt, elapsed, camera, night = false) {
+  // The sound at the listener follows the lens through the surface.
+  // A little low, moving water noise swells with speed. Only keep its
+  // source running for the dive and a short fade as the listener emerges.
+  underwaterSound(wet, motion, now) {
+    const ctx = this.context;
+    if (wet !== (this.submerged ?? 0)) {
+      this.submerged = wet;
+      const top = ctx.sampleRate / 2;
+      smooth(this.waterFilter.frequency, top * (680 / top) ** wet, now, .035);
+    }
+    if (wet && !this.waterVoice) {
+      const source = ctx.createBufferSource(), band = ctx.createBiquadFilter(), gain = ctx.createGain();
+      source.buffer = this.resources.noise;
+      source.loop = true;
+      band.type = 'bandpass';
+      band.Q.value = .75;
+      gain.gain.value = 0;
+      source.connect(band).connect(gain).connect(this.mix);
+      source.onended = () => { source.disconnect(); band.disconnect(); gain.disconnect(); };
+      source.start(now);
+      this.waterVoice = { source, band, gain };
+    }
+    if (!this.waterVoice) return;
+    const { source, band, gain } = this.waterVoice;
+    const speed = Math.min(1, motion / 9);
+    smooth(band.frequency, 112 + 65 * speed + 16 * Math.sin(now * 2.7), now, .15);
+    smooth(gain.gain, wet * (.18 + .21 * speed), now, .09);
+    if (!wet) {
+      source.stop(now + .65);
+      this.waterVoice = null;
+    }
+  }
+
+  update(dt, elapsed, camera, night = false, wet = 0) {
     // not playing yet, or stopped by the system: asked again about once a second, since a controller's buttons reach
     // the page as no event the gesture handlers hear (it's cheap while the browser still waits for a click or key)
     if (this.ready && this.enabled && !document.hidden && this.context?.state !== 'running' && (this.unlockWait = (this.unlockWait ?? 0) - dt) <= 0) {
@@ -884,6 +922,7 @@ class CityAudioSystem {
     smooth(this.reflectionFilter.frequency, 2400 + enclosure * 3400, now, 0.4);
     smooth(this.master.gain, 0.65, now, 0.12);
     const sources = this.sources.collect(this.listener, elapsed);
+    this.underwaterSound(wet, sources.motion, now);
     for (let i = this.events.length - 1; i >= 0; i--) {
       const event = this.events[i];
       if (now >= event.voice.endTime) {
@@ -995,7 +1034,8 @@ class CityAudioSystem {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.reset();
     this.wind?.dispose(true);
-    for (const node of [this.mix, this.compressor, this.master, this.reflections, this.reverb, this.reflectionFilter]) node?.disconnect();
+    this.waterVoice?.source.stop();
+    for (const node of [this.mix, this.waterFilter, this.compressor, this.master, this.reflections, this.reverb, this.reflectionFilter]) node?.disconnect();
     if (this.context) {
       this.context.onstatechange = null;
       this.context.close().catch(() => {});

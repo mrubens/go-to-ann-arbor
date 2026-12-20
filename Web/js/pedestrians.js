@@ -41,7 +41,7 @@ import { portrait, roundHead, sculptHead } from './portrait.js';
 import { drivingHand } from './driving-hands.js';
 import { bumpNormal } from './surface-tile.js';
 import { hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
-import { addCollar, addStraps, addFingers, grasp, jacketFold, trouserFold, sleeveFold } from './tailoring.js';
+import { addCollar, addStraps, addFingers, grasp, jacketFold, trouserFold, trouserRise, sleeveFold } from './tailoring.js';
 
 // Skinned characters for pedestrian-system.js and the player controllers.
 // Each crowd level uses one instanced draw, with 17-bone poses in a storage buffer and seeded appearance.
@@ -246,7 +246,16 @@ class BodyBuilder {
     const grip = variant('ptsG');
 
     const geo = new THREE.BufferGeometry();
-    geo.setIndex(lo.indices);
+    if (rows[0].rise) {
+      // Drop the two coincident inner walls. Only the outside of the
+      // trousers should contribute to the normals along the join.
+      const surface = [];
+      for (let i = 0; i < lo.indices.length; i += 3) {
+        const a = lo.indices[i], b = lo.indices[i + 1], c = lo.indices[i + 2];
+        if (lo.positions[3 * a] || lo.positions[3 * b] || lo.positions[3 * c]) surface.push(a, b, c);
+      }
+      geo.setIndex(surface);
+    } else geo.setIndex(lo.indices);
     // normals of the shape as seen: the long hair's hanging down, not its bind pose folded away inside the head
     geo.setAttribute('position', new THREE.Float32BufferAttribute(long || lo.positions, 3));
     geo.computeVertexNormals();
@@ -261,6 +270,11 @@ class BodyBuilder {
       normals.setXYZ(b, _seam.x, _seam.y, _seam.z);
     }
     for (let v = 0; v < normals.count; v++) {
+      if (rows[lo.rowOf[v]].rise && lo.positions[v * 3] === 0) {
+        _seam.set(0, normals.getY(v), normals.getZ(v)).normalize();
+        if (!_seam.lengthSq()) _seam.set(0, -1, 0);
+        normals.setXYZ(v, _seam.x, _seam.y, _seam.z);
+      }
       if (lo.positions[v * 3 + 1] >= flattenBelow || normals.getY(v) >= 0) continue;
       _seam.set(normals.getX(v), normals.getY(v) * 0.3, normals.getZ(v)).normalize();
       normals.setXYZ(v, _seam.x, _seam.y, _seam.z);
@@ -297,10 +311,16 @@ class BodyBuilder {
       const row = rows[lo.rowOf[v]];
       skin[v * 4] = row.skin[0];
       skin[v * 4 + 1] = row.skin[1];
-      skin[v * 4 + 2] = row.skin[2];
+      // Pin both copies of the centre seam to the pelvis as the legs move apart.
+      const freedom = row.rise ? THREE.MathUtils.smoothstep(Math.abs(pos[v * 3]), 0, .08) : 1;
+      skin[v * 4 + 2] = row.skin[2] * freedom;
       skin[v * 4 + 3] = part;
       if (row.axis) {
-        extra[v * 3] = pos[v * 3] - row.axis.x;
+        const x = pos[v * 3];
+        const centre = row.rise
+          ? Math.sign(x) * HIP_X * freedom * (1 - THREE.MathUtils.smoothstep(row.axis.y, .77, .912))
+          : row.axis.x;
+        extra[v * 3] = x - centre;
         extra[v * 3 + 1] = pos[v * 3 + 2] - row.axis.z;
       }
       // The hair never scales with the waist. Borrow its free channels for
@@ -655,6 +675,7 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
     });
   }
   TORSO.m.forEach((m, i) => {
+    if (close && m[0] < .935) return;
     if (!keep(m, 5) && !(hi && (m[0] === .944 || m[0] === 1.5 || m[0] === .99))) return;
     // Round the slope into the sleeve on the player's close-up mesh.
     if (personal && m[0] === 1.47) chestRing([1.484, .126, .072, .075, -.019], [1.484, .111, .063, .067, -.017]);
@@ -667,8 +688,9 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
 
   // Trouser legs
   SIDES.forEach((side, k) => {
-    const rows = [];
+    const rows = close ? trouserRise(nLeg, side, BONE.PELVIS, LIMB.thigh[k]) : [];
     LEG.m.forEach((m, i) => {
+      if (close && m[0] > .8) return;
       if (!keep(m, 5) && !(hi && m[0] === .925)) return;
       const f = LEG.f[i];
       const cx = side * HIP_X;

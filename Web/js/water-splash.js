@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { createRiverBubbles } from './river-bubbles.js';
 import { riverDepth, waterLevel } from './terrain.js';
 import { random } from '../lamp-game.js';
 import { createPuffMaterial, transparentEffectMRT } from './tsl-materials.js';
@@ -11,11 +12,12 @@ import { float, vec3, uv, time, sin, positionLocal, normalView, positionViewDire
 
 const MAX_DROPS = 3200, MAX_MIST = 220, MAX_RINGS = 48, MAX_CROWNS = 3;
 
-function createWaterSplash(scene) {
+function createWaterSplash(scene, night) {
   for (const old of scene.children.filter((c) => c.name === 'WaterSplash')) scene.remove(old);
   const group = new THREE.Group();
   group.name = 'WaterSplash';
   scene.add(group);
+  const bubbles = createRiverBubbles(group, night);
 
   // drops: as the hydrant's (hydrant-spray.js), hair-fine streaks, glassy, clear through the middle and catching the
   // light only at their edges, so a curtain of them reads as water thrown up rather than beads
@@ -333,6 +335,7 @@ function createWaterSplash(scene) {
       else if (level != null) { emerge(p.x, level, p.z, vx, vz, size, length); event = { in: false, x: p.x, y: level, z: p.z, strength: Math.min(1, sp / 16 + 0.25) }; }
       cool = 0.6;
     }
+    if (inside && kind === 'car' && !ent.train) bubbles.trail(ent, level, vx, vz, dt, !was.inside);
     was.inside = inside;
     // a vehicle breaks the surface: spray off the bow and a wake (someone wading leaves none: drops and rings round
     // their legs, however faint, read as a white halo)
@@ -341,8 +344,9 @@ function createWaterSplash(scene) {
   }
 
 
-  function update(dt, camera) {
+  function update(dt, camera, lensDepth = 0) {
     dt = Math.min(dt, 0.05);
+    bubbles.update(dt, camera, lensDepth);
     if (!live) return;
     live = false;
     for (const c of crowns) {

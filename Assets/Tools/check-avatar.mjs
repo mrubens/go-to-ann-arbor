@@ -797,4 +797,40 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.deepEqual(shape.array, neutral, 'edits accumulated when returning to the same face');
 }
 
+// The lower jacket used to continue as one rigid triangle between the
+// moving thighs. Check that the trousers now close at the centre and
+// stay closed for any pelvis rotation and independent leg transforms.
+for (const geo of [buildPersonGeometry(1), buildPersonGeometry(1, false, true), buildPersonGeometry(1, true, true)]) {
+  const { position: pos, skin, extra, femaleDelta, avatarShape } = geo.attributes;
+  const seam = new Map();
+  for (const i of new Set(geo.index.array)) {
+    if (skin.getW(i) === 0) assert.ok(pos.getY(i) >= .934, 'torso extends below the jacket');
+    if (skin.getW(i) !== 1 || pos.getY(i) < .81 || pos.getY(i) > .96 || pos.getX(i) !== 0) continue;
+    assert.equal(skin.getX(i), PERSON_BONES.PELVIS);
+    assert.equal(skin.getZ(i), 0, 'thigh pulls the centre seam apart');
+    assert.ok(extra.getX(i) === 0 && femaleDelta.getX(i) === 0);
+    const key = [pos.getY(i), pos.getZ(i)].join(',');
+    if (!seam.has(key)) seam.set(key, []);
+    seam.get(key).push(i);
+  }
+  assert.ok(seam.size >= 6, 'missing the joined trouser rise');
+  for (const vertices of seam.values()) {
+    // The ring can wrap at a seam vertex, adding an extra UV copy.
+    assert.deepEqual(new Set(vertices.map(i => skin.getY(i))), new Set([PERSON_BONES.THIGH_L, PERSON_BONES.THIGH_R]));
+    for (const i of vertices) {
+      assert.equal(extra.getY(vertices[0]), extra.getY(i));
+      assert.equal(femaleDelta.getZ(vertices[0]), femaleDelta.getZ(i));
+    }
+  }
+  if (!avatarShape) continue;
+  for (const build of ['slim', 'full']) for (const hips of [-50, 50]) {
+    setAvatarLook(L.resolveLook({ shape: 'narrow', build, hips, waist: -hips }));
+    for (const vertices of seam.values()) for (const i of vertices) {
+      assert.ok(avatarShape.getX(i) === 0);
+      assert.equal(avatarShape.getZ(vertices[0]), avatarShape.getZ(i));
+    }
+  }
+}
+setAvatarLook(L.resolveLook({}));
+
 console.log('avatar: ok');

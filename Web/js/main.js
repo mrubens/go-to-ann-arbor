@@ -76,7 +76,7 @@ import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
 import { installNodeFrameIds } from './node-frame-ids.js';
-import { loadTerrain, setPools, setOnTerrain, groundHeight, riverbedHeight, waterLevel, riverDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter, streamedMaterials, START_REACH } from './terrain.js';
+import { loadTerrain, setPools, setOnTerrain, groundHeight, riverbedHeight, waterLevel, submergedDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter, streamedMaterials, START_REACH } from './terrain.js';
 import { loadYardData, allYards, squareYards } from './yards.js';
 import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
@@ -913,7 +913,7 @@ async function initApp() {
   tumbleHooks.scrape = wireSparks.scrape;
   tumbleHooks.slam = wireSparks.slam;
   // the car, sport bike or bicycle going into the river and out again (water-splash.js)
-  const waterSplash = createWaterSplash(scene);
+  const waterSplash = createWaterSplash(scene, lightingSystem.uNightFactor);
   const gushList = [];
   // the coins out of a parking meter knocked off its base (parking-meters.js)
   const coinSpill = createCoinSpill(scene);
@@ -1712,7 +1712,9 @@ async function initApp() {
     // (its normals worked out from the depth, so no second target), 8 samples within 2 m: cars, people, benches and
     // bins sit on the ground and the joins of walls, porches and kerbs darken. Its radius is in metres, so far off it
     // shrinks under a pixel and fades by itself
-    scenePass.renderTarget.resolveDepthBuffer = QUALITY.ao;
+    // Underwater optics also read depth. The tiers without AO use
+    // single-sample depth, so this adds no multisample resolve.
+    scenePass.renderTarget.resolveDepthBuffer = true;
     if (QUALITY.ao) {
       aoPass = ao(scenePass.getTextureNode('depth'), null, cameraSystem.camera);
       aoPass.resolutionScale = 0.5 * RENDER_SCALE; // (half of the city's drawing)
@@ -1726,7 +1728,7 @@ async function initApp() {
       ? citySunlight(cameraSystem.camera, scenePass.getTextureNode('depth'), lightingSystem, RENDER_SCALE) : null;
     colorGrade = createPostProcessing(renderer, upscaled(city), vec3(0), {
       bloom: QUALITY.bloom, ao: aoPass, wetStreet, sunlight,
-      depth: QUALITY.ao && QUALITY.shadows ? scenePass.getTextureNode('depth') : null
+      depth: scenePass.getTextureNode('depth'), camera: cameraSystem.camera, lighting: lightingSystem
     });
     renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   } else {
@@ -1770,7 +1772,9 @@ async function initApp() {
   // Roughness mip blur must not spread reflections back onto matte or nonreflective surfaces.
   const reflectionMask = scenePassMetalRough.r.greaterThan(0).select(smoothstep(maxSSRRoughness, 0.55, scenePassMetalRough.g), 0);
   const reflections = ssrPass.mul(reflectionMask);
-  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections);
+  colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections, {
+    depth: scenePass.getTextureNode('depth'), camera: cameraSystem.camera, lighting: lightingSystem
+  });
   renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
   }
 
@@ -2441,18 +2445,7 @@ async function initApp() {
   // the bike, the kayak, the helicopter on the ground, a parked car or one going by (which the player's car becomes)
   // A short line in the middle of the screen that fades by itself (CSS .notice)
   let noticeEl = null, noticeTimer = 0;
-  // a green-brown wash over the view while the camera is under the river, darker toward the edges
-  let lastUnder = 0;
-  // the camera under the river's surface (the river's level runs on over the land beside it, so only where the river
-  // really is: not in the stadium's bowl)
-  const underAt = (cp) => {
-    const level = waterLevel(cp.x, cp.z);
-    return level != null && riverDepth(cp.x, cp.z) > 0.08 && cp.y < level - 0.05 && groundHeight(cp.x, cp.z) < level ? 1 : 0;
-  };
-  const underwaterEl = document.createElement('div');
-  underwaterEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2;opacity:0;transition:opacity .25s;' +
-    'background:radial-gradient(ellipse at 50% 35%, rgba(40,90,70,0), rgba(8,28,22,.18) 95%)';
-  document.body.appendChild(underwaterEl);
+  let lastUnder = false;
   // (`kind`: 'citation' for the police's list, set out as one)
   function showNotice(text, secs = 1.6, kind = null) {
     if (!noticeEl) {
@@ -4125,7 +4118,7 @@ async function initApp() {
     // listener alive without feeding a zero time step to the physics solvers.
     if (dt === 0) {
       cameraSystem.update(frameDt, elapsed);
-      audioSystem.update(frameDt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight');
+      audioSystem.update(frameDt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight', lightingSystem.uUnder.value);
       tickRecording(rawDt);
       drawFrame(now, rawDt, false);
       return;
@@ -4169,7 +4162,9 @@ async function initApp() {
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
     if (controllerManager.swings) controllerManager.swings.update(dt, controllerManager.entities.person.position, swingCreak);
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
-    skidEffects.update(dt, controllerManager.entities.car, controllerManager.activeMode === 'car', cameraSystem.camera);
+    // Smoke, rubber and tyre squeal end when the wheels go under.
+    const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
+    skidEffects.update(dt, controllerManager.entities.car, roadTires, cameraSystem.camera);
     dogParks.update(dt, controllerManager.getActiveEntity().position,
       controllerManager.activeMode === 'person' || controllerManager.activeMode === 'dog',
       controllerManager.activeMode === 'dog' ? controllerManager.entities.person.position : null);
@@ -4221,22 +4216,22 @@ async function initApp() {
     }
     cameraSystem.update(dt, elapsed);
     showThrowAim();
+    const lensDepth = submergedDepth(cameraSystem.camera.position);
     {
       const cm = controllerManager;
       waterSplash.paddle(cm.activeMode === 'kayak' ? cm.entities.kayak : null, dt);
       waterSplash.dogSplash(cm.activeMode === 'dog' || dog.following ? dog : null, dt);
-      waterSplash.update(dt, cameraSystem.camera);
+      waterSplash.update(dt, cameraSystem.camera, lensDepth);
     }
     tickRecording(rawDt);
-// the camera under the river's surface: murky green fog and a tint over the view
-    {
-      const under = underAt(cameraSystem.camera.position);
-      if (lightingSystem.uUnder) lightingSystem.uUnder.value = under;
-      if (under !== lastUnder) {
-        log(under ? '[underwater] the camera went under the river' : '[underwater] the camera came up');
-        lastUnder = under;
-        underwaterEl.style.opacity = under ? '1' : '0';
-      }
+    // A small transition at the lens keeps ripples from switching the
+    // entire view and sound mix on and off in one frame.
+    const under = THREE.MathUtils.smoothstep(lensDepth, .01, .15);
+    lightingSystem.uWaterDepth.value = lensDepth;
+    lightingSystem.uUnder.value = under;
+    if ((under > 0) !== lastUnder) {
+      log(under ? '[underwater] the camera went under the water' : '[underwater] the camera came up');
+      lastUnder = under > 0;
     }
     streetDetails.signalClock.value = elapsed;
     controlsPart.made.update(elapsed);
@@ -4362,14 +4357,15 @@ async function initApp() {
       precipitation.stops = boarding;
       precipitation.setShelters([...(walkInsPart.made.shelters?.() ?? []), ...pavilionRoofs(pavilions.sites, groundHeight), ...boarding.roofs]);
     }
-    precipitation.update(cameraSystem.camera, elapsed);
-    fallingLeaves.update(cameraSystem.camera, elapsed, controllerManager.activeMode === 'dog' || dog.following ? dog : null);
-    audioSystem.update(dt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight');
+    precipitation.update(cameraSystem.camera, elapsed, under > .5);
+    if (under > .5) fallingLeaves.mesh.visible = false;
+    else fallingLeaves.update(cameraSystem.camera, elapsed, controllerManager.activeMode === 'dog' || dog.following ? dog : null);
+    audioSystem.update(dt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight', under);
     outdoors.update(dt, elapsed, cameraSystem.camera);
     {
       const car = controllerManager.entities.car;
       const driving = controllerManager.activeMode === 'car' && car;
-      audioSystem.tireSkid(driving ? car.skid || 0 : 0, driving ? Math.max(Math.abs(car.speed), car.spinSpeed || 0) : 0);
+      audioSystem.tireSkid(roadTires && driving ? car.skid || 0 : 0, driving ? Math.max(Math.abs(car.speed), car.spinSpeed || 0) : 0);
       // a car's nitrous and its exhaust's pops, and its bottle filled under a gas station's canopy (controllers.js)
       audioSystem.ownCar(driving ? car : null);
       if (car?.nos) car.nos.pump = controllerManager.activeMode === 'car' && insideCanopy(gasCanopies, car.position.x, car.position.z);

@@ -278,10 +278,22 @@ export function trousers(q, cloth, tailored, dx, dy, px, height, trim = null, up
     .mul(.00134).mul(knee.add(smoothstep(.16, .24, y).oneMinus()));
   const pocketEdge = seam(axis.sub(.04).add(y.sub(.825).mul(.5)), .003, px)
     .mul(front).mul(smoothstep(.739, .775, y));
+  // Work in the cloth's rest coordinates so both pockets move with the stride.
+  const back = smoothstep(.025, .066, q.z.negate()).mul(smoothstep(.806, .838, y));
+  const centre = seam(q.x, .0021, px).mul(back);
+  const across = abs(axis.add(.009).sub(y.sub(.876).mul(.087)));
+  const lip = y.sub(.914).sub(axis.mul(.081));
+  const slot = seam(lip, .003, px).mul(smoothstep(.042, .047, across).oneMinus()).mul(back);
+  const panel = max(across.sub(.044), max(lip, across.mul(.34).sub(y.sub(.824))));
+  const patch = back.mul(tailored.oneMinus());
+  const binding = seam(panel, .0018, px).mul(patch);
+  const thread = seam(panel.add(.005), .00095, px).mul(patch);
   height.assign(fabric.x.mul(.00047).add(folds).add(crease.mul(.0007)).sub(outseam.mul(.002))
+    .sub(centre.mul(.0013)).sub(slot.mul(.0012)).sub(binding.mul(.0008))
     .sub(pocketEdge.mul(.00093)).sub(hem.mul(.0019)));
   const value = fabric.x.mul(.49).add(fabric.y.mul(.42)).add(1).add(folds.mul(32)).add(crease.mul(.18))
     .add(stitch.mul(.22)).sub(outseam.mul(.32)).sub(pocketEdge.mul(.21))
+    .sub(centre.mul(.27)).sub(slot.mul(.23)).sub(binding.mul(.18)).add(thread.mul(.30))
     .sub(hem.mul(.31)).sub(cuff.mul(.14)).sub(smoothstep(.866, .949, y).mul(.25));
   const dye = trim ? cloth.toVar() : cloth;
   if (trim) {

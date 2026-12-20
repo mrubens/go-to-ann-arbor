@@ -3,7 +3,7 @@ import { driverView } from './cockpit-layout.js';
 import { transferView } from './door-transfer.js';
 import { coachView } from './bus-layout.js';
 import { TIER, XBOX } from './device-tier.js';
-import { footbridgeTop, groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth } from './terrain.js';
+import { footbridgeTop, groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth, submergedDepth } from './terrain.js';
 import { hot, log } from '../lamp-game.js';
 import { polygonContains } from './building-collision.js';
 
@@ -1422,12 +1422,20 @@ class CameraSystem {
       }
       // inside a shop walked into (more-landmarks.js buildWalkIns): kept in its rooms and under its ceiling
       if (!crossing) walkIns?.keepIndoors(this.currentPos, this.currentLookAt, entity.position, dt);
-      // a car or bike driven into the river: once its roof is under, the camera goes under with it
-      const level = entity.type === 'kayak' || entity.type === 'helicopter' ? null : waterLevel(entity.position.x, entity.position.z);
-      if (level != null && riverDepth(entity.position.x, entity.position.z) > 0.2 && entity.position.y + 1.3 < level) {
-        const bed = floorUnder(this.currentPos.x, this.currentPos.z, entity.position.y) + 0.4;
-        this.currentPos.y = Math.max(bed, Math.min(this.currentPos.y, level - 0.4));
-        this.currentLookAt.y = Math.min(this.currentLookAt.y, level - 0.5);
+      // Follow a sinking vehicle through the waterline instead of
+      // snapping down by a whole camera height when the roof goes under.
+      const depth = entity.type === 'kayak' || entity.type === 'helicopter' ? 0 : submergedDepth(entity.position);
+      const dive = THREE.MathUtils.smoothstep(depth, .85, 1.47);
+      this.dive = k === 1 ? dive : THREE.MathUtils.lerp(this.dive || 0, dive, k);
+      if (this.dive > .001) {
+        const { x, z } = this.currentPos;
+        const level = waterLevel(x, z);
+        if (level != null && riverDepth(x, z) > .08) {
+          const bed = floorUnder(x, z, entity.position.y) + .4;
+          const low = Math.max(bed, Math.min(this.currentPos.y, level - .46));
+          this.currentPos.y = THREE.MathUtils.lerp(this.currentPos.y, low, this.dive);
+          this.currentLookAt.y = THREE.MathUtils.lerp(this.currentLookAt.y, Math.min(this.currentLookAt.y, level - .55), this.dive);
+        }
       }
     } else {
       this.followEntity = null;

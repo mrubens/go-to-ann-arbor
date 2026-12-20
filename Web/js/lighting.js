@@ -25,7 +25,7 @@ import {
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 
-const UNDER_TINT = new THREE.Color(0.32, 0.55, 0.46);
+const UNDER_TINT = new THREE.Color(.036, .173, .155);
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { installShadowCadence } from './shadow-cadence.js';
@@ -483,6 +483,7 @@ class LightingSystem {
     this.uFogHeight = uniform(900.0);
     // under the river (set each frame by main.js): 0 above the water, 1 with the camera under it
     this.uUnder = uniform(0.0);
+    this.uWaterDepth = uniform(0.0);
     this.uUnderColor = uniform(new THREE.Color(0x1d3a33));
     if (this.envRenderTarget) this.scene.fogNode = this.createAerialFogNode();
   }
@@ -501,7 +502,7 @@ class LightingSystem {
     const meanDensity = select(abs(dy).greaterThan(1.0), ea.sub(eb).mul(H).div(dy), ea);
     const tau = this.uFogDensity.mul(dist).mul(meanDensity);
     // under the water the Huron's murk closes in within a few metres, greener near, darker deep
-    const murk = min(float(1.0), float(0.85).mul(float(1.0).sub(exp(dist.mul(-0.018)))));
+    const murk = exp(max(dist.sub(.6), 0).mul(-.085)).oneMinus();
     // Aerial perspective needs to separate adjacent blocks, too. A purely
     // quadratic falloff left the first kilometre of streets equally clear.
     // Forward scattering catches the low sun across a long view, with very

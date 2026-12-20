@@ -179,15 +179,17 @@ export function playerBicycle(parent) {
   }
   b.box(.027, .049, .028, .047, .421, .545, BLACK, SATIN);
   b.box(.031, .042, .029, .052, .411, -.527, BLACK, SATIN);
-  // Seat post and clamp, saddle rails, cut-away nose and curved tail.
-  b.tube([0, .79, -.24], [0, .948, -.276], .014, SLATE, SATIN);
+  // The rider's seat target is inside the hips. Fit the saddle to the
+  // underside of the trousers without changing reach to bars or pedals.
+  const y = bikeFrame.seat.y - .07;
+  b.tube([0, .79, -.24], [0, y - .032, -.276], .014, SLATE, SATIN);
   b.tube([0, .797, -.242], [0, .817, -.247], .022, BLACK, SATIN);
-  for (const x of [-.017, .017]) b.tube([x, .967, -.373], [x, .939, -.275], .0045, SILVER, ALLOY, [x, .951, -.21]);
-  b.box(.05, .016, .036, 0, .94, -.276, BLACK, SATIN);
-  b.shell([[-.117, .97, .012, .008], [-.152, .972, .021, .015], [-.245, .968, .031, .016],
-    [-.315, .973, .066, .023], [-.364, .978, .076, .021], [-.399, .98, .056, .016]], BLACK, SOFT);
-  b.box(.037, .054, .049, 0, .876, -.287, BLACK, SATIN);
-  b.box(.033, .049, .013, 0, .876, -.314, 0xcd0716, { lamp: 2, rough: .21 });
+  for (const x of [-.017, .017]) b.tube([x, y - .013, -.373], [x, y - .041, -.275], .0045, SILVER, ALLOY, [x, y - .029, -.21]);
+  b.box(.05, .016, .036, 0, y - .04, -.276, BLACK, SATIN);
+  b.shell([[-.117, y - .01, .012, .008], [-.152, y - .008, .021, .015], [-.245, y - .012, .031, .016],
+    [-.315, y - .007, .066, .023], [-.364, y - .002, .076, .021], [-.399, y, .056, .016]], BLACK, SOFT);
+  b.box(.037, .045, .049, 0, .84, -.282, BLACK, SATIN);
+  b.box(.033, .041, .013, 0, .84, -.309, 0xcd0716, { lamp: 2, rough: .21 });
   bottle(b);
   cockpit(b);
   const rearWheel = wheel(material, false), frontWheel = wheel(material, true);

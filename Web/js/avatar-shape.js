@@ -240,6 +240,11 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   dst.setXYZ(i, x * fit, 1.52 + (y - 1.52) * fit, -.012 + (z + .012) * fit);
 }
 
+function waistFit(width, girth) {
+  const room = width > 0 ? .24 - .47 * (girth - 1) : .22;
+  return Math.tanh(width / room) * room;
+}
+
 function bodyPoint(dst, i, x, y, z, part, r, extra) {
   // Shape the garment and its trim together. Taper sleeves back to the elbows,
   // and trouser legs to the knee so grips, feet and the step solver stay exact.
@@ -258,7 +263,12 @@ function bodyPoint(dst, i, x, y, z, part, r, extra) {
     const taper = r.stripes ? .1 * smooth(.94, .69, y) * smooth(.2, .37, y) : 0;
     const tuck = r.coatTrim ? .13 * smooth(.842, .94, y) : 0;
     const ease = flare - taper - tuck;
-    dst.setXYZ(i, .65 * x * hip + (x - Math.sign(x) * .09) * ease, 0, z * (hip + ease));
+    // Blend from the thigh fit to the same waist envelope as the jacket.
+    const band = smooth(.83, .943, y);
+    const width = waist * smooth(.91, 1.084, y) + hip;
+    const fit = waistFit(width, build.girth);
+    const dx = x * (.65 * hip * (1 - band) + fit * band) + (x - Math.sign(x) * .09) * ease;
+    dst.setXYZ(i, dx, 0, z * (hip + ease) + (z + .01) * waist * 1.6 * band);
   } else if (part === 2) {
     // Keep the heel and ball planted. Turn up just the last few toe rings.
     const toe = r.bootTrim === 2 ? Math.max(0, (z - .128) / .08) : 0;
@@ -271,8 +281,7 @@ function bodyPoint(dst, i, x, y, z, part, r, extra) {
     // to the wearer's shape before the belt, keeping the bag straps in place.
     const skirt = r.coatTrim && part === 0 ? gauss((y - .948) / .078) : 0;
     const width = shoulder + waist * smooth(.91, 1.084, y) + hip + .13 * skirt;
-    const room = width > 0 ? .24 - .47 * (build.girth - 1) : .22;
-    const fit = Math.tanh(width / room) * room;
+    const fit = waistFit(width, build.girth);
     const depth = waist * 1.6 * (1 - skirt) + hip + shoulder * .44 + .174 * skirt;
     dst.setXYZ(i, x * (fit * taper - neck), 0, (z + .01) * (depth * taper - neck));
   }

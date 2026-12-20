@@ -1618,6 +1618,18 @@ function riverDepth(x, z) {
   return r ? digAt(r, x, z) : 0;
 }
 
+// Actual metres below open water. riverDepth is a shoreline mask, not
+// a distance, and groundHeight on a bridge returns the deck overhead.
+// Pool basins cut through the survey ground and have their own floor.
+export function submergedDepth({ x, y, z }) {
+  const pool = pools?.wet ? pools.wet(x, z) : pools?.at(x, z);
+  if (pool) return Math.max(0, pool.level - y);
+  const r = grid?.river;
+  if (!r || digAt(r, x, z) <= .08) return 0;
+  const level = cascadeLevel(x, z, levelAt(r, x, z));
+  return level != null && y < level && riverbedHeight(x, z) < level ? level - y : 0;
+}
+
 // Banks sit on the survey bed even under the street and railway bridges.
 export function riverBanks() {
   return bankTiles(grid?.core, grid?.river, GEO, riverbedHeight, waterLevel, groundHeight);

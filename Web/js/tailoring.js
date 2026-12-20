@@ -11,6 +11,37 @@ export function trouserFold(y, side, a) {
   return .002 + (knee + ankle) * .003 + slack * roll(side * a, y * 58);
 }
 
+// Each half wraps from the outseam to the shared front and back seams.
+// As the seat narrows let the two inner edges meet under the stride,
+// then continue down into the ordinary round thigh sections.
+export function trouserRise(n, side, pelvis, thigh) {
+  const arc = Math.round(n * .36);
+  return [
+    // y, half width, front, back, seam inset, thigh weight
+    [.995, .137, .076, .079, 0, 0],
+    [.947, .153, .088, .094, 0, 0],
+    [.917, .162, .092, .100, .01, .10],
+    [.878, .169, .092, .106, .06, .32],
+    [.848, .171, .091, .101, .18, .58],
+    [.815, .171, .087, .091, .60, .78]
+  ].map(([y, width, front, back, inset, w]) => {
+    const outline = f => Array.from({ length: n }, (_, j) => {
+      const i = side > 0 ? j : (n * 1.5 - j) % n;
+      const k = Math.min(i, n - i);
+      const rear = back + .003 * f;
+      if (k >= arc) {
+        const t = (i - arc) / (n - 2 * arc);
+        return new THREE.Vector3(0, y, (front - (front + rear) * t) * (1 - inset));
+      }
+      const t = k / arc, angle = t * Math.PI / 2;
+      const x = side * (width + .005 * f) * Math.cos(angle) ** .92;
+      const z = (i < n / 2 ? front : -rear) * Math.sin(angle) ** .91 * (1 - inset * t ** 4);
+      return new THREE.Vector3(x, y, z);
+    });
+    return { pts: outline(0), ptsF: outline(1), axis: new THREE.Vector3(0, y, 0), skin: [pelvis, thigh, w], rise: true };
+  });
+}
+
 export function sleeveFold(d, side, a) {
   const bend = Math.exp(-(((d - .304) / .078) ** 2));
   const gather = Math.exp(-(((d - .445) / .078) ** 2));

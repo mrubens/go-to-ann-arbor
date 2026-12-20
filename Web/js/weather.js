@@ -275,9 +275,10 @@ function createPrecipitation() {
   mesh.renderOrder = 5;
   mesh.visible = false;
 
+  let falling = false;
   const set = (w) => {
     const kind = w && w.kind;
-    const falling = (kind === 'rain' || kind === 'storm' || kind === 'snow') && w.amount > 0;
+    falling = (kind === 'rain' || kind === 'storm' || kind === 'snow') && w.amount > 0;
     cityUniforms.uWindscreen.value.x = falling ? w.amount * (kind === 'snow' ? .42 : 1) : 0;
     mesh.visible = falling;
     if (!falling) return;
@@ -294,7 +295,8 @@ function createPrecipitation() {
     uWind.value.set(wx * (snow ? 0.5 : 0.3), wz * (snow ? 0.5 : 0.3));
   };
   let previous = null;
-  const update = (camera, time) => {
+  const update = (camera, time, submerged = false) => {
+    mesh.visible = falling && !submerged;
     // The same elapsed time may come twice: no time passes then.
     // Finish a sweep when the rain stops and park at the edge.
     const blade = cityUniforms.uWindscreen.value;
