@@ -85,6 +85,14 @@ export const COLLARS = [
   ['Original'], ['Graphite',0x262930], ['Poppy',0xd84239], ['Rose',0xf08ba3],
   ['Gold',0xffb51c], ['Teal',0x128e85], ['Blue',0x3e77d5], ['Violet',0x9157bd]
 ];
+// Relative lid height, outer-corner slope and width. Natural keeps
+// the existing expression, including the higher corners on pointed dogs.
+export const DOG_EYE_SHAPES = [
+  ['natural','Natural',0,0,0],
+  ['round','Round',.36,-.19,-.105],
+  ['almond','Almond',-.16,.104,.065],
+  ['droopy','Droopy',.055,-.35,.018]
+];
 export const DOG_EYES = [
   ['Brown',0x79462a], ['Espresso',0x472b22], ['Honey',0xb67230], ['Amber',0xe1a249],
   ['Hazel',0x8b884b], ['Green',0x548473], ['Blue',0x618daa], ['Ice',0xb9e2ef]
@@ -120,6 +128,7 @@ export function normalizeDog(value) {
     build: limit(value.build,-100,100,0), legs: limit(value.legs,-100,100,0),
     ears: limit(value.ears,-20,20,0), fluff: limit(value.fluff,-100,100,Math.round(100*b.shag)),
     coat: colorId(COATS,value.coat), collar: colorId(COLLARS,value.collar),
+    eyeShape: named(DOG_EYE_SHAPES,value.eyeShape)[0],
     eyeColor: colorId(DOG_EYES,value.eyeColor),
     splitEyes: value.splitEyes === true,
     rightEyeColor: colorId(DOG_EYES,value.rightEyeColor ?? 'Ice'),
@@ -163,6 +172,7 @@ export function familyLook(dog) {
     leg: dogLegs(b,dog.legs), chest: b.chest*(1+.19*build), depth: b.depth*(1+.082*build),
     thick: b.thick*(1+.14*build),
     scale: dog.size/100, ear: b.ear*(1+dog.ears/100), shag: dog.fluff/100,
+    eyeShape: dog.eyeShape,
     eyeColor: dogDye(DOG_EYES,dog.eyeColor),
     rightEyeColor: dogDye(DOG_EYES,dog.splitEyes ? dog.rightEyeColor : dog.eyeColor),
     bootColor: dogDye(BOOT_COLORS,dog.bootColor), clipColor: dogDye(GEAR_COLORS,dog.clipColor ?? 'Teal'),

@@ -6,7 +6,7 @@ const {setup} = await import('./dog-fixture.mjs');
 const {PersonRig} = await import('../../Web/js/pedestrians.js');
 const {buildDogParks} = await import('../../Web/js/dog-parks.js');
 const {AvatarProfiles} = await import('../../Web/js/avatar-looks.js');
-const {breeds,normalizeDog,familyLook} = await import('../../Web/js/dog-looks.js');
+const {breeds,normalizeDog,familyLook,DOG_EYE_SHAPES} = await import('../../Web/js/dog-looks.js');
 const {ParkKit} = await import('../../Web/js/park-equipment.js');
 const {DOG_PARKS} = await import('../../Web/js/dog-park-sites.js');
 const {dogRig,stepDog,PALETTE} = await import('../../Web/js/dog-stride.js');
@@ -21,8 +21,9 @@ const human = saves.playLook;
 saves.save(-1,'One',human);
 assert(!Object.hasOwn(saves.profiles[0],'dog'));
 saves.save(-1,'Two',human,{base:'Abby',name:' Buttons  ',coat:'Chestnut',toy:'disc',
-  eyeColor:'Honey',splitEyes:true,rightEyeColor:'#5DBAd4',bootColor:'#ff008c',clipColor:'Violet'});
+  eyeShape:'almond',eyeColor:'Honey',splitEyes:true,rightEyeColor:'#5DBAd4',bootColor:'#ff008c',clipColor:'Violet'});
 assert.equal(saves.dog.name,'Buttons');
+assert.equal(saves.dog.eyeShape,'almond');
 assert(saves.dog.clips && saves.dog.boots);
 const original = saves.dog;
 saves.save(1,'Tess',human);
@@ -37,8 +38,20 @@ assert.deepEqual(reloaded.dog,{...original,home:true});
   assert.deepEqual(dyes(), [0xb67230,0x5dbad4,0xff008c,0x9157bd]);
   dressDog(rig,familyLook({...family,splitEyes:false}));
   assert.deepEqual(dyes(), [0xb67230,0xb67230,0xff008c,0x9157bd]);
-  // A pooled park dog must not retain any of the previous dog's dyes.
+  const contour = () => [23,27,31].map(offset => rig.pose[PALETTE*12+offset]);
+  assert.equal(family.eyeShape,'almond');
+  for (const [key,,height,tilt,width] of DOG_EYE_SHAPES) {
+    const dog = normalizeDog({...family,eyeShape:key});
+    assert.equal(dog.eyeShape,key);
+    dressDog(rig,familyLook(dog));
+    assert.deepEqual(contour(),[height,tilt,width].map(Math.fround));
+    assert.deepEqual(dyes(),[0xb67230,0x5dbad4,0xff008c,0x9157bd]);
+  }
+  for (const eyeShape of [undefined,'constructor','missing',2])
+    assert.equal(normalizeDog({base:'Dolly',eyeShape}).eyeShape,'natural');
+  // A pooled park dog must not retain the previous dog's expression or dyes.
   dressAs(rig,0);
+  assert.deepEqual(contour(),[0,0,0]);
   assert.deepEqual(dyes(), [0x79462a,0x79462a,0xabbe43,0x128e85]);
   assert.equal(normalizeDog({...family,eyeColor:'constructor'}).eyeColor,'Brown');
 }

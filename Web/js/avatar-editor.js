@@ -148,7 +148,15 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       || (value.eyewear === 'ride' && (value.eyewear !== draft.dog?.eyewear || value.frameColor !== draft.dog?.frameColor)));
     if (value?.base !== draft.dog?.base) previewRide = false;
     if (value?.base !== draft.dog?.base) frameDog(value);
-    else if (value?.jacket !== draft.dog?.jacket || value?.boots !== draft.dog?.boots) {
+    else if (value && ['eyeShape','splitEyes','eyeColor','rightEyeColor'].some(k => value[k] !== draft.dog?.[k])) {
+      // Start close enough to compare both eyes. Keep a closer zoom
+      // and the player's own angle while they try the other options.
+      if (stage.spanGoal > .49) {
+        frame(false);
+        stage.zoom(.84);
+        stage.faceForward();
+      }
+    } else if (value?.jacket !== draft.dog?.jacket || value?.boots !== draft.dog?.boots) {
       frame(true);
       if (Math.abs(Math.sin(stage.yawGoal)) < .55) stage.yawGoal = -1.16;
     }

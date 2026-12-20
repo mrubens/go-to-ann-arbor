@@ -2,15 +2,15 @@
 // dynamic mesh carries the braided leads across the whole group.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, attribute, attributeArray, dot, float, instanceIndex, int, mix, normalLocal, normalize,
+  Fn, If, attribute, attributeArray, dot, float, instanceIndex, int, mix, normalLocal, normalize,
   sin, texture, varying, vec2, vec3, vec4, vertexStage
 } from 'three/tsl';
 import { paintHair } from './animal-models.js';
 import { bumpNormal } from './surface-tile.js';
-import { dogModel } from './dog-model.js';
-import { dogRig, stepDog, DOG_ROWS, PALETTE } from './dog-stride.js';
+import { dogModel, eyeX, eyeY } from './dog-model.js';
+import { dogRig, stepDog, DOG_ROWS, PALETTE, EYES } from './dog-stride.js';
 
-import { breeds, leadColor, DOG_EYES, BOOT_COLORS } from './dog-looks.js';
+import { breeds, leadColor, DOG_EYE_SHAPES, DOG_EYES, BOOT_COLORS } from './dog-looks.js';
 export { breeds };
 
 const total = breeds.reduce((sum, b) => sum + b.w, 0);
@@ -48,6 +48,11 @@ export function dressDog(d, b, lead = b.index) {
   color.setHex(b.rightEyeColor ?? b.eyeColor ?? DOG_EYES[0][1]).toArray(d.pose,k+24);
   color.setHex(b.bootColor ?? BOOT_COLORS[0][1]).toArray(d.pose,k+28);
   color.setHex(b.clipColor ?? 0x128e85).toArray(d.pose,k+32);
+  // Reuse the spare fourth components of the existing dye slots.
+  const [,,height,tilt,width] = DOG_EYE_SHAPES.find(([key]) => key === b.eyeShape) ?? DOG_EYE_SHAPES[0];
+  d.pose[k+23] = height;
+  d.pose[k+27] = tilt;
+  d.pose[k+31] = width;
   d.active = false;
   d.reply = d.answerIn = d.hello = d.again = 0;
   d.visitor = null;
@@ -55,7 +60,8 @@ export function dressDog(d, b, lead = b.index) {
   return d;
 }
 
-function walkingCoat(pose, hair, curly) {
+function walkingCoat(pose, hair, family) {
+  const curly = family === 'curly';
   const mat = new THREE.MeshStandardNodeMaterial();
   const base = int(instanceIndex).mul(DOG_ROWS);
   const skin = attribute('skin', 'vec4');
@@ -83,7 +89,15 @@ function walkingCoat(pose, hair, curly) {
     const visible = cut.w.lessThan(-.98).select(accessory,cut.w.lessThan(-.8).select(curly ? style.z : style.w.lessThan(4).select(gloss,0),1));
     const trim = attribute('groom','vec4').xyz.mul(127/4000);
     const offset = style.x.lessThan(0).select(trim,cut.xyz.mul(127/1510));
-    const point = vec4(muzzle.add(offset.mul(style.x)).mul(visible),1);
+    const point = vec4(muzzle.add(offset.mul(style.x)).mul(visible),1).toVar();
+    // Only the eye rings have EYES as their second joint. Shape each
+    // lid in its own plane before the shared gaze and blink.
+    If(skin.y.greaterThan((EYES-.5)/255), () => {
+      const across = p.x.abs().sub(eyeX(family));
+      const dx = across.mul(pose.element(palette.add(7)).w);
+      const dy = p.y.sub(eyeY).mul(pose.element(palette.add(5)).w).add(across.mul(pose.element(palette.add(6)).w));
+      point.addAssign(vec4(dx.mul(p.x.sign()),dy,dx.mul(-.5).sub(dy.mul(.39)),0).mul(skin.z));
+    });
     const n = attribute('normal', 'vec3');
     const transform = joint => {
       const off = base.add(int(joint.mul(255).add(.5)).mul(3));
@@ -140,7 +154,7 @@ function batch(family, near, hair, max, geometry = dogModel(family, near)) {
   // As for PersonCrowd, WebGL needs the texture-backed buffer even
   // with just one animal in the draw, for arbitrary bone indices.
   const pose = attributeArray(max * DOG_ROWS, 'vec4').setPBO(true).toReadOnly();
-  const mesh = new THREE.Mesh(geometry, walkingCoat(pose, near && hair, family === 'curly'));
+  const mesh = new THREE.Mesh(geometry, walkingCoat(pose, near && hair, family));
   mesh.name = 'Dogs-' + family + (near ? '' : '-distant');
   mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
   mesh.castShadow = near;

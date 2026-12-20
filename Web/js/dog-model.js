@@ -26,6 +26,9 @@ const unit = n => max(0, min(1, n));
 const empty = [0, 0, 0, 0], matte = [0, 0, 0, .89];
 const lerp = (a, b, r) => a + (b - a) * r;
 
+export const eyeX = family => family === 'curly' ? .056 : family === 'pointed' ? .053 : .052;
+export const eyeY = .742;
+
 export function dogModel(family, fine = true) {
   const curly = family === 'curly', pointed = family === 'pointed';
   const noseLeather = [], groom = [];
@@ -165,8 +168,11 @@ export function dogModel(family, fine = true) {
   // upper lid shades the cornea. Keep the outer corners relaxed even
   // viewed from above, where the curvature of the head foreshortens them.
   function eye(side) {
-    const x = side*(curly ? .056 : pointed ? .053 : .052), y = .742, z = curly ? .459 : .4575;
+    const x = side*eyeX(family), y = eyeY, z = curly ? .459 : .4575;
     const crease = bind(HEAD,EYES,.24), rim = bind(HEAD,EYES,.88);
+    // Both indices are the blink joint here, leaving the blend weight
+    // free to fade the lid shape into the round pupil and catchlights.
+    const lid = bind(EYES,EYES,1), cornea = bind(EYES,EYES,.79), centre = bind(EYES,EYES,.38);
     const fold = (c,s) => s > 0 ? fur(.62,.037,.246) : fur(.53,.189,.106);
     const edge = (c,s) => s > 0 ? fur(.26,.02,.067) : fur(.36,.086,.081);
     // The dog faces +Z. Its left eye is on the right of a portrait.
@@ -178,12 +184,12 @@ export function dogModel(family, fine = true) {
       [x,y,z-.006,.031,.023,head,fold],
       [x,y,z+.001,.022,.0142,crease,edge],
       [x,y,z+.0031,.0194,.0114,rim,liner],
-      [x,y,z+.0026,.0176,.0099,eyes,liner],
-      [x,y,z+.003,.0143,.0098,eyes,border],
-      [x,y,z+.00365,.0128,.0096,eyes,iris]
+      [x,y,z+.0026,.0176,.0099,lid,liner],
+      [x,y,z+.003,.0143,.0098,lid,border],
+      [x,y,z+.00365,.0128,.0096,lid,iris]
     ];
-    if (fine) rows.push([x,y,z+.0042,.0101,.0091,eyes,iris]);
-    rows.push([x,y,z+.0047,.0091,.0086,eyes,pupil],[x,y,z+.0056,.004,.004,eyes,pupil]);
+    if (fine) rows.push([x,y,z+.0042,.0101,.0091,cornea,iris]);
+    rows.push([x,y,z+.0047,.0091,.0086,centre,pupil],[x,y,z+.0056,.004,.004,eyes,pupil]);
     // Pinch the corners of the lids, with a low tear duct and a higher
     // outer corner. The round pupil stays level under the upper lid.
     const surfaceZ = (dx,dy) => z - .5*side*dx - 5.3*dx*dx - .39*dy;
@@ -195,11 +201,9 @@ export function dogModel(family, fine = true) {
         lid*((pointed ? .0036 : .00235)*outer - .0006*c*c) + (j>=7 ? .00065 : 0);
       return [x+dx,y+dy,surfaceZ(dx,dy)+(w-z)+(j<=2 ? .003*s : 0)];
     });
-    if (fine) {
-      // Small, matching catchlights on the corneas, flattened by a blink.
-      oval(x-.0036,y+.0043,surfaceZ(-.0036,.0043)+.0056,.0021,.00162,.00124,eyes,glint,8,4,-.00065);
-      oval(x+.0036,y-.0035,surfaceZ(.0036,-.0035)+.0055,.00084,.00068,.00049,eyes,irisLight,6,3);
-    }
+    // Keep a small catchlight even in phone portraits. Both flatten on a blink.
+    oval(x-.0036,y+.0043,surfaceZ(-.0036,.0043)+.0056,.0021,.00162,.00124,eyes,glint,fine ? 8 : 5,fine ? 4 : 3,-.00065);
+    if (fine) oval(x+.0036,y-.0035,surfaceZ(.0036,-.0035)+.0055,.00084,.00068,.00049,eyes,irisLight,6,3);
   }
 
   function muzzle(noseZ) {

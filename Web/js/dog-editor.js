@@ -1,5 +1,5 @@
 import { colorPicker, showColor, customHex, GEAR_COLORS } from './avatar-colors.js';
-import { DOG_EYES, BOOT_COLORS, DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
+import { DOG_EYE_SHAPES, DOG_EYES, BOOT_COLORS, DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
 
 const first = ['Abby', 'Dolly'];
 const starters = [...first.map(name => breeds[starterDog(name).index]), ...breeds.filter(b => !first.includes(b.dogName))];
@@ -10,6 +10,7 @@ const options = {
   sex: ['Sex', [['female','Female'],['male','Male']]],
   toy: ['Fetch toy', [['ball','Tennis ball'],['disc','Frisbee']]],
   coat: ['Fur color', COATS], markings: ['Markings',MARKINGS.map(m => [m,m])], collar: ['Collar', COLLARS],
+  eyeShape: ['Eye shape', DOG_EYE_SHAPES],
   splitEyes: ['Eyes', [[false,'Matching'],[true,'Split eyes']]],
   eyeColor: ['Eye color', DOG_EYES], rightEyeColor: ['Right eye', DOG_EYES],
   bootColor: ['Boot color', BOOT_COLORS], clipColor: ['Barrette color', GEAR_COLORS],
@@ -52,7 +53,7 @@ export function dogPanel() {
     ${field('home')}${field('toy')}${field('sex')}${field('size')}${field('build')}${field('legs')}
     ${field('coat')}${field('markings')}
     ${field('ears')}${field('fluff')}
-    ${field('splitEyes')}${field('eyeColor')}${field('rightEyeColor')}
+    ${field('eyeShape')}${field('splitEyes')}${field('eyeColor')}${field('rightEyeColor')}
     ${field('collar')}
     ${field('jacket')}${field('jacketColor')}
     ${field('eyewear')}${field('frameColor')}${field('helmet')}${field('helmetColor')}
