@@ -91,6 +91,18 @@ const downtown = Array.from({ length: 12 }, (_, i) => ({ x: 14, z: i * 8, specie
 const near = { x: 14, y: 3, z: 20 };
 const lights = createTreeField(null, downtown, [], { stream: 500, at: near });
 for (let pass = 0; pass < 2; pass++) {
+  // Pass both detail boundaries in each direction before unloading the
+  // square. Every trunk must have exactly one visible instance throughout.
+  for (const dx of [0, 98, 109, 121, 405, 423, 457, 420, 402, 105, 88, 0]) {
+    lights.update({ ...near, x: near.x + dx });
+    const present = [];
+    lights.group.traverseVisible(m => {
+      if (!m.isInstancedMesh || !m.name.startsWith('Trees_')) return;
+      const a = m.instanceMatrix.array;
+      for (let i = 0; i < m.count; i++) present.push([a[i * 16 + 12], a[i * 16 + 14]]);
+    });
+    assert.deepEqual(present.sort(), downtown.map(t => [t.x, t.z]).sort());
+  }
   let meshes = 0, disposed = 0, freed = 0;
   lights.group.traverse(m => {
     if (m.name !== 'TreeLights') return;

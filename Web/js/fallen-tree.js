@@ -43,11 +43,14 @@ export function fallenTree(group, model, material, end, shadows) {
   function dispose() {
     for (const mesh of parts) {
       mesh.removeFromParent();
+      // Release Three's render objects first. A live render object treats
+      // attributes detached before geometry disposal as its own and deletes
+      // their GPU buffers, including the model used by every standing tree.
+      mesh.dispose();
       const g = mesh.geometry;
       for (const key of Object.keys(model.attributes)) g.deleteAttribute(key);
       g.setIndex(null);
       g.dispose();
-      mesh.dispose();
     }
   }
   return { show, pose, dispose };

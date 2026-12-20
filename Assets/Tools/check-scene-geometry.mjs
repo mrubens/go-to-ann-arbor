@@ -702,7 +702,24 @@ function fallenTimber() {
   parts.show(true, [1, 1, 1, 0], 0);
   parts.pose(new THREE.Matrix4(), new THREE.Matrix4());
   assert.deepEqual(group.children.map(m => m.geometry.drawRange), [{ start: 0, count: 12 }, { start: 12, count: 24 }]);
+  // Three's render object releases cached vertex buffers absent from the
+  // geometry on disposal. It must have unsubscribed before the shared
+  // shape is detached, or dropping a log erases the same species citywide.
+  const released = [];
+  for (const mesh of group.children) {
+    const g = mesh.geometry, tint = g.attributes.aTreeData;
+    assert.equal(g.attributes.position, source.attributes.position);
+    mesh.addEventListener('dispose', () => released.push(mesh.name));
+    g.addEventListener('dispose', () => {
+      assert.ok(released.includes(mesh.name), 'retire the draw before releasing its geometry');
+      assert.deepEqual(Object.keys(g.attributes), ['aTreeData']);
+      assert.equal(g.attributes.aTreeData, tint);
+      assert.equal(g.index, null);
+      released.push(g);
+    });
+  }
   parts.dispose();
+  assert.equal(released.length, 4);
   assert.ok(!group.children.length && source.index.count === 36 && source.attributes.position.count > 0);
   const set = { x: .8, z: 1.4, centerZ: .05, radius: .325, ground: new Float64Array(4) };
   const test = (x, z, heading, expected) => {
