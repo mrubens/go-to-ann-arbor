@@ -1,5 +1,5 @@
 import { colorPicker, showColor, customHex, GEAR_COLORS } from './avatar-colors.js';
-import { DOG_EYE_SHAPES, DOG_EYES, BOOT_COLORS, DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
+import { DOG_EYE_SHAPES, DOG_EYES, BOOT_COLORS, DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, LEASH_COLORS, MARKINGS } from './dog-looks.js';
 
 const first = ['Abby', 'Dolly'];
 const starters = [...first.map(name => breeds[starterDog(name).index]), ...breeds.filter(b => !first.includes(b.dogName))];
@@ -10,6 +10,7 @@ const options = {
   sex: ['Sex', [['female','Female'],['male','Male']]],
   toy: ['Fetch toy', [['ball','Tennis ball'],['disc','Frisbee']]],
   coat: ['Fur color', COATS], markings: ['Markings',MARKINGS.map(m => [m,m])], collar: ['Collar', COLLARS],
+  leashColor: ['Leash color', LEASH_COLORS],
   eyeShape: ['Eye shape', DOG_EYE_SHAPES],
   splitEyes: ['Eyes', [[false,'Matching'],[true,'Split eyes']]],
   eyeColor: ['Eye color', DOG_EYES], rightEyeColor: ['Right eye', DOG_EYES],
@@ -54,7 +55,7 @@ export function dogPanel() {
     ${field('coat')}${field('markings')}
     ${field('ears')}${field('fluff')}
     ${field('eyeShape')}${field('splitEyes')}${field('eyeColor')}${field('rightEyeColor')}
-    ${field('collar')}
+    ${field('collar')}${field('leashColor')}
     ${field('jacket')}${field('jacketColor')}
     ${field('eyewear')}${field('frameColor')}${field('helmet')}${field('helmetColor')}
     <div class="av-field" id="av-dog-gear"><div class="av-row">Accessories</div>
@@ -168,7 +169,8 @@ export function dogEditor(panel, portraits, photos, change, endEdit) {
         }
         if (row.querySelector('.av-custom')) {
           const breed = starterDog(dog.base);
-          const fallback = key === 'collar' ? leadColor(breed) : breed.coat;
+          const fallback = key === 'leashColor' ? dogDye(COLLARS,dog.collar,leadColor(breed)) :
+            key === 'collar' ? leadColor(breed) : breed.coat;
           showColor(row,customHex(v),dogDye(options[key][1],v,fallback),v);
         }
       }

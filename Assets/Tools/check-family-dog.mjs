@@ -20,7 +20,7 @@ assert.equal(saves.dog,null);
 const human = saves.playLook;
 saves.save(-1,'One',human);
 assert(!Object.hasOwn(saves.profiles[0],'dog'));
-saves.save(-1,'Two',human,{base:'Abby',name:' Buttons  ',coat:'Chestnut',toy:'disc',
+saves.save(-1,'Two',human,{base:'Abby',name:' Buttons  ',coat:'Chestnut',toy:'disc',leashColor:'#E45ec2',
   eyeShape:'almond',eyeColor:'Honey',splitEyes:true,rightEyeColor:'#5DBAd4',bootColor:'#ff008c',clipColor:'Violet'});
 assert.equal(saves.dog.name,'Buttons');
 assert.equal(saves.dog.eyeShape,'almond');
@@ -33,6 +33,22 @@ const reloaded = new AvatarProfiles(memory);
 assert.deepEqual(reloaded.dog,{...original,home:true});
 {
   const family = reloaded.dog, rig = dogRig(5);
+  const collar = () => new Color().fromArray(rig.pose,PALETTE*12+12).getHex();
+  assert.equal(family.leashColor,'#e45ec2');
+  for (const [leashColor,expected] of [['Blue',0x3e77d5],[family.leashColor,0xe45ec2],['#000000',0]]) {
+    for (const color of ['#ff0099','#183125']) {
+      dressDog(rig,familyLook(normalizeDog({...family,collar:color,leashColor})));
+      assert.equal(collar(),parseInt(color.slice(1),16));
+      assert.equal(rig.lead,expected);
+    }
+  }
+  for (const leashColor of [undefined,'Match collar','constructor','#oops']) {
+    const dog = normalizeDog({...family,collar:'Teal',leashColor});
+    assert.equal(dog.leashColor,'Match collar');
+    dressDog(rig,familyLook(dog));
+    assert.equal(rig.lead,0x128e85);
+    assert.equal(collar(),rig.lead);
+  }
   const dyes = () => [20,24,28,32].map(offset => new Color().fromArray(rig.pose,PALETTE*12+offset).getHex());
   dressDog(rig,familyLook(family));
   assert.deepEqual(dyes(), [0xb67230,0x5dbad4,0xff008c,0x9157bd]);
@@ -51,6 +67,7 @@ assert.deepEqual(reloaded.dog,{...original,home:true});
     assert.equal(normalizeDog({base:'Dolly',eyeShape}).eyeShape,'natural');
   // A pooled park dog must not retain the previous dog's expression or dyes.
   dressAs(rig,0);
+  assert.equal(rig.lead,collar());
   assert.deepEqual(contour(),[0,0,0]);
   assert.deepEqual(dyes(), [0x79462a,0x79462a,0xabbe43,0x128e85]);
   assert.equal(normalizeDog({...family,eyeColor:'constructor'}).eyeColor,'Brown');

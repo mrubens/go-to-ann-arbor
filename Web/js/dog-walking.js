@@ -29,7 +29,8 @@ export function dressAs(d, index, lead = index) {
 export function dressDog(d, b, lead = b.index) {
   const index = b.index;
   d.breed = b;
-  d.lead = leadColor(b,lead);
+  const collar = leadColor(b,lead);
+  d.lead = b.leashColor ?? collar;
   const k = PALETTE * 12;
   color.setHex(b.coat).toArray(d.pose, k);
   d.pose[k + 3] = index === 5 ? 1 : 0; // short glossy coat, small white chest patch
@@ -37,7 +38,7 @@ export function dressDog(d, b, lead = b.index) {
   d.pose[k + 7] = b.short;
   color.setHex(b.back).toArray(d.pose, k + 8);
   d.pose[k + 11] = b.mask;
-  color.setHex(d.lead).toArray(d.pose, k + 12);
+  color.setHex(collar).toArray(d.pose, k + 12);
   d.pose[k + 15] = b.blaze;
   d.pose[k + 16] = b.shag;
   d.pose[k + 17] = b.muzzle - 1;
@@ -114,8 +115,8 @@ function walkingCoat(pose, hair, family) {
 
   const mask = attribute('coat', 'vec4').mul(255 / 224), finish = attribute('surface', 'vec4');
   const hue = i => pose.element(palette.add(i)).rgb;
-  // The last weight colours the lead and collar. On the fur it
-  // describes a dark muzzle and mask, independent of lead colour.
+  // The last weight colours the collar. On the fur it describes
+  // a dark muzzle and mask, independent of the collar colour.
   const fibre = skin.w.mul(255).min(1);
   const leather = mask.w.mul(fibre.oneMinus());
   const pigmentation = pose.element(palette.add(2)).w.mul(mask.w).mul(fibre);

@@ -129,7 +129,7 @@ function riverStillness(x, z) {
   const t = Math.max(0, Math.min(1, (0.6 - fall) / 0.4));
   return t * t * (3 - 2 * t);
 }
-// The player's own car: a maize supercar with GO BLU plates
+// The player's own car: a maize supercar with G0 81UE plates
 const OWN_CAR = { kind: 'supercar', hex: 0xffcb05, style: 0, nos: true };
 // Nitrous: the supercar and the superbike have bottles. Held (Shift, the
 // controller's right stick click), it gives the engine about 60% more pull and a quarter more top end, for about six
@@ -714,7 +714,7 @@ function createGoBluePlateTexture() {
   ctx.font = '800 18px Inter, Arial, sans-serif';
   ctx.fillText('MICHIGAN', 128, 26);
   ctx.font = '900 50px JetBrains Mono, monospace';
-  ctx.fillText('GO BLU', 128, 84);
+  ctx.fillText('G0 81UE', 128, 84);
   ctx.font = '700 13px Inter, Arial, sans-serif';
   ctx.fillText('PURE MICHIGAN', 128, 114);
   const tex = new THREE.CanvasTexture(c);
