@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { positionWorld, normalWorld, cameraPosition, vertexColor, mx_noise_float, smoothstep, step, mix, max, abs, floor, fract, float, vec3, color, attribute, clamp, texture, uniform } from 'three/tsl';
 import { builder, groundOf, strips, landmarkGlass } from './campus-landmarks.js';
 import { plazaGlass } from './landmark-glass.js';
+import { buildGandyDancer } from './gandy-dancer.js';
 import { buildDepot } from './depot.js';
 import { arcadeGallery } from './nickels-arcade.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
@@ -40,8 +41,8 @@ import { log } from '../lamp-game.js';
 // - Ann Arbor District Library downtown: tan brick and precast, bronze window bands between brick piers, a deep fascia,
 //   the Fifth Ave entrance's two-storey glass bay under a thin canopy on posts.
 // - Tower Plaza: the new glass wall, mullions, lobby and entrance canopy.
-// - The Gandy Dancer (1886): the Michigan Central depot in rough fieldstone with red sandstone arches, a red hipped
-//   roof, its round tower and the platform porch along the tracks.
+// - The Gandy Dancer (1886): the Michigan Central depot in rough fieldstone with red sandstone arches, a steep slate
+//   roof, its round turret and the platform porch along the tracks.
 // - Huron High School (1969, Lane, Riebe, Weiland): three storeys of brown brick under a concrete fascia, its round
 //   classroom pods joined by a long diagonal spine, curved wings around them, the gym block to the north, glass dome
 //   skylights over the pods and ribbon windows wrapping every curve.
@@ -1663,115 +1664,9 @@ function towerPlaza(B, T) {
   return { s, maxY: Y(h) };
 }
 
-// The Gandy Dancer: the 1886 Michigan Central depot, Richardsonian Romanesque in rough fieldstone with red sandstone
-// arches and bands, under a broad hipped roof of red tile with deep eaves, its platform porch along the tracks (north)
-// and a squat round tower with a cone roof on the street side. Laid out along its long wall (u) and across it (v,
-// negative toward the tracks), from the survey's outline.
-const FIELDSTONE = [[0.5, 0.46, 0.41], [0.44, 0.4, 0.37], [0.56, 0.5, 0.43], [0.4, 0.37, 0.35], [0.52, 0.44, 0.36]];
-const SANDSTONE = [0.52, 0.27, 0.2];
-const RED_TILE = [0.4, 0.19, 0.14];
-const PORCH_WOOD = [0.3, 0.2, 0.14];
 function gandyDancer(B, T) {
   const s = surveyAt(560, -840);
-  if (!s) return null;
-  const r = s.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
-  // the long wall on the tracks' side sets the frame
-  const e0 = edgeFacing(r, 0.44, -0.9);
-  const tx = e0.tx * Math.sign(e0.tx || 1), tz = e0.tz * Math.sign(e0.tx || 1), nx = -tz, nz = tx;
-  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-  for (let i = 0; i < r.length; i += 2) {
-    const u = r[i] * tx + r[i + 1] * tz, v = r[i] * nx + r[i + 1] * nz;
-    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
-  }
-  // which way across is the tracks (north)
-  const north = Math.sign(-nz) || 1;
-  const P = (u, v, y) => [tx * u + nx * v, y, tz * u + nz * v];
-  const rect = (a0, a1, b0, b1, y0, y1, col) => B.prism([...P(a0, b0, 0), ...P(a1, b0, 0), ...P(a1, b1, 0), ...P(a0, b1, 0)]
-    .filter((_, i) => i % 3 !== 1), y0, y1, col);
-  // an oriented hipped roof
-  const hip = (a0, a1, b0, b1, y0, y1, col) => {
-    const h = Math.min((b1 - b0) / 2, (a1 - a0) / 2), bc = (b0 + b1) / 2;
-    const r0 = P(a0 + h, bc, y1), r1 = P(a1 - h, bc, y1);
-    B.quad(B.stone, P(a0, b0, y0), r0, r1, P(a1, b0, y0), col);
-    B.quad(B.stone, P(a1, b1, y0), r1, r0, P(a0, b1, y0), col);
-    B.tri(B.stone, P(a0, b1, y0), r0, P(a0, b0, y0), col);
-    B.tri(B.stone, P(a1, b0, y0), r1, P(a1, b1, y0), col);
-  };
-
-  B.prism(r, g - 2, Y(0.6), SANDSTONE);
-  T.walls(r, Y(0.6), Y(5.6), FIELDSTONE[0]);
-  // rough boulders standing a little proud of the walls, in a few tones (by a fixed hash, so it's the same each time)
-  let seed = 7;
-  const hash = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (const e of edgesOf(r)) {
-    if (e.L < 1.5) continue;
-    for (let y = 0.7; y < 5.2; y += 0.55) {
-      for (let u = 0.2 + hash() * 0.5; u < e.L - 0.4; u += 0.6 + hash() * 0.7) {
-        const w = 0.35 + hash() * 0.45, h = 0.3 + hash() * 0.22;
-        T.ebox(e, u, Math.min(e.L - 0.1, u + w), Y(y), Y(y + h), 0, 0.04 + hash() * 0.05, FIELDSTONE[Math.floor(hash() * 5)]);
-      }
-    }
-    // A narrow strip of fieldstone above the arches, below the
-    // sandstone belt. The rock faces project by up to 9 cm.
-    if (e.L > 3) B.signBands.push({ nx: e.nx, nz: e.nz,
-      x: e.ax + e.tx * e.L / 2 + e.nx * .09, z: e.az + e.tz * e.L / 2 + e.nz * .09,
-      y: Y(5), width: e.L - .6, height: .49, continuous: true });
-    // tall round-arched windows and doors in red sandstone, a sandstone band at their sills and springing
-    for (let u = 2; u < e.L - 1.6; u += 3.4) {
-      T.earch(e, u, Y(0.9), Y(4.7), 2.2, 0.06, SANDSTONE, B.stone);
-      T.earch(e, u, Y(1.1), Y(4.45), 1.6, 0.1, GLASS);
-    }
-    T.ebox(e, 0, e.L, Y(0.6), Y(0.95), 0, 0.12, SANDSTONE);
-  }
-  T.band(r, Y(5.3), Y(5.75), SANDSTONE, 0.18);
-  // the broad red roofs with deep eaves: the depot's main hall, and the lower baggage wing at its east end
-  const span = u1 - u0, split = u0 + span * 0.73, eave = 1.6;
-  hip(u0 - eave, split + 0.5, v0 - eave, v1 + eave, Y(5.6), Y(13.2), RED_TILE);
-  hip(split - 0.5, u1 + eave, v0 - eave * 0.8, v1 + eave * 0.8, Y(5.6), Y(10.6), RED_TILE);
-  // a gabled dormer over the front door and two stone chimneys
-  const vf = north < 0 ? v1 : v0, vb = north < 0 ? v0 : v1, out = north < 0 ? 1 : -1;
-  const um = u0 + span * 0.42;
-  rect(um - 3, um + 3, vf - out * 1.5, vf + out * 0.4, Y(5.6), Y(9.2), FIELDSTONE[2]);
-  B.quad(B.stone, P(um - 3.4, vf + out * 0.6, Y(9.2)), P(um, vf + out * 0.6, Y(11.6)), P(um, vf - out * 5, Y(11.6)), P(um - 3.4, vf - out * 5, Y(9.2)), RED_TILE);
-  B.quad(B.stone, P(um, vf + out * 0.6, Y(11.6)), P(um + 3.4, vf + out * 0.6, Y(9.2)), P(um + 3.4, vf - out * 5, Y(9.2)), P(um, vf - out * 5, Y(11.6)), RED_TILE);
-  B.tri(B.stone, P(um - 3, vf + out * 0.42, Y(9.2)), P(um + 3, vf + out * 0.42, Y(9.2)), P(um, vf + out * 0.42, Y(11.2)), FIELDSTONE[2]);
-  // its face: boulders like the walls below, a pair of arched windows in sandstone, a band at their sills
-  const [dax, , daz] = P(um - 3, vf + out * 0.4, 0);
-  const df = { ax: dax, az: daz, L: 6, tx, tz, nx: nx * out, nz: nz * out };
-  for (let y = 5.8; y < 9; y += 0.55) {
-    for (let u = 0.1 + hash() * 0.4; u < 5.6; u += 0.6 + hash() * 0.6) {
-      T.ebox(df, u, Math.min(5.95, u + 0.35 + hash() * 0.4), Y(y), Y(y + 0.3 + hash() * 0.2), 0, 0.04 + hash() * 0.05, FIELDSTONE[Math.floor(hash() * 5)]);
-    }
-  }
-  for (const u of [1.8, 4.2]) {
-    T.earch(df, u, Y(6.3), Y(8.7), 1.6, 0.1, SANDSTONE, B.stone);
-    T.earch(df, u, Y(6.45), Y(8.5), 1.1, 0.14, GLASS);
-  }
-  T.ebox(df, 0, 6, Y(6.1), Y(6.35), 0, 0.16, SANDSTONE);
-  for (const uc of [u0 + span * 0.2, u0 + span * 0.6]) rect(uc - 0.7, uc + 0.7, -0.7 + (v0 + v1) / 2, 0.7 + (v0 + v1) / 2, Y(10), Y(15), FIELDSTONE[3]);
-  // the round tower on the street side, its cone roof above the eaves
-  const tu = u0 + span * 0.12, tv = vf + out * 1.2, tr = 2.8, tower = [];
-  for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; tower.push(...P(tu + Math.cos(a) * tr, tv + Math.sin(a) * tr, 0).filter((_, i) => i !== 1)); }
-  B.prism(tower, g - 1, Y(9.5), FIELDSTONE[4]);
-  B.prism(insetRing(tower, -0.2), Y(9.2), Y(9.7), SANDSTONE);
-  const apex = P(tu, tv, Y(15.5));
-  const ex = insetRing(tower, -0.5);
-  for (let k = 0; k < 14; k++) {
-    const j = (k + 1) % 14;
-    B.tri(B.stone, [ex[k * 2], Y(9.7), ex[k * 2 + 1]], apex, [ex[j * 2], Y(9.7), ex[j * 2 + 1]], RED_TILE);
-  }
-  for (let k = 0; k < 14; k += 2) {
-    const a = ((k + 0.5) / 14) * Math.PI * 2, c = P(tu + Math.cos(a) * (tr + 0.06), tv + Math.sin(a) * (tr + 0.06), 0);
-    B.box(c[0] - 0.3, c[0] + 0.3, Y(6.4), Y(8.3), c[2] - 0.3, c[2] + 0.3, GLASS, B.glass);
-  }
-  // the platform porch along the tracks: a long low roof on timber posts
-  const pv0 = vb, pv1 = vb - out * 4.2;
-  const a = Math.min(pv0, pv1), b = Math.max(pv0, pv1);
-  for (let u = u0 + 2; u < split; u += 4) rect(u - 0.13, u + 0.13, (north < 0 ? a + 0.2 : b - 0.46), (north < 0 ? a + 0.46 : b - 0.2), Y(0.3), Y(3.6), PORCH_WOOD);
-  const lowV = north < 0 ? a : b;
-  B.quad(B.stone, P(u0 + 0.5, lowV, Y(3.6)), P(split, lowV, Y(3.6)), P(split, vb, Y(4.6)), P(u0 + 0.5, vb, Y(4.6)), RED_TILE);
-  B.quad(B.stone, P(u0 + 0.5, vb, Y(4.55)), P(split, vb, Y(4.55)), P(split, lowV, Y(3.55)), P(u0 + 0.5, lowV, Y(3.55)), PORCH_WOOD);
-  return { s, maxY: Y(13.2) };
+  return s && buildGandyDancer(B, T, s, polyCollider);
 }
 
 // The Amtrak station (1983), just west of the Gandy Dancer: one storey of variegated brown brick, the waiting room's

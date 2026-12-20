@@ -92,10 +92,17 @@ function facePoint(dst, i, x, y, z, r, fit) {
 // Match one strand per slice of the scalp. For longer cuts the rear two thirds
 // continue to the shoulders, returning along the lining of the same lock. Both
 // the outer edge and the UVs meet the crown exactly, including when turning.
+// Hair swept back from the brow. The temple root stays on the skull
+// as the outer strands lift to either side of the part.
+const openCuts = {
+  center: { part:0, wave:.07, length:.305 },
+  sidewaves: { part:.49, wave:1.11, length:.265 },
+  lob: { part:-.24, wave:.18, length:.177 }
+};
 const drapes = new Set(['straight', 'wavy', 'fringe', 'bob', 'ringlets']);
 function haircut(dst, i, u, v, long, r, fit, skull, section) {
   const id = r.look.hairStyle;
-  const covered = r.flat, drape = drapes.has(id);
+  const open = openCuts[id], covered = r.flat, drape = !!open || drapes.has(id);
   if (long && !drape) {
     dst.setXYZ(i, 0, 1.63, -.022);
     return;
@@ -111,11 +118,11 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   const buzz = id === 'buzz' || id === 'fade';
   const swept = id === 'part' || id === 'sweep';
   const raised = id === 'receding';
-  const part = id === 'part' ? .425 : id === 'sweep' ? -.49 : .065;
+  const part = open ? open.part : id === 'part' ? .425 : id === 'sweep' ? -.49 : .065;
   const groove = gauss((c - part) * 12) * front;
   const ripple = Math.sin(16 * a - 3.7 * along) + .54 * Math.sin(26 * a + 4 * along);
   const lock = smooth(.62, .34, s) * (drape ? 1 : 0);
-  const wave = ringlets ? 1.22 : id === 'wavy' ? 1 : id === 'fringe' ? .42 : id === 'bob' ? .12 : 0;
+  const wave = open ? open.wave : ringlets ? 1.22 : id === 'wavy' ? 1 : id === 'fringe' ? .42 : id === 'bob' ? .12 : 0;
   const bend = along + fall * 2.25;
   const curl = Math.sin(6 * bend + 4 * a) * wave;
   const streak = .0023 * Math.sin(19 * a - 2.6 * bend + curl) + .0016 * Math.cos(29 * a + bend);
@@ -126,7 +133,10 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   if (id === 'short') edge -= front * (.003 + .002 * ripple + .005 * gauss((c + .4) * 4));
   if (id === 'curly') edge -= front * (.014 + .004 * ripple);
   if (id === 'coils') edge -= .007 * front + .006 * side;
-  if (drape && id !== 'fringe') edge += .007 * groove - front * (.009 + .014 * gauss((Math.abs(c) - .65) * 6));
+  if (open) {
+    const hairline = 1.702 - .016 * c * c + .001 * groove + .00054 * ripple;
+    edge += (hairline - edge) * smooth(.34, .7, s);
+  } else if (drape && id !== 'fringe') edge += .007 * groove - front * (.009 + .014 * gauss((Math.abs(c) - .65) * 6));
   if (raised) edge += .033 * front + .026 * gauss((s - .66) / .25);
   if (swept) edge += .01 * groove - .014 * front * gauss((c + part) / .53);
   if (buzz) edge += .011 * side + .002 * front;
@@ -146,6 +156,11 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   if (id === 'short') volume = .005 + .009 * front + .002 * ripple + front * .003 * Math.cos(a * 11 + 4 * along);
   if (swept) volume = .009 + front * (.02 - .019 * groove + .005 * Math.sin(8 * a - 4 * along)) + .0016 * ripple;
   if (drape) volume = .008 + .005 * wave + streak + .003 * curl - .012 * groove;
+  if (open) {
+    const sweep = id === 'sidewaves' ? .008 * gauss((c + .26) / .39) : 0;
+    // Seat the part against the scalp even at the trough of a wave.
+    volume = Math.max(.001, volume + front * (sweep - .002) - .001 * curl);
+  }
   if (id === 'fringe') volume += front * .013;
   if (curls) {
     // Broad overlapping lobes. Fine curl comes from the fibers, so a single
@@ -168,7 +183,8 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   let x = c * (rx * pole + lift * crown), z = center + s * ((s > 0 ? rz : back) * pole + lift * crown);
   y += lift * (1 - along);
   if (drape && id !== 'fringe') {
-    x += .019 * Math.tanh((c - part) * 4) * front * Math.sin(Math.PI * along) * (1 - covered);
+    const spread = open ? .007 : .019;
+    x += spread * Math.tanh((c - part) * 4) * front * Math.sin(Math.PI * along) * (1 - covered);
   }
   if (pixie) x += .023 * front * Math.sin(along * Math.PI) * (1 - covered);
   if (swept) x -= Math.sign(part) * .017 * front * Math.sin(along * Math.PI) * (1 - covered);
@@ -178,7 +194,7 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   }
   if (long) {
     const bob = id === 'bob';
-    const end = bob ? .137 : ringlets ? .211 : id === 'fringe' ? .242 : .282;
+    const end = open ? open.length : bob ? .137 : ringlets ? .211 : id === 'fringe' ? .242 : .282;
     const lining = u > .5 ? .021 * smooth(0, .08, Math.min(1 - u, u - .5)) * (1 - v ** 7) : 0;
     // Let the lower locks follow the bend of the neck and spread at the shoulders.
     const t = smooth(0, .26, v), behind = smooth(.31, -.71, s), tip = v ** 5;
@@ -209,6 +225,12 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
         const spread = smooth(.078, .222, drop) * smooth(.045, -.48, s);
         z += spread * Math.min(0, -.012 - (layer - .012) / fit - bendOut - z);
       }
+    }
+    if (id === 'lob') {
+      // A shorter layer curves behind the ear before turning under.
+      const ear = gauss((s - .28) / .39) * smooth(0, .34, v);
+      z -= ear * .045;
+      x -= c * (ear * .009 + .008 * tip);
     }
     x -= c * lining;
     z -= s * lining;

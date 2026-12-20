@@ -64,6 +64,7 @@ export class FamilyDog {
     if (g.fetch.busy && !g.park) o.change('fetch');
     else if (g.park) o.change('park');
     else if (o.fastening) return; // Handing over control must not skip the clip.
+    else if (o.led && g.footing.support && g.footing.support === o.human.footing?.support) return;
     else if (o.distance <= 2.7 && o.canReach()) o.change('led');
     else {
       // A deliberate switch to the dog needs no whistle.

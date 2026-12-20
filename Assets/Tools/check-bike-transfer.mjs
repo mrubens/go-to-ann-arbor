@@ -121,4 +121,49 @@ for (const [kind, [rack, slot]] of fixtures) {
   assert.equal(mountPose(cm, normal, .01, frame), null);
   assert.equal(startPickup(cm, { ...slot, fly: true }), null);
 }
+// A full sprint should carry farther on level ground at any tick rate.
+// The downhill coast, brake and running reserve still obey the normal rules.
+for (const hz of [24, 60, 120]) {
+  const ride = boost => {
+    const pivot = () => new THREE.Group();
+    const bike = { position: v(), speed: 0, heading: 0, type: 'cyclist', leanAngle: 0, pedalPhase: 0,
+      crankPivot: pivot(), pedals: [pivot(), pivot()], leanPivot: pivot(), frontWheel: pivot(), rearWheel: pivot() };
+    const manager = Object.assign(Object.create(ThirdPersonControllerManager.prototype), {
+      activeMode: 'cyclist', entities: { cyclist: bike, person: {} }, keys: { forward: 1, boost },
+      resolveHorizontalCollision() {}, getGroundHeight: () => 0, feelRoad() {}
+    });
+    const tick = seconds => {
+      for (let i = 0; i < Math.round(seconds * hz); ++i) manager.updateCyclist(1 / hz);
+    };
+    tick(10);
+    return { manager, bike, tick, stamina: manager.entities.person.stamina };
+  };
+  const base = ride(false);
+  const { manager, bike, tick, stamina } = ride(true);
+  assert.equal(base.stamina.left, 1);
+  assert.ok(bike.speed > base.bike.speed * 1.2 && bike.pedalPhase > base.bike.pedalPhase);
+  assert.ok(stamina.running && Math.abs(stamina.left - 1 / 6) < 1e-6);
+  tick(3);
+  assert.ok(!stamina.running && stamina.empty && stamina.left > .05, 'must release after exhaustion');
+  manager.keys.boost = false;
+  tick(.5);
+  assert.ok(!stamina.empty);
+  manager.keys.boost = true;
+  tick(.25);
+  assert.ok(stamina.running);
+  const left = stamina.left;
+  manager.keys.up = true;
+  tick(.25);
+  assert.ok(!stamina.running && stamina.left > left);
+  manager.keys.up = false;
+  bike.position.y = 5;
+  bike.airborne = true;
+  tick(.25);
+  assert.ok(!stamina.running);
+  manager.activeMode = 'car';
+  for (const kind of ['bicycle', 'ebike', 'bmx', 'escooter', 'superbike', 'sedan']) {
+    manager.carLook = { kind };
+    assert.equal(manager.pedalBike, ['bicycle', 'ebike'].includes(kind));
+  }
+}
 console.log(`${checked} clear checkouts and ${samples} mount poses at 24/60/120 Hz`);

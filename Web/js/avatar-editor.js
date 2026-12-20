@@ -105,7 +105,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   const undo = [], redo = [];
   const photos = new WeakMap(), portraits = [];
   const name = el('name'), library = el('library'), grid = el('grid'), confirm = el('confirm');
-  let draft, selected, starter, returnToPicker, editing, stage, points, resize, refreshDog;
+  let draft, selected, starter, returnToPicker, returnFocus, editing, stage, points, resize, refreshDog;
   let pending = false, instant = false;
   controllerManager.applyAvatar(saves.playLook);
 
@@ -232,6 +232,10 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     name.placeholder = saves.profiles.length ? saves.nextName() : 'Your name';
     library.hidden = true;
     el('customize').hidden = false;
+    // With one avatar the editor opens directly. Use the same confirmed
+    // delete action here and in the library, only for saved profiles.
+    if (profile) el('cancel').before(el('remove'));
+    else el('actions').prepend(el('remove'));
     // Retired pieces belong only to the save that already wears them.
     panels.innerHTML = tabs.map(key =>
       `<div id="av-${key}-panel" role="tabpanel" aria-labelledby="av-${key}" hidden>${key === 'dog' ? dogPanel() : ''}${sections[key].map(field => control(field, draft)).join('')}</div>`).join('');
@@ -263,6 +267,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       : saves.saved ? 'Saved in this browser' : 'This session only';
     el('library-back').hidden = !creating || !saves.profiles.length;
     el('start').hidden = !creating;
+    el('actions').prepend(el('remove'));
     el('actions').hidden = creating;
     grid.classList.toggle('av-starters', creating);
     grid.setAttribute('aria-label', creating ? 'Choose a starting look' : 'Choose an avatar');
@@ -323,6 +328,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
 
   function confirmChange(remove) {
     const profile = saves.profiles[selected];
+    if (remove && !profile) return;
+    returnFocus = el(remove ? 'remove' : 'avatars');
     const label = name.value.trim() || profile?.name || saves.nextName();
     const original = profile?.look ?? starter?.look ?? DEFAULT_LOOK;
     if (!remove && name.value.trim() === (profile?.name ?? '') && sameLook(draft, original)
@@ -331,7 +338,8 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
       return;
     }
     el('question').textContent = remove ? 'Delete ' + profile.name + '?' : 'Save changes to ' + label + '?';
-    el('explain').textContent = remove ? 'This removes the saved avatar from this browser. You can’t undo this.'
+    el('explain').textContent = remove
+      ? (profile.dog ? 'This also deletes the saved look for ' + profile.dog.name + '. ' : '') + 'You can’t undo this.'
       : 'Save before choosing another avatar, or discard these edits.';
     el('discard').hidden = remove;
     el('accept').textContent = remove ? 'Delete avatar' : 'Save and continue';
@@ -350,7 +358,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
   function dismiss() {
     confirm.hidden = true;
     el('stage').inert = el('sheet').inert = false;
-    el(library.hidden ? 'avatars' : 'remove').focus();
+    returnFocus.focus();
   }
 
   function cancel() {

@@ -559,7 +559,7 @@ const TELEPORT_LOCATIONS = {
   // Park toward the Arb, and beside Argo Pond toward the cascades
   b2b: { ...view(3900, 511.5, 3900 - 0.96, 511.5 - 0.29, 0), bike: true },
   b2bargo: { ...view(360, -1854.8, 360 - 0.86, -1854.8 + 0.5, 0), bike: true },
-  gandy: view(522, -808, 552, -840, 2), // the Gandy Dancer's stone depot
+  gandy: view(532, -814, 540, -838, 2.15), // the Gandy Dancer's stone depot
   graffiti: view(486.8, 20, 487.2, 3, 1), // down Graffiti Alley from Liberty
   league: view(836, 14, 874, 4, 1.5), // the Michigan League
   rackham: view(846, -70, 834, -130, 1.5), // Rackham's south entrance

@@ -192,12 +192,13 @@ class TouchControls {
     const motorbike = mode === 'car' && this.controller.entities.car.bike && !this.controller.entities.car.quiet;
     const bmx = mode === 'car' && this.controller.entities.car.bmx;
     const train = mode === 'car' && this.controller.entities.car.train;
-    const labels = { boost: mode === 'dog' ? 'Zoom' : mode === 'person' ? 'Run' : bmx ? 'Trick' : 'NOS',
+    const pedal = this.controller.pedalBike;
+    const labels = { boost: pedal ? 'Sprint' : mode === 'dog' ? 'Zoom' : mode === 'person' ? 'Run' : bmx ? 'Trick' : 'NOS',
       up: train ? 'Emergency brake' : bmx ? 'Hop' : motorbike ? 'Wheelie' : this.controller.entities.person.sled ? 'Back to top' : mode === 'helicopter' ? 'Ascend' : mode === 'car' ? 'Handbrake' : 'Jump', down: 'Descend' };
     for (const button of this.buttons) {
       const action = button.getAttribute('data-touch-action');
       button.hidden = (action === 'up' && mode !== 'person' && mode !== 'dog' && mode !== 'helicopter' && mode !== 'car') || (action === 'down' && mode !== 'helicopter')
-        || (action === 'boost' && !bmx && mode !== 'dog' && !(mode === 'car' && this.controller.entities.car.nos)
+        || (action === 'boost' && !pedal && !bmx && mode !== 'dog' && !(mode === 'car' && this.controller.entities.car.nos)
           && !(mode === 'person' && this.controller.entities.person.stamina?.available));
       if (action === 'boost') button.textContent = labels.boost;
       button.setAttribute('aria-label', labels[action]);
@@ -209,11 +210,13 @@ class TouchControls {
   // Stepping into deep water, sitting down, etc. can leave the
   // movement mode unchanged. Release just the boost without losing the stick.
   setRunAvailable(available) {
-    if (!this.boost || (this.mode !== 'person' && this.mode !== 'dog')) return;
+    const pedal = this.controller.pedalBike;
+    if (!this.boost || (!pedal && this.mode !== 'person' && this.mode !== 'dog')) return;
     // On phones the charge ring is visible but the dashboard isn't.
     // Explain why holding Run no longer works as the ring fills up.
     if (this.available && available) {
-      const label = this.controller.entities[this.mode].stamina?.empty ? 'Release' : this.mode === 'dog' ? 'Zoom' : 'Run';
+      const rider = this.controller.entities[pedal ? 'person' : this.mode];
+      const label = rider.stamina?.empty ? 'Release' : pedal ? 'Sprint' : this.mode === 'dog' ? 'Zoom' : 'Run';
       if (this.boost.textContent !== label) {
         this.boost.textContent = label;
         this.boost.setAttribute('aria-label', label);

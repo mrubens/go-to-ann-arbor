@@ -55,6 +55,8 @@ const pale = (hex) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 
 const DISPLAY = 'Baskerville, Palatino, Georgia, serif';
 const TALL = '"Avenir Next Condensed", "Arial Narrow", Arial, sans-serif';
 const LOCAL = {
+  'Gandy Dancer': { font: DISPLAY, weight: 600, ink: '#f9e2b5', italic: false, caps: true, space: 8, gold: true },
+  'Gandy Dancer Jazz': { font: DISPLAY, weight: 600, ink: '#edce91', italic: true, gold: true },
   'Markley Dining Hall': { font: SANS, caps: true, weight: 600, space: 10, ink: '#f5e8c6', pigment: '#202838' },
   'UM Research Museums Center': { font: SANS, caps: true, weight: 600, space: 12, ink: '#fff0ce', pigment: '#212c3d' },
   'Jasmine': { font: DISPLAY, italic: true, weight: 700, pigment: '#30202f', script: false, flourish: true },

@@ -451,6 +451,7 @@ function roofHeightAt(c, x, z) {
       if (!(R.hb > 0.05) || a > R.ha + 0.3 || ab > R.hb + 0.45) continue;
       const k = Math.max(0, 1 - ab / R.hb);
       const h = R.type === 'flat' ? R.top + 0.35
+        : R.type === 'cone' ? R.top + R.rh * Math.max(0, 1 - Math.hypot(a, b) / R.hb)
         : R.type === 'hip' ? R.top + R.rh * Math.max(0, Math.min(k, (R.ha - a) / R.hb))
           : R.type === 'shed' ? R.top + R.rh * Math.max(0, Math.min(1, (R.high * b / R.hb + 1) / 2))
             // a gambrel's steep lower slopes reach 0.7 of the rise at its knee, halfway in (houses.js)
@@ -474,7 +475,28 @@ const BOAT_MASS = 900;
 const HULL_LINE = [[1.08, -3.2], [1.08, 1.2], [0.72, 2.3], [0.12, 3.05], [-0.12, 3.05], [-0.72, 2.3], [-1.08, 1.2], [-1.08, -3.2]];
 
 // Where the car's wheels touch, [across, along] in metres from its middle
-const CAR_CORNERS = [[0, 0], [-0.8, 1.35], [0.8, 1.35], [-0.8, -1.35], [0.8, -1.35]];
+const CAR_CORNERS = [[-0.8, 1.35], [0.8, 1.35], [-0.8, -1.35], [0.8, -1.35]];
+
+// A street or a lower roof beyond a lip does not describe this roof's
+// slope. Take the difference on this surface only.
+function roofGrade(k, x, z, dx, dz) {
+  if (!k.roofs) return 0;
+  const rise = roofHeightAt(k, x + dx * .5, z + dz * .5) - roofHeightAt(k, x - dx * .5, z - dz * .5);
+  return Number.isFinite(rise) ? THREE.MathUtils.clamp(rise, -1, 1) : 0;
+}
+
+// Horizontal collision runs before the wheel heights. Check the roof
+// under the leading bumper rather than treating a pitched roof as a
+// vertical wall all the way up to its highest point.
+function clearsEaves(k, x, y, z, body) {
+  let top = -Infinity;
+  for (let i = -1; i <= 1; ++i) for (let j = -1; j <= 1; ++j) {
+    const dx = i * body.hx, dz = j * body.hz;
+    top = Math.max(top, roofHeightAt(k, x + dx * body.cos + dz * body.sin, z - dx * body.sin + dz * body.cos));
+    if (top > y + .12) return false;
+  }
+  return Number.isFinite(top);
+}
 
 // Every controller manager and the streamed city use the same collider
 // objects. A per-manager counter could mark a pole seen for another one,
@@ -502,6 +524,7 @@ function buildingContact(c, x, y, z, body, contact) {
     if (tree && !tree.landed) return trunkContact(tree, x, z, body, contact);
   }
   if (x + body.extX <= c.minX || x - body.extX >= c.maxX || z + body.extZ <= c.minZ || z - body.extZ >= c.maxZ) return false;
+  if (body.car && c.roofs && clearsEaves(c, x, y, z, body)) return false;
   if (c.polygon) return polygonContact(c.polygon, x, z, body, contact);
   const o = c.obb;
   const cs = o ? o.cs : 1, sn = o ? o.sn : 0;
@@ -718,7 +741,7 @@ class ThirdPersonControllerManager {
       up: false,
       down: false,
       lookBack: false, // held: the follow view looks behind (cameras.js)
-      boost: false // hold to run on foot, use nitrous or do a BMX tabletop
+      boost: false // hold to run, sprint on a bicycle, use nitrous or do a BMX tabletop
     };
 
     this.entities = {
@@ -881,8 +904,14 @@ class ThirdPersonControllerManager {
     if (!this.entities[mode]) return;
     const person = this.entities.person;
     if (mode !== this.activeMode) {
-      person.footing?.reset();
-      this.dog?.footing?.reset();
+      // Handing over control on a car leaves both riders planted.
+      const together = this.dog?.family && this.dog.owner.led && person.footing?.support &&
+        person.footing.support === this.dog.footing.support &&
+        ((mode === 'person' && this.activeMode === 'dog') || (mode === 'dog' && this.activeMode === 'person'));
+      if (!together) {
+        person.footing?.reset();
+        this.dog?.footing?.reset();
+      }
       if (this.dog) this.dog.jumpPressed = false;
     }
     person.pullPressed = false;
@@ -1034,6 +1063,8 @@ class ThirdPersonControllerManager {
       ent.crowd.add(ent.rig, 0);
       ent.crowd.end();
     } else if (this.activeMode === 'car') {
+      ent.roofSupport = null;
+      this._carStanding?.clear();
       ent.prevX = ent.position.x;
       ent.prevZ = ent.position.z;
       ent.vx = ent.vz = ent.angularVel = ent.steerAngle = 0;
@@ -2069,6 +2100,7 @@ class ThirdPersonControllerManager {
     clearLogContact(car);
     delete car.cockpit; delete car.axles; delete car._tilt;
     car.bikeDial?.panel.removeFromParent();
+    delete car.effort; delete car.sprintDrive; delete car.sprinting;
     delete car.bmx; delete car.bikeDial; delete car.cranks; delete car.pedalPhase;
     // (and a car always shows its gear and revs, whatever had none before it)
     delete car.bike; delete car.bikeShadow; delete car.wheelieDistance; delete car.wheelieTime; delete car.wheelieCounting; delete car.quiet; delete car.riderMesh; delete car.riderPose; delete car.machine; delete car.boxW; delete car.boxL; delete car.gears;
@@ -2440,6 +2472,7 @@ class ThirdPersonControllerManager {
       car.tumble = null;
       this.stopCar(car);
       this._carStanding?.clear();
+      car.roofSupport = null;
       car.mesh.position.copy(car.position);
       car.mesh.rotation.set(0, yaw, 0);
       car.mesh.updateMatrixWorld(true);
@@ -3913,12 +3946,12 @@ class ThirdPersonControllerManager {
             // Bring the nearer crank level under the rider's feet.
             const level = Math.PI * (.5 + Math.round(c.pedalPhase / Math.PI - .5));
             c.pedalPhase += (level - c.pedalPhase) * (1 - Math.exp(-dt * 16));
-          } else if (push) c.pedalPhase = (c.pedalPhase || 0) + dt * Math.max(2.2, Math.min(9, Math.abs(c.speed) * 1.15));
+          } else if (push) c.pedalPhase = (c.pedalPhase || 0) + dt * Math.max(2.2, Math.min(9 + 3 * (c.effort || 0), Math.abs(c.speed) * 1.15));
           if (c.cranks) {
             c.cranks.crankPivot.rotation.x = c.pedalPhase;
             for (const pedal of c.cranks.pedals) pedal.rotation.x = -c.pedalPhase;
           }
-          p.rig.ride(c.bmx?.frame || c.chassisPivot, c.pedalPhase || 0, c.bmx?.stance || pedalled, mount);
+          p.rig.ride(c.bmx?.frame || c.chassisPivot, c.pedalPhase || 0, c.bmx?.stance || pedalled, mount, this.pedalBike ? c.effort : 0);
         } else {
           if (!c.quiet) {
             // Look through the bend and tuck into the airflow. Keep the hands, seat and boots anchored.
@@ -4010,7 +4043,7 @@ class ThirdPersonControllerManager {
           b._posedPedal !== b.pedalPhase;
         b._riderHidden = false;
         if (moved) {
-          b.riderRig.ride(b.leanPivot, b.pedalPhase, b.bikeFrame, liftPose(b, b.riderRig));
+          b.riderRig.ride(b.leanPivot, b.pedalPhase, b.bikeFrame, liftPose(b, b.riderRig), this.pedalBike ? b.effort : 0);
           b.riderCrowd.begin();
           b.riderCrowd.add(b.riderRig, 0);
           b.riderCrowd.end();
@@ -4106,7 +4139,7 @@ class ThirdPersonControllerManager {
     if (boat?.wake && !(this.activeMode === 'kayak' && boat.boat === 'motorboat')) boat.wake.update(dt);
 
     const stamina = this.entities.person.stamina;
-    if (this.activeMode !== 'person' && stamina) {
+    if (this.activeMode !== 'person' && !this.pedalBike && stamina) {
       if (stamina.left < 1 || stamina.running) catchBreath(stamina, dt);
       stamina.empty = false;
     }
@@ -4210,6 +4243,10 @@ class ThirdPersonControllerManager {
           if (e.airborne || e.tumble) {
             if (!e.tumble) e.airRoll *= Math.exp(-dt * 1.5);
             pitch = e.airPitch; roll = e.airRoll;
+          } else if (e.roofSupport) {
+            const s = Math.sin(e.heading), co = Math.cos(e.heading);
+            pitch = Math.atan(roofGrade(e.roofSupport, e.position.x, e.position.z, s, co));
+            roll = Math.atan(roofGrade(e.roofSupport, e.position.x, e.position.z, -co, s));
           } else if (carSurface(e.position.x, e.position.z) !== null || this.rampTop(e.position.x, e.position.z) > -Infinity
             || this.parking?.inside(e.position.x, e.position.z)
             || this.rampTop(e.position.x + Math.sin(e.heading) * 2.1, e.position.z + Math.cos(e.heading) * 2.1) > -Infinity
@@ -4946,6 +4983,37 @@ class ThirdPersonControllerManager {
     }
   }
 
+  // Cycle mode has its own physics. A bike borrowed from a rack or
+  // traffic runs through updateCar. Both draw on the same rider.
+  get pedalBike() {
+    return this.activeMode === 'cyclist' || (this.activeMode === 'car' &&
+      (this.carLook?.kind === 'bicycle' || this.carLook?.kind === 'ebike'));
+  }
+
+  pedalDrive(b, throttle, drive) {
+    const s = this.entities.person.stamina ??= { left: 1 };
+    s.available = true;
+    b.sprinting = this.wantsRun(s) && throttle > 0 && !this.keys.backward && !this.keys.up
+      && b.speed >= 0 && !b.airborne && !b.tumble && !this.cycleMove;
+    if (!b.sprinting) return drive;
+    // More torque off the line and a faster cadence at speed. Leave the
+    // road-adjusted drive intact so releasing the key just lets speed decay.
+    const sprint = b.sprintDrive ??= {};
+    Object.assign(sprint, drive);
+    sprint.acceleration *= 1.45;
+    sprint.powerSpeed *= 1.55;
+    sprint.speed *= 1.29;
+    return sprint;
+  }
+
+  finishPedal(b, dt) {
+    const pushing = b.sprinting && b.speed > .001 && !b.airborne && !b.tumble;
+    this.spendStamina(this.entities.person.stamina, dt, pushing);
+    const old = b.effort || 0;
+    b.effort = old + (Number(pushing) - old) * (1 - Math.exp(-dt * 7));
+    if (b.effort < .001) b.effort = 0;
+  }
+
   updatePerson(dt) {
     if (dt <= 0) return;
     const p = this.entities.person;
@@ -5194,7 +5262,7 @@ class ThirdPersonControllerManager {
     // the nitrous, held with the throttle down and rolling: the bottle empties as it's used and fills again slowly
     // when it isn't, and its pull eases in and out (a fraction of a second), as the solenoid opens and the jets take
     const nos = c.nos;
-    let P = D;
+    let P = this.pedalBike ? this.pedalDrive(c, throttle, D) : D;
     if (nos) {
       const bottle = motorbike ? SUPERBIKE_NOS : NOS;
       // The bike recharges between short pulls. When empty, require a release to avoid
@@ -5435,6 +5503,7 @@ class ThirdPersonControllerManager {
     c.chassisPivot.position.y = c.heaveY;
     if (motorbike) this.wheelie(c, dt, throttle, bars);
     if (c.bmx) c.bmx.pose(c, this, dt);
+    if (this.pedalBike) this.finishPedal(c, dt);
     this.feelRoad(c, dt, throttle);
     // how hard the back tires are sliding (skid-effects.js): locked by the handbrake, or the tail slipping sideways
     // (and the back wheels spinning through a burnout)
@@ -5549,19 +5618,35 @@ class ThirdPersonControllerManager {
   // field's wall, the parapet from inside) stops it like a wall.
   // The highest roof under the car that it was above (or just on): a jump can land it on a building, and it drives
   // about up there till it goes off the edge. Those roofs are kept so they don't push it aside as walls.
-  carRoof(c, x, z, lastY, keep) {
+  carRoof(c, x, z, lastY, keep, step = 0) {
     const standing = (this._carStanding ??= new Set());
     if (keep) standing.clear();
     const sn = Math.sin(c.heading), cs = Math.cos(c.heading);
-    let roof = -Infinity;
+    let roof = -Infinity, surface = null;
     for (const k of this.nearColliders(x, z, 4)) {
-      if (isStadium(k) || k.stand || k.thin || k.knock || k.parked || k.onHit || k.maxY < lastY - 40 || (!k.deck && k.maxY - (k.minY ?? 0) < 2.2)) continue;
-      let top = -Infinity;
-      for (const [s, f] of CAR_CORNERS) top = Math.max(top, roofHeightAt(k, x + cs * s + sn * f, z - sn * s + cs * f));
-      if (!Number.isFinite(top) || top > lastY + 0.6) continue;
+      if (x < k.minX - 2.1 || x > k.maxX + 2.1 || z < k.minZ - 2.1 || z > k.maxZ + 2.1
+        || k.maxY < lastY - 40 || !isBuildingSolid(k)) continue;
+      // Use the middle of a sloping roof for the chassis, not the
+      // uphill tyre. Either axle still carries it over a lip.
+      let top = roofHeightAt(k, x, z);
+      if (!Number.isFinite(top)) {
+        for (const [s, f] of CAR_CORNERS) {
+          const px = x + cs * s + sn * f, pz = z - sn * s + cs * f;
+          const y = roofHeightAt(k, px, pz);
+          if (!Number.isFinite(y)) continue;
+          // Continue the slope only as far as the centre, so changing
+          // from one axle to two doesn't make the car drop or pop up.
+          const grade = roofGrade(k, px, pz, sn, cs);
+          top = Math.max(top, y - f * grade);
+        }
+      }
+      if (!Number.isFinite(top)) continue;
+      const climb = c.roofSupport === k && !c.airborne ? Math.max(.6, step) : .6;
+      if (top > lastY + climb) continue;
       if (keep) standing.add(k);
-      roof = Math.max(roof, top);
+      if (top > roof) { roof = top; surface = k; }
     }
+    if (keep) c.roofSupport = surface;
     return roof;
   }
 
@@ -5748,7 +5833,15 @@ class ThirdPersonControllerManager {
     const T = c.tumble;
     // pushed sideways out of a wall or a car meanwhile (resolveHorizontalCollision)
     pushTumble(T, c.position.x - T.p.x, c.position.z - T.p.z);
-    const ground = (this._tGround ??= (x, z) => this.getGroundHeight(x, z, 'car'));
+    // A tumbling body probes each of its eight corners independently.
+    // Only consider roofs reached from above, just as when on wheels.
+    const ground = (this._tGround ??= (x, z) => {
+      let y = this.getGroundHeight(x, z, 'car');
+      if (this._carStanding?.size) {
+        for (const k of this._carStanding) y = Math.max(y, roofHeightAt(k, x, z));
+      }
+      return y;
+    });
     const curb = (this._tCurb ??= (x, z) => this.isPointOnSidewalk(x, z));
     const big = T.big, settling = !!T.settle;
     // (set back on its wheels only with the player in it: left on its side, it lies there till they get back in)
@@ -5758,6 +5851,7 @@ class ThirdPersonControllerManager {
     const rock = +(this.keys.left || 0) + +(this.keys.right || 0);
     let state;
     for (let i = 0; i < steps; i++) {
+      if (this.colliders?.length) this.carRoof(c, T.p.x, T.p.z, T.p.y - T.body.h, true);
       state = stepTumble(T, dt / steps, ground, curb, this.activeMode === 'car', rock);
       if (sweep) {
         // A second impact can be just a metre beyond the first. Resolve using
@@ -5813,7 +5907,12 @@ class ThirdPersonControllerManager {
 
   carVertical(c, dt, prevX, prevZ) {
     const x = c.position.x, z = c.position.z, prevY = c.position.y;
-    let ground = Math.max(this.getGroundHeight(x, z, 'car'), this.carRoof(c, x, z, prevY, true));
+    if (c.tumble) { this.tumbleStep(c, dt); return; }
+    const road = this.getGroundHeight(x, z, 'car');
+    const ux = x - prevX, uz = z - prevZ, ul = Math.hypot(ux, uz);
+    const roof = this.carRoof(c, x, z, prevY, true, ul);
+    if (roof < road) c.roofSupport = null;
+    let ground = Math.max(road, roof);
     // onto and off a trailer's steep ramp, it rides on its wheels at both ends, not its middle: its nose isn't sunk
     // into the ramp at its foot, nor its tail at its top
     const sn = Math.sin(c.heading), cs = Math.cos(c.heading);
@@ -5841,7 +5940,6 @@ class ThirdPersonControllerManager {
     }
     c.vy ??= 0;
     const hv = Math.hypot(Math.sin(c.heading) * c.speed + (c.vx || 0), Math.cos(c.heading) * c.speed + (c.vz || 0));
-    if (c.tumble) { this.tumbleStep(c, dt); return; }
     if (c.airborne) {
       c.vy -= 9.8 * dt;
       c.position.y = prevY + c.vy * dt + (c.bmx ? 4.9 * dt * dt : 0);
@@ -5877,9 +5975,11 @@ class ThirdPersonControllerManager {
       return;
     }
     // on the ground: rising or falling as fast as the slope under it carries it
-    const back = 2, ux = (x - prevX), uz = (z - prevZ), ul = Math.hypot(ux, uz);
+    const back = 2;
     let slopeVy = 0;
-    if (ul > 1e-4) {
+    if (ul > 1e-4 && c.roofSupport) {
+      slopeVy = roofGrade(c.roofSupport, x, z, ux / ul, uz / ul) * (ul / dt);
+    } else if (ul > 1e-4) {
       const bx = x - (ux / ul) * back, bz = z - (uz / ul) * back;
       const behind = Math.max(this.getGroundHeight(bx, bz, 'car'), this.carRoof(c, bx, bz, prevY, false));
       // up a dirt pile's, a slide's or the bleachers' ramp it climbs its full slope, so it flies off the top
@@ -5889,7 +5989,8 @@ class ThirdPersonControllerManager {
     }
     const ballistic = prevY + c.vy * dt - 4.9 * dt * dt;
     // fast over a crest it flies; off a roof's edge (or anything well above the ground) it drops at any speed
-    if ((ballistic > ground + 0.08 && hv > 9) || ballistic > ground + 1.2) {
+    const clearance = c.roofSupport?.roofs ? 1.6 * dt : .08;
+    if ((ballistic > ground + clearance && hv > 9) || ballistic > ground + 1.2) {
       c.airborne = true;
       c.vy -= 9.8 * dt;
       c.position.y = ballistic;
@@ -5909,7 +6010,7 @@ class ThirdPersonControllerManager {
     const b = this.entities.cyclist;
     // the brakes as the road lets them work: longer stops in the rain and longer still in snow (road-feel.js)
     const road = roadCondition(b.position);
-    const BICYCLE = this._bikeDrive ??= { ...BICYCLE_DRIVE };
+    let BICYCLE = this._bikeDrive ??= { ...BICYCLE_DRIVE };
     BICYCLE.brake = BICYCLE_DRIVE.brake * road.brake;
     BICYCLE.acceleration = BICYCLE_DRIVE.acceleration * (1 - 0.5 * (1 - road.pull));
 
@@ -5919,6 +6020,7 @@ class ThirdPersonControllerManager {
     else if (this.keys.forward) throttle = +this.keys.forward;
     else if (this.keys.backward) throttle = b.speed > 0 ? -this.keys.backward : -0.6 * this.keys.backward;
 
+    BICYCLE = this.pedalDrive(b, throttle, BICYCLE);
     // Pause briefly at zero after braking from forward travel so holding S stops cleanly before backing up
     if (b.speed > 0 && throttle < 0) {
       b.speed = driveSpeed(b.speed, throttle, dt, BICYCLE);
@@ -6033,12 +6135,14 @@ class ThirdPersonControllerManager {
     // feet follow the pedals (see poseCharacters). The gears shift for the rider: up past about 100 rpm, down under
     // about 75, one at a time while pedalling (a derailleur needs the chain turning), each shift a click (b.shifts);
     // stopped, it's left in a low gear to start off in again
+    this.finishPedal(b, dt);
+    const upshift = 100 + 15 * b.effort;
     b.gear ??= 2;
     b.shiftWait = Math.max(0, (b.shiftWait || 0) - dt);
     const cadence = (Math.max(0, b.speed) / BIKE_WHEEL / BIKE_GEARS[b.gear]) * 60;
     if (b.speed < 0.5) b.gear = Math.min(b.gear, 1);
-    else if (throttle > 0 && !b.shiftWait && (cadence > 100 || (cadence < 75 && b.speed > 2.5))) {
-      const next = Math.max(0, Math.min(BIKE_GEARS.length - 1, b.gear + (cadence > 100 ? 1 : -1)));
+    else if (throttle > 0 && !b.shiftWait && (cadence > upshift || (cadence < upshift - 25 && b.speed > 2.5))) {
+      const next = Math.max(0, Math.min(BIKE_GEARS.length - 1, b.gear + (cadence > upshift ? 1 : -1)));
       if (next !== b.gear) { b.gear = next; b.shiftWait = 0.4; b.shifts = (b.shifts || 0) + 1; }
     }
     if (throttle > 0 && wheelDelta > 0) b.pedalPhase += wheelDelta / BIKE_GEARS[b.gear];

@@ -68,6 +68,51 @@ export function footing(cm,e) {
   return e.footing ??= new Footing(cm,e);
 }
 
+// Keep the same leash, hand and paws during a climb. The second rider
+// has independent ground probes and a staggered takeoff, but shares the
+// driver's moving frame of reference. A fence is never a shared floor.
+export function followOntoCar(game,dt) {
+  const o = game.owner, h = o.human, cm = game.cm;
+  const lead = game.following ? h.footing : game.footing;
+  const mate = game.following ? game : h;
+  if (mate.footing?.drop) return mate.footing.jumpDown(dt,lead);
+  if (!o.led || game.park || game.fetch.busy || (!lead?.over && !mate.footing?.riding)) return false;
+  const step = footing(cm,mate);
+  if (!lead?.riding || !lead.over || (step.riding && step.over !== lead.over)) {
+    if (!step.riding) return false;
+    return step.jumpDown(dt,lead);
+  }
+  if (!step.riding && !step.join(lead,dt)) {
+    // A low ceiling or a wall can leave room for just the dog. Don't
+    // pull the other rider through it, or stretch a lead down the block.
+    if (o.distance>2.8) {
+      o.change('loose',true);
+      o.clip = 0;
+      return false;
+    }
+    mate.speed = 0;
+  }
+  if (step.riding) {
+    step.begin(dt);
+    if (step.support && !step.vault.active) {
+      const f = step.frame;
+      const yaw = lead.actor.heading + (step.dog ? 0 : .26*Math.sign(lead.u-step.u));
+      mate.heading += wrap(yaw-mate.heading)*(1-Math.exp(-dt*6));
+      // Make room as the player walks around on the hood.
+      const edge = step.deck.width-.31;
+      const side = step.u<lead.u ? -1 : 1;
+      const goal = clamp(lead.u+side*.73,-edge,edge);
+      step.u += clamp(goal-step.u,-dt,dt);
+      step.floor = f.top(step.deck,step.u,step.w);
+      f.at(mate.position,step.u,step.floor-f.y,step.w);
+    }
+  }
+  h.rig.leash = o.side;
+  game.rig.play.tension = game.rig.play.scramble = o.effort = o.pose.brace = 0;
+  if (mate===h) cm.groundShadow(h,step.support ? step.floor : cm.getGroundHeight(h.position.x,h.position.z,'person',h.position.y,true));
+  return true;
+}
+
 class Footing {
   constructor(cm,e) {
     this.cm = cm;
@@ -82,7 +127,7 @@ class Footing {
   }
 
   reset() {
-    this.support = this.over = this.deck = this.block = this.car = null;
+    this.support = this.over = this.deck = this.block = this.car = this.drop = null;
     this.vault.active = false;
     this.dx = this.dz = this.vx = this.vz = this.coastX = this.coastZ = 0;
     this.floor = -Infinity;
@@ -190,7 +235,11 @@ class Footing {
       const a = e.heading-f.yaw, sx = Math.sin(a), sz = Math.cos(a);
       if (gap<-.08 || gap>this.range || (bed ? z>d.front+.08 : z<d.rear-.08) ||
           (side > past ? -Math.sign(x)*sx : bed ? sz : -sz)<.45) return;
-      const u = clamp(x,-d.width+.39,d.width-.39);
+      // Leave the near side to the partner climbing just behind us.
+      const game = this.cm.dog;
+      const mate = game?.active && game.owner.led ? (this.dog ? game.owner.human : game) : null;
+      const u = mate ? (f.across(mate.position)>0 ? -1 : 1)*Math.min(.42,d.width-.31)
+        : clamp(x,-d.width+.39,d.width-.39);
       const k = Math.min(.54,(d.front-d.rear)*.46);
       const w = clamp(z,d.rear+k,d.front-k);
       const y = f.top(d,u,w), lip = y+(bed ? d.rail-d.floor : 0);
@@ -260,9 +309,102 @@ class Footing {
     return true;
   }
 
+  // Aim beside the player, on the same side of the windshield. Walk
+  // the extra distance to the lip before planting hands or front paws.
+  join(lead,dt) {
+    const e = this.actor, p = e.position, d = lead.support ? lead.deck : lead.target;
+    const f = this.frame;
+    if (!f.read(this.cm,lead.over) || !d) return false;
+    const bed = d === f.bed, x = f.across(p), z = f.along(p);
+    const side = Math.abs(lead.u)>.15 ? -Math.sign(lead.u) : x<lead.u ? -1 : 1;
+    const u = side*(d.width-.31), w = clamp(lead.w,d.rear+.32,d.front-.32);
+    const y = f.top(d,u,w), lip = y+(bed ? d.rail-d.floor : 0);
+    if (lip-p.y>1.92 || lip-p.y<.1 || (bed ? z>d.front+.56 : z<d.rear-.56)) return false;
+    const distance = Math.hypot(x-u,z-w);
+    if (distance>4.64) return false;
+    this.car = lead.over;
+    this.block = this.car.collider || this.car;
+    this.lip = lip;
+    f.at(this.point,u,y-f.y,w);
+    if (!this.clear()) return false;
+    if (distance>2.22) {
+      const delta = Math.min(6.1*dt,distance-1.65);
+      e.heading += wrap(Math.atan2(this.point.x-p.x,this.point.z-p.z)-e.heading)*(1-Math.exp(-dt*15));
+      const q = this.pathProbe.lerpVectors(p,this.point,delta/distance);
+      q.y = this.cm.getGroundHeight(q.x,q.z,'person',p.y,true);
+      if (Math.abs(q.y-p.y)>.46 || this.cm.dogContact(q,this.dog ? e.radius : .26,this.dog ? .8 : 1.74,true)) return false;
+      p.copy(q);
+      e.speed = dt>0 ? delta/dt : 0;
+      return true;
+    }
+    this.target = d;
+    this.u = u; this.w = w;
+    const lipX = d.width+(bed ? .15 : -.04), lipZ = bed ? d.rear-.075 : d.front-.09;
+    const t = Math.max((Math.abs(x)-lipX)/Math.max(.1,Math.abs(x)-side*u),
+      (bed ? lipZ-z : z-lipZ)/Math.max(.1,Math.abs(z-w)));
+    this.vault.start(e,this.point,lip,distance*clamp(t,.13,.82),this.dog);
+    this.vault.carYaw = f.yaw;
+    this.over = this.car;
+    e.speed = 0;
+    return true;
+  }
+
+  // Leave by the open edge, carrying momentum into the hop. A separate
+  // arc keeps the follower off the street until clear of the bumper.
+  jumpDown(dt,lead) {
+    const e = this.actor, p = e.position, f = this.frame;
+    if (!this.drop) {
+      const d = this.deck || this.target, bed = d===f.bed;
+      const side = this.u<0 ? -1 : 1;
+      const speedX = clamp(this.vx,-19,19), speedZ = clamp(this.vz,-19,19);
+      this.car = this.over;
+      this.block = this.skip;
+      this.lip = p.y+.75;
+      const from = p.clone(), to = this.point;
+      for (const path of [0,1,-1]) {
+        const u = path ? side*path*(d.width+.65) : this.u;
+        const w = path ? this.w : bed ? d.rear-.9 : d.front+.84;
+        f.at(to,u,0,w);
+        to.x += .51*speedX; to.z += .51*speedZ;
+        to.y = this.cm.getGroundHeight(to.x,to.z,'person',f.y,true);
+        if (this.clear()) break;
+        // Confined on all three sides, stay on this side of the wall
+        // and let normal contacts push clear as we touch the ground.
+        if (path===-1) {
+          to.copy(from);
+          to.y = this.cm.getGroundHeight(to.x,to.z,'person',f.y,true);
+        }
+      }
+      this.reset();
+      this.drop = {from,t:0};
+    }
+    const a = this.drop, to = this.point;
+    a.t += dt/.51;
+    const t = Math.min(1,a.t);
+    p.lerpVectors(a.from,to,t);
+    p.y += 4*t*(1-t)*.75;
+    e.heading += wrap(Math.atan2(to.x-a.from.x,to.z-a.from.z)-e.heading)*(1-Math.exp(-dt*10));
+    e.speed = 0;
+    if (this.dog) {
+      e.rig.play.air = Math.sin(Math.PI*t);
+      e.airborne = t<1; e.vy = 0;
+    } else {
+      e.jumping = t<1; e.grounded = !e.jumping; e.verticalVel = 0;
+      this.cm.groundShadow(e,to.y);
+    }
+    // Don't let the leash's ordinary vertical-distance check fire on
+    // the few frames when the dog has landed and the human is still up.
+    if (t===1 && !(this.dog && lead?.actor.jumping && a.t<1.55)) {
+      this.drop = null;
+      this.cm.dogContact(p,this.dog ? e.radius : .25,this.dog ? .8 : 1.72);
+    }
+    return true;
+  }
+
   releaseLead() {
     if (this.dog && this.actor.nose.trace) this.actor.nose.clear();
     const o = this.cm.dog?.owner;
+    if (this.over && o?.led) return;
     if (o && !o.playing && this.cm.dog.active) {
       if (!o.loose) o.change('loose',true);
       o.clip = 0;
@@ -409,10 +551,16 @@ class Footing {
   afterTraffic(dt,focus) {
     this.late = true;
     this.carry(dt);
-    const e = this.actor;
-    if (this.dog) e.poseOnCar();
-    else {
-      e.mesh.position.copy(e.position);
+    const dog = this.cm.dog, human = this.cm.entities.person;
+    const other = this.dog ? human.footing : dog?.footing;
+    const together = other?.riding && other.over === this.over;
+    if (together) {
+      other.late = true;
+      other.carry(dt);
+    }
+    if (this.dog || together) dog.poseOnCar();
+    if (!this.dog || together) {
+      human.mesh.position.copy(human.position);
       this.cm.poseCharacters(dt,focus);
     }
   }

@@ -292,9 +292,9 @@ class GamepadControls {
     if (revision !== this.revision) return;
     if (cycleCamera) this.callbacks.onCycleCamera?.(1);
     if (revision !== this.revision) return;
-    // Right stick click is reserved for NOS and BMX tricks on rides that have them.
+    // Right stick click powers a bicycle sprint, NOS or a BMX trick.
     const car = this.controller.activeMode === 'car' && this.controller.entities?.car;
-    const rightAction = car && (car.nos || car.bmx);
+    const rightAction = this.controller.pedalBike || (car && (car.nos || car.bmx));
     if (recenter && !rightAction) this.camera.resetOrbit();
     this.hornHeld = held(1);
     if (horn) this.callbacks.onHorn?.();

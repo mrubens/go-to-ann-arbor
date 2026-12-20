@@ -240,7 +240,9 @@ for (const name of [null,'Dolly','Abby']) {
       close(along,w ??= along);
       close(Math.cos(e.heading-v.yaw),0);
       if (name) {
-        assert.equal(e.owner.clip,0);
+        assert.equal(e.owner.clip,1);
+        assert.equal(e.owner.human.footing?.support,v,'handler rides with the dog');
+        assert.ok(e.owner.distance>.45 && e.owner.distance<1.8,'stand side by side');
         if (i*dt>2.1) assert.ok(e.rig.speed<.05,'rest while riding');
       }
     }
@@ -250,4 +252,47 @@ for (const name of [null,'Dolly','Abby']) {
     assert.ok(Math.hypot(f.coastX,f.coastZ)>6,'carry launch momentum');
   }
 }
+// The player keeps the lead hand on a hood or in an empty pickup bed,
+// including the reverse case where the human is the one to jump first.
+for (const s of [BODY_SPECS.suv, BODY_SPECS.pickup]) for (const human of [false,true]) {
+  const sign = s.bed ? -1 : 1, z = s.bed ? s.zRear-.74 : s.zFront+.68;
+  const a = player(human ? null : 'Dolly',0,z,sign>0 ? Math.PI : 0);
+  const {cm,p,e} = a, dog = cm.dog, o = dog.owner;
+  if (human) {
+    dog.setFamily(normalizeDog({base:'Dolly'}));
+    dog.position.set(.93,0,z+.31*sign);
+    dog.heading = p.heading;
+    dog.teleported(true);
+  }
+  const car = a.own(s);
+  const tick = () => {
+    a.tick();
+    if (human) dog.update(1/30);
+    assert.equal(o.clip,1,'lead stays attached during climb and landing');
+    assert.ok(o.led && o.grip()?.toArray().every(Number.isFinite));
+  };
+  a.jump();
+  let paws = false, hands = false;
+  for (let i=0;i<54;i++) {
+    tick();
+    hands ||= p.footing?.vault.active;
+    paws ||= dog.footing.vault.active;
+  }
+  assert.ok(hands && paws);
+  assert.ok(dog.footing.support===car && p.footing.support===car);
+  assert.ok(o.distance>.55 && o.distance<1.25);
+  close(dog.position.y,p.position.y,.11);
+  cm.setMode(human ? 'dog' : 'person');
+  cm.setMode(human ? 'person' : 'dog');
+  tick();
+  assert.ok(dog.footing.support===car && p.footing.support===car,'keep footing on handoff');
+  e.heading = sign>0 ? 0 : Math.PI;
+  a.jump();
+  a.keys.forward = 1;
+  for (let i=0;i<40;i++) tick();
+  assert.ok(!p.footing.riding && !dog.footing.riding);
+  close(p.position.y,0);
+  close(dog.position.y,0);
+}
+
 console.log('Car footing passed across '+styles.length+' body styles, pickups, turning traffic and fences.');

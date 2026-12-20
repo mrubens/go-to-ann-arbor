@@ -3054,7 +3054,7 @@ class PersonRig {
    * Riding a bicycle: `root` (Object3D) is the bike frame (pose in its parent's space, e.g. the scene), `crank` the
    * pedal crank angle. Seat, bars and bottom bracket in the frame's space (metres, +Z forward).
    */
-  ride(root, crank, { seat, bars, gripHalf = .22, sweep = 0, bracket, crankLength = .17, counterLean = 0 }, mount = null) {
+  ride(root, crank, { seat, bars, gripHalf = .22, sweep = 0, bracket, crankLength = .17, counterLean = 0 }, mount = null, effort = 0) {
     const s = this.s;
     this.gait = 0;
     this.run = 0;
@@ -3067,7 +3067,9 @@ class PersonRig {
     // Pelvis on the saddle, leaning forward; chest further forward, head up looking ahead
     const reach = this.reachBars(.42, .2, gripHalf, bars.y - seat.y - .055 * s, bars.z - seat.z - .03);
     const body = mount?.body || _qRoot;
-    const pitch = mount ? lerp(mount.pitch, .42 + reach, mount.seated) : .42 + reach;
+    // Lower the shoulders over the bars under effort. Keep the hips
+    // anchored and let limb IK hold both grips and the turning pedals.
+    const pitch = mount ? lerp(mount.pitch, .42 + reach, mount.seated) : .42 + reach + .17 * effort;
     qX(_qPelvis, pitch).premultiply(body);
     if (counterLean) _qPelvis.multiply(qZ(_q, counterLean));
     if (mount) _pelvis.copy(mount.hip);

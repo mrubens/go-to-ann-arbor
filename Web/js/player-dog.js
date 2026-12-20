@@ -5,7 +5,7 @@ import { TOWN_BOUNDS } from './city-config.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
 import { dressAs, dressDog } from './dog-walking.js';
 import { familyLook, sameDog } from './dog-looks.js';
-import { footing } from './car-footing.js';
+import { footing, followOntoCar } from './car-footing.js';
 import { FamilyDog } from './dog-family.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { ParkDogs, playLabels } from './dog-friends.js';
@@ -253,6 +253,7 @@ export class PlayerDog {
   }
 
   stop() {
+    if (this.controlling) this.owner.human.footing?.reset();
     this.footing.reset();
     if (!this.active) return;
     this.endGreeting();
@@ -492,11 +493,13 @@ export class PlayerDog {
     const sprint = !follower && this.cm.wantsRun(this.stamina) && !this.swim;
     const fromPark = this.park, inAir = this.airborne;
     this.people.collect();
-    if (follower) this.family.update(dt);
-    else {
+    if (!follower) {
       this.move(dt, sprint);
       this.trail.record(p);
-      this.owner.update(dt, fromPark, inAir);
+    }
+    if (!followOntoCar(this,dt)) {
+      if (follower) this.family.update(dt);
+      else this.owner.update(dt, fromPark, inAir);
     }
     this.overShoulder = smooth(this.overShoulder, this.owner.playing || this.owner.loose ? 0 : 1, 6, dt);
     this.fetch.prepare(dt);

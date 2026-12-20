@@ -732,6 +732,21 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   }
   apply({});
   const scalp = part(walking, 6);
+  const frontEdge = hairStyle => {
+    apply({ hairStyle, shape: 'narrow' });
+    const crown = part(walking, 6);
+    let y = Infinity;
+    for (let i = 0; i < crown.length; i += 3) {
+      if (Math.abs(crown[i]) < .05 && crown[i + 2] > .042) y = Math.min(y, crown[i + 1]);
+    }
+    assert.ok(Number.isFinite(y));
+    return y;
+  };
+  const bangs = frontEdge('fringe');
+  for (const style of ['center', 'sidewaves', 'lob']) {
+    assert.ok(frontEdge(style) > bangs + .04, style + ' leaves the brow clear');
+    assert.deepEqual(part(walking, 6), part(driving, 6));
+  }
   apply({ hairStyle: 'ringlets', headwear: 'cap' });
   const tucked = part(walking, 7);
   apply({ hairStyle: 'ringlets', headwear: 'beanie' });

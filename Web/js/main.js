@@ -1905,6 +1905,7 @@ async function initApp() {
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Horn' },
       { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
     cyclist: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Pedal' },
+      { keys: ['ShiftLeft'], pad: [BUTTON.RSTICK], does: 'Sprint' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Brake' },
       { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bell' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
       { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
@@ -2094,7 +2095,7 @@ async function initApp() {
   }
 
   // Top speeds in mph (controllers.js caps them at 8.2, 36, 19 & 52 m/s): full scale of the speed meter
-  const topSpeedMph = { dog: 30, person: 18, car: 160, cyclist: 28, helicopter: 167, kayak: 12 };
+  const topSpeedMph = { dog: 30, person: 18, car: 160, cyclist: 40, helicopter: 167, kayak: 12 };
 
   // The dashboard and HUD share the car's actual reading. Motorbikes
   // and other vehicles without a cluster still use the HUD dial.
@@ -2118,6 +2119,7 @@ async function initApp() {
     if (!elControlsHint) return;
     if (mode === 'helicopter' && controllerManager.entities.helicopter.craft === 'plane') mode = 'plane';
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') mode = 'motorboat';
+    if (mode === 'car' && controllerManager.pedalBike) mode = 'cyclist';
     if (mode === 'car' && controllerManager.entities.car.train) mode = 'train';
     if (mode === 'car' && controllerManager.entities.car.bmx) mode = 'bmx';
     if (mode === 'car' && controllerManager.entities.car.bike && !controllerManager.entities.car.quiet) mode = 'motorbike';
@@ -2226,6 +2228,13 @@ async function initApp() {
   };
   function showMode(mode) {
     touchControls.setMode(controllerManager.activeMode);
+    const pedal = controllerManager.pedalBike;
+    document.body.classList.toggle('pedaling', pedal);
+    const key = document.querySelector('#hud-stamina kbd');
+    if (key && key.dataset.pad !== (pedal ? 'RSTICK' : 'RT')) {
+      key.dataset.pad = pedal ? 'RSTICK' : 'RT';
+      relabelKeys(input());
+    }
     gamepadControls.reset();
     // The controller also uses person mode for a bus passenger or a
     // sled rider. Keep Dog selected until the player returns to Human.
@@ -4575,12 +4584,13 @@ async function initApp() {
       }
       // A single meter and touch ring, with independent reserves.
       const onFoot = dialMode === 'person' || dialMode === 'dog';
-      const stamina = onFoot && ent.stamina?.available ? ent.stamina : null;
+      const pedal = controllerManager.pedalBike;
+      const stamina = pedal ? controllerManager.entities.person.stamina : onFoot && ent.stamina?.available ? ent.stamina : null;
       if (hud.canRun !== !!stamina) {
         hud.canRun = !!stamina;
         if (onFoot) renderControlHints(dialMode);
       }
-      if (onFoot) touchControls.setRunAvailable(!!stamina);
+      if (onFoot || pedal) touchControls.setRunAvailable(!!stamina);
       if (elNos) {
         const nos = dialMode === 'car' ? ent.nos : null;
         const reserve = stamina || nos;
@@ -4628,7 +4638,7 @@ async function initApp() {
       }
       watchBoat();
       if (mode !== 'dog') watchAction(mode);
-      buildDial(mode, activeEnt.drive);
+      buildDial(controllerManager.pedalBike ? 'cyclist' : mode, activeEnt.drive);
       if (elAltitude) elAltitude.textContent = altFt.toLocaleString('en-US');
       // The street corner of the player on the follow cameras, of the camera itself on the scenic ones
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
