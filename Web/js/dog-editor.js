@@ -1,7 +1,8 @@
 import { colorPicker, showColor, customHex, GEAR_COLORS } from './avatar-colors.js';
-import { DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
+import { DOG_EYES, BOOT_COLORS, DOG_GLASSES, DOG_HELMETS, JACKETS, jacketDye, dogDye, leadColor, dogLegs, breeds, starterDog, normalizeDog, COATS, COLLARS, MARKINGS } from './dog-looks.js';
 
-const starters = [starterDog('Abby'), starterDog('Dolly'), ...breeds.filter(b => b.dogName !== 'Abby' && b.dogName !== 'Dolly')];
+const first = ['Abby', 'Dolly'];
+const starters = [...first.map(name => breeds[starterDog(name).index]), ...breeds.filter(b => !first.includes(b.dogName))];
 const sliders = { size: ['Size',55,100], build: ['Build',-100,100], legs: ['Leg length',-100,100],
   ears: ['Ear length',-20,20], fluff: ['Fluff',-100,100] };
 const options = {
@@ -9,6 +10,9 @@ const options = {
   sex: ['Sex', [['female','Female'],['male','Male']]],
   toy: ['Fetch toy', [['ball','Tennis ball'],['disc','Frisbee']]],
   coat: ['Fur color', COATS], markings: ['Markings',MARKINGS.map(m => [m,m])], collar: ['Collar', COLLARS],
+  splitEyes: ['Eyes', [[false,'Matching'],[true,'Split eyes']]],
+  eyeColor: ['Eye color', DOG_EYES], rightEyeColor: ['Right eye', DOG_EYES],
+  bootColor: ['Boot color', BOOT_COLORS], clipColor: ['Barrette color', GEAR_COLORS],
   jacket: ['Jacket', JACKETS], jacketColor: ['Jacket color', GEAR_COLORS],
   eyewear: ['Glasses', DOG_GLASSES], frameColor: ['Frame color', GEAR_COLORS],
   helmet: ['Helmet', DOG_HELMETS], helmetColor: ['Helmet color', GEAR_COLORS]
@@ -47,13 +51,16 @@ export function dogPanel() {
     </div>
     ${field('home')}${field('toy')}${field('sex')}${field('size')}${field('build')}${field('legs')}
     ${field('coat')}${field('markings')}
-    ${field('ears')}${field('fluff')}${field('collar')}
+    ${field('ears')}${field('fluff')}
+    ${field('splitEyes')}${field('eyeColor')}${field('rightEyeColor')}
+    ${field('collar')}
     ${field('jacket')}${field('jacketColor')}
     ${field('eyewear')}${field('frameColor')}${field('helmet')}${field('helmetColor')}
     <div class="av-field" id="av-dog-gear"><div class="av-row">Accessories</div>
       <div class="av-options" style="--cols:2"><button type="button" data-gear="boots">Boots</button>
         <button type="button" data-gear="clips">Barrettes</button></div>
     </div>
+    ${field('bootColor')}${field('clipColor')}
     <button type="button" data-solo>Remove dog</button>
   </div>`;
 }
@@ -146,7 +153,18 @@ export function dogEditor(panel, portraits, photos, change, endEdit) {
         text.textContent = label;
       } else {
         for (const b of row.querySelectorAll('button')) b.setAttribute('aria-pressed',options[key][1][b.dataset.pick][0] === v);
-        row.hidden = (key === 'jacketColor' && dog.jacket === 'none') || (key === 'frameColor' && dog.eyewear === 'none') || (key === 'helmetColor' && dog.helmet === 'none');
+        row.hidden = (key === 'jacketColor' && dog.jacket === 'none') ||
+          (key === 'frameColor' && dog.eyewear === 'none') || (key === 'helmetColor' && dog.helmet === 'none') ||
+          (key === 'bootColor' && !dog.boots) || (key === 'clipColor' && !dog.clips) ||
+          (key === 'rightEyeColor' && !dog.splitEyes);
+        if (key === 'eyeColor') {
+          const label = dog.splitEyes ? 'Left eye' : 'Eye color';
+          row.setAttribute('aria-label',label);
+          row.querySelector('.av-row span').textContent = label;
+          const picker = row.querySelector('.av-custom');
+          picker.title = dog.splitEyes ? 'Custom left eye color' : 'Custom eye color';
+          picker.querySelector('input').setAttribute('aria-label',picker.title);
+        }
         if (row.querySelector('.av-custom')) {
           const breed = starterDog(dog.base);
           const fallback = key === 'collar' ? leadColor(breed) : breed.coat;

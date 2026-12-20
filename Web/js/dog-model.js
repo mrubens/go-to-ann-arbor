@@ -15,10 +15,11 @@ const piping = ink(0x52514c,.63);
 const leather = { mix: [0, 0, 0, 1], rgb: [0, 0, 0, .45] };
 const gold = ink(0xb88847, .34);
 const lip = ink(0x20161a, .56), tongue = ink(0xbe606d, .44);
-const liner = ink(0x211a19,.42), darkIris = ink(0x361f15,.29);
-const walnut = ink(0x432714,.25), irisLight = ink(0xb7956c,.26);
+const liner = ink(0x241c1b,.49), irisLight = ink(0x9b9591,.4);
+// Dye slots in the pose palette follow the coat colours and body shape.
+const dye = (slot,v,rough) => ({ dye:slot, rgb:[v,v,v,rough] });
 const nose = ink(0x242225, .41), nostril = ink(0x0c0a0a, .67);
-const iris = ink(0x633b22, .26), pupil = ink(0x0b0b0d, .19), glint = ink(0xefeae0, .12);
+const pupil = ink(0x0e0e11, .645), glint = ink(0xefeae0, .12);
 const bind = (a, b = a, w = 0) => [a, b, w];
 const body = bind(BODY), head = bind(HEAD), jaw = bind(JAW), eyes = bind(EYES);
 const unit = n => max(0, min(1, n));
@@ -69,7 +70,7 @@ export function dogModel(family, fine = true) {
         }
         // Signed bytes, in units of 1/4000 m. WebGPU uses a four-byte stride.
         groom.push(Math.round(rx*(1+tuft)*c*trim*4000),Math.round((vertical ? slope*r : r)*trim*4000),
-          Math.round((vertical ? -r : slope*r)*trim*4000),0);
+          Math.round((vertical ? -r : slope*r)*trim*4000),paint.dye ?? 0);
         if (curly && paint===nose) noseLeather.push(pos.length/3);
         pos.push(u, v, w);
         // The joint identifiers, blend and fur response fit in four
@@ -165,32 +166,39 @@ export function dogModel(family, fine = true) {
   // viewed from above, where the curvature of the head foreshortens them.
   function eye(side) {
     const x = side*(curly ? .056 : pointed ? .053 : .052), y = .742, z = curly ? .459 : .4575;
-    const crease = bind(HEAD,EYES,.26), rim = bind(HEAD,EYES,.87);
+    const crease = bind(HEAD,EYES,.24), rim = bind(HEAD,EYES,.88);
     const fold = (c,s) => s > 0 ? fur(.62,.037,.246) : fur(.53,.189,.106);
-    const edge = (c,s) => s > 0 ? fur(.17,.02,.067) : fur(.26,.086,.081);
-    const amber = (c,s) => s > .24 ? darkIris : s < -.17 ? iris : walnut;
+    const edge = (c,s) => s > 0 ? fur(.26,.02,.067) : fur(.36,.086,.081);
+    // The dog faces +Z. Its left eye is on the right of a portrait.
+    const colour = side > 0 ? 1 : 2;
+    const iris = (c,s) => dye(colour,(.67-.315*s)*(.907+.093*Math.cos(c*31)),.52);
+    const border = dye(colour,.105,.51);
     const rows = [
-      [x,y,z-.025,.044,.036,head,fold],
-      [x,y,z-.006,.032,.025,head,fold],
-      [x,y,z+.002,.021,.015,crease,edge],
-      [x,y,z+.003,.0185,.0126,rim,liner]
+      [x,y,z-.026,.043,.034,head,fold],
+      [x,y,z-.006,.031,.023,head,fold],
+      [x,y,z+.001,.022,.0142,crease,edge],
+      [x,y,z+.0031,.0194,.0114,rim,liner],
+      [x,y,z+.0026,.0176,.0099,eyes,liner],
+      [x,y,z+.003,.0143,.0098,eyes,border],
+      [x,y,z+.00365,.0128,.0096,eyes,iris]
     ];
-    if (fine) rows.push(
-      [x,y,z+.003,.0165,.0119,eyes,darkIris],
-      [x,y,z+.004,.0146,.0117,eyes,amber],
-      [x,y,z+.0053,.0126,.0117,eyes,amber],
-      [x,y,z+.006,.011,.0106,eyes,amber]
-    );
-    rows.push([x,y,z+.0066,.0107,.0101,eyes,pupil],[x,y,z+.0073,.004,.004,eyes,pupil]);
-    loft(false, fine ? 20 : 10, rows, head, liner, 0, true, (u,v,w,c,s,j) => {
-      const outer = (u-x)*side;
-      const tilt = j<5 ? (pointed ? -.029 : -.102) : 0;
-      return [u-side*.00132*unit((j-4)*.27),y+(v-y)*(j<7 ? (s<0 ? .863 : .981)*(1-.192*c*c) : 1)+tilt*outer,
-        w - .536*outer - 4.6*outer*outer - .438*(v-y) + (j <= 2 ? .004*s : 0)];
+    if (fine) rows.push([x,y,z+.0042,.0101,.0091,eyes,iris]);
+    rows.push([x,y,z+.0047,.0091,.0086,eyes,pupil],[x,y,z+.0056,.004,.004,eyes,pupil]);
+    // Pinch the corners of the lids, with a low tear duct and a higher
+    // outer corner. The round pupil stays level under the upper lid.
+    const surfaceZ = (dx,dy) => z - .5*side*dx - 5.3*dx*dx - .39*dy;
+    loft(false, fine ? 24 : 10, rows, head, liner, 0, true, (u,v,w,c,s,j) => {
+      const lid = unit(((fine ? 8 : 7)-j)/(fine ? 4 : 3))*unit(j*.5), outer = c*side;
+      const dx = u-x - side*.00165*unit((j-4)*.32);
+      const pinch = (.27-.045*outer)*c*c;
+      const dy = (v-y)*(1-lid*(pinch+(s<0 ? .11 : 0))) +
+        lid*((pointed ? .0036 : .00235)*outer - .0006*c*c) + (j>=7 ? .00065 : 0);
+      return [x+dx,y+dy,surfaceZ(dx,dy)+(w-z)+(j<=2 ? .003*s : 0)];
     });
     if (fine) {
-      oval(x-.004,y+.005,z+.0064+.0023*side,.00253,.00185,.00165,eyes,glint,8,4,-.0007);
-      oval(x+.0048,y-.0053,z+.0094-.002*side,.00122,.00091,.00083,eyes,irisLight,6,3);
+      // Small, matching catchlights on the corneas, flattened by a blink.
+      oval(x-.0036,y+.0043,surfaceZ(-.0036,.0043)+.0056,.0021,.00162,.00124,eyes,glint,8,4,-.00065);
+      oval(x+.0036,y-.0035,surfaceZ(.0036,-.0035)+.0055,.00084,.00068,.00049,eyes,irisLight,6,3);
     }
   }
 
@@ -440,8 +448,8 @@ export function dogModel(family, fine = true) {
   // so it collapses to a point when that accessory is off.
   function accessories() {
     const sole = ink(0x23242a,.88), grey = ink(0x484b50,.79), edge = ink(0x676967);
-    const web = ink(0x343539,.73), lime = ink(0xabbe43), yellow = ink(0xffc542);
-    const panels = (c,s) => s<-.33 && Math.abs(c)>.29 ? lime : grey;
+    const web = ink(0x343539,.73), bandDye = dye(3,1,.58), yellow = ink(0xffc542);
+    const panels = (c,s) => s<-.33 && Math.abs(c)>.29 ? bandDye : grey;
     for (let i=0; i<4; i++) {
       const j = LEG+i*4, paw = bind(j+3), wrist = bind(j+2);
       const [,,ankle,tip] = legs[i], {x,z} = tip;
@@ -463,13 +471,13 @@ export function dogModel(family, fine = true) {
       if (fine) {
         loft(true,12,[
           band(.04,.055,grey),band(.064,.06,web),
-          band(.069,.061,lime),band(.078,.06,lime),band(.082,.056,web),
-          band(.093,.058,web),band(.096,.061,lime),band(.107,.062,lime),
+          band(.069,.061,bandDye),band(.078,.06,bandDye),band(.082,.056,web),
+          band(.093,.058,web),band(.096,.061,bandDye),band(.107,.062,bandDye),
           band(.11,.057,web),band(.12,.059,grey),band(.125,.051,grey),band(.121,.035,web)
         ],wrist,web);
         // Outside fastening tab and the gold paw stamp on the toe.
         const side = i%2 ? -1 : 1;
-        oval(ankle.x+side*.06,.099,ankle.z,.006,.014,.024,wrist,lime,7,4);
+        oval(ankle.x+side*.06,.099,ankle.z,.006,.014,.024,wrist,bandDye,7,4);
         const dot = (dx,dz,r,h,paint) => {
           // Follow the slope of the toe box. Sink the base into the
           // upper so the stamp stays attached even from ground level.
@@ -487,8 +495,8 @@ export function dogModel(family, fine = true) {
         }
       } else {
         loft(true,7,[band(.04,.053,grey),band(.061,.058,web),
-          band(.07,.061,lime),band(.077,.06,lime),band(.084,.056,web),
-          band(.095,.057,web),band(.101,.061,lime),band(.109,.062,lime),
+          band(.07,.061,bandDye),band(.077,.06,bandDye),band(.084,.056,web),
+          band(.095,.057,web),band(.101,.061,bandDye),band(.109,.062,bandDye),
           band(.116,.059,web),band(.124,.05,web)],wrist,web);
       }
       // Short-coated dogs have narrower ankles than poodles. Cinch
@@ -513,9 +521,9 @@ export function dogModel(family, fine = true) {
       }
     }
 
-    // Pleated teal barrettes high on both ear folds, with a cluster of
+    // Pleated barrettes high on both ear folds, with a cluster of
     // pale beads. Use the head/ear blend at the roots of the pinnae.
-    const teal = ink(0x07605d,.46), silk = ink(0x148b80,.38), fold = ink(0x064844,.65);
+    const ribbon = dye(4,.48,.46), silk = dye(4,1,.38), fold = dye(4,.24,.65);
     const pearl = ink(0xfff5cf,.28);
     for (const side of sides) {
       const earIndex = EAR+(side<0 ? 1 : 0);
@@ -547,17 +555,17 @@ export function dogModel(family, fine = true) {
         .781+.91*y+.415*z,
         .347-.415*y+.91*z+side*.31*x
       ];
-      const pleat = (c,s) => Math.abs(s)>.85 ? silk : Math.abs(s)<.32 ? fold : teal;
+      const pleat = (c,s) => Math.abs(s)>.85 ? silk : Math.abs(s)<.32 ? fold : ribbon;
       loft(true,level(10),[
         [0,-.046,0,.007,.018,clip,silk],
-        [0,-.041,0,.014,.025,clip,teal],
+        [0,-.041,0,.014,.025,clip,ribbon],
         [0,-.027,0,.017,.021,clip,pleat],
         [0,-.008,0,.009,.009,clip,fold],
         [0,.009,0,.009,.009,clip,fold],
         [0,.027,0,.015,.022,clip,pleat],
-        [0,.04,0,.012,.026,clip,teal],
+        [0,.04,0,.012,.026,clip,ribbon],
         [0,.045,0,.006,.02,clip,silk]
-      ],clip,teal,.04,true,place);
+      ],clip,ribbon,.04,true,place);
       const bead = (x,y,z,r,paint) => {
         const [bx,by,bz] = place(side*x,y,z);
         oval(bx,by,bz,r,r,r,clip,paint,6,4);

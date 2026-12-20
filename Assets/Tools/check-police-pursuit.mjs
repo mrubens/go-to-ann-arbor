@@ -236,4 +236,25 @@ for (let i = 0; i < 158; i++) {
   if (i >= 125 && sedan.panic) dodged = true;
 }
 assert.ok(dodged, 'driver ignored a cruiser turning toward the curb');
-console.log('Pursuit OK. Four-car stop, post-ticket continuity, player and AI sirens, safe pass and off-lane contacts.');
+// Leave a high-star chase while both the cruiser and helicopter have
+// contact. Holding still after the map jump used to call them right back.
+traffic.resetPolice();
+Object.assign(player, { sirenKind: null, siren: false, angularVel: 0 });
+for (const v of cars) { v.edge = null; v.isPolice = false; }
+place(cop, eighth, 45, 9);
+cop.held = false;
+for (let i = 0; i < 6; i++) traffic.wanted.offence('cop', clock, { again: 0 });
+for (let i = 0; i < 25; i++) step(eighth, 72 + i * dt * 10, 10);
+assert.ok(cop.chase && traffic.policeHeli.active && traffic.wanted.stars >= 4);
+const here = { x: cop.x, z: cop.z };
+traffic.onPlayerTeleport();
+assert.ok(traffic.wanted.has('cop') && !traffic.wanted.stars);
+for (let i = 0; i < 125; i++) {
+  step(main, 70, 0);
+  assert.ok(!traffic.pursuer() && !traffic.policeHeli.active && !cop.isPolice);
+  assert.ok(Math.hypot(cop.x - here.x, cop.z - here.z) < 150, 'a pursuing car came along');
+}
+traffic.wanted.offence('pedestrian', clock);
+step(main, 70, 0);
+assert.ok(traffic.wanted.stars > 0, 'new offences still count after teleporting');
+console.log('Pursuit OK. Teleport, four-car stop, post-ticket continuity, player and AI sirens, safe pass and off-lane contacts.');

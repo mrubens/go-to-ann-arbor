@@ -3602,9 +3602,10 @@ class ThirdPersonControllerManager {
   }
 
   wreckTraffic(trafficSystem, v, hit, dvCar, body) {
+    if (!this.parkedCars?.canWreck(v.bodyType)) return null;
     const taken = trafficSystem.takeCar(v.x, v.z, 0.6, null, v);
     if (!taken) return;
-    const done = this.parkedCars.take(null, { kind: taken.kind, hex: taken.hex, style: taken.style, deco: v.deco ?? taken.deco, ...(taken.rack ? { rack: taken.rack, bikeHex: taken.bikeHex, bike: v.bike } : {}), x: taken.x, z: taken.z, yaw: taken.yaw, y: 0, lit: true });
+    const done = this.parkedCars.take(null, { kind: taken.kind, hex: taken.hex, style: taken.style, deco: v.deco ?? taken.deco, ...(taken.rack ? { rack: taken.rack, bikeHex: taken.bikeHex, bike: v.bike } : {}), x: taken.x, z: taken.z, yaw: taken.yaw, wreckAt: taken.y, lit: true });
     const p = done?.collider?.parked;
     if (!p) return;
     p.vx = body.vx; p.vz = body.vz; p.w = body.angularVel;

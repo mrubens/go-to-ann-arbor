@@ -182,7 +182,9 @@ export class PlayerDog {
     const p = this.position, human = this.owner.human;
     if (this.passenger.exiting) this.passenger.stop();
     this.park = dogParkAt(p.x,p.z);
-    const floor = this.cm.getGroundHeight(p.x,p.z,'person',Infinity,true);
+    // The door, ramp or teleport already chose a level. Query from the
+    // paws so an overhead garage deck can't become the landing surface.
+    const floor = this.ground(p.x,p.z);
     p.y = floor;
     // Selecting a dog or stepping out of the car preserves the handler's
     // location. A true teleport has already checked the pair will fit.

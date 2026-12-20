@@ -10,7 +10,7 @@ import { PARKING_LOTS } from './city-config.js';
 import { GEO } from './city-geodata.js';
 import { BODY_SPECS, buildCarGeometry, buildCarProxyGeometry, buildSteerableWheelGeo, carAttributes, createLoftedCarMaterial, createCarWheelMaterial, annArborCar, kindNow } from './cars.js';
 import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles.js';
-import { groundHeight, groundTilt } from './terrain.js';
+import { groundHeight, groundNear, groundTilt } from './terrain.js';
 import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
@@ -318,7 +318,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         c.spins[i] ??= hash(x, z, 9) * 6;
         const m = fresh ? new THREE.Matrix4() : out[i];
         // (the front ones turned as its driver steers: parked-life.js)
-        m.compose(wpos.set(x, (c.deck ? c.g : groundHeight(x, z)) + c.y + r, z), quat.setFromEuler(euler.set(c.spins[i], c.yaw + (wz > 0 ? c.steer || 0 : 0), -c.roll, 'YXZ')),
+        m.compose(wpos.set(x, (c.deck ? c.g : (c.road || groundHeight)(x, z)) + c.y + r, z), quat.setFromEuler(euler.set(c.spins[i], c.yaw + (wz > 0 ? c.steer || 0 : 0), -c.roll, 'YXZ')),
           wscale.set(sc, sc, sc));
         if (fresh) out.push(m);
         i++;
@@ -329,10 +329,10 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   // One parked car: where it stands, how it's tilted on the ground and the box it is to the player
   const record = (s, kind, hex, style) => {
     const col = new THREE.Color(hex);
-    const g = groundHeight(s.x, s.z);
+    const g = s.wreckAt ?? groundHeight(s.x, s.z);
     // one up on a parking structure's deck stands level on it, however the ground under it slopes
     const deck = s.deck || (s.y || 0) > 2;
-    const [pitch, roll] = deck ? [0, 0] : groundTilt(s.x, s.z, s.yaw);
+    const [pitch, roll] = deck ? [0, 0] : groundTilt(s.x, s.z, s.yaw, 4, 1.8, s.wreckAt);
     // `home`: the spot it was parked in, which stays its own after a crash shoves it (taking it empties that spot)
     const car = { x: s.x, z: s.z, home: deck ? [s.x, s.z, s.y || 0] : [s.x, s.z], yaw: s.yaw, y: s.y || 0, street: s.street, kind, hex, deco: s.deco || 0, rack: s.rack || 0, bikeHex: s.bikeHex ?? 0x1f5fa8, bike: s.bike !== false, cargo: s.cargo || 0, cargoHex: s.cargoHex ?? 0xd9342b, cargoOn: s.cargoOn !== false, paint: [col.r, col.g, col.b], style, g, pitch, roll, deck, charge: s.charge, driveway: s.driveway };
     const spec = specOf(kind);
@@ -343,6 +343,9 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     car.collider = { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: g + car.y, maxY: g + car.y + 1.6,
       obb: { cx, cz, hx, hz, cs, sn }, parked: car };
     if (s.spot) car.spot = s.spot;
+    // A car hit on an overpass keeps the road it was on. A car passing
+    // underneath must stay on the lower street, even as the body flips.
+    if (s.wreckAt != null) car.road = (x, z) => groundNear(x, z, car.g);
     Object.assign(car, { mid, halfL: hz, halfW: hx, mass: MASS[kind] ?? spec.mass ?? 1600, vx: 0, vz: 0, w: 0 });
     car.mat = matrixOf(car);
     car.wheelMats = spec.moto ? null : wheelsOf(car); // (a bike's wheels are part of its model)
@@ -846,7 +849,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   function tumbleSlice(c, dt, solid) {
     const T = c.tumble;
     // (no one's in it: come to rest on its side or roof, it lies there)
-    const state = stepTumble(T, dt, groundHeight, null, false);
+    const state = stepTumble(T, dt, c.road || groundHeight, null, false);
     const pose = poseOf(T, tumblePose);
     place(c, pose.x + c.mid * Math.sin(pose.yaw) - c.collider.obb.cx,
       pose.z + c.mid * Math.cos(pose.yaw) - c.collider.obb.cz, pose.yaw - c.yaw);
@@ -967,8 +970,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         c.g = groundHeight(c.x, c.z);
         c.y = at - c.g;
       } else {
-        c.g = groundHeight(c.x, c.z);
-        groundTilt(c.x, c.z, c.yaw, 4, 1.8, undefined, tilt);
+        c.g = (c.road || groundHeight)(c.x, c.z);
+        groundTilt(c.x, c.z, c.yaw, 4, 1.8, c.road ? c.g : undefined, tilt);
         c.pitch = tilt[0]; c.roll = tilt[1];
         // Lamp: shoved off its spot (one in a yard's lot stands on it, a little over the ground), down on the ground as
         // a car driving there is: pushed out into the street it hovered there at the lot's height
@@ -1014,6 +1017,13 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   // The player takes `car` and leaves their own (`drop`: { kind, hex, style, x, z, yaw, y }) parked where it stood (a
   // bike or scooter they rode, standing there, as solid and as takeable again as a car). Says
   // what the taken car looks like, and the box of the one left, for the player's colliders.
+  // Check before retiring the live traffic car. Specialty trucks have
+  // their own renderer and a full batch cannot accept another body.
+  function canWreck(kind) {
+    if (!BODY_SPECS[kind]) return false;
+    const set = sets.find(s => s.kind === kind);
+    return !set || set.cars.length < set.capacity;
+  }
   const history = [];
   // (car null: only `drop` is left, when the player took a car out of traffic instead)
   function take(car, drop) {
@@ -1231,7 +1241,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
   const shade = (noSunShadows) => { strength.value = noSunShadows ? 1 : .74; };
   const leftRide = kind => sets.find(s => s.kind === kind)?.left.find(c => !c.gone) ?? null;
-  return { group, colliders, shade, leftRide, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
+  return { group, colliders, shade, leftRide, canWreck, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
     streamed, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set onCrash(fn) { onCrash = fn; }, set near(fn) { near = fn; } };
 }

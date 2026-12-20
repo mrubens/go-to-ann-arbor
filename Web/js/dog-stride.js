@@ -4,7 +4,7 @@ import { Vector3, Quaternion, Matrix4 } from 'three/webgpu';
 
 export const BODY = 0, HEAD = 1, JAW = 2, EAR = 3, TAIL = 5, LEG = 9;
 export const EYES = LEG + 4 * 4;
-export const PALETTE = EYES + 1, DOG_ROWS = PALETTE * 3 + 5;
+export const PALETTE = EYES + 1, DOG_ROWS = PALETTE * 3 + 9;
 const point = (x, y, z) => new Vector3(x, y, z);
 const X = point(1, 0, 0), Y = point(0, 1, 0), Z = point(0, 0, 1);
 const centre = point(0, .493, 0), nape = point(0, .65, .292), hinge = point(0, .668, .415);

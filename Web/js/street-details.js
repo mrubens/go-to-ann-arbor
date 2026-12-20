@@ -30,7 +30,7 @@ import {
   BLOCKS,
   LANDMARK_SITES
 } from './city-config.js';
-import { bakeWoodsFloor, treeWind, cityUniforms, createSteamMaterial, createTreeGrateMaterial } from './tsl-materials.js';
+import { bakeWoodsFloor, treeWind, cityUniforms, createSteamMaterial, createTreeGrateMaterial, createPitchMaterial } from './tsl-materials.js';
 import { createTreeField, createShrubs, TREE_SPECIES } from './trees.js';
 import { treePits } from './tree-pits.js';
 import { b2bNearest, B2B_TREAD } from './b2b-route.js';
@@ -1166,7 +1166,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const CT = streetFurniture?.courts || [];
   const hoops = [], nets = [];
   if (CT.length) {
-    const pos = [], col = [];
+    const pos = [], col = [], pitches = [], fieldCoords = [];
     let cx = 0, cz = 0, ux = 1, uz = 0;
     const tmpC = new THREE.Color();
     // a flat quad in the court's own frame: a along its length, b across, at height y
@@ -1246,17 +1246,28 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
         rect(-a, a, -b, b, 0x2f6fb0);
         net(b + .5, 2.43, 2.43, 1);
       } else if (sport === 4 && L > 30) { // soccer: the field's lines on its grass, a goal at each end
-        const a = hl - 1.5, b = hw - 1.5, pd = Math.min(16.5, L * 0.15), pw = Math.min(20.15, b * 0.6), gw = Math.min(3.66, b * 0.18);
-        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.015, 0x5a8a40);
-        rect(-a, a, -b, b); line(0, -b, 0, b); arc(0, 0, Math.min(9.15, b * 0.27), 0, Math.PI * 2, 0xf2f2ee, 24);
+        const a = hl - 1.5, scale = Math.min(1, a / 50, (hw - 1.5) / 30);
+        const gw = 3.66 * scale, height = 2.44 * scale;
+        for (const [u, v] of [[-hl, -hw], [hl, hw], [hl, -hw], [-hl, -hw], [-hl, hw], [hl, hw]]) {
+          pitches.push(cx + ux * u - uz * v, FURN_LAWN + .015, cz + uz * u + ux * v);
+          fieldCoords.push(u, v, hl, hw);
+        }
         for (const e of [-1, 1]) {
-          const g = e * a, p = g - e * pd;
-          rect(Math.min(g, p), Math.max(g, p), -pw, pw);
-          solid(g + e * 0.6, -gw, 0, 0.1, 0.1, 2.44 * Math.min(1, b / 30), 0xf4f4f2);
-          solid(g + e * 0.6, gw, 0, 0.1, 0.1, 2.44 * Math.min(1, b / 30), 0xf4f4f2);
-          solid(g + e * 0.6, 0, 2.44 * Math.min(1, b / 30), 0.1, gw * 2 + 0.1, 0.1, 0xf4f4f2);
+          const g = e * a;
+          for (const s of [-1, 1]) solid(g, s * gw, 0, .1, .1, height, 0xf4f4f2);
+          solid(g, 0, height, .1, gw * 2 + .1, .1, 0xf4f4f2);
         }
       }
+    }
+    if (pitches.length) {
+      const turf = new THREE.BufferGeometry();
+      turf.setAttribute('position', new THREE.Float32BufferAttribute(pitches, 3));
+      turf.setAttribute('pitch', new THREE.Float32BufferAttribute(fieldCoords, 4));
+      turf.computeVertexNormals();
+      const fields = new THREE.Mesh(turf, drawOver(createPitchMaterial()));
+      fields.name = 'SoccerFields';
+      fields.receiveShadow = true;
+      group.add(fields);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

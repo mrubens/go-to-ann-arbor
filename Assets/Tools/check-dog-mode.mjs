@@ -255,7 +255,8 @@ step(15);
 cm.keys.boost = 1;
 step(37);
 cm.keys.forward = cm.keys.boost = 0;
-step(50);
+// Allow for the last few steps to a smaller dog's muzzle and the full handoff.
+step(60);
 assert.equal(dog.fetch.returns, 1);
 assert.ok(!dog.fetch.carrying);
 assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
@@ -1191,9 +1192,58 @@ function checkReclip(cm, dog) {
   assert.ok(!o.pose.kneel && !o.pose.target && o.clip === 1);
 }
 
+const { normalizeDog } = await import('../../Web/js/dog-looks.js');
+// F starts on the driver's floor. No overhead deck should capture the
+// handler, the dog or a returning passenger, including on the first tick.
+{
+  const {buildParkingStructures} = await import('../../Web/js/parking-structures.js');
+  const {groundHeight} = await import('../../Web/js/terrain.js');
+  const garage = await buildParkingStructures(new THREE.Group());
+  const floors = new Set();
+  for (const stall of garage.stalls) {
+    // Thompson Street, within the rows on either side of the ramp.
+    const {x,z,yaw} = stall;
+    if (Math.hypot(x-390.46,z-455.22)>35) continue;
+    const y = groundHeight(x,z) + stall.y;
+    const floor = !stall.deck ? 'ground' : garage.ceiling(x,z,y) < Infinity ? 'inside' : 'roof';
+    if (floors.has(floor)) continue;
+    for (const mode of ['dog','person']) {
+      const {cm, dog, car, p} = setup();
+      delete cm.getGroundHeight;
+      delete cm.personFloor;
+      delete cm.nearColliders;
+      cm.parking = garage;
+      cm.colliders = garage.colliders;
+      cm.doorClearance = () => 0;
+      cockpit(car,BODY_SPECS.sedan);
+      car.cockpit.seat = {position:v(.36,.42,.28)};
+      car.position.set(x,y,z);
+      car.heading = yaw;
+      car.wheels = [];
+      p.position.copy(car.position);
+      dog.setFamily(normalizeDog({base:'Dolly'}));
+      cm.setMode(mode);
+      dog.board('car',true);
+      cm.setMode('car');
+      const choice = cm.enterOrExit();
+      assert(choice?.exit);
+      cm.setMode(dog.exitMode,choice.exit);
+      assert.equal(cm.activeMode,mode);
+      const sameLevel = () => {
+        assert(Math.abs(dog.position.y-y)<1.2 && Math.abs(p.position.y-y)<1.2, mode+' on '+floor);
+        assert(dog.position.distanceTo(p.position)<2.5 && dog.owner.led);
+      };
+      sameLevel();
+      for (let i=0; i<60; i++) dog.update(.025);
+      sameLevel();
+    }
+    floors.add(floor);
+  }
+  assert.deepEqual(floors,new Set(['ground','inside','roof']));
+}
+
 // F on a jump uses the ordinary car exit. Both occupants leave, and a
 // soft landing or a tumble returns control to whoever boarded the car.
-const { normalizeDog } = await import('../../Web/js/dog-looks.js');
 for (const who of ['park','dog','human']) for (const pull of [false,true]) {
   const { cm, dog, car, p } = setup(), ride = dog.companion;
   cm.resolveHorizontalCollision = noop;
@@ -1427,11 +1477,18 @@ for (const family of new Set(breeds.map(b => b.family))) {
     const count = mesh.attributes.position.count;
     const {groom,skin,position} = mesh.attributes;
     assert.equal(groom.count,count);
+    const dyes = new Set();
     let trimmed = 0, roots = 0;
     for (let i=0; i<count; i++) {
       const at = i*4;
       const length = Math.hypot(groom.array[at],groom.array[at+1],groom.array[at+2])/4000;
-      const joint = skin.array[at];
+      const joint = skin.array[at], dye = groom.array[at+3];
+      if (dye) {
+        dyes.add(dye);
+        if (dye <= 2) assert.equal(dye,position.getX(i)>0 ? 1 : 2,'separate left and right irises');
+        else assert.equal(dye,position.getY(i)<.3 ? 3 : 4,'boot or barrette dye');
+        assert.equal(skin.array[at+3],0);
+      }
       if (length>0) ++trimmed;
       if (skin.array[at+3]===0) assert.equal(length,0,'a haircut cannot move gear or eyes');
       if (family==='hound' && (joint===HEAD || joint===EAR || joint===EAR+1) && position.getY(i)>.775)
@@ -1442,6 +1499,7 @@ for (const family of new Set(breeds.map(b => b.family))) {
         assert(length<=r*.33,'trimming the tail must preserve its core');
       }
     }
+    assert.deepEqual(dyes,new Set([1,2,3,4]));
     assert(trimmed>0 && roots>=5,'a blended tail root travels with the hips');
     {
       const {skin,cut} = mesh.attributes;

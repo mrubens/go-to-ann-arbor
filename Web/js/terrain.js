@@ -13,6 +13,7 @@ import { gpuOnly, dropBuffers, byteAttribute } from './gpu-only.js';
 import { createVertexPacker, packGroundTile, readGroundTile } from './vertex-pack.js';
 import { nextTask } from './next-task.js';
 import { bankTiles } from './river-bed.js';
+import { gradeRiverLot } from './river-street-lot.js';
 import { gradeBakerLot } from './baker-commons.js';
 import { railApproachHeight } from './rail-profile.js';
 import { b2bMissingBridges, b2bCrossings, onB2BBridge } from './b2b-route.js';
@@ -199,6 +200,7 @@ async function readCore(g, url) {
     }
     const fine = { x0, z0, step, cols: size, rows: size, heights };
     gradeBakerLot(fine);
+    gradeRiverLot(fine);
     gradeBridgeLandings(fine);
     digBowl(fine);
     g.stadiumGround = fine.stadiumGround;

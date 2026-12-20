@@ -9,8 +9,8 @@ const {AvatarProfiles} = await import('../../Web/js/avatar-looks.js');
 const {breeds,normalizeDog,familyLook} = await import('../../Web/js/dog-looks.js');
 const {ParkKit} = await import('../../Web/js/park-equipment.js');
 const {DOG_PARKS} = await import('../../Web/js/dog-park-sites.js');
-const {dogRig,stepDog} = await import('../../Web/js/dog-stride.js');
-const {dressAs} = await import('../../Web/js/dog-walking.js');
+const {dogRig,stepDog,PALETTE} = await import('../../Web/js/dog-stride.js');
+const {dressAs,dressDog} = await import('../../Web/js/dog-walking.js');
 const {setPools} = await import('../../Web/js/terrain.js');
 globalThis.__menorahWatch?.unref();
 
@@ -20,7 +20,8 @@ assert.equal(saves.dog,null);
 const human = saves.playLook;
 saves.save(-1,'One',human);
 assert(!Object.hasOwn(saves.profiles[0],'dog'));
-saves.save(-1,'Two',human,{base:'Abby',name:' Buttons  ',coat:'Chestnut',toy:'disc'});
+saves.save(-1,'Two',human,{base:'Abby',name:' Buttons  ',coat:'Chestnut',toy:'disc',
+  eyeColor:'Honey',splitEyes:true,rightEyeColor:'#5DBAd4',bootColor:'#ff008c',clipColor:'Violet'});
 assert.equal(saves.dog.name,'Buttons');
 assert(saves.dog.clips && saves.dog.boots);
 const original = saves.dog;
@@ -29,6 +30,18 @@ assert.deepEqual(saves.dog,original);
 saves.save(1,'',human,{...original,home:true});
 const reloaded = new AvatarProfiles(memory);
 assert.deepEqual(reloaded.dog,{...original,home:true});
+{
+  const family = reloaded.dog, rig = dogRig(5);
+  const dyes = () => [20,24,28,32].map(offset => new Color().fromArray(rig.pose,PALETTE*12+offset).getHex());
+  dressDog(rig,familyLook(family));
+  assert.deepEqual(dyes(), [0xb67230,0x5dbad4,0xff008c,0x9157bd]);
+  dressDog(rig,familyLook({...family,splitEyes:false}));
+  assert.deepEqual(dyes(), [0xb67230,0xb67230,0xff008c,0x9157bd]);
+  // A pooled park dog must not retain any of the previous dog's dyes.
+  dressAs(rig,0);
+  assert.deepEqual(dyes(), [0x79462a,0x79462a,0xabbe43,0x128e85]);
+  assert.equal(normalizeDog({...family,eyeColor:'constructor'}).eyeColor,'Brown');
+}
 reloaded.select(0);
 assert.equal(reloaded.dog,null);
 assert.equal(normalizeDog({base:'missing'}),null);
@@ -40,8 +53,15 @@ reloaded.save(1,'',human,null);
 assert.equal(new AvatarProfiles(memory).dog,null);
 
 assert.equal(normalizeDog({base:'Dolly',legs:Infinity,build:null}).legs,0);
-const dolly = familyLook(normalizeDog({base:'Dolly'}));
-assert(dolly.leg>1.1 && dolly.chest<.9 && dolly.thick<.9);
+const starter = normalizeDog({base:'Dolly'});
+assert.deepEqual([starter.size,starter.build,starter.legs,starter.fluff,starter.ears], [76,-100,41,-52,0]);
+assert.deepEqual([starter.collar,starter.coat,starter.markings], ['Graphite','Original','Original']);
+const dolly = familyLook(starter);
+assert.equal(Math.round(starter.size*(.62+.389*(dolly.leg-1))),54);
+assert.deepEqual(breeds.find(b=>b.dogName==='Dolly'),dolly);
+const saved = {...starter,size:88,build:0,legs:0,fluff:0,collar:'Original',home:true};
+assert.deepEqual(normalizeDog(saved),saved);
+assert(dolly.leg>1.2 && dolly.chest<.7 && dolly.thick<.75);
 for (const {dogName:base} of breeds) {
   const normal = familyLook(normalizeDog({base}));
   for (const boots of [true,false]) for (const clips of [true,false]) {
@@ -52,7 +72,8 @@ for (const {dogName:base} of breeds) {
   const tall = familyLook(normalizeDog({base,build:-100,legs:100,fluff:-100}));
   const sturdy = familyLook(normalizeDog({base,build:100,legs:-100,fluff:100}));
   assert(tall.leg>normal.leg && normal.leg>sturdy.leg && sturdy.leg>=.45 && tall.leg<=1.32);
-  assert(tall.chest<normal.chest && normal.chest<sturdy.chest);
+  assert(tall.chest<=normal.chest && normal.chest<sturdy.chest);
+  assert.equal(tall.chest===normal.chest,base==='Dolly');
   assert.equal(tall.scale,sturdy.scale);
   assert.equal(tall.skull,sturdy.skull);
 }

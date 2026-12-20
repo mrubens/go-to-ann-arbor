@@ -166,13 +166,18 @@ function createWanted() {
   function clear(now, quiet = 0) {
     record.clear();
     last.clear();
-    heat = 0; stars = 0; floor = 0;
     quietUntil = now + quiet;
+    loseTrail(now);
+  }
+
+  // Losing contact on a map jump leaves the recent offences on file.
+  function loseTrail(now) {
+    heat = 0; stars = 0; floor = 0;
     hud(now);
   }
 
   return {
-    offence, update, citation, clear,
+    offence, update, citation, clear, loseTrail,
     get stars() { return stars; },
     get heat() { return heat; },
     get size() { return record.size; },

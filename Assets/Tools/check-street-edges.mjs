@@ -95,4 +95,33 @@ for (let i = 0; i < 30; i++) tick(car);
 assert.equal(events.length, hit);
 for (let i = 0; i < 30; i++) tick(null);
 assert.equal(events.filter(k => k === 'flick').length, hit);
+
+// Check the faces actually sent to the renderer on Liberty. Opposite
+// one-way streets must lose opposite faces on both suspended clusters.
+const { buildTrafficControls } = await import('../../Web/js/traffic-controls.js');
+const signals = new THREE.Group();
+buildTrafficControls(signals, net);
+const matrix = new THREE.Matrix4(), vec = new THREE.Vector3();
+for (const [street, x, z, expected] of [
+  ['Division', 357, 24, 'ESW'], ['Fifth', 186, 16, 'ENW'], ['Fourth', 85, 12, 'ENSW']
+]) {
+  let clusters = 0;
+  for (const mesh of signals.children) {
+    if (!mesh.name.startsWith('TrafficControls_lamps')) continue;
+    const normals = mesh.geometry.attributes.normal;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      vec.setFromMatrixPosition(matrix);
+      if (Math.hypot(vec.x - x, vec.z - z) > 11) continue;
+      const faces = new Set();
+      for (let j = 0; j < normals.count; j++) {
+        vec.fromBufferAttribute(normals, j).transformDirection(matrix);
+        faces.add(vec.x > .8 ? 'E' : vec.x < -.8 ? 'W' : vec.z > 0 ? 'S' : 'N');
+      }
+      assert.equal([...faces].sort().join(''), expected, street);
+      clusters++;
+    }
+  }
+  assert.equal(clusters, 2, street);
+}
 console.info('Checked', pieces.length, 'street pieces,', posts.length, 'posts and', net.paintEdges.length, 'road sections.');

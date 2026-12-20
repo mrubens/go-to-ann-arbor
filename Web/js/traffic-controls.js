@@ -759,18 +759,26 @@ function buildTrafficControls(group, network) {
       }
       lights++;
     };
-    // Lamp: as Main St's are (Main at William, at Liberty): two four-way clusters on the wire, a third of the way in
-    // from each corner, each with a head facing every way in, squared to the main road; the left-turn arrows hang
-    // beside them over their lanes
-    const main = n.in.find((e) => e.axisIndex === 0 && e.lanes.length) || n.in.find((e) => e.lanes.length);
+    // Two clusters on the diagonal wire, squared to the main road. Each
+    // incoming direction gets a face. A one-way exit or missing arm gets
+    // plain housing, including at a T or a skewed crossing.
+    const main = n.in.find(e => e.axisIndex === 0 && e.lanes.length) || n.in.find(e => e.lanes.length);
     if (main) {
+      let mask = 0;
+      for (const e of n.in) {
+        if (!e.lanes.length) continue;
+        const side = e.axisIndex === main.axisIndex
+          ? (e.dx * main.dx + e.dz * main.dz >= 0 ? 0 : 2)
+          : (e.dx * main.dz - e.dz * main.dx >= 0 ? 1 : 3);
+        mask |= 1 << side;
+      }
       for (const t of [0.36, 0.64]) {
         const x = a.x + wx * t, z = a.z + wz * t;
         dummy.rotation.set(0, faceYaw(main), 0);
         dummy.scale.set(1, 1, 1);
         dummy.position.set(x, wireY(t) - (ARM_Y - HEAD_Y), z);
-        put('head4');
-        put('lamps4', [n.leftPhase ? 2 : 0, n.offset || 0]);
+        put('head' + mask);
+        put('lamps' + mask, [main.axisIndex !== 0 ? 1 : n.leftPhase ? 2 : 0, n.offset || 0]);
         lights++;
       }
     }
@@ -798,16 +806,15 @@ function buildTrafficControls(group, network) {
   };
   const YELLOW = 0xd9a91f, BLACK = 0x1b1d1f;
   const W = 0.4, H = 1.12, D = 0.28, R = 0.145, LY = [0.36, 0, -0.36];
-  // Lamp: a head shows its lamps on every side traffic comes from, as the town's do: back to back on a mast arm (its
-  // back to the oncoming approach, which runs on the same phase), and on all four sides hung from a span wire (the
-  // two sides across it on the cross street's phase). A face's yaw from the head's front, and whether it's the cross's
-  const FACES = { 1: [[0, 0]], 2: [[0, 0], [Math.PI, 0]], 4: [[0, 0], [Math.PI, 0], [Math.PI / 2, 1], [-Math.PI / 2, 1]] };
-  const headGeoOf = (n) => {
-    const depth = n === 4 ? W : D;
+  // Bits clockwise from the front, alternating main and cross phases.
+  // The same selection builds the visors and lights. A mast arm uses
+  // just its forward face (mask 1).
+  const sides = [0, 1, 2, 3];
+  const headGeoOf = (faces, depth) => {
     return mergeGeometries([
       tinted(new THREE.BoxGeometry(W, H, depth), YELLOW),
       tinted(new THREE.BoxGeometry(0.07, ARM_Y - HEAD_Y - H / 2, 0.07).translate(0, (ARM_Y - HEAD_Y + H / 2) / 2, 0), YELLOW),
-      ...FACES[n].flatMap(([yaw]) => LY.map((ly) => tinted(new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.24, 14, 1, true, Math.PI / 2, Math.PI)
+      ...faces.flatMap(([yaw]) => LY.map((ly) => tinted(new THREE.CylinderGeometry(R + 0.03, R + 0.03, 0.24, 14, 1, true, Math.PI / 2, Math.PI)
         .rotateX(Math.PI / 2).translate(0, ly, depth / 2 + 0.12).rotateY(yaw), YELLOW)))
     ]);
   };
@@ -831,9 +838,8 @@ function buildTrafficControls(group, network) {
     return g;
   }));
   // one lamp each: red on top, amber, green at the bottom, facing the drivers coming up to that side of the head
-  const lampGeoOf = (n) => {
-    const depth = n === 4 ? W : D;
-    return mergeGeometries(FACES[n].flatMap(([yaw, cross]) => LY.map((ly, i) => {
+  const lampGeoOf = (faces, depth) => {
+    return mergeGeometries(faces.flatMap(([yaw, cross]) => LY.map((ly, i) => {
       const g = new THREE.CircleGeometry(R, 20).translate(0, ly, depth / 2 + 0.004).rotateY(yaw);
       const count = g.attributes.position.count;
       g.setAttribute('lamp', new THREE.Float32BufferAttribute(new Float32Array(count).fill(i), 1));
@@ -898,19 +904,19 @@ function buildTrafficControls(group, network) {
   const lampMat = lampMaterial(), arrowMat = arrowMaterial();
   const kinds = {
     metal: [new THREE.CylinderGeometry(1, 1, 1, 8), metal, true],
-    head1: [headGeoOf(1), housing, false],
-    lamps1: [lampGeoOf(1), lampMat, false, 'sig', 2],
-    head2: [headGeoOf(2), housing, false],
-    head4: [headGeoOf(4), housing, false],
-    lamps2: [lampGeoOf(2), lampMat, false, 'sig', 2],
-    lamps4: [lampGeoOf(4), lampMat, false, 'sig', 2],
-    // a head's stem carried on up to its arm or wire (a unit's length, stretched in its matrix)
     drop: [tinted(new THREE.BoxGeometry(0.07, 1, 0.07), YELLOW), housing, false],
     lhead: [lheadGeo, housing, false],
     larrows: [larrowGeo, arrowMat, false, 'asig', 2],
     // (no shadows from the plates: the shadow pass doesn't read the atlas's cut-outs)
     sign: [signGeo, signMat, false, 'tile', 2]
   };
+  for (let mask = 1; mask < 16; mask += 2) {
+    if (!lists.has('head' + mask)) continue;
+    const faces = sides.filter(side => mask & (1 << side)).map(side => [side * Math.PI / 2, side % 2]);
+    const depth = mask === 1 ? D : W;
+    kinds['head' + mask] = [headGeoOf(faces, depth), housing, false];
+    kinds['lamps' + mask] = [lampGeoOf(faces, depth), lampMat, false, 'sig', 2];
+  }
   const meshOf = new Map();
   for (const [name, matrices] of lists) {
     const [geo0, mat, shadow, attr, size] = kinds[name];

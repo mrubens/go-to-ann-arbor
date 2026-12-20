@@ -4495,9 +4495,53 @@ function leafLitterTexture() {
   return tex;
 }
 
-/**
- * Central Park & Manhattan Park Lush Multi-Octave Turf, Clover & Mowing Stripes TSL Material
- */
+// Cut grass, worn patches and chalk share a single surface. Each field's
+// local coordinates and half extents (metres) survive the terrain cuts,
+// so the mowing passes and the goal boxes still line up on a hillside.
+export function createPitchMaterial() {
+  const mat = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
+  const pitch = attribute('pitch', 'vec4');
+  mat.userData.snowSurface = 'grass';
+  if (localReflections) mat.aoNode = groundSky(cityUniforms, positionWorld);
+  mat.colorNode = Fn(() => {
+    const wp = positionWorld.xz, x = abs(pitch.x), z = abs(pitch.y);
+    const a = pitch.z.sub(1.5), b = pitch.w.sub(1.5);
+    const end = a.sub(x), side = b.sub(z);
+    const scale = min(1, min(a.div(50), b.div(30)));
+    const blades = grassBladeTexture();
+    const patch = noise2D(wp.mul(.095)), tufts = noise2D(wp.mul(.73));
+    const fleck = texture(blades, wp.mul(2.9).add(patch)).r;
+    const thatch = texture(blades, vec2(wp.x.mul(.54).sub(wp.y.mul(.58)), wp.y.mul(.54).add(wp.x.mul(.58))).sub(patch)).r;
+    const grain = mix(thatch, fleck, .42).sub(.42);
+    const stripe = smoothstep(-.32, .32, sin(pitch.x.div(a).mul(6 * Math.PI)));
+    const tint = patch.mul(.55).add(tufts.mul(.23)).add(stripe.mul(.22));
+    const green = mix(color(0x305328), color(0x68933b), tint);
+    const winter = mix(color(0x625d32), color(0xa8a262), tint);
+    const grass = mix(green, winter, cityUniforms.uLawnDormant.mul(.72));
+    const area = length(vec2(end.mul(1.55), z));
+    const wear = smoothstep(.4, 5.9, area.div(scale).add(tufts.mul(2.7))).oneMinus()
+      .add(smoothstep(0, 3.6, length(pitch.xy).add(tufts)).oneMinus().mul(.36));
+    const base = mix(grass, color(0x8a714a), wear.mul(.63));
+
+    // Distance to the nearest painted line. Filter the coverage across
+    // a pixel to keep long touchlines continuous at a low viewing angle.
+    const edge = min(end, side);
+    const box = (depth, width) => abs(max(end.sub(scale.mul(depth)), z.sub(scale.mul(width))));
+    const radius = scale.mul(9.15);
+    const circle = abs(length(pitch.xy).sub(radius));
+    const arc = abs(length(vec2(end.sub(scale.mul(11)), z)).sub(radius));
+    const areaLine = min(box(16.5, 20.15), box(5.5, 9.16));
+    const spots = min(length(pitch.xy), length(vec2(end.sub(scale.mul(11)), z))).sub(.095);
+    const interior = min(min(x, circle), min(areaLine, min(spots, max(arc, scale.mul(16.5).sub(end)))));
+    const dist = min(abs(edge), max(interior, edge.negate()));
+    const aa = max(.015, fwidth(dist).mul(.55));
+    const line = smoothstep(aa.negate(), aa, float(.065).sub(dist)).mul(min(1, float(.16).div(aa)));
+    const paint = mix(base, color(0xe3e5d6), line.mul(.94));
+    return paint.mul(grain.mul(3.7).add(1).clamp(.42, 1.62));
+  })();
+  return mat;
+}
+
 // `mown` ({ width, lift }): a golf course's fairway, tee or green, the same grass cut closer: a touch lighter (`lift`)
 // in soft stripes `width` metres wide across its `mow` attribute's direction, so it reads as mown turf on the lawn
 function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {

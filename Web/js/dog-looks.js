@@ -15,7 +15,7 @@ function breed(name, dogName, sex, scale, coat, bib, back, w, traits = {}) {
 }
 
 // Keep each dog's identity with its look across park visits and sidewalk walks.
-export const breeds = [
+const bases = [
   breed('Westie', 'Maisie', 'female', .55, 0xeae6dd, 0xfff6e7, 0xd1c4b4, 1,
     { family: 'pointed', short: .33, muzzle: 1.09, skull: 1.04, leg: .77, ear: .72,
       tail: .58, plume: .74, carry: 1.12, curl: .089, shag: 1 }),
@@ -85,7 +85,12 @@ export const COLLARS = [
   ['Original'], ['Graphite',0x262930], ['Poppy',0xd84239], ['Rose',0xf08ba3],
   ['Gold',0xffb51c], ['Teal',0x128e85], ['Blue',0x3e77d5], ['Violet',0x9157bd]
 ];
-export const DOG_GLASSES = [['ride','On rides'],['none','None'],['round','Round'],['shades','Shades'],['goggles','Goggles']];
+export const DOG_EYES = [
+  ['Brown',0x79462a], ['Espresso',0x472b22], ['Honey',0xb67230], ['Amber',0xe1a249],
+  ['Hazel',0x8b884b], ['Green',0x548473], ['Blue',0x618daa], ['Ice',0xb9e2ef]
+];
+export const BOOT_COLORS = [['Lime',0xabbe43], ...GEAR_COLORS.filter(([name]) => name !== 'Tangerine')];
+export const DOG_GLASSES = [['ride','On rides'],['none','None'],['round','Round'],['shades','Shades'],['goggles','Doggles']];
 export const JACKETS = [['none','None'],['rain','Raincoat'],['fleece','Fleece'],['puffer','Puffer']];
 export const jacketDye = id => id === 'fleece' ? 'Teal' : id === 'puffer' ? 'Poppy' : 'Gold';
 export const DOG_HELMETS = [['none','None'],['ride','On rides'],['always','Always']];
@@ -95,11 +100,17 @@ const colorId = (list,id) => customHex(id) || named(list,id)[0];
 export const dogDye = (list,id,base) => customHex(id) ? rgb(id) : named(list,id)[1] ?? base;
 const limit = (x,low,high,fallback) => Number.isFinite(x) ? Math.max(low,Math.min(high,Math.round(x))) : fallback;
 const dogName = s => typeof s === 'string' ? s.trim().replace(/\s+/g,' ').slice(0,24) : '';
-export const starterDog = base => breeds.find(b => b.dogName === base);
+// Apply editor presets to the original rig once. A saved slider, including
+// zero, always takes precedence over the matching starter's settings.
+const presets = {
+  Dolly: { size: 76, build: -100, legs: 41, fluff: -52, collar: 'Graphite' }
+};
+export const starterDog = base => bases.find(b => b.dogName === base);
 
 export function normalizeDog(value) {
   const b = starterDog(value?.base);
   if (!b) return null;
+  if (presets[b.dogName]) value = { ...presets[b.dogName], ...value };
   return {
     base: b.dogName, name: dogName(value.name) || b.dogName, home: value.home === true,
     sex: value.sex === 'male' || value.sex === 'female' ? value.sex : b.sex,
@@ -107,6 +118,11 @@ export function normalizeDog(value) {
     build: limit(value.build,-100,100,0), legs: limit(value.legs,-100,100,0),
     ears: limit(value.ears,-20,20,0), fluff: limit(value.fluff,-100,100,Math.round(100*b.shag)),
     coat: colorId(COATS,value.coat), collar: colorId(COLLARS,value.collar),
+    eyeColor: colorId(DOG_EYES,value.eyeColor),
+    splitEyes: value.splitEyes === true,
+    rightEyeColor: colorId(DOG_EYES,value.rightEyeColor ?? 'Ice'),
+    bootColor: colorId(BOOT_COLORS,value.bootColor),
+    clipColor: colorId(GEAR_COLORS,value.clipColor ?? 'Teal'),
     jacket: named(JACKETS,value.jacket)[0],
     jacketColor: colorId(GEAR_COLORS,value.jacketColor ?? jacketDye(value.jacket)),
     eyewear: named(DOG_GLASSES,value.eyewear)[0], helmet: named(DOG_HELMETS,value.helmet)[0],
@@ -145,6 +161,9 @@ export function familyLook(dog) {
     leg: dogLegs(b,dog.legs), chest: b.chest*(1+.19*build), depth: b.depth*(1+.082*build),
     thick: b.thick*(1+.14*build),
     scale: dog.size/100, ear: b.ear*(1+dog.ears/100), shag: dog.fluff/100,
+    eyeColor: dogDye(DOG_EYES,dog.eyeColor),
+    rightEyeColor: dogDye(DOG_EYES,dog.splitEyes ? dog.rightEyeColor : dog.eyeColor),
+    bootColor: dogDye(BOOT_COLORS,dog.bootColor), clipColor: dogDye(GEAR_COLORS,dog.clipColor ?? 'Teal'),
     jacket: dog.jacket, jacketColor: dogDye(GEAR_COLORS,dog.jacketColor),
     eyewear: dog.eyewear, helmet: dog.helmet, frameColor: dogDye(GEAR_COLORS,dog.frameColor),
     helmetColor: dogDye(GEAR_COLORS,dog.helmetColor),
@@ -158,3 +177,6 @@ export function familyLook(dog) {
   }
   return look;
 }
+
+// The park, walkers and portrait grid share the editor's starter looks.
+export const breeds = bases.map(b => presets[b.dogName] ? familyLook(normalizeDog({base:b.dogName})) : b);

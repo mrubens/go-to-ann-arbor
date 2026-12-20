@@ -2218,7 +2218,12 @@ async function initApp() {
   let selectingMode = false;
   controllerManager.onExitBlocked = () => showNotice('No room to get out. Move the car a little.');
   controllerManager.onDoorShut = at => audioSystem.cue('door', at, 0.9);
-  controllerManager.onModeChange = (mode) => { if (!selectingMode) showMode(mode); };
+  controllerManager.onModeChange = (mode) => {
+    // Both the door and the mode switch come through here, once per entry.
+    const car = controllerManager.entities.car;
+    if (mode === 'car' && !car.bike && !car.train && !car.machine) resetChaseView();
+    if (!selectingMode) showMode(mode);
+  };
   function showMode(mode) {
     touchControls.setMode(controllerManager.activeMode);
     gamepadControls.reset();
@@ -2373,8 +2378,7 @@ async function initApp() {
     selectTime('now');
     touchControls.reset();
     gamepadControls.reset();
-    cameraSystem.resetForTeleport();
-    selectCamera('chase', true);
+    resetChaseView();
     savePlayerState();
     log('[reset] game reset to its start');
   }
@@ -2414,13 +2418,13 @@ async function initApp() {
     const s = SCENIC_STARTS[mode];
     if (!s) return;
     endChampionFlyover();
+    trafficSystem.onPlayerTeleport?.();
     // (the kayak's own start is in the cascades, where the motorboat can't go: it's left floating where it was)
     if (mode === 'kayak' && controllerManager.entities.kayak.boat === 'motorboat') { stowBoat(); controllerManager.dressBoat('kayak'); }
     if (s.atAirport != null) startInHelicopter(s); else controllerManager.teleportActiveTo(s.x, s.z, s.heading, s.above ? groundHeight(s.x, s.z) + s.above : null);
     touchControls.reset();
     gamepadControls.reset();
-    cameraSystem.resetForTeleport();
-    selectCamera('chase', true);
+    resetChaseView();
     savePlayerState();
   }
 
@@ -2987,6 +2991,11 @@ async function initApp() {
     savePlayerState();
   }
 
+  function resetChaseView() {
+    cameraSystem.resetForTeleport();
+    selectCamera('chase', true);
+  }
+
   function selectCamera(camId, snap = false) {
     cameraSystem.setCameraPreset(camId, snap);
     cameraButtons.forEach((btn) => {
@@ -3420,8 +3429,7 @@ async function initApp() {
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();
     gamepadControls.reset();
-    cameraSystem.resetForTeleport();
-    selectCamera('chase', true);
+    resetChaseView();
     // a tall landmark's viewpoint looks up at it, until the player moves off
     if (Number.isFinite(lookUp)) cameraSystem.lookUp = lookUp;
     // arrived: no GPS route left to follow

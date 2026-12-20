@@ -3858,7 +3858,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
   function endPursuit(why) {
     if (pursuit.state !== 'none') log(`[police] the pursuit ends: ${why}`);
-    for (let i = 0; i < pursuit.units.length; i++) releaseUnit(pursuit.units[i], why === 'stopped', i);
+    for (let i = 0; i < pursuit.units.length; i++) {
+      const v = pursuit.units[i];
+      releaseUnit(v, why === 'stopped', i);
+      // Keep these cars out of the traffic refill at the new destination.
+      if (why === 'teleport') v.clearUntil = clock + 8;
+    }
     pursuit.units.length = 0;
     pursuit.state = 'none';
     pursuit.fled = false;
@@ -4500,7 +4505,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // of the road, on the sidewalk, and through a crosswalk with someone in it
   const watch = { edge: null, s: 0, lane: -1, over: 0, speeding: false, against: 0, againstDone: false, walk: 0, walkDone: false, passed: new WeakSet() };
   // A menu jump is no evidence of driving away from a crash, crossing a red
-  // light, or taking a ramp. Keep any existing charges and active pursuit.
+  // light, or taking a ramp.
   function resetTravelWatch() {
     scene0 = null;
     takeoff = null;
@@ -5321,7 +5326,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // player did wrong that traffic doesn't see for itself: offence('fixture', 'a tree'), offence('airtime', '2.1 s')
     wanted,
     policeHeli,
-    onPlayerTeleport: resetTravelWatch,
+    onPlayerTeleport() {
+      resetTravelWatch();
+      rammedCop = null;
+      endPursuit('teleport');
+      wanted.loseTrail(clock);
+      policeHeli.reset();
+    },
     // Lamp: all of it let go at once, the game put back to its start (main.js resetGame): the pursuit over, the record
     // wiped and the helicopter gone, nothing said about it
     resetPolice() {

@@ -10,7 +10,7 @@ import { bumpNormal } from './surface-tile.js';
 import { dogModel } from './dog-model.js';
 import { dogRig, stepDog, DOG_ROWS, PALETTE } from './dog-stride.js';
 
-import { breeds, leadColor } from './dog-looks.js';
+import { breeds, leadColor, DOG_EYES, BOOT_COLORS } from './dog-looks.js';
 export { breeds };
 
 const total = breeds.reduce((sum, b) => sum + b.w, 0);
@@ -44,6 +44,10 @@ export function dressDog(d, b, lead = b.index) {
   d.pose[k + 18] = b.miniPoodle || (index === 5 && b.markings && b.markings !== 'Original') ? 1 : 0;
   d.pose[k + 19] = ((b.boots ?? b.miniPoodle) ? 1 : 0) + ((b.clips ?? b.miniPoodle) ? 2 : 0)
     + (b.jacket && b.jacket !== 'none' ? 4 : 0);
+  color.setHex(b.eyeColor ?? DOG_EYES[0][1]).toArray(d.pose,k+20);
+  color.setHex(b.rightEyeColor ?? b.eyeColor ?? DOG_EYES[0][1]).toArray(d.pose,k+24);
+  color.setHex(b.bootColor ?? BOOT_COLORS[0][1]).toArray(d.pose,k+28);
+  color.setHex(b.clipColor ?? 0x128e85).toArray(d.pose,k+32);
   d.active = false;
   d.reply = d.answerIn = d.hello = d.again = 0;
   d.visitor = null;
@@ -107,7 +111,11 @@ function walkingCoat(pose, hair, curly) {
   const coat = mix(marked,vec3(.893,.854,.798),white);
   const blaze = p.x.abs().mul(16).add(p.y.sub(.472).abs().mul(10)).oneMinus().smoothstep(.01,.65)
     .mul(p.z.smoothstep(.287, .33)).mul(fibre).mul(gloss).mul(style.z.oneMinus());
-  let tone = mix(coat,vec3(.79,.768,.715),blaze).add(finish.rgb).add(hue(3).mul(leather));
+  // A fourth signed byte on the groom attribute selects the dye. On
+  // dyed vertices finish.rgb stores the local folds and iris shading.
+  const dye = attribute('groom','vec4').w.mul(127);
+  const fabric = dye.greaterThan(.5).select(finish.rgb.mul(hue(int(dye.add(4.5)))),finish.rgb);
+  let tone = mix(coat,vec3(.79,.768,.715),blaze).add(fabric).add(hue(3).mul(leather));
   if (curly) {
     // The half-negative cut mark tints only the nose leather warm brown.
     const nose = cut.w.lessThan(0).and(cut.w.greaterThan(-.7));

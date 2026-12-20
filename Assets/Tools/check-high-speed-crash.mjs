@@ -200,7 +200,7 @@ const trafficHit = (v, player, hit, dv, otherDv, body, speed) => {
 traffic.setHardHitListener(trafficHit);
 let driverCM;
 globalThis.document = undefined;
-for (const mph of [150, 200]) {
+for (const [mph, direction] of [[150, 1], [200, 1], [180, -1]]) {
   for (let i = 0; i < 800; i++) stepEffects(0.05);
   for (const v of traffic.cars) { v.held = true; v.edge = null; }
   Object.assign(target, { edge, held: false, x: tx, z: tz, prevX: tx, prevZ: tz, yaw: heading, s: 132, lane: 0,
@@ -208,8 +208,9 @@ for (const mph of [150, 200]) {
     vz: 0, yawRate: 0, yawVel: 0, yawOffset: 0, shaken: 0, impactTime: 0, holdUntil: 0, parked: false, conn: null });
   driverCM = driver(mph);
   const c = driverCM.entities.car;
-  c.heading = heading; c.prevX = tx - edge.dx * 6; c.prevZ = tz - edge.dz * 6;
-  c.position.set(tx - edge.dx * 3, groundHeight(tx, tz), tz - edge.dz * 3);
+  c.heading = heading + (direction < 0 ? Math.PI : 0);
+  c.prevX = tx - edge.dx * 6 * direction; c.prevZ = tz - edge.dz * 6 * direction;
+  c.position.set(tx - edge.dx * 3 * direction, groundHeight(tx, tz), tz - edge.dz * 3 * direction);
   traffic.update(1 / 25, mph / 5, c.position, c, 'car');
   assert.equal(wrecks.length, 1);
   const p = wrecks[0], t = p.tumble;
@@ -220,11 +221,38 @@ for (const mph of [150, 200]) {
   assert.ok(debris.count >= 30 && smoke.count > 10);
   assert.ok(shower.count >= 48 && shower.count <= 120);
   assert.ok(Math.hypot(c.position.x - p.x, c.position.z - p.z) >= 4.25);
+  if (direction < 0) {
+    // A moving target, head on. Follow the actual visible instance from
+    // the impact frame to rest, including a change of parking cells.
+    for (let frame = 0; frame < 300; frame++) {
+      if (frame) yard.step(1 / 30);
+      camera.position.set(p.x, p.g + 6, p.z - 15);
+      yard.update(camera);
+      assert.ok(!p.gone && p.slot?.visible && p.n < p.slot.count);
+      const view = new THREE.Matrix4();
+      p.slot.getMatrixAt(p.n, view);
+      assert.ok(view.elements.every(Number.isFinite));
+      assert.ok(Math.hypot(view.elements[12] - p.x, view.elements[14] - p.z) < 3);
+      assert.ok(view.elements[13] > p.g - .5);
+    }
+  }
   clearTrafficWrecks(wrecks, yard, { x: p.x, z: p.z + 250 });
   assert.equal(wrecks.length, 1);
   clearTrafficWrecks(wrecks, yard, { x: p.x, z: p.z + 251 });
   assert.ok(p.gone && !p.tumble && !wrecks.length && !yard.colliders.includes(p.collider));
 }
+
+// Taking the live vehicle first used to erase trucks and overflow cars.
+const noTake = { takeCar() { assert.fail('unrenderable vehicle removed from traffic'); } };
+driverCM.wreckTraffic(noTake, { bodyType: 'rollback' });
+const full = [];
+for (let i = 0; i < 30 && yard.canWreck('taxi'); i++) {
+  const drop = { kind: 'taxi', x: x + i * 6, z, yaw: 0, hex: 0xff8020 };
+  full.push(yard.take(null, drop).collider.parked);
+}
+assert.ok(full.length && !yard.canWreck('taxi'));
+driverCM.wreckTraffic(noTake, { bodyType: 'taxi' });
+for (const p of full) { yard.unsave(p); yard.forget(p); }
 
 // Age out the previous effects. An impact reuses the exact same buffers and
 // materials, even with both a heavy landing and a roof slide.
