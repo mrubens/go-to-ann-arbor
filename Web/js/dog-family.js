@@ -13,7 +13,9 @@ export class FamilyDog {
     this.profile = profile;
     this.human = true;
     this.lookout = a => a.mode === 'ground' && Math.abs(a.y-game.position.y)<1.5 && game.scents.visible(a);
-    this.squirrel = null;
+    this.watchedAt = new Vector3(Infinity,0,Infinity);
+    this.goose = a => a.kind === 'goose' && Math.abs(a.y-game.position.y)<2 && game.scents.visible(a);
+    this.prey = null;
     this.scanIn = this.watch = 0;
     this.goal = new Vector3();
     this.cancelThrow();
@@ -45,9 +47,10 @@ export class FamilyDog {
     this.settled = false;
     this.from = this.sampleIn = this.stuck = this.pause = 0;
     this.direct = true;
-    this.squirrel = null;
+    this.prey = null;
     this.cancelThrow();
     this.scanIn = this.watch = g.rig.play.stalk = 0;
+    this.watchedAt.set(Infinity,0,Infinity);
     g.trail.end = 0;
     g.trail.record(this.human ? o.position : g.position);
     g.owner.sampleIn = g.owner.from = 0;
@@ -161,26 +164,33 @@ export class FamilyDog {
     return g.trail.follow(this,p,dt);
   }
 
-  // Notice movement beside us too. Watch a single real squirrel from
-  // the first freeze through its dash up a tree, then resume the walk.
+  // Follow one animal through its escape, even when it leaves the grass.
+  // The same leash, shoreline and recall limits apply to a goose or a squirrel.
   spot(dt) {
     const g = this.game, o = g.owner, h = o.human, p = g.position;
     this.scanIn -= dt;
     if (this.throwKey || g.fetch.busy || !o.led || !this.free || g.swim || g.airborne || g.shake ||
         h.swimming || h.jumping || Math.abs(h.speed)>2.65 || o.distance>2.65) {
-      this.squirrel = null;
+      this.prey = null;
       return;
     }
     if (this.scanIn <= 0) {
       this.scanIn = .14;
-      if (this.squirrel) {
-        if (!g.scents.visible(this.squirrel)) this.squirrel = null;
+      if (this.prey) {
+        if (!g.scents.visible(this.prey)) this.prey = null;
       } else {
-        this.squirrel = g.animals?.nearestSquirrel?.(p.x,p.z,Math.sin(g.heading),Math.cos(g.heading),9,this.lookout);
+        const fx = Math.sin(g.heading), fz = Math.cos(g.heading);
+        // Once recalled to heel, don't keep pulling toward the same flock
+        // while the player stands still. A few more strides restart the hunt.
+        if (h.position.distanceToSquared(this.watchedAt) > 16) {
+          this.prey = g.animals?.riverBirds?.nearestWaterfowl?.(p.x,p.z,fx,fz,9,this.goose);
+          if (this.prey) this.watchedAt.copy(h.position);
+        }
+        this.prey ||= g.animals?.nearestSquirrel?.(p.x,p.z,fx,fz,9,this.lookout);
         this.watch = 0;
       }
     }
-    const a = this.squirrel;
+    const a = this.prey;
     if (!a) return;
     this.watch += dt;
     const dx = a.x-p.x, dz = a.z-p.z, gap = Math.hypot(dx,dz);
@@ -188,14 +198,15 @@ export class FamilyDog {
     // Break off early when the handler walks away. Never pull them back.
     const lag = (x-p.x)*Math.sin(h.heading)+(z-p.z)*Math.cos(h.heading);
     if (this.watch>2.9 || a.mode === 'gone' || gap>12 || lag*h.speed>1.95) {
-      this.squirrel = null;
+      this.prey = null;
       this.scanIn = 3.5;
       return;
     }
-    const dart = a.state === 'bolt' || a.state === 'away' || a.mode === 'air';
+    const dart = a.state === 'bolt' || a.state === 'away' || a.state === 'rush' || a.mode === 'air';
     const freeze = this.watch<.25;
-    g.rig.play.low = a.mode === 'ground' && (freeze || !dart);
-    if (freeze || a.mode !== 'ground' || gap<.88) return;
+    const onLand = a.mode === 'ground' || a.mode === 'land';
+    g.rig.play.low = onLand && (freeze || !dart);
+    if (freeze || !onLand || gap<.88) return;
     // Only commit to the portion of the approach that fits on the
     // lead. Check both the paw path and the line back to the handler.
     const goal = this.goal.set(a.x-.75*dx/gap,p.y,a.z-.75*dz/gap);
@@ -214,10 +225,10 @@ export class FamilyDog {
     // At heel, don't keep circling to correct the last few centimeters.
     // Turn to nose a visitor, then face the way the walker is facing.
     const h = g.owner.human;
-    this.settled = !this.squirrel && !g.fetch.busy && Math.abs(h.speed)<.25 && gap < (this.settled ? .34 : .18);
+    this.settled = !this.prey && !g.fetch.busy && Math.abs(h.speed)<.25 && gap < (this.settled ? .34 : .18);
     const friend = this.settled && d.visitor;
-    const watching = this.squirrel && (gap < .3 || !pace);
-    const target = watching ? Math.atan2(this.squirrel.x-p.x,this.squirrel.z-p.z) :
+    const watching = this.prey && (gap < .3 || !pace);
+    const target = watching ? Math.atan2(this.prey.x-p.x,this.prey.z-p.z) :
       friend ? Math.atan2(friend.x-p.x,friend.z-p.z) :
       this.settled ? h.heading : gap > .055 ? Math.atan2(dx,dz) : g.heading;
     const a = wrap(target-g.heading), rate = this.settled ? 4 : 6;
@@ -247,10 +258,10 @@ export class FamilyDog {
     this.throwView += ((fetching || this.aiming ? 1 : 0)-this.throwView)*(1-Math.exp(-dt*5));
     const chasing = fetching && g.fetch.chasing;
     const creep = this.spot(dt);
-    const target = this.squirrel ? (creep ? this.goal : g.position) : chasing ? (g.fetch.airborne || g.fetch.throwing ? g.fetch.aim : g.fetch.pos)
+    const target = this.prey ? (creep ? this.goal : g.position) : chasing ? (g.fetch.airborne || g.fetch.throwing ? g.fetch.aim : g.fetch.pos)
       : fetching ? p : this.heel(dt);
     // Watch the hand draw back. Set off as the arm comes forward.
-    const pace = this.squirrel ? creep || 0 : g.fetch.windingUp ? 0 : g.swim ? 3.4+1.65*d.breed.scale : fetching ? 6.7+3.1*d.breed.scale :
+    const pace = this.prey ? creep || 0 : g.fetch.windingUp ? 0 : g.swim ? 3.4+1.65*d.breed.scale : fetching ? 6.7+3.1*d.breed.scale :
       Math.min(8,Math.max(g.trot,Math.abs(h.speed)+1.34,o.distance*2));
     // Keep the muzzle within arm's reach even for a miniature dog.
     const give = .51+.52*d.breed.scale+(g.fetch.disc ? .09 : 0);
@@ -276,11 +287,12 @@ export class FamilyDog {
     if (o.led) o.constrain(Math.sin(g.heading),Math.cos(g.heading),dt);
     else r.tension = 0;
     this.pause = g.speed < .15 && !fetching && !g.swim ? this.pause+dt : 0;
-    if (this.squirrel) {
-      const a = this.squirrel, dx = a.x-g.position.x, dz = a.z-g.position.z;
+    if (this.prey) {
+      const a = this.prey, dx = a.x-g.position.x, dz = a.z-g.position.z;
       r.interest = 1;
       r.look = clamp(wrap(Math.atan2(dx,dz)-g.heading),-.88,.88);
-      r.up = clamp(Math.atan2(a.y-g.position.y-.47*d.breed.scale,Math.hypot(dx,dz)),-.41,.8);
+      const y = a.kind === 'goose' ? a.y + .59 - .21*a.p.hiss : a.y;
+      r.up = clamp(Math.atan2(y-g.position.y-.47*d.breed.scale,Math.hypot(dx,dz)),-.41,.8);
     } else if (!fetching) {
       const rest = clamp((this.pause-.34)*2,0,1);
       r.look = rest*.58*Math.sin(d.age*1.52);

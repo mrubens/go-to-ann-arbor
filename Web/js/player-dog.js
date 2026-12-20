@@ -31,6 +31,7 @@ export class PlayerDog {
     this.chaseDistance = 2.5; this.chaseHeight = .91;
     this.heading = this.speed = this.desired = this.vy = 0;
     this.age = this.idle = this.turn = this.barkTime = this.shake = this.cool = 0;
+    this.lastBark = this.replyAfter = -10;
     this.airborne = this.held = this.jumpPressed = this.swim = this.active = this.riding = false;
     this.park = null;
     this.radius = .31;
@@ -199,6 +200,7 @@ export class PlayerDog {
     this.nose.clear();
     this.wet = false;
     this.speed = this.vy = this.desired = this.turn = this.age = this.shake = this.barkTime = 0;
+    this.lastBark = this.replyAfter = -10;
     this.rig.active = false;
     const r = this.rig.play;
     r.base = floor; r.stalk = r.swim = r.land = r.scramble = r.sniff = r.raise = r.squat = r.kick = r.tension = 0;
@@ -291,6 +293,7 @@ export class PlayerDog {
   bark() {
     if (!this.active || this.barkTime > 0) return;
     this.barkTime = .33;
+    this.lastBark = this.age;
     this.sound('bark',this.position,this.rig.breed.scale,this.rig.breed.index);
     this.friends.reply(this.position.x,this.position.z);
     const crowd = this.traffic.peds, pos = this.position;
@@ -301,6 +304,20 @@ export class PlayerDog {
       p.rig.lookAtDog(pos.x, pos.z);
       if (p.dog && p.dog.answerIn <= 0 && replies < 2) p.dog.answerIn = .23 + .18*++replies;
     }
+  }
+
+  // One answer to a threat display and another as the bird breaks away.
+  // Use the dog's own voice, jaw and ear animation. A manual bark counts too.
+  answerGoose(b) {
+    if (b?.kind !== 'goose' || this.age < this.replyAfter || this.fetch.busy || this.shake ||
+        this.swim || this.nose.trace || this.nose.mark || this.owner.fastening || this.footing.riding) return;
+    const dx = b.x-this.position.x, dz = b.z-this.position.z;
+    if (dx*dx+dz*dz > 11*11 || dx*Math.sin(this.heading)+dz*Math.cos(this.heading) <= 0) return;
+    const leaving = b.state === 'rush' || (b.mode === 'air' && b.from?.dog === this && b.flight.t < .68);
+    if (!leaving && !(b.state === 'display' && b.p.hiss > .63)) return;
+    if (this.age - this.lastBark < (leaving ? .57 : 2.5)) return;
+    this.bark();
+    this.replyAfter = this.age + (leaving ? 3.6 : .57);
   }
 
   tipChair(hit,vx,vz) {
@@ -502,6 +519,7 @@ export class PlayerDog {
       else this.owner.update(dt, fromPark, inAir);
     }
     this.overShoulder = smooth(this.overShoulder, this.owner.playing || this.owner.loose ? 0 : 1, 6, dt);
+    this.answerGoose(follower ? this.family.prey : this.nose.prey);
     this.fetch.prepare(dt);
     // Lead a rising throw by a fraction of a second. Ease back to the
     // horizon on the descent, without following every bounce or carry.

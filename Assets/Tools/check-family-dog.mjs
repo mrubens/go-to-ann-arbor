@@ -273,10 +273,10 @@ for (const name of ['Dolly','Abby']) {
   cm.dogSight = () => visible ? 1 : .3;
   g.animals = {nearestSquirrel:(x,z,fx,fz,range,seen)=>seen(a) ? a : null};
   step(10);
-  assert(!pet.squirrel && !g.rig.play.stalk);
+  assert(!pet.prey && !g.rig.play.stalk);
   visible = true;
   step(6);
-  assert(pet.squirrel === a && g.rig.play.stalk > .65 && g.rig.play.interest === 1);
+  assert(pet.prey === a && g.rig.play.stalk > .65 && g.rig.play.interest === 1);
   assert(g.position.distanceTo(at)<.1,'freeze before creeping');
   step(18);
   assert(g.speed>.4 && g.speed<1.3 && g.position.x>at.x+.28);
@@ -291,7 +291,7 @@ for (const name of ['Dolly','Abby']) {
   step(7);
   assert(g.rig.play.up>.46);
   step(76);
-  assert(!pet.squirrel && !g.rig.play.stalk && g.position.distanceTo(at)<.3);
+  assert(!pet.prey && !g.rig.play.stalk && g.position.distanceTo(at)<.3);
   assert(g.owner.led && g.owner.grip());
 }
 

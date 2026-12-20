@@ -9,6 +9,7 @@
 // helicopter.
 import * as THREE from 'three/webgpu';
 import { groundHeight, groundUnderStreets, waterLevel, riverDepth, nearestWater } from './terrain.js';
+import { blockLift } from './wheel-support.js';
 import { CASCADE_FOOT } from './cascades.js';
 import { createBirdKit, BIRD_FOLDED } from './animal-birds.js';
 import { TIER } from './device-tier.js';
@@ -26,7 +27,14 @@ const SITES = [
   { name: 'Riverside', at: [1204, -884], mallards: 5, r: 25 },
   { name: 'Island Park', at: [1582, -1185], mallards: 6, r: 30 },
   { name: 'Fuller', at: [1621, -1016], mallards: 4, r: 25 },
-  { name: 'Gallup', at: [3980, 359], mallards: 9, geese: 6, lawnGeese: 7, r: 45, lawn: 'Gallup' }
+  // The centre of the pond is a poor place to sample for grass. These small
+  // groups graze between the livery path and the benches, clear of the racks,
+  // with another pair by the west end of the boardwalk.
+  { name: 'Gallup', at: [3980, 359], mallards: 9, geese: 6, r: 45, lawn: [
+    [3980, 317.4], [3982.5, 318.5], [3982, 322.4],
+    [3994.6, 323.9], [3997.5, 323],
+    [3954, 299.8], [3957, 301.1]
+  ] }
 ];
 // Lamp: and along the Border to Border Trail (b2b-route.js), wherever its own path runs within 30 m of the water and
 // 400 m clear of the places above and each other: a few mallards on the water and geese grazing the grass beside the
@@ -80,7 +88,7 @@ function stream(seed) {
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 // on the grass, or up on the Border to Border Trail's surface where a goose wanders onto it (b2b-trail.js)
-const landY = (x, z) => Math.max(groundUnderStreets(x, z), b2bTop(x, z));
+const landY = (x, z) => Math.max(groundUnderStreets(x, z) + blockLift(x, z), b2bTop(x, z));
 const deep = (x, z, d = 0.6) => riverDepth(x, z) > d && waterLevel(x, z) != null;
 
 function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
@@ -94,13 +102,24 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       hawk: createBirdKit('hawk', { farCount: 2, farPose: { fold: 0, glide: 1, legsUp: 1 } })
     })
   };
-  const NEAR = { mallard: TIER.stream ? 4 : 7, goose: TIER.stream ? 3 : 6, heron: 1, hawk: 2 };
+  const NEAR = { mallard: TIER.stream ? 4 : 7, goose: TIER.name === 'full' ? 6 : 3, heron: 1, hawk: 2 };
   for (const k of Object.values(kits)) for (const m of Object.values(k.far)) group.add(m);
   const pools = {}; // skinned bodies not in use, by kind and plumage
   const inUse = { mallard: 0, goose: 0, heron: 0, hawk: 0 };
 
   let cue = null;
   const sound = (kind, b, k = 1) => cue?.(kind, { x: b.x, y: b.y + 0.3, z: b.z }, k);
+
+  // A single close exchange should fit even the phone's small voice pool.
+  // Space the flock's overlapping replies, independently of the dog's voice.
+  const intervals = { hiss: .49, honk: .53, flap: .16, splash: .42 };
+  const heard = {};
+  function chorus(kind, b, now, strength) {
+    if (sleeping() || now < heard[kind]) return false;
+    heard[kind] = now + intervals[kind];
+    sound(kind, b, strength);
+    return true;
+  }
 
   // --- the birds -------------------------------------------------------------------------------------------------
   const birds = [];
@@ -114,7 +133,7 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       mode: 'water', state: 'idle', timer: r() * 3, tx: x, tz: z, home,
       scale: K.scale[0] + r() * (K.scale[1] - K.scale[0]), seed: r() * 10,
       p: { ...BIRD_FOLDED, seed: 0 }, flapRate: 0, want: { graze: 0, dabble: 0, alert: 0, hiss: 0, tuck: 0, beat: 0, glide: 0, fold: 1, legsUp: 0, trail: 0, retract: 0 },
-      flight: null, body: null, q: new THREE.Quaternion(), fresh: true, roll: 0, pitch: 0, from: null, calledAt: -99
+      flight: null, body: null, q: new THREE.Quaternion(), fresh: true, roll: 0, pitch: 0, from: null, calledAt: -99, settleAt: 0, escape: null
     };
     b.p.seed = b.seed;
     if (kind === 'heron') b.want.retract = 0.4;
@@ -170,12 +189,13 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     };
     flock('mallard', site.mallards || 0, (i) => (i % 2 ? 'B' : 'A'));
     flock('goose', site.geese || 0, () => 'A');
-    for (let i = 0; i < (site.lawnGeese || 0); i++) {
+    for (let i = 0; i < (site.lawn?.length || site.lawnGeese || 0); i++) {
       // (by the trail: on the grass either side of it, now and then on the path itself)
-      const at = site.trail ? lawnNear(r, site.trail[0], site.trail[1], 9, null, 14, 1) : lawnNear(r, wx, wz, 40, site.lawn);
-      if (!at) continue;
+      const at = site.lawn?.[i] || lawnNear(r, site.trail[0], site.trail[1], 9, null, 14, 1);
+      if (!at || (site.lawn && (!parkAt(...at) || riverDepth(...at) > 0))) continue;
       const b = bird('goose', at[0], at[1], stream(r()), 'A', { x: wx, z: wz, r: site.r, lawn: { x: at[0], z: at[1] } });
       b.mode = 'land'; b.state = 'graze';
+      if (site.lawn) b.patch = b.home;
       list.push(b);
     }
     return list;
@@ -246,6 +266,7 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       if (t.dog) {
         if (t.calling && d < 18) k = 2.6;
         else if (d < 2.8 || (closing > .48 && d < Math.min(13, 5.5+closing*1.34))) k = 1.5;
+        else if (b.kind === 'goose' && closing >= -.3 && d < (b.state === 'display' ? 7.5 : 3.9)) k = 1.1;
       } else if (closing > 0.5 && d < reach + closing * 1.8) k = 1 + closing / Math.max(0.5, d);
       else if (d < reach * (t.foot ? 0.6 : 0.45)) k = 0.8; // too close, even standing
       else if (t.loud && d < reach * 0.8) k = 0.6;
@@ -289,13 +310,12 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
   }
 
   // --- getting away: a low flight to other water, away from what's coming ---------------------------------------
-  function takeOff(b, from, now, land) {
+  function takeOff(b, from, now, land, dest = null) {
     const K = b.K, r = b.r;
     let ax = 0, az = 0;
     if (from) { ax = b.x - from.x; az = b.z - from.z; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; }
     else { ax = Math.sin(b.heading); az = Math.cos(b.heading); }
     const base = Math.atan2(ax, az);
-    let dest = null;
     // (away from what's coming first, then wider round, up and down a narrow river, nearer: anywhere but toward it)
     for (let i = 0; i < 16 && !dest; i++) {
       const a = base + (r() - 0.5) * Math.min(4.2, 1.2 + i * 0.3), dist = (K.hop[0] + r() * (K.hop[1] - K.hop[0])) * (i < 8 ? 1 : 0.6);
@@ -314,15 +334,19 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       return;
     }
     const len = Math.hypot(dest[0] - b.x, dest[1] - b.z);
+    const chased = b.kind === 'goose' && (from?.dog || b.state === 'rush');
+    if (chased && b.mode === 'water') chorus('splash', b, now, .5);
+    b.escape = null;
     b.flight = {
-      x0: b.x, z0: b.z, y0: b.y, x1: dest[0], z1: dest[1], t: 0, dur: len / K.fly, top: K.top * (0.8 + r() * 0.5) + (from?.air ? 5 : 0),
-      onto: b.kind === 'heron' ? 'wade' : land === 'land' ? 'land' : 'water'
+      x0: b.x, z0: b.z, y0: b.y, x1: dest[0], z1: dest[1], t: 0, dur: len / K.fly, top: K.top * (chased ? .54 + .18*r() : .8 + r() * .5) + (from?.air ? 5 : 0),
+      chased: !!chased, onto: b.kind === 'heron' ? 'wade' : land === 'land' ? 'land' : 'water'
     };
     b.mode = 'air'; b.state = 'fly'; b.from = from;
     b.heading = Math.atan2(dest[0] - b.x, dest[1] - b.z);
     b.flapRate = K.flap * (b.kind === 'heron' ? 1 : 1.25);
     b.home = { x: dest[0], z: dest[1], r: b.kind === 'heron' ? 6 : Math.min(30, b.home?.r || 25) };
-    if (b.mode === 'air' && look !== 'midnight') {
+    if (chased) chorus('honk', b, now, .85);
+    else if (look !== 'midnight') {
       sound('wingbeat', b, b.kind === 'heron' ? 0.6 : 1);
       if (b.kind === 'mallard' && (from?.dog || b.plumage === 'B')) sound('quack', b, 1);
       if (b.kind === 'goose' && (from?.dog || r() < 0.8)) sound('honk', b, 1);
@@ -332,6 +356,89 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
   // --- each bird's mind -----------------------------------------------------------------------------------------
   let look = 'midday';
   const sleeping = () => look === 'midnight';
+
+  // A bark carries across the water. It gets heads up, but only the birds
+  // actually confronted by the dog hiss, run, and then take flight.
+  function faceDog(b, t, dt, now) {
+    const w = b.want, land = b.mode === 'land';
+    const d = t ? hit.d : Infinity, closing = t ? hit.closing : 0;
+    const pressing = closing > .48;
+    if (b.state === 'rush') {
+      // Feet running on grass or slapping the water during the first strokes.
+      if (b.timer <= 0 || d < 1.65 + .31 * closing) {
+        takeOff(b, t, now, 'water', b.escape);
+        return;
+      }
+      b.speed = Math.min(land ? 3.2 : 2.2, b.speed + dt * 7);
+      return;
+    }
+    if (b.state !== 'display') {
+      if (b.settleAt > now && closing < 1.5 && !t.calling && d > 2.4) {
+        b.state = 'look'; b.timer = 1; b.speed = w.graze = w.dabble = 0; w.alert = 1;
+        b.settleAt = Math.max(b.settleAt, now + 2);
+        return;
+      }
+      b.state = 'display';
+      b.timer = .08 + b.r() * .22;
+      b.speed = 0;
+      w.graze = w.dabble = w.tuck = w.hiss = 0;
+      w.alert = 1;
+    }
+    if (t) b.heading = Math.atan2(t.x - b.x, t.z - b.z);
+    // Turn to face the threat, stretch the neck and raise the wings.
+    // Leave a margin for a sprinting dog even on a very short approach.
+    const urgent = d < 1.8 + .34 * closing;
+    if (!w.hiss && (urgent || (b.timer <= 0 && d < 7.4 + Math.max(0, closing - 2) * .65))) {
+      w.hiss = 1;
+      b.timer = .97 + b.r() * .56;
+      b.flapRate = b.K.flap * (.65 + .12 * b.r());
+      b.p.flap = b.r() * .17;
+      if (chorus('hiss', b, now, 1)) b.calledAt = now;
+    }
+    // The first voice may have covered this bird's call. Let it answer
+    // as the flock catches up, once per display.
+    if (w.hiss && d < 6 && b.timer < .87 && now - b.calledAt > 3) {
+      chorus('hiss', b, now, .82);
+      b.calledAt = now;
+    }
+    if (urgent || (w.hiss && (d < 3 + .41 * closing || (b.timer <= 0 && pressing)))) {
+      b.state = 'rush';
+      b.timer = .64 + b.r() * .47;
+      w.alert = w.hiss = 0;
+      b.escape = openWater(b, t);
+      b.heading = b.escape ? Math.atan2(b.escape[0]-b.x,b.escape[1]-b.z) : b.heading + Math.PI;
+      b.flapRate = b.K.flap * 1.1;
+      b.speed = 1.3;
+      if (urgent) takeOff(b, t, now, 'water', b.escape);
+      else if (!land) chorus('splash', b, now, .38);
+    } else if ((!t && b.timer < (w.hiss ? .7 : -.55)) || (w.hiss && b.timer <= 0) || b.timer < -.85) {
+      b.state = 'look'; b.timer = 1.8; w.hiss = 0;
+      b.settleAt = now + 6;
+    }
+  }
+
+  // Plan the running start and flight as one line. At the livery, keep
+  // the flock over the pond and fan out to either side of the dog.
+  function openWater(b, t) {
+    const dx = b.x - t.x, dz = b.z - t.z;
+    const pond = b.patch && b.mode === 'land';
+    const angle = pond ? Math.atan2(b.home.x-b.x, b.home.z-b.z) : Math.atan2(dx,dz);
+    let best = null, score = -Infinity;
+    const a = angle + b.r() * .84 - .42;
+    const distance = Math.hypot(dx, dz) || 1;
+    for (let i = 0; i < 10; i++) {
+      const dir = a + (i % 2 ? 1 : -1) * i * .22;
+      const sx = Math.sin(dir), sz = Math.cos(dir);
+      const dot = (sx * dx + sz * dz) / distance;
+      if (dot < 0) continue;
+      const away = dot - (pond ? .105 : .04) * i;
+      if (away < score) continue;
+      const len = 24 + b.r() * 23;
+      const x = b.x + len*sx, z = b.z + len*sz;
+      if (deep(x,z)) { best = [x,z]; score = away; }
+    }
+    return best;
+  }
 
   function think(b, dt, now, threats) {
     if (b.mode === 'gone') return;
@@ -348,9 +455,22 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     if (reached) { hopUp(b, reached, now); return; }
     const threat = danger(b, threats);
     const t = hit.t;
-    if (t?.dog && threat && (b.kind === 'goose' || b.kind === 'mallard')) {
-      takeOff(b, t, now, 'water');
+    if (b.kind === 'goose' && (t?.dog || (!t && (b.state === 'display' || b.state === 'rush')))) {
+      faceDog(b, t, dt, now);
       return;
+    }
+    if (t?.dog && b.kind === 'mallard') { takeOff(b, t, now, 'water'); return; }
+
+    // The livery flock comes back on the wing once the lawn is quiet.
+    // Don't respawn birds underfoot or make the visitor reload the park.
+    if (b.patch && b.mode === 'water' && !t && !sleeping() && now >= b.returnAt) {
+      const { x, z } = b.patch.lawn;
+      b.returnAt = now + 5;
+      if (!threats.some(a => Math.hypot(a.x-x,a.z-z) < 12+a.r)) {
+        takeOff(b, null, now, 'land', [x,z]);
+        b.home = b.patch;
+        return;
+      }
     }
 
     // Lamp: geese on the grass by the trail, a bike coming: they step off its line, out the side they're on, with a
@@ -437,7 +557,8 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
           b.heading += (r() - 0.5) * 2;
           // they keep near their lawn
           const l = b.home.lawn || b.home;
-          if (Math.hypot(b.x - l.x, b.z - l.z) > 14) b.heading = Math.atan2(l.x - b.x, l.z - b.z);
+          if (b.patch) b.timer *= .5;
+          if (Math.hypot(b.x - l.x, b.z - l.z) > (b.patch ? 1 : 14)) b.heading = Math.atan2(l.x - b.x, l.z - b.z);
         }
         if (r() < 0.06) sound('honk', b, 0.45);
       }
@@ -502,7 +623,7 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       const endY = f.onto === 'water' ? (waterLevel(f.x1, f.z1) ?? groundHeight(f.x1, f.z1)) - S.float * b.scale
         : f.onto === 'wade' ? wadeY(f.x1, f.z1) : landY(f.x1, f.z1);
       // up quickly off the water, a low run, then down
-      const arc = Math.sin(Math.PI * Math.min(1, Math.pow(k, 0.6)));
+      const arc = Math.sin(Math.PI * Math.pow(k, f.chased ? .87 : .6));
       b.y = f.y0 + (endY - f.y0) * k + arc * f.top;
       vy = dt > 0 ? (b.y - py) / dt : 0;
       const hs = dt > 0 ? Math.hypot(b.x - px, b.z - pz) / dt : 0;
@@ -517,7 +638,10 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       w.retract = b.kind === 'heron' ? 1 : 0;
       b.flapRate = b.K.flap * (k < 0.25 ? 1.25 : landing ? 0.8 : 1);
       if (k >= 1) {
-        b.mode = f.onto; b.flight = null; b.pitch = 0;
+        if (f.chased && f.onto === 'water') chorus('splash', b, now, .66);
+        b.mode = f.onto; b.flight = b.from = null; b.pitch = b.speed = 0;
+        if (b.patch && b.mode === 'water') b.returnAt = now + 32 + b.r() * 17;
+        b.tx = b.x; b.tz = b.z;
         b.state = f.onto === 'wade' ? 'stand' : f.onto === 'land' ? 'look' : 'look';
         b.timer = 2 + b.r() * 3;
         w.fold = 1; w.beat = 0; w.glide = 0; w.legsUp = 0; w.trail = 0; w.retract = b.kind === 'heron' ? 0.9 : 0;
@@ -525,7 +649,11 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     } else if (b.mode === 'soar') {
       // set by soar()
     } else {
-      w.fold = 1; w.beat = 0; w.glide = 0; w.legsUp = 0; w.trail = 0;
+      const rushing = b.state === 'rush', showing = b.state === 'display' && w.hiss;
+      w.fold = rushing ? .04 : showing ? .18 : 1;
+      w.beat = rushing ? .66 : showing ? .44 : 0;
+      w.glide = rushing || showing ? 1 : 0;
+      w.legsUp = w.trail = 0;
       if (b.speed > 0) {
         const nx = b.x + Math.sin(b.heading) * b.speed * dt, nz = b.z + Math.cos(b.heading) * b.speed * dt;
         // keep to the water, or the lawn, or the shallows: turn back when the next step leaves it
@@ -539,12 +667,16 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     }
     // the pose
     for (const k of ['graze', 'dabble', 'alert', 'hiss', 'tuck', 'retract', 'legsUp', 'trail']) p[k] = ease(p[k], w[k], k === 'dabble' ? 4 : 5);
-    p.fold = ease(p.fold, w.fold, b.mode === 'air' || b.mode === 'soar' ? 9 : 3);
+    p.fold = ease(p.fold, w.fold, w.fold < 1 ? 10 : 4);
     p.beat = ease(p.beat, w.beat, 6); p.glide = ease(p.glide, w.glide, 3);
-    p.flap = (p.flap + dt * b.flapRate * (p.beat > 0.02 ? 1 : 0)) % 1;
+    const phase = p.flap + dt * b.flapRate * (p.beat > 0.02 ? 1 : 0);
+    // One feather rush per downstroke, then let the sound recede.
+    if ((b.state === 'display' || b.state === 'rush' || (b.flight?.chased && b.flight.t < 1.7)) &&
+        p.fold < .5 && p.flap < .39 && phase >= .39) chorus('flap', b, now, .46 + .54*p.beat);
+    p.flap = phase % 1;
     const walking = b.mode === 'land' || b.mode === 'wade' ? Math.min(1, b.speed / Math.max(0.1, b.K.walk)) : 0;
     p.walk = ease(p.walk, walking, 6);
-    p.step = (p.step + dt * b.speed * (b.kind === 'heron' ? 1.1 : 2.6) / Math.max(0.3, b.scale)) % 1;
+    p.step = (p.step + dt * Math.min(4.5, b.speed * (b.kind === 'heron' ? 1.1 : 2.6) / Math.max(0.3, b.scale))) % 1;
     p.paddle = ease(p.paddle, b.mode === 'water' ? Math.min(1, b.speed / 0.4) : 0, 4);
     p.time = now;
     p.yaw = ease(p.yaw, b.state === 'look' || b.state === 'stand' ? Math.sin(now * 0.6 + b.seed) * 0.7 : 0, 3);
@@ -557,7 +689,8 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
     _m.makeBasis(_x, _u, _f);
     _tq.setFromRotationMatrix(_m);
     if (b.roll) _tq.multiply(_rq.setFromAxisAngle(_s.set(0, 0, 1), b.roll));
-    if (b.fresh) { b.q.copy(_tq); b.fresh = false; } else b.q.slerp(_tq, Math.min(1, dt * (b.mode === 'air' ? 6 : 4)));
+    const turn = b.state === 'rush' || b.state === 'display' ? 10 : b.mode === 'air' ? 6 : 4;
+    if (b.fresh) { b.q.copy(_tq); b.fresh = false; } else b.q.slerp(_tq, Math.min(1, dt * turn));
   }
   // a heron's height: on the riverbed, its legs in the water
   function wadeY(x, z) {
@@ -580,7 +713,7 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       m.updateMatrixWorld(true);
     } else {
       dropBody(b);
-      const far = kit.far[b.plumage];
+      const far = b.mode === 'air' && kit.far.flight ? kit.far.flight : kit.far[b.plumage];
       if (far.count >= far.instanceMatrix.count) return;
       _p.set(b.x, b.y, b.z);
       _s.setScalar(b.scale);
@@ -622,10 +755,13 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       if (b.mode === 'gone') { dropBody(b); continue; }
       // a bird in the air is worth a close body further off
       b.d2 = ((b.x - cp.x) ** 2 + (b.y - cp.y) ** 2 + (b.z - cp.z) ** 2) * (b.mode === 'air' ? 0.35 : 1);
+      // A bird defending itself in front of a dog should keep its wings,
+      // even when another bird is idling closer, behind the chase camera.
+      b.rank = b.d2 * (b.state === 'rush' || b.want.hiss || b.flight?.chased ? .08 : 1);
       order.push(b);
     }
     for (const k of Object.values(kits)) for (const m of Object.values(k.far)) m.count = 0;
-    order.sort((a, b) => a.d2 - b.d2);
+    order.sort((a, b) => a.rank - b.rank);
     for (const k in given) given[k] = 0;
     for (const b of order) {
       b.near = b.d2 < NEAR_DIST * NEAR_DIST * (b.kind === 'hawk' || b.kind === 'heron' ? 4 : 1) && given[b.kind] < NEAR[b.kind];
@@ -651,13 +787,13 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
   return {
     update,
     birds,
-    nearestWaterfowl(x, z, fx, fz, r = 18) {
+    nearestWaterfowl(x, z, fx, fz, r = 18, visible = null) {
       let best = null, score = r*r;
       for (let i = 0; i < birds.length; i++) {
         const a = birds[i];
         if ((a.kind !== 'mallard' && a.kind !== 'goose') || (a.mode !== 'land' && a.mode !== 'water')) continue;
         const dx = a.x-x, dz = a.z-z, d2 = dx*dx+dz*dz;
-        if (d2 < score && dx*fx + dz*fz > .34*Math.sqrt(d2)) { score = d2; best = a; }
+        if (d2 < score && dx*fx + dz*fz > .34*Math.sqrt(d2) && (!visible || visible(a))) { score = d2; best = a; }
       }
       return best;
     },

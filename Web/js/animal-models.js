@@ -191,7 +191,9 @@ class Body {
     for (let j = 0; j < rings.length - 1; j++) {
       for (let i = 0; i < segs; i++) {
         const a = base + j * row + i, b = a + 1, c = a + row, d = c + 1;
-        if (mirror) this.idx.push(a, b, c, b, d, c);
+        // side × up points along the path. Wind around the ring first
+        // so the visible face and its normal point out of the animal.
+        if (!mirror) this.idx.push(a, b, c, b, d, c);
         else this.idx.push(a, c, b, b, c, d);
       }
     }

@@ -198,10 +198,13 @@ export class DogNose {
   sense() {
     const g = this.game, p = g.position, fx = Math.sin(g.heading), fz = Math.cos(g.heading);
     const wildlife = g.animals;
+    // Keep watching the bird we flushed through its first few strokes.
+    // Never steer after an airborne target.
+    const rising = this.prey?.flight?.chased && this.focus > 0;
     const a = wildlife?.nearestSquirrel?.(p.x,p.z,fx,fz);
-    const b = wildlife?.riverBirds?.nearestWaterfowl?.(p.x,p.z,fx,fz);
+    const b = wildlife?.riverBirds?.nearestWaterfowl?.(p.x,p.z,fx,fz,18,g.scents.visible);
     const prey = !b || (a && reach(p,a) < reach(p,b)) ? a : b;
-    if (prey && Math.abs(prey.y-p.y) < 4.5) {
+    if (!rising && prey && Math.abs(prey.y-p.y) < 4.5) {
       this.prey = prey;
       this.focus = .75;
     } else if (this.focus <= 0 || this.prey?.mode === 'gone') this.prey = null;
@@ -280,7 +283,8 @@ export class DogNose {
       this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
     }
     const look = clamp(angle,-.85,.85);
-    const up = chase ? clamp(Math.atan2(target.y-p.y-.47,dist),-.42,.69) : -.16;
+    const height = target.kind === 'goose' ? .59 - .21*target.p.hiss : 0;
+    const up = chase ? clamp(Math.atan2(target.y + height-p.y-.47,dist),-.42,.69) : -.16;
     if (target === post && !g.swim) {
       const idle = this.breath <= 0 && !keys.forward && !keys.backward && !steering && !keys.boost && !keys.up && !g.airborne;
       const close = dist <= radius(post)+.88;

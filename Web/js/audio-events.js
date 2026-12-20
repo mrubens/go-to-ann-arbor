@@ -586,6 +586,24 @@ function hiss(ctx) {
   }, 0.5, ANIMAL_RATE);
 }
 
+// One broad goose downstroke. The weight of air moving ahead of the
+// feathers, then a brighter rustle as the primaries fan past one another.
+// The rig sets the rhythm, so a warning display can accelerate into flight.
+function gooseFlap(ctx, seed) {
+  const random = randomSource(seed);
+  let air = 0, body = 0, tips = 0;
+  return makeBuffer(ctx, .205, t => {
+    const n = random() * 2 - 1;
+    air += (n - air) * .12;
+    body += (air - body) * .075;
+    tips += (n - tips) * .55;
+    const push = t * 21 * Math.exp(1 - t * 21);
+    const s = Math.max(0, t - .039);
+    const flutter = .78 + .22 * Math.cos(310*s + 590*s*s);
+    return ((air - body) * 2 + body) * push + (tips - air) * .29 * flutter * s * 27 * Math.exp(1 - s * 27);
+  }, .67, ANIMAL_RATE);
+}
+
 // Wings beating as a bird lifts off: soft whumps that quicken
 function wingbeat(ctx, seed) {
   const random = randomSource(seed);
@@ -981,6 +999,7 @@ export function createEventResources(ctx, resources) {
     quack: () => [quack(ctx, 1401), quack(ctx, 1402)],
     honk: () => [honk(ctx, 1501), honk(ctx, 1502)],
     hiss: () => hiss(ctx),
+    flap: () => [gooseFlap(ctx, 1651), gooseFlap(ctx, 1652)],
     wingbeat: () => wingbeat(ctx, 1601),
     hawk: () => hawkCry(ctx),
     snort: () => [snort(ctx, 1801), snort(ctx, 1802)],
@@ -1019,7 +1038,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const start = Math.max(ctx.currentTime, finite(options.when, ctx.currentTime));
   const intensity = clamp(finite(options.intensity, 1));
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
-    chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.22, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
+    chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
     bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
@@ -1238,6 +1257,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     for (let i = 0; i < n; i++) at = play(set[Math.floor(random() * set.length)], at, pitch * (0.96 + random() * 0.08)) + (robin ? 0.16 : 0.05) + random() * 0.08;
   } else if (kind === 'hiss') {
     play(resources.animals.hiss, start, 0.92 + random() * 0.16);
+  } else if (kind === 'flap') {
+    play(resources.animals.flap[random() < .5 ? 0 : 1], start, .9 + random() * .22);
   } else if (kind === 'wingbeat') {
     play(resources.animals.wingbeat, start, 0.85 + random() * 0.3 + intensity * 0.1, 0.7 + intensity * 0.3);
   } else if (kind === 'hawk') {

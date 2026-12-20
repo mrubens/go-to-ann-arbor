@@ -66,26 +66,31 @@ const SPECIES = {
     }
   },
   goose: {
-    len: 0.62, w: 0.128, h: 0.105, d: 0.112, cy: 0.33, rise: 0.035, float: 0.29, zfold: 1,
-    neck: [[0, 0.385, 0.27], [0, 0.5, 0.325], [0, 0.615, 0.345], [0, 0.705, 0.37]], neckR: [0.06, 0.03],
-    head: { r: 0.04, long: 1.35 }, bill: { len: 0.058, w: 0.02, h: 0.016, droop: 0.004, tip: 0.55 },
-    legs: { x: 0.055, hip: [0.27, -0.03], knee: [0.15, -0.005], ankle: 0.022, r: 0.012, foot: { len: 0.095, w: 0.05 } },
-    tail: { len: 0.11, w: 0.08, up: 0.035 }, wing: { half: 0.76, chord: 0.21, at: [0.085, 0.395, 0.16], tipShape: 0.35, sweep: 0.12 },
+    len: .646, w: .138, h: .122, d: .148, cy: .303, rise: .032, float: .275, zfold: 1,
+    neck: [[0,.356,.205], [0,.478,.274], [0,.594,.277], [0,.699,.308]], neckR: [.073,.031],
+    head: { r: .048, long: 1.32 }, bill: { len: .061, w: .021, h: .018, droop: .006, tip: .67 },
+    legs: { x: .059, hip: [.241,-.027], knee: [.098,-.042], ankle: .011, r: .0115, foot: { len: .102, w: .091 } },
+    tail: { len: .113, w: .086, up: .027 }, wing: { half: .768, chord: .239, at: [.095,.401,.143], tipShape: .35, sweep: .105 },
     paint(part, p, n, u) {
       if (part === 'bill' || part === 'leg' || part === 'foot') { const k = C(0x141414); return [k, k]; }
       if (part === 'head') {
         // the white chinstrap: from under the chin up the cheeks
-        const cheek = sm(0.35, 0.6, Math.abs(n.x)) * sm(0.25, -0.15, n.y) * sm(0.15, 0.4, u) * (1 - sm(0.8, 0.95, u));
-        const chin = sm(-0.4, -0.75, n.y) * sm(0.2, 0.5, u);
-        const k = mixC(C(0x121212), C(0xf0eee6), Math.max(cheek, chin));
+        const cheek = sm(.35,.73,Math.abs(n.x)) * sm(.01,-.19,n.y) * sm(.12,.29,u) * sm(.72,.59,u);
+        const chin = sm(-.38,-.78,n.y) * sm(.23,.34,u) * sm(.69,.57,u);
+        const k = mixC(C(0x18191c), C(0xf2efe4), Math.max(cheek, chin));
         return [k, k];
       }
-      if (part === 'neck') { const k = mixC(C(0xcfc5b2), C(0x131313), sm(0.04, 0.16, u)); return [k, k]; }
-      if (part === 'tail') { const k = mixC(C(0xf0eee6), C(0x141414), sm(0.12, 0.3, u) * sm(-0.6, 0, n.y)); return [k, k]; }
+      if (part === 'neck') { const k = mixC(C(0xd3c6b1), C(0x18191a), sm(.30,.38,u)); return [k, k]; }
+      if (part === 'tail') { const k = mixC(C(0xe6dfcd), C(0x262323), sm(.10,.28,u)); return [k, k]; }
       if (part === 'wing') {
-        const top = sm(-0.2, 0.5, n.y);
-        const k = mixC(mixC(mixC(C(0x6c5d4e), C(0x2c2620), sm(0.6, 0.85, u)), C(0x5a5048), 1 - top), C(0x3c342c), sm(0.85, 1, p.chord) * 0.5);
-        return [k, k];
+        // Rows of pale-edged coverts above the dark flight feathers.
+        const chord = p.chord;
+        const edge = sm(.74,.99,chord);
+        const row = 2.6*chord + .066*Math.cos(41*u);
+        const band = sm(.64,.97,row-Math.floor(row));
+        const mantle = mixC(C(0x655446), C(0x8b7763), .21 + .48*band + .17*edge);
+        const k = mixC(mantle, C(0x342f2d), sm(.47,.87,u + .066*edge));
+        return [k,k];
       }
       const z = p.z / this.len + 0.5, top = sm(-0.1, 0.6, n.y);
       let k = mixC(C(0xc5b9a3), C(0x6d5e4e), top);
@@ -326,6 +331,10 @@ function birdBones(S) {
     { name: 'neck2', parent: 'neck1', at: N[2] },
     { name: 'head', parent: 'neck2', at: N[3], end: [0, N[3][1] - S.bill.droop, tipZ] }
   ];
+  if (S === SPECIES.goose) {
+    const y = N[3][1] + S.head.r * .15;
+    bones.push({ name: 'jaw', parent: 'head', at: [0, y, tipZ - S.bill.len - .01], end: [0, y - S.bill.droop, tipZ] });
+  }
   for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
     const [wx, wy, wz] = W.at;
     bones.push(
@@ -346,7 +355,7 @@ const toR = (n) => n.replace(/L$/, 'R');
 // ============================================================================
 function birdBody(S, detail) {
   const b = new Body(birdBones(S).map((x) => ({ ...x })));
-  const hi = detail > 0;
+  const hi = detail > 0, goose = S === SPECIES.goose;
   const segs = hi ? 26 : 8, steps = hi ? 4 : 1;
   const part = (name, extra = {}) => ({
     col: (p, n, a, u, side) => S.paint(name, { x: p.x, y: p.y, z: p.z, chord: extra.chordAt ? extra.chordAt(p) : 0 }, n, u, side),
@@ -356,8 +365,9 @@ function birdBody(S, detail) {
 
   // the torso, tail to breast: fuller in front, the breast rounded down to the water
   const prof = [[0, 0.16], [0.07, 0.58], [0.22, 0.88], [0.42, 1], [0.62, 1], [0.8, 0.9], [0.92, 0.66], [0.985, 0.32], [1, 0.08]];
+  if (goose) prof[prof.length-1][1] = .003;
   b.loft(prof.map(([t, k]) => ({ c: [0, cy + rise * (t - 0.5) + 0.15 * h * (1 - k), -len / 2 + t * len], rx: w * k, ry: h * k, down: d * k })),
-    { segs, steps, bones: ['body', 'tail', 'neck0'], scale: 14, vScale: 14, fluff: 0.01, ...part('body') });
+    { segs, steps, bones: goose ? ['body'] : ['body', 'tail', 'neck0'], scale: 14, vScale: 14, fluff: 0.01, ...part('body') });
 
   // the neck, from the top of the breast through its three bones to the back of the head
   const N = S.neck, [r0, r1] = S.neckR;
@@ -368,7 +378,7 @@ function birdBody(S, detail) {
     { c: N[2], rx: r1 * 1.05, ry: r1 * 1.1 },
     { c: [0, N[3][1] + 0.1 * S.head.r, N[3][2] - 0.1 * S.head.r], rx: r1 * 1.1, ry: r1 * 1.2 }
   ];
-  b.loft(nk, { segs: hi ? 20 : 7, steps, bones: ['body', 'neck0', 'neck1', 'neck2', 'head'], scale: 26, vScale: 26, ...part('neck') });
+  b.loft(nk, { upRef:goose ? [0,0,1] : [0,1,0], segs: hi ? 20 : 7, steps, bones: ['body', 'neck0', 'neck1', 'neck2', 'head'], scale: 26, vScale: 26, ...part('neck') });
 
   // the head: the skull, a little long, then the bill
   const hr = S.head.r, hl = S.head.long, hc = [0, N[3][1] + hr * 0.35, N[3][2] + hr * 0.25];
@@ -380,16 +390,43 @@ function birdBody(S, detail) {
     { c: [0, hc[1] - hr * 0.08, hc[2] + hr * 0.58 * hl], rx: hr * 0.6, ry: hr * 0.55, down: hr * 0.6 },
     { c: [0, hc[1] - hr * 0.2, hc[2] + hr * 0.8 * hl], rx: S.bill.w * 1.1, ry: S.bill.h * 1.3, down: S.bill.h * 1.2 }
   ];
-  b.loft(hk, { segs, steps, bones: ['head', 'neck2'], scale: 40, vScale: 40, ...part('head') });
+  if (goose) {
+    // Round off the skull inside the base of the bill, including
+    // underneath when the lower mandible drops for a hiss.
+    hk.push({ c: [0, hc[1]-.21*hr, hc[2]+.95*hl*hr], rx:.001, ry:.001, down:.001 });
+  }
+  b.loft(hk, { segs, steps, bones: goose ? ['head'] : ['head', 'neck2'], scale: 40, vScale: 40, ...part('head') });
   const B = S.bill, bz = hc[2] + hr * 0.8 * hl, by = hc[1] - hr * 0.2;
   const bill = [];
   for (let i = 0; i <= 6; i++) {
     const t = i / 6, wide = 1 - t * (1 - B.tip) - (t > 0.85 ? (t - 0.85) / 0.15 * B.tip * 0.85 : 0);
     bill.push({ c: [0, by - B.droop * t * t, bz + t * B.len], rx: Math.max(0.0008, B.w * wide), ry: Math.max(0.0006, B.h * (1 - t * 0.75) * 0.55), down: Math.max(0.0006, B.h * (1 - t * 0.7) * 0.5) });
   }
+  if (goose) {
+    for (const [i,ring] of bill.entries()) {
+      const t = i/6;
+      ring.c[2] -= .014*(1-t);
+      ring.rx = [.021,.020,.018,.017,.016,.014,.002][i];
+      ring.ry = [.020,.018,.015,.012,.010,.008,.001][i];
+      ring.down = .009-.008*t*t;
+    }
+  }
+  if (hi && goose) {
+    // Hinge the lower mandible at the cheek. The tongue is tucked inside
+    // the dark bill and only shows between the halves during a hiss.
+    const lower = bill.map(({ c, rx, down }) => ({ c, rx: rx * .92, ry: .0007, down }));
+    b.loft(lower, { segs: 12, steps: 2, bones: ['jaw'], scale: 60, ...part('bill') });
+    b.loft(lower.slice(0,5).map(({ c, rx }) => ({ c, rx: rx * .71, ry: .0016, down: .001 })),
+      { segs: 8, steps: 1, bones: ['jaw'], col: () => [C(0x8b4642), C(0x8b4642)], mat: () => [1,0,0,0] });
+    for (const ring of bill) ring.down = .0008;
+  }
   b.loft(bill, { segs: hi ? 14 : 6, steps: hi ? 2 : 1, bones: ['head'], scale: 60, ...part('bill') });
   for (const s of [1, -1]) {
-    b.ball([s * hr * 0.74, hc[1] + hr * 0.15, hc[2] + hr * 0.18 * hl], hr * 0.2, { segs: hi ? 14 : 5, rings: hi ? 7 : 3, bones: ['head'], col: () => [C(0x0a0806), C(0x0a0806)], mat: () => [0, 1, 0, 0] });
+    if (goose && hi) {
+      b.ball([s*.0159, by+.007, bz+.011], { x:.0018, y:.0026, z:.0055 }, { segs:8, rings:4, bones:['head'],
+        col:() => [C(0x050506), C(0x050506)], mat:()=>[1,0,0,0] });
+    }
+    b.ball([s * hr * (goose ? .848 : .74), hc[1] + hr * .15, hc[2] + hr * .18 * hl], hr * (goose ? .151 : .2), { segs: hi ? 14 : 5, rings: hi ? 7 : 3, bones: ['head'], col: () => [C(0x0a0806), C(0x0a0806)], mat: () => [0, 1, 0, 0] });
   }
 
   // the tail: a flat fan off the rump
@@ -410,6 +447,17 @@ function birdBody(S, detail) {
     const chord = Wg.chord * (u < 0.55 ? 1 - u * 0.12 : (1 - 0.066) * (1 - ((u - 0.55) / 0.45) ** (1.3 + Wg.tipShape)) * 0.82 + 0.12 * (1 - u));
     const sweep = Wg.sweep * u * u;
     wingKeys.push({ c: [wx + u * Wg.half - (i === 0 ? 0.01 : 0), wy, wz - sweep - chord * 0.5], rx: Math.max(0.004, chord * 0.5), ry: Math.max(0.0018, 0.016 * (Wg.chord / 0.2) * (1 - u * 0.75)) });
+    if (goose) {
+      // Rounded wrist, broad inner web and narrow outer fan. Start
+      // inside the chest so the folded shoulder flows into the back.
+      const key = wingKeys[i];
+      const width = [.26,.76,.96,1.01,1,.88,.72,.51,.085][i];
+      const inset = [.33,.105,.008,0,.005,.015,.016,.012,.02][i];
+      key.c[1] += .014 * Math.cos(u*Math.PI*2);
+      key.c[2] = wz - sweep - Wg.chord*(width*.5+inset);
+      key.rx = Wg.chord * width * .5;
+      key.ry *= 1.2;
+    }
   }
   const chordAt = (p) => {
     const u = Math.max(0, Math.min(1, (Math.abs(p.x) - wx) / Wg.half));
@@ -419,6 +467,25 @@ function birdBody(S, detail) {
   for (const mirror of [false, true]) {
     const wp = part('wing', { chordAt });
     b.loft(wingKeys, { ...wingOpts, mirror, col: (p, n, a, t, side) => S.paint('wing', { x: p.x, y: p.y, z: p.z, chord: chordAt(p) }, n, Math.max(0, (Math.abs(p.x) - wx) / Wg.half)), mat: wp.mat });
+    if (goose && hi) {
+      // Separate the long outer primaries into a tapered, overlapping
+      // fan. Each vane shares the wrist and the flapping hand.
+      for (let i=0; i<8; i++) {
+        const v = i/7, end = 1.035-.25*v*v;
+        const keys = [[.52,.014],[.68,.022],[.89,.020],[.98,.012],[1,.002]].map(([t,width]) => {
+          const u = end*t;
+          return {
+            c: [wx+Wg.half*u, wy+.009+.002*i-.024*t*t, wz-Wg.sweep*u*u-.012-.186*v*(.53+.47*t)],
+            rx:width, ry:.001+width*.18
+          };
+        });
+        b.loft(keys, { ...wingOpts, mirror, segs:6, steps:2, mat:wp.mat,
+          col:(p,n,a,t) => {
+            const color = mixC(C(0x302b29),C(0x645748),.18*v+.29*sm(.78,.98,t)+.26*sm(.72,.98,Math.abs(Math.cos(a))));
+            return [color,color];
+          } });
+      }
+    }
   }
 
   // the legs: thigh feathers into the belly, the bare shank, the webbed or toed foot
@@ -429,9 +496,25 @@ function birdBody(S, detail) {
       { c: [L.x, L.hip[0] - (L.hip[0] - L.knee[0]) * 0.4, (L.hip[1] + L.knee[1]) / 2], rx: L.r * 1.25 },
       { c: [L.x, L.knee[0], L.knee[1]], rx: L.r },
       { c: [L.x, (L.knee[0] + L.ankle) / 2, L.knee[1] - 0.005], rx: L.r * 0.85 },
-      { c: [L.x, L.ankle + 0.004, L.knee[1] - 0.01], rx: L.r * 0.9 }
+      { c: [L.x, (goose ? .007 : L.ankle + .004), L.knee[1] - 0.01], rx: L.r * 0.9 }
     ], { ...legOpts, mirror, ...part('leg') });
     const F = L.foot;
+    if (goose && hi) {
+      // A feathered thigh disappearing under the body, then three
+      // raised toes spreading the web. The heel meets the ankle.
+      b.loft([
+        { c:[L.x,.233,-.026], rx:.049, ry:.059 },
+        { c:[L.x,.168,-.028], rx:.037, ry:.041 },
+        { c:[L.x,.13,-.034], rx:.021, ry:.022 },
+        { c:[L.x,.122,-.036], rx:.009, ry:.011 }
+      ], { ...legOpts, mirror, bones:['thighL'], ...part('body') });
+      for (const toe of [-1,0,1]) {
+        const end = F.len*(toe ? .84 : 1.08);
+        b.loft([[-.01,.012,.007],[.27,.009,.0055],[.88,.006,.0045],[1,.004,.001]].map(([t,y,r])=>({
+          c:[L.x+toe*.044*t, y, L.knee[1]+t*end], rx:r
+        })), { ...legOpts, mirror, bones:['footL'], upRef:[0,1,0], segs:6, steps:2, ...part('foot') });
+      }
+    }
     b.loft([
       { c: [L.x, 0.006, L.knee[1] - 0.018], rx: F.w * 0.12, ry: 0.004 },
       { c: [L.x, 0.005, L.knee[1] + F.len * 0.15], rx: F.w * 0.32, ry: 0.0035 },
@@ -485,10 +568,24 @@ function poseBird(bones, map, p) {
 
   // the neck
   const bob = 0.06 * Math.sin(p.step * Math.PI * 4) * p.walk;
-  r('neck0').x = 0.85 * p.graze - 0.35 * p.alert + 0.75 * p.hiss - 0.6 * p.tuck - 0.4 * p.retract + bob;
-  r('neck1').x = 0.55 * p.graze - 0.1 * p.alert - 0.25 * p.hiss + 0.95 * p.tuck + 1.25 * p.retract;
-  r('neck2').x = 0.35 * p.graze + 0.1 * p.alert - 0.35 * p.hiss + 0.35 * p.tuck - 1.0 * p.retract - 0.3 * p.dabble;
-  r('head').x = -0.4 * p.graze + 0.25 * p.alert - 0.15 * p.hiss - 0.4 * p.tuck + 0.15 * p.retract + 0.08 * Math.sin(t * 6 + p.seed) * p.graze;
+  if (map.jaw != null) {
+    // A warning lunge extends the neck toward the dog. Keep the
+    // bill level even as the bird reaches over the water in flight.
+    const hiss = p.hiss * (1 + .043 * Math.sin(t * 10 + p.seed));
+    const reach = hiss + (1 - p.hiss) * p.legsUp;
+    const feed = p.graze;
+    r('body').x += .1 * feed;
+    r('neck0').x = 1.344*feed + 1.08*reach - .24*p.alert - .6*p.tuck + bob;
+    r('neck1').x = .64*feed + .31*reach + .95*p.tuck;
+    r('neck2').x = .36*feed - .09*reach + .15*p.alert + .35*p.tuck - .3*p.dabble;
+    r('head').x = -1.08*feed - 1.29*reach + .12*p.alert - .4*p.tuck + .08*Math.sin(t*6+p.seed)*feed;
+    r('jaw').x = p.hiss * (.5 + .052 * Math.sin(t * 23));
+  } else {
+    r('neck0').x = 0.85 * p.graze - 0.35 * p.alert + 0.75 * p.hiss - 0.6 * p.tuck - 0.4 * p.retract + bob;
+    r('neck1').x = 0.55 * p.graze - 0.1 * p.alert - 0.25 * p.hiss + 0.95 * p.tuck + 1.25 * p.retract;
+    r('neck2').x = 0.35 * p.graze + 0.1 * p.alert - 0.35 * p.hiss + 0.35 * p.tuck - 1.0 * p.retract - 0.3 * p.dabble;
+    r('head').x = -0.4 * p.graze + 0.25 * p.alert - 0.15 * p.hiss - 0.4 * p.tuck + 0.15 * p.retract + 0.08 * Math.sin(t * 6 + p.seed) * p.graze;
+  }
   r('neck1').y = p.yaw * 0.35;
   r('neck2').y = p.yaw * 0.3;
   r('head').y = p.yaw * 0.45;
@@ -502,19 +599,38 @@ function poseBird(bones, map, p) {
   for (const [side, k] of [['L', 1], ['R', -1]]) {
     const sh = r('shoulder' + side), el = r('elbow' + side), ha = r('hand' + side);
     sh.order = 'YXZ';
-    sh.z = k * (unf * (p.beat * 0.95 * sw + p.glide * 0.12));
-    sh.x = -Math.PI / 2 * f * 0.94;
-    sh.y = k * (Math.PI / 2 * f * 0.97 + unf * 0.25 * up * p.beat);
-    el.z = -k * (2.6 * z * f) + k * unf * (-0.25 * up * p.beat + p.glide * 0.04);
-    el.y = k * unf * 0.35 * up * p.beat;
-    ha.z = k * (2.55 * z * f) + k * unf * (-0.35 * sw * p.beat * 0.5 + p.glide * 0.08);
-    ha.y = k * (unf * (0.55 * up * p.beat + 0.08 * p.glide) + f * 0.1 * (1 - z));
+    if (map.jaw != null) {
+      // Fold the fan of flight feathers along the back. The broad
+      // secondaries roll over the flank, the primaries meet at the tail.
+      bones[map['shoulder'+side]].scale.set(1-.36*f,1,1-.4*f);
+      sh.x = -1.694*f;
+      sh.y = k * (1.22*f + .19*unf*up*p.beat);
+      sh.z = k * (.029*f + unf*(p.beat*.94*sw + .12*p.glide + .37*p.hiss));
+      el.z = k * (.29*f + unf * (-.27*up*p.beat + .05*p.glide));
+      el.y = k * (-.11*f + .27*unf*up*p.beat);
+      ha.z = k * (.30*f + unf * (.22*Math.sin(p.flap*2*Math.PI-1.14)*p.beat + .055*p.glide));
+      ha.y = k * (-.02*f + unf*(.46*up*p.beat + .08*p.glide));
+    } else {
+      sh.z = k * unf * (p.beat * 0.95 * sw + p.glide * 0.12 + p.hiss * .38);
+      sh.x = -Math.PI / 2 * f * 0.94;
+      sh.y = k * (Math.PI / 2 * f * 0.97 + unf * 0.25 * up * p.beat);
+      el.z = -k * (2.6 * z * f) + k * unf * (-0.25 * up * p.beat + p.glide * 0.04);
+      el.y = k * unf * 0.35 * up * p.beat;
+      ha.z = k * (2.55 * z * f) + k * unf * (-0.35 * sw * p.beat * 0.5 + p.glide * 0.08);
+      ha.y = k * (unf * (0.55 * up * p.beat + 0.08 * p.glide) + f * 0.1 * (1 - z));
+    }
 
     // the legs: alternating to walk, kicking under water, tucked up or trailing to fly
     const ph = p.step * Math.PI * 2 + (k > 0 ? 0 : Math.PI), kick = p.paddle * Math.sin(t * 7 + (k > 0 ? 0 : Math.PI));
     r('thigh' + side).x = -0.5 * Math.sin(ph) * p.walk + 0.6 * kick + 1.35 * p.legsUp + 1.45 * p.trail;
     r('shin' + side).x = 0.55 * Math.max(0, Math.cos(ph)) * p.walk + 0.3 * Math.max(0, kick) - 1.9 * p.legsUp - 0.05 * p.trail;
     r('foot' + side).x = -0.35 * Math.max(0, -Math.sin(ph)) * p.walk + 1.2 * p.legsUp + 0.7 * p.trail;
+    // Canada geese carry their feet flat against the underside of the tail.
+    if (map.jaw != null) {
+      r('thigh' + side).x -= .1 * p.graze;
+      r('shin' + side).x += 1.84 * p.legsUp;
+      r('foot' + side).x += .62 * p.legsUp;
+    }
   }
 }
 
@@ -555,28 +671,36 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   const sk = makeSkeleton(defs);
   bake.add(sk.bones[0]);
   bake.bind(new THREE.Skeleton(sk.bones, inverses), new THREE.Matrix4());
-  poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, ...farPose });
-  bake.updateMatrixWorld(true);
-  bake.skeleton.update();
-  const farGeo = new THREE.BufferGeometry();
-  const pos = farSkinned.attributes.position, out = new Float32Array(pos.count * 3), v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); bake.applyBoneTransform(i, v); v.toArray(out, i * 3); }
-  farGeo.setAttribute('position', new THREE.BufferAttribute(out, 3));
-  for (const k of ['uv', 'aMat', 'aColA', 'aColB']) farGeo.setAttribute(k, farSkinned.attributes[k]);
-  farGeo.setIndex(farSkinned.index);
-  farGeo.computeVertexNormals();
-  farGeo.computeBoundingSphere();
-  farSkinned.deleteAttribute('skinIndex'); farSkinned.deleteAttribute('skinWeight');
-
   const far = {};
-  for (const [k, m] of Object.entries(mats)) {
-    const inst = new THREE.InstancedMesh(farGeo, m, farCount);
+  function standIn(pose) {
+    poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, ...pose });
+    bake.updateMatrixWorld(true);
+    bake.skeleton.update();
+    const geo = new THREE.BufferGeometry();
+    const pos = farSkinned.attributes.position, out = new Float32Array(pos.count * 3), v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i); bake.applyBoneTransform(i, v); v.toArray(out, i * 3); }
+    geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+    for (const k of ['uv', 'aMat', 'aColA', 'aColB']) geo.setAttribute(k, farSkinned.attributes[k]);
+    geo.setIndex(farSkinned.index);
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    return geo;
+  }
+  function batch(k, geo, material) {
+    const inst = new THREE.InstancedMesh(geo, material, farCount);
     inst.count = 0;
     inst.frustumCulled = false;
     inst.castShadow = true;
     inst.name = `${kind} far (${k})`;
     far[k] = inst;
   }
+  const farGeo = standIn(farPose);
+  for (const [k, m] of Object.entries(mats)) batch(k, farGeo, m);
+  // The first few birds can leave the limited pool of animated bodies
+  // while still in plain sight. Keep their flight silhouette over the pond.
+  if (kind === 'goose') batch('flight', standIn({ fold: 0, glide: 1, legsUp: 1 }), mats.A);
+  farSkinned.deleteAttribute('skinIndex'); farSkinned.deleteAttribute('skinWeight');
+
   function make(plumage = 'A') {
     const { bones, index } = makeSkeleton(defs);
     const mesh = new THREE.SkinnedMesh(nearGeo, mats[plumage]);
@@ -591,9 +715,9 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   const bytes = (g) => Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, 0) + (g.index?.array.byteLength || 0);
   return {
     kind, spec: S, make, far, materials: mats, pose: (body, p) => { p.zfold = S.zfold; poseBird(body.bones, body.index, p); },
-    stats: { triangles: nearGeo.index.count / 3, farTriangles: farGeo.index.count / 3, bytes: bytes(nearGeo) + bytes(farGeo), textureBytes: featherUsers === 1 ? tex.bytes : 0 },
+    stats: { triangles: nearGeo.index.count / 3, farTriangles: farGeo.index.count / 3, bytes: bytes(nearGeo) + bytes(farGeo) + (far.flight ? bytes(far.flight.geometry) : 0), textureBytes: featherUsers === 1 ? tex.bytes : 0 },
     dispose() {
-      nearGeo.dispose(); farGeo.dispose();
+      nearGeo.dispose(); farGeo.dispose(); far.flight?.geometry.dispose();
       for (const m of Object.values(mats)) m.dispose();
       if (--featherUsers === 0) { tex.color.dispose(); tex.normal.dispose(); sharedFeathers = null; }
     }
