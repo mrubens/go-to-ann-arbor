@@ -3233,6 +3233,7 @@ class PersonRig {
     else toWorld(_pelvis.set(0, pelvisY, pelvisZ));
     this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     _qChest.copy(_qPelvis).multiply(qX(_q, bend));
+    if (p.twist) _qChest.multiply(qY(_q, p.twist));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     if (p.grip && !p.standing && !mount) {
       const h0 = p.hands?.[0], h1 = p.hands?.[1];
@@ -3267,8 +3268,8 @@ class PersonRig {
       }
       _pole.set(side * 0.6, -1, -0.4).applyQuaternion(body);
       this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
-      if (p.grip) {
-        // A turning steering wheel presents a different tangent to each palm.
+      if (p.grip || p.handAxes?.[i]) {
+        // A wheel, club or rod can present a different axis to each palm.
         if (p.handAxes) _across.fromArray(p.handAxes[i]);
         else _across.set(p.grip[0], side * p.grip[1], side * p.grip[2]);
         const roll = i === 1 && p.reach ? p.handRoll - p.reach * .8 : p.handRoll;

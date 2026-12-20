@@ -478,6 +478,7 @@ export class GolfPlay {
   address() {
     const o = this.on, h = this.hole(), b = o.ball;
     o.phase = 'address';
+    o.phi = 0;
     o.planted = null;
     o.frozenR = 0;
     o.power = 0;
@@ -566,13 +567,18 @@ export class GolfPlay {
     const club = CLUBS[this.on.club], putt = !!club.putt;
     // the plane the hands and club swing in, in the player's own space: +Z toward the ball, +X down the hole
     const ay = putt ? -0.9 : -0.83, az = putt ? 0.43 : 0.56, al = Math.hypot(ay, az);
-    const A = [0, ay / al, az / al], arm = 0.6, len = putt ? 0.86 : 1.0;
-    const S = [0, putt ? 1.36 : 1.38, 0.2];
-    const psi = putt ? phi : phi > 0 ? Math.min(phi * 1.45, phi + 1.25) : phi * 1.3;
-    const hands = [-Math.sin(phi) * arm + S[0], S[1] + Math.cos(phi) * arm * A[1], S[2] + Math.cos(phi) * arm * A[2]];
+    const A = [0, ay / al, az / al], s = this.cm.entities.person.rig?.s ?? 1;
+    // Scale the swing with the player. The hands travel around the
+    // shoulder line as the wrists hinge, staying within both arms' reach.
+    const height = .08 + 1.28 * s, drop = .35 * s;
+    const len = (height - drop - BALL_R) / -A[1];
+    const psi = putt ? phi : phi * (phi > 0 ? 1.82 : 1.75);
+    const reach = putt ? .23 : phi > 0 ? .41 : .33;
+    const c = Math.cos(phi);
+    const hands = [-Math.sin(phi) * reach * s, height - c * drop, (.145 + c * .175) * s];
     const dir = [-Math.sin(psi), Math.cos(psi) * A[1], Math.cos(psi) * A[2]];
-    // the follow-through carries the hands up and round past the front shoulder
-    if (phi < 0) { hands[1] += Math.min(0.5, -phi * 0.25); hands[2] -= Math.min(0.25, -phi * 0.1); }
+    // The club finishes over the lead shoulder.
+    if (phi < 0 && !putt) hands[1] += Math.min(.09, -phi * .045) * s;
     return { hands, dir, len, head: [hands[0] + dir[0] * len, hands[1] + dir[1] * len, hands[2] + dir[2] * len] };
   }
 
@@ -601,10 +607,19 @@ export class GolfPlay {
     const o = this.on, p = this.cm.entities.person, f = this.swingFrame(phi);
     const g = p.golf || (p.golf = { pose: { hip: [0, 0.95, -0.06], shoulder: [0, 1.45, 0.16], hand: [0.02, 0.9, 0.5], foot: [0.24, 0.07, 0.02], standing: true, hands: [[0, 0, 0], [0, 0, 0]] } });
     const pz = g.pose;
-    pz.foot[0] = CLUBS[o.club].putt ? 0.17 : 0.25;
+    const putt = CLUBS[o.club].putt, s = p.rig?.s ?? 1;
+    pz.foot[0] = (putt ? .17 : .23) * s;
+    pz.hip[2] = -.06 * s;
+    pz.shoulder[2] = pz.hip[2] + .22;
+    pz.twist = putt ? 0 : -phi * .53;
+    const finish = putt ? 0 : Math.max(0, -phi / 2.1);
+    pz.head = [finish * 1.3, .58 - finish * .65];
+    pz.handAxes = [f.dir, f.dir];
     // both hands on the grip, the lead one above the other
-    pz.hands[0][0] = f.hands[0]; pz.hands[0][1] = f.hands[1]; pz.hands[0][2] = f.hands[2];
-    pz.hands[1][0] = f.hands[0] + f.dir[0] * 0.09; pz.hands[1][1] = f.hands[1] + f.dir[1] * 0.09; pz.hands[1][2] = f.hands[2] + f.dir[2] * 0.09;
+    for (let i = 0; i < 3; i++) {
+      pz.hands[0][i] = f.hands[i];
+      pz.hands[1][i] = f.hands[i] + f.dir[i] * .077 * s;
+    }
     // the club, from the hands, into the world
     const h = p.heading, sn = Math.sin(h), cs = Math.cos(h);
     const wx = (l) => p.position.x + l[0] * cs + l[2] * sn, wz = (l) => p.position.z - l[0] * sn + l[2] * cs;
@@ -824,7 +839,9 @@ export class GolfPlay {
       if (o.phase === 'back') {
         o.pulse += dt;
         const top = (o.putt ? 0.15 + 0.4 * Math.sqrt(frac) : 0.9 + 1.45 * frac);
-        o.phi += (top - (o.phi || 0)) * Math.min(1, dt * 7);
+        // A round already underway when this code loads may have no starting angle.
+        const phi = o.phi || 0;
+        o.phi = phi + (top - phi) * Math.min(1, dt * 7);
         this.pose(o.phi);
         if (!swing && o.mouse?.cancel) {
           // a click without a pull back, or Escape: no shot, and the aim as it was before the press
@@ -851,7 +868,11 @@ export class GolfPlay {
       if (u >= 1) this.strike();
     } else if (o.phase === 'flight' || o.phase === 'rest' || o.phase === 'holed') {
       // the follow-through, held
-      if (o.phi > -(club.putt ? o.top : 2.1)) { o.phi -= dt * (club.putt ? 1.6 : 11); this.pose(o.phi); }
+      const finish = club.putt ? -o.top : -2.1;
+      if (o.phi > finish) {
+        o.phi = Math.max(finish, o.phi - dt * (club.putt ? 1.6 : 11));
+        this.pose(o.phi);
+      }
       if (o.phase === 'flight') this.fly(dt);
       else if ((o.wait -= dt) <= 0) { this.next(); if (this.on !== o) return; }
     }

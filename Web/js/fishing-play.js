@@ -227,7 +227,7 @@ function fishMesh(sp) {
 // A spinning reel, hung under the rod at the grip: its foot on the reel seat, the stem down to the gearbox, the
 // rotor and bail round a spool of line facing the rod's tip, and the handle on the left with its knob. In its own
 // frame: x to the angler's left, y along the rod toward the tip, z down away from the rod (the handle turns about x)
-const HOLD = [0.17, 1.2, 0.36]; // the left hand holding a landed fish up, in the angler's own frame
+const HOLD = [.16, 1.2, .36]; // left palm, in the angler's own frame
 const _rx = new THREE.Vector3(), _ry = new THREE.Vector3(), _rz = new THREE.Vector3(), _rm = new THREE.Matrix4();
 const REEL_HANDLE = { pivot: [0.022, -0.012, 0.078], arm: 0.05, knob: 0.02 };
 function reelMesh() {
@@ -1063,17 +1063,15 @@ export class FishingPlay {
     const o = this.on, p = this.cm.entities.person;
     const h = p.heading, sn = Math.sin(h), cs = Math.cos(h);
     const showing = o.phase === 'landed' || o.phase === 'release';
-    const hand = showing ? [-0.21, 1.0, 0.22] : [-0.12, 1.08, 0.32];
+    const s = p.rig?.s ?? 1;
+    const hand = showing ? [-.24 * s, .08 + .96 * s, .27 * s] : [-.095 * s, .08 + 1.02 * s, .32 * s];
     const pitch = o.rodPitch - (o.nod > 0 ? Math.sin(o.nod / 0.12 * Math.PI) * 0.05 : 0), yaw = o.rodYaw * 0.8;
-    const dir = [Math.sin(-yaw) * Math.cos(pitch) * 0, Math.sin(pitch), Math.cos(pitch)];
-    // turned toward the fish by yaw (about the player's up)
-    const dx = Math.cos(pitch) * Math.sin(yaw), dz = Math.cos(pitch) * Math.cos(yaw);
-    dir[0] = -dx; dir[2] = dz;
+    const dir = [-Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
     const bend = Math.min(0.85, (o.T || 0) / 20) * (o.phase === 'fight' ? 1 : 0); // bowed well over by a fish pulling hard
     const wx = (l) => p.position.x + l[0] * cs + l[2] * sn, wz = (l) => p.position.z - l[0] * sn + l[2] * cs;
     const tipL = [hand[0] + dir[0] * ROD, hand[1] + dir[1] * ROD - bend * ROD * 0.35, hand[2] + dir[2] * ROD];
     const tip = { x: wx(tipL), y: p.position.y + tipL[1], z: wz(tipL) };
-    return { ...tip, hand: { x: wx(hand), y: p.position.y + hand[1], z: wz(hand) }, handL: hand, dir, bend, sn, cs };
+    return { ...tip, hand: { x: wx(hand), y: p.position.y + hand[1], z: wz(hand) }, handL: hand, dir, bend, sn, cs, yaw };
   }
 
   draw(dt) {
@@ -1083,11 +1081,14 @@ export class FishingPlay {
     // the angler's pose: both hands on the rod's grip, the reel hand a little below
     const pose = p.fishing || (p.fishing = { pose: { hip: [0, 0.95, 0], shoulder: [0, 1.45, 0.04], hand: [0, 1.0, 0.3], foot: [0.2, 0.07, 0], standing: true, hands: [[0, 0, 0], [0, 0, 0]] } });
     const hd = t.handL;
-    const hands = pose.pose.hands;
-    hands[0][0] = hd[0]; hands[0][1] = hd[1] + 0.01; hands[0][2] = hd[2];
-    // the reel under the grip, in the angler's own frame: to their left, along the rod, down from it
-    const dr = t.dir, sl = Math.hypot(dr[0], dr[2]) || 1;
-    const sx = dr[2] / sl, sz = -dr[0] / sl;
+    // The rig orders hands left then right. Keep the rod in the right
+    // hand, leaving the left free for the crank, catch and release.
+    const [left, right] = pose.pose.hands, s = p.rig?.s ?? 1;
+    pose.pose.foot[0] = .18 * s;
+    right[0] = hd[0]; right[1] = hd[1] + .01; right[2] = hd[2];
+    // Use yaw directly so the reel stays on the same side as the rod
+    // passes vertical on a long cast.
+    const dr = t.dir, sx = Math.cos(t.yaw), sz = Math.sin(t.yaw);
     const dnx = -sz * dr[1], dny = sz * dr[0] - sx * dr[2], dnz = sx * dr[1];
     const inReel = (a, b, c) => [hd[0] + sx * a + dr[0] * b + dnx * c, hd[1] + dr[1] * b + dny * c, hd[2] + sz * a + dr[2] * b + dnz * c];
     // its handle turning as it winds, about 0.7 m of line a turn (a few turns a second at most), over the top toward
@@ -1096,14 +1097,15 @@ export class FishingPlay {
     const c = o.crankA || 0, H = REEL_HANDLE;
     this.reel.userData.crank.rotation.x = c;
     const knob = inReel(H.pivot[0] + 0.012 + H.knob * 0.5, H.pivot[1] + H.arm * Math.sin(c), H.pivot[2] - H.arm * Math.cos(c));
-    hands[1][0] = knob[0]; hands[1][1] = knob[1]; hands[1][2] = knob[2];
-    // a fish landed: held up in the left hand
-    if (o.phase === 'landed' || o.phase === 'release') { hands[1][0] = HOLD[0]; hands[1][1] = HOLD[1]; hands[1][2] = HOLD[2]; }
-    // the toss: both hands swung up and out with the fish
-    if (o.phase === 'release') {
-      const k = Math.sin(Math.min(1, o.t / 0.5) * Math.PI);
-      for (const hand of hands) { hand[1] += k * 0.35; hand[2] += k * 0.25; }
+    const showing = o.phase === 'landed' || o.phase === 'release';
+    const tilt = Math.sin(o.t * 3) * .08;
+    if (showing) {
+      const k = o.phase === 'release' ? Math.sin(Math.min(1, o.t / .5) * Math.PI) : 0;
+      left[0] = HOLD[0] * s; left[1] = .08 + (HOLD[1] - .08 + k * .24) * s; left[2] = (HOLD[2] + k * .17) * s;
+    } else {
+      left[0] = knob[0]; left[1] = knob[1]; left[2] = knob[2];
     }
+    pose.pose.handAxes = [showing ? (o.phase === 'landed' ? [Math.cos(tilt), -Math.sin(tilt), 0] : null) : [sx, 0, sz], dr];
     // the reel set on the rod in the world
     const toW = (v0, v1, v2, out) => out.set(v0 * t.cs + v2 * t.sn, v1, -v0 * t.sn + v2 * t.cs);
     toW(sx, 0, sz, _rx); toW(dr[0], dr[1], dr[2], _ry).normalize(); toW(dnx, dny, dnz, _rz).normalize();
@@ -1184,11 +1186,11 @@ export class FishingPlay {
     } else if (this.fishSeen) this.fishSeen.visible = false;
     if (this.held && o.phase === 'landed') {
       const h = p.heading, sn = Math.sin(h), cs = Math.cos(h);
-      // gripped near the tail, its head out to the angler's right, side on to the camera in front
-      const len = this.held.scale.x;
-      const lx = HOLD[0] - len * 0.38, ly = HOLD[1], lz = HOLD[2] + 0.02;
+      // Pivot at the palm behind the belly so the tail cannot slide through it.
+      const offset = this.held.scale.x * .24;
+      const lx = left[0] - offset * Math.cos(tilt), ly = left[1] + offset * Math.sin(tilt), lz = left[2] + .016;
       this.held.position.set(p.position.x + lx * cs + lz * sn, p.position.y + ly, p.position.z - lx * sn + lz * cs);
-      this.held.rotation.set(0, h + Math.PI, Math.sin(o.t * 3) * 0.1);
+      this.held.rotation.set(0, h + Math.PI, tilt);
       this.held.updateMatrixWorld(true);
     }
     for (const r of this.ripples) {
@@ -1210,6 +1212,11 @@ export class FishingPlay {
     const o = this.on;
     if (!o) return false;
     const s = o.stand;
+    // The photo and the cast are on opposite sides of the angler.
+    // Cut between them instead of flying through their head.
+    const photo = o.phase === 'landed';
+    const cut = o.photo === undefined || photo !== o.photo;
+    o.photo = photo;
     const tx = o.phase === 'fight' && o.fish ? o.fish.x : o.phase === 'retrieve' || o.phase === 'bite' || o.phase === 'cast' ? o.lure.x : s.x + Math.cos(o.aim) * 14;
     const tz = o.phase === 'fight' && o.fish ? o.fish.z : o.phase === 'retrieve' || o.phase === 'bite' || o.phase === 'cast' ? o.lure.z : s.z + Math.sin(o.aim) * 14;
     const a = Math.atan2(tz - s.z, tx - s.x), d = Math.min(40, Math.hypot(tx - s.x, tz - s.z));
@@ -1218,16 +1225,16 @@ export class FishingPlay {
       const fx = Math.cos(o.aim), fz = Math.sin(o.aim);
       pos.set(s.x - fx * 2.6 - fz * 2.2, s.y + 2.0, s.z - fz * 2.6 + fx * 2.2);
       look.set((s.x + o.toss.x) / 2, o.toss.y + 0.6, (s.z + o.toss.z) / 2);
-      return 4;
+      return cut ? 'cut' : 4;
     }
-    if (o.phase === 'landed') {
+    if (photo) {
       // round in front to see the fish held up
       // nearer for a small one, so a panfish isn't lost in the picture
       const fx = Math.cos(o.aim), fz = Math.sin(o.aim), len = this.held?.scale.x || 0.3, back = Math.min(2.4, 1.3 + len * 2.5);
       const at = this.held?.position;
       pos.set(s.x + fx * back - fz * 0.35, s.y + 1.4, s.z + fz * back + fx * 0.35);
       if (at) look.set(at.x * 0.7 + s.x * 0.3, at.y - 0.05, at.z * 0.7 + s.z * 0.3); else look.set(s.x + fx * 0.4, s.y + 1.15, s.z + fz * 0.4);
-      return 3;
+      return cut ? 'cut' : 3;
     }
     const back = 3.6 + d * 0.06, cx = Math.cos(a), cz = Math.sin(a);
     pos.set(s.x - cx * back + cz * 0.9, s.y + 2.3 + d * 0.04, s.z - cz * back - cx * 0.9);
@@ -1245,7 +1252,7 @@ export class FishingPlay {
     const ox = (pos.x - s.x) * zoom, oz = (pos.z - s.z) * zoom, r = Math.hypot(ox, oz);
     pos.set(s.x + ox * cy - oz * sy, pos.y + ((cs.orbitPitchOffset || 0) * r + (zoom - 1) * 1.5), s.z + ox * sy + oz * cy);
     if (yaw || cs.orbitPitchOffset) look.lerp((this._angler ??= new THREE.Vector3()).set(s.x, s.y + 1.2, s.z), Math.min(1, Math.abs(yaw) / 1.2));
-    return cs.isDragging ? 8 : 2.5;
+    return cut ? 'cut' : cs.isDragging ? 8 : 2.5;
   }
 
   snapshot() { return this.on ? { spot: this.on.spot, aim: this.on.aim, bait: this.on.bait } : null; }

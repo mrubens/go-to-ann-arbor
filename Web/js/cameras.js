@@ -540,12 +540,12 @@ class CameraSystem {
     this.followEntity = null; // the follow view re-anchors from where the flyover left it and glides back
   }
   // A view another part sets while it's on (golf-play.js: down the line, then after the ball): `override(dt, pos,
-  // look)` fills where the camera goes and what it looks at and returns how quickly to ease there, or false
+  // look)` fills where the camera goes and what it looks at and returns an easing rate, 'cut' for an immediate change, or false
   updateOverride(dt) {
     const rate = this.override?.(dt, this._desiredPos, this._desiredLook);
     if (!rate) return false;
     if (this.jumpCam) this.jumpCam = null;
-    const k = 1 - Math.exp(-dt * rate);
+    const k = rate === 'cut' ? 1 : 1 - Math.exp(-dt * rate);
     this.currentPos.lerp(this._desiredPos, k);
     this.currentLookAt.lerp(this._desiredLook, k);
     this.camera.position.copy(this.currentPos);
