@@ -91,6 +91,7 @@ for(let i=0;i<25;i++) {
 }
 const turned=wheel.rotation.y;
 assert.ok(turned>.1);
+assert.ok(Math.abs(wheel.matrixWorld.elements[8]-Math.sin(turned))<1e-6,'the frozen city sees the rotation');
 p.swings.update(1/60,a.set(0,0,0));
 assert.ok(wheel.rotation.y>turned,'roundabout coasts after a push');
 for(let i=0;i<120;i++) p.swings.update(.1,a);

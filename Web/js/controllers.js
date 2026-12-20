@@ -2807,7 +2807,7 @@ class ThirdPersonControllerManager {
 
   // Up on something driven like a ramp at (x, z), or -Infinity: a road work's dirt pile (road-work.js pileTop) or a
   // playground's wave slide and deck (playgrounds.js, on the lawn's lift)
-  rampTop(x, z, y, wide = 0) {
+  rampTop(x, z, y, wide = 0, rise = 4) {
     // and the airport's rolling airstairs (airport.js stairTop), run up and jumped off the landing
     // and the river's footbridges (terrain.js footbridgeTop), walked and ridden over; one well over someone at height
     // `y` (swimming under it, on the river's bed) is over their head, not under their feet
@@ -2820,7 +2820,7 @@ class ThirdPersonControllerManager {
       this.livery?.dockTop(x, z) ?? -Infinity, this.docks?.dockTop(x, z) ?? -Infinity, this.skatePark?.top(x, z) ?? -Infinity,
       this.mtbTrails?.top(x, z) ?? -Infinity, this.bikeRoutes?.top(x, z) ?? -Infinity,
       // and a trailer unhitched (trailers.js), and a plowed heap of snow in a parking lot's corner (snow-banks.js)
-      this.truckRigs?.rampTop?.(x, z, y, wide) ?? -Infinity, this.snowBanks?.top(x, z) ?? -Infinity);
+      this.truckRigs?.rampTop?.(x, z, y, wide, rise) ?? -Infinity, this.snowBanks?.top(x, z) ?? -Infinity);
     const play = this.playTop ? this.playTop(x, z, y) : -Infinity;
     return play > -Infinity ? Math.max(pile, groundHeight(x, z) + 0.19 + play) : pile;
   }
@@ -2844,7 +2844,8 @@ class ThirdPersonControllerManager {
       if (top > deck + 1 && at > top - 1.5) deck = top;
     }
     const base = deck + (mode !== 'kayak' && onAirfield(x, z) ? PAVE + 0.04 : 0);
-    let ground = Math.max(base, mode === 'kayak' ? -Infinity : this.rampTop(x, z, Number.isFinite(at) ? at : Infinity, mode === 'car' ? 0.9 : mode === 'cyclist' ? 0.3 : 0));
+    let ground = Math.max(base, mode === 'kayak' ? -Infinity : this.rampTop(x, z, Number.isFinite(at) ? at : Infinity,
+      mode === 'car' ? 0.9 : mode === 'cyclist' ? 0.3 : 0, mode === 'person' ? .42 : 4));
     // Lamp: up on the Border to Border Trail's surface, as on a sidewalk (b2b-trail.js b2bTop: its top where it's laid,
     // easing to the ground just past its edges), not sunk into it
     if (mode !== 'kayak') ground = Math.max(ground, b2bTop(x, z));
@@ -3146,7 +3147,7 @@ class ThirdPersonControllerManager {
     const walker = mode === 'person' && entity === this.entities.person;
     for (let i = 0; i < near.length; i++) {
       const c = near[i];
-      if (walker && c.parked && entity.footing?.over === c.parked) continue;
+      if (walker && entity.footing?.over && (c.parked === entity.footing.over || c.rollback === entity.footing.over)) continue;
       // the helicopter flies down into the stadium's bowl, and sits on the roof under its skids
       if (heli && (isStadium(c) || c.thin || standing?.has(c))) continue;
       // a car drives in over the stadium's wall and down its stands: its steps and walls are the ground (updateCar)
@@ -5726,7 +5727,7 @@ class ThirdPersonControllerManager {
     const own = skip === car ? null : dogCarAt(car,pos,radius);
     for (let i = own ? -1 : 0; i < list.length; i++) {
       const c = i < 0 ? own : list[i];
-      if (c === skip || c.dogGate || c.knock?.down || pos.x+radius <= c.minX || pos.x-radius >= c.maxX ||
+      if (c === skip || (skip && c.rollback === skip) || c.dogGate || c.knock?.down || pos.x+radius <= c.minX || pos.x-radius >= c.maxX ||
           pos.z+radius <= c.minZ || pos.z-radius >= c.maxZ) continue;
       // Like the pilot, the dog can land inside the stadium's outer
       // footprint. The field and seating already supply the floor.

@@ -4924,7 +4924,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     for (const v of vehicles) {
       if (!v.edge || v.bodyType !== 'rollback') continue;
       const shown = v._rbSeen;
-      rollbacksOut.push({ x: v.x, z: v.z, yaw: v.yaw + v.yawOffset, y: shown ? v._gy : groundHeight(v.x, v.z), pitch: (shown ? v._tp ?? 0 : 0) - v.pitch });
+      rollbacksOut.push({ car: v, x: v.x, z: v.z, yaw: v.yaw + v.yawOffset, y: shown ? v._gy : groundHeight(v.x, v.z), pitch: (shown ? v._tp ?? 0 : 0) - v.pitch });
     }
     rigDrawer.end();
     decor.end();

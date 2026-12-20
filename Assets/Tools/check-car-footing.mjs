@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {setup,v} from './dog-fixture.mjs';
 const {normalizeDog} = await import('../../Web/js/dog-looks.js');
 const {BODY_SPECS,buildCarGeometry,buildCarProxyGeometry} = await import('../../Web/js/cars.js');
+const {rollbackDeck} = await import('../../Web/js/trailers.js');
 const THREE = await import('three/webgpu');
 globalThis.__menorahWatch?.unref();
 
@@ -70,6 +71,87 @@ function player(name,x,z,heading,dt=1/30) {
     return car;
   }
   return {cm,p,e,keys,list,own,tick,wait,jump};
+}
+
+// Walk up the same rollback after getting out and when it is in traffic.
+// Holding forward must work without a jump, a vault or a second key press.
+for (const name of [null,'Dolly','Abby']) for (const kind of ['own','parked','traffic']) for (const sprint of [0,1]) {
+  const dt = sprint ? 1/24 : 1/60, yaw = .63;
+  const sn = Math.sin(yaw), cs = Math.cos(yaw);
+  const a = player(name,-8*sn,-8*cs,yaw,dt), {cm,e,keys} = a;
+  const dog = cm.dog;
+  if (!name) {
+    dog.setFamily(normalizeDog({base:'Dolly'}));
+    dog.position.copy(e.position).add(v(.83*cs,0,-.83*sn));
+    dog.heading = yaw;
+    dog.teleported(true);
+  }
+  const tick = () => { a.tick(); if (!name) dog.update(dt); };
+  const moving = kind==='traffic';
+  const truck = kind==='own' ? cm.entities.car : {x:0,y:0,z:0,yaw,kind:'rollback'};
+  if (kind==='parked') cm.truckRigs = {rollbacks:[truck]};
+  else if (moving) {
+    Object.assign(truck,{bodyType:'rollback',edge:{},_gy:0,half:5.75,halfWidth:1.25});
+    cm.traffic.vehicles.push(truck);
+    cm.traffic.rollbacks = () => [{car:truck}];
+  } else {
+    Object.assign(truck,{special:'rollback',machine:'rollback',boxW:1.25,boxL:5.75,heading:yaw});
+    truck.position.set(0,0,0);
+    cm.carLook = {kind:'rollback'};
+  }
+  // A tree was pulling Dolly sideways off the tail at Research Park.
+  if (name && sprint) dog.nose.update = () => { dog.nose.tug = -.44; };
+  const along = () => e.position.x*sn + e.position.z*cs;
+  keys.forward = 1;
+  keys.boost = sprint;
+  let highest = 0;
+  for (let i=0;i<7/dt && along()<1.8;i++) {
+    tick();
+    assert.ok(!e.footing.vault.active && !e.airborne && !e.jumping,'run continuously up the ramp');
+    if (along() > -5.6) close(e.position.y,rollbackDeck(along()),.075);
+    if (name && e.footing.support) assert.ok(dog.owner.distance<3.5,'a sprint keeps the leash in reach');
+    highest = Math.max(highest,e.position.y);
+  }
+  assert.ok(highest>2.72, `${name || 'Human'} reached ${highest} at ${along()} on ${kind} truck`);
+  const f = e.footing;
+  assert.ok(f.support===truck,'stand at the top');
+  assert.ok(!f.hold && e.speed>1,'carry speed past the lip');
+  const mate = name ? cm.entities.person : dog;
+  if (!sprint || name) {
+    assert.ok(mate.footing?.support===truck && dog.owner.led,'walk up together '+kind+' '+name);
+    assert.ok(!mate.footing.vault.active,'the follower walks too');
+  }
+  keys.forward = keys.boost = 0;
+  e.speed = 0;
+  if (moving) {
+    cm.poseCharacters = () => {};
+    const x=f.u, z=f.w;
+    for(let i=0;i<.7/dt;i++) {
+      tick();
+      truck.yaw += dt*.47;
+      truck.x += dt*Math.sin(truck.yaw)*5;
+      truck.z += dt*Math.cos(truck.yaw)*5;
+      f.afterTraffic(dt);
+      close(f.frame.across(e.position),x);
+      close(f.frame.along(e.position),z);
+      close(e.position.y,rollbackDeck(z));
+    }
+  }
+  if (kind==='parked' && sprint) {
+    // No invisible rail or snap to the pavement at the high edge.
+    dog.nose.tug = 0;
+    e.heading = yaw+Math.PI/2;
+    keys.forward = 1;
+    for (let i=0;i<2/dt && f.support;i++) tick();
+    assert.ok(!f.support && e.position.y>2.5 && (e.airborne || e.jumping),'fall off the side from deck height');
+    for (let i=0;i<1.5/dt;i++) tick();
+    assert.ok(!f.riding && !e.airborne && !e.jumping && e.position.y<.1,'land beside the truck');
+    assert.ok(!mate.footing?.riding && !mate.footing?.drop && mate.position.y<.12,'both return to the ground');
+    continue;
+  }
+  keys.backward = 1;
+  for (let i=0;i<9/dt && f.support;i++) tick();
+  assert.ok(!f.support && e.position.y<.22,'step back down to the road');
 }
 
 function parked(s) {

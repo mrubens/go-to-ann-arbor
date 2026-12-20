@@ -4,10 +4,12 @@
 import { Vector3 } from 'three/webgpu';
 import { BODY_SPECS, carLayout } from './cars.js';
 import { Vault } from './vault.js';
+import { ROLLBACK, rollbackHeight } from './trailers.js';
 
 const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const hoods = new Map();
+const ramp = {rear:ROLLBACK.profile[0][0], front:ROLLBACK.profile.at(-1)[0], width:ROLLBACK.bedW/2};
 
 // carLayout evaluates curved sections. Sample once per body style so
 // all of the foot and paw probes can share the same height curve.
@@ -25,6 +27,7 @@ function hood(spec) {
 }
 
 function height(deck,x,z) {
+  if (deck === ramp) return rollbackHeight(clamp(z,ramp.rear,ramp.front));
   if (!deck.heights) return deck.floor+.007;
   const f = clamp((z-deck.rear)*12/(deck.front-deck.rear),0,12);
   const i = Math.min(11, Math.floor(f)), h = deck.heights;
@@ -38,21 +41,24 @@ class CarFrame {
     if (!v || v.gone || v.tumble || v.air || v.airborne) return false;
     const own = v === cm.entities.car, traffic = !!v.bodyType;
     const look = own ? cm.carLook : v;
-    const spec = BODY_SPECS[traffic ? v.bodyType : look?.kind];
-    if (!spec?.cabin || (own && (!v.cockpit || !v.mesh.visible)) ||
+    const kind = traffic ? v.bodyType : look?.kind;
+    const truck = (own ? v.special : kind) === 'rollback';
+    const spec = BODY_SPECS[kind];
+    if ((!truck && !spec?.cabin) || (own && ((!truck && !v.cockpit) || !v.mesh.visible)) ||
         (traffic && (!v.edge || !Number.isFinite(v._gy))) ||
         v.collider?.maxY === -Infinity) return false;
     const p = own ? v.position : v;
     this.x = p.x;
     this.z = p.z;
-    this.y = own ? p.y : traffic ? v._gy : v.g+(v.y || 0);
+    this.y = traffic ? v._gy : own || truck ? p.y : v.g+(v.y || 0);
     this.yaw = own ? v.heading : v.yaw+(v.yawOffset || 0);
     this.sn = Math.sin(this.yaw);
     this.cs = Math.cos(this.yaw);
     this.tilt = own ? -v.mesh.rotation.x : traffic ? (v._tp || 0)-(v.pitch || 0) : v.pitch || 0;
     this.bank = own ? -v.mesh.rotation.z : traffic ? (v._tr || 0)-(v.roll || 0) : v.roll || 0;
-    this.hood = hood(spec);
-    this.bed = look.cargo && look.cargoOn !== false ? null : spec.bed;
+    if (truck) this.tilt = Math.sin(this.tilt);
+    this.hood = truck ? ramp : hood(spec);
+    this.bed = truck || (look.cargo && look.cargoOn !== false) ? null : spec.bed;
     this.car = v;
     return Number.isFinite(this.y) && Math.abs(this.tilt)+Math.abs(this.bank) < .66;
   }
@@ -81,6 +87,25 @@ export function followOntoCar(game,dt) {
   if (!lead?.riding || !lead.over || (step.riding && step.over !== lead.over)) {
     if (!step.riding) return false;
     return step.jumpDown(dt,lead);
+  }
+  if (lead.deck===ramp && lead.support && !step.vault.active) {
+    if (step.walkRamp(lead,dt)) {
+      h.rig.leash = o.side;
+      game.rig.play.scramble = o.effort = o.pose.brace = 0;
+      if (mate===h) {
+        // The dog can outsprint its handler. Keep the usual lead length
+        // and refresh the planted paws if the hand checked the stride.
+        o.constrain(Math.sin(game.heading),Math.cos(game.heading),dt);
+        lead.confine();
+        cm.groundShadow(h,mate.position.y);
+      } else game.rig.play.tension = 0;
+      return true;
+    }
+    if (o.distance<=2.8) return false;
+    step.reset();
+    o.change('loose',true);
+    o.clip = 0;
+    return false;
   }
   if (!step.riding && !step.join(lead,dt)) {
     // A low ceiling or a wall can leave room for just the dog. Don't
@@ -131,7 +156,7 @@ class Footing {
     this.vault.active = false;
     this.dx = this.dz = this.vx = this.vz = this.coastX = this.coastZ = 0;
     this.floor = -Infinity;
-    this.hold = false;
+    this.hold = this.rampAhead = false;
     this.limit = Infinity;
     if (this.dog) this.actor.rig.play.vault = null;
     else this.actor.takeoff = 0;
@@ -221,7 +246,7 @@ class Footing {
   }
   vehicle(v,takeoff) {
     const f = this.probe, e = this.actor, p = e.position;
-    if (!f.read(this.cm,v) || Math.abs(p.y-f.y)>3) return;
+    if (!f.read(this.cm,v) || f.hood===ramp || Math.abs(p.y-f.y)>3) return;
     const x = f.across(p), z = f.along(p);
     const d = z<0 ? f.bed : f.hood;
     if (!d) return;
@@ -309,6 +334,32 @@ class Footing {
     return true;
   }
 
+  // The other end of the leash can follow on the same incline, without
+  // doing a pickup-bed vault or standing still as the player runs ahead.
+  walkRamp(lead,dt) {
+    const f = lead.frame, e = this.actor, p = e.position;
+    this.begin(dt);
+    const x = f.across(p), z = f.along(p);
+    const side = x<lead.u ? -1 : 1, edge = ramp.width-.25;
+    const u = clamp(lead.u+.76*side,-edge,edge);
+    const w = lead.w-.63;
+    const distance = Math.hypot(u-x,w-z);
+    const stride = Math.min(distance,dt*(this.dog ? 11.8 : 8.2));
+    const t = distance ? stride/distance : 0;
+    const q = this.pathProbe;
+    f.at(q,x+(u-x)*t,0,z+(w-z)*t);
+    const over = f.along(q)>=ramp.rear && Math.abs(f.across(q))<=ramp.width;
+    q.y = over ? f.top(ramp,f.across(q),f.along(q)) : this.cm.getGroundHeight(q.x,q.z,'person',p.y,true);
+    if (Math.abs(q.y-p.y)>.42 || this.cm.dogContact(q,this.dog ? e.radius : .26,this.dog ? .8 : 1.74,true,lead.over)) return false;
+    const heading = distance>.1 ? Math.atan2(q.x-p.x,q.z-p.z) : lead.actor.heading;
+    e.heading += wrap(heading-e.heading)*(1-Math.exp(-dt*11));
+    e.speed = dt ? stride/dt : 0;
+    p.copy(q);
+    if (this.support) this.confine();
+    else if (over) this.onRamp(lead.over,false);
+    return true;
+  }
+
   // Aim beside the player, on the same side of the windshield. Walk
   // the extra distance to the lip before planting hands or front paws.
   join(lead,dt) {
@@ -361,9 +412,10 @@ class Footing {
       this.block = this.skip;
       this.lip = p.y+.75;
       const from = p.clone(), to = this.point;
-      for (const path of [0,1,-1]) {
+      const tail = bed || (d===ramp && this.w<d.rear+1.7);
+      for (const path of d===ramp && !tail ? [1,-1] : [0,1,-1]) {
         const u = path ? side*path*(d.width+.65) : this.u;
-        const w = path ? this.w : bed ? d.rear-.9 : d.front+.84;
+        const w = path ? this.w : tail ? d.rear-.9 : d.front+.84;
         f.at(to,u,0,w);
         to.x += .51*speedX; to.z += .51*speedZ;
         to.y = this.cm.getGroundHeight(to.x,to.z,'person',f.y,true);
@@ -419,6 +471,7 @@ class Footing {
     this.support = this.over;
     this.u = this.frame.across(e.position);
     this.w = this.frame.along(e.position);
+    if (this.deck===ramp) return;
     this.hold = !!this.cm.keys.forward;
     e.speed = 0;
     this.releaseLead();
@@ -439,7 +492,14 @@ class Footing {
   confine() {
     const f = this.frame, p = this.actor.position, d = this.deck;
     const x = f.across(p), z = f.along(p);
-    if (d === f.bed) {
+    if (d === ramp) {
+      if (Math.abs(x)>d.width || z<d.rear || z>d.front || p.y>f.top(d,x,z)+.34) {
+        this.release();
+        return;
+      }
+      this.u = x;
+      this.w = z;
+    } else if (d === f.bed) {
       this.u = clamp(x,.31-d.width,d.width-.31);
       this.w = clamp(z,d.rear+.31,d.front-.31);
     } else {
@@ -454,13 +514,46 @@ class Footing {
     f.at(p,this.u,this.floor-f.y,this.w);
   }
 
+  // Walk straight onto the low end, including the last fraction of a
+  // stride when the body radius touches the bumper before the feet do.
+  onRamp(v,airborne) {
+    const f = this.probe, p = this.actor.position, at = v.position || v;
+    const range = this.dog ? 13 : 7;
+    if (Math.abs(at.x-p.x)>range || Math.abs(at.z-p.z)>range || !f.read(this.cm,v) || f.hood!==ramp) return false;
+    const x = f.across(p), z = f.along(p);
+    // A dog can catch a scent on either verge. Don't pull it off course
+    // when its current heading would take it onto the narrow tail.
+    if (this.dog && z>=ramp.rear-6 && z<=ramp.rear && Math.abs(p.y-f.y)<1.45) {
+      const angle = this.actor.heading-f.yaw;
+      if (Math.cos(angle)>.86 && Math.abs(x+(ramp.rear-z)*Math.tan(angle))<ramp.width) this.rampAhead = true;
+    }
+    if (Math.abs(x)>ramp.width || z<ramp.rear-.65 || z>ramp.front) return false;
+    const y = f.top(ramp,x,z);
+    if (p.y<y-(airborne ? .09 : .42)) return false;
+    this.over = v;
+    if (z>=ramp.rear) {
+      this.frame.read(this.cm,v);
+      this.deck = ramp;
+      this.floor = y;
+      if (!airborne && p.y<=y+.32) this.land();
+    }
+    return true;
+  }
+
   step(airborne) {
+    this.rampAhead = false;
     if (this.support) {
       this.confine();
       return;
     }
     this.over = null;
     this.floor = -Infinity;
+    const c = this.cm.entities.car;
+    if (c?.special==='rollback' && this.onRamp(c,airborne)) return;
+    const parked = this.cm.truckRigs?.rollbacks;
+    if (parked) for (const v of parked) if (this.onRamp(v,airborne)) return;
+    const moving = this.cm.traffic?.rollbacks?.();
+    if (moving) for (const v of moving) if (v.car && this.onRamp(v.car,airborne)) return;
     if (!airborne) return;
     const p = this.actor.position;
     const list = this.cm.nearColliders(p.x,p.z,1,false);

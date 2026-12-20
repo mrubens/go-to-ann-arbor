@@ -4161,7 +4161,10 @@ async function initApp() {
     hookGame.update(dt, cameraSystem.camera);
     if (!mapSystem.isFullMapOpen) sledding.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
-    if (controllerManager.swings) controllerManager.swings.update(dt, controllerManager.entities.person.position, swingCreak);
+    if (controllerManager.swings) {
+      const walker = controllerManager.activeMode === 'dog' ? controllerManager.getActiveEntity() : controllerManager.entities.person;
+      controllerManager.swings.update(dt, walker.position, swingCreak);
+    }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;

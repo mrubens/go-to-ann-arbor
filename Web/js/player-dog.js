@@ -377,7 +377,8 @@ export class PlayerDog {
     if (owner.state === 'approach' && !this.swim && !owner.human.swimming) speed = Math.min(speed,1.58);
     if (owner.state === 'clip' || this.shake > 0) speed = 0;
     const rate = (4.61 - scale*1.07) / (1+.077*Math.abs(this.speed));
-    this.turn = smooth(this.turn, steer * rate + this.nose.tug, this.nose.mark ? 25 : 15, dt);
+    const tug = foot.riding || (foot.rampAhead && step>0 && !this.nose.search) ? 0 : this.nose.tug;
+    this.turn = smooth(this.turn, steer * rate + tug, this.nose.mark ? 25 : 15, dt);
     this.heading += this.turn * dt * (this.airborne ? .65 : 1);
     const jump = pressed || keys.up > .3;
     if (jump && !this.nose.mark && !this.held && !this.airborne && !this.swim && this.shake <= 0 && owner.state !== 'clip') {

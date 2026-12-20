@@ -170,7 +170,10 @@ function roundabout(group,base,support,solid) {
     }
     lastX = u; lastZ = v;
     speed *= Math.exp(-.78*dt);
-    if (Math.abs(speed)>.003) wheel.rotation.y += speed*dt;
+    if (Math.abs(speed)>.003) {
+      wheel.rotation.y += speed*dt;
+      wheel.updateMatrixWorld(); // the rest of the city has frozen transforms
+    }
   };
 }
 

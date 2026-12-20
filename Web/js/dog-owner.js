@@ -392,7 +392,7 @@ export class DogOwner {
     if (dist > max) {
       const stretch = (dist - max) / dist;
       p.x -= dx*stretch; p.z -= dz*stretch;
-      this.cm.dogContact(p, game.radius, .71*scale);
+      this.cm.dogContact(p, game.radius, .71*scale,false,game.footing.skip);
     }
     d.play.tension += (clamp((dist-max+.39)/.4,0,1) - d.play.tension)*(1-Math.exp(-dt*23));
   }

@@ -557,10 +557,21 @@ ROLLBACK.profile = [[ROLLBACK.tail - 0.25, 0.02], [ROLLBACK.tail, ROLLBACK.tailY
   [ROLLBACK.head + 0.02, ROLLBACK.roof + 0.06], [ROLLBACK.cabFront - 0.25, ROLLBACK.roof + 0.06], [ROLLBACK.cabFront, ROLLBACK.hoodY], [ROLLBACK.nose - 0.15, ROLLBACK.hoodY - 0.25]];
 // the paints a rollback comes in: wrecker white, red, a deep blue, school-bus yellow, black
 const ROLLBACK_PAINTS = ['#e9e9e4', '#a31d1b', '#1d3566', '#e0a815', '#1b1c1e', '#e9e9e4'];
+// Use the same longitudinal profile for tyres, boots and paws.
+function rollbackHeight(z) {
+  const p = ROLLBACK.profile;
+  if (z < p[0][0]) return -Infinity;
+  for (let i = 1; i < p.length; i++) {
+    if (z > p[i][0]) continue;
+    const [a, low] = p[i-1], [b, high] = p[i];
+    return low + (high - low) * (z - a) / (b - a);
+  }
+  return -Infinity;
+}
 // the top of the rollbacks' beds, cabs and hoods at (x, z) (-Infinity off them): each { x, z, yaw, y? (its ground),
 // pitch? (as it's drawn: up toward its front when positive) };
 // not a bed far above y (on an overpass over them); `wide`, how far out past its sides counts
-function rollbackTop(list, x, z, y, wide = 0) {
+function rollbackTop(list, x, z, y, wide = 0, rise = 4) {
   let top = -Infinity;
   if (!list) return top;
   const R = ROLLBACK, p = R.profile;
@@ -570,13 +581,8 @@ function rollbackTop(list, x, z, y, wide = 0) {
     const sn = Math.sin(r.yaw), cs = Math.cos(r.yaw), lz = dx * sn + dz * cs;
     if (Math.abs(dx * cs - dz * sn) > R.bedW / 2 + wide || lz < p[0][0] || lz > p[p.length - 1][0]) continue;
     const g = r.y ?? groundHeight(r.x, r.z);
-    for (let i = 0; i + 1 < p.length; i++) {
-      if (lz > p[i + 1][0]) continue;
-      const h = g + p[i][1] + (p[i + 1][1] - p[i][1]) * (lz - p[i][0]) / (p[i + 1][0] - p[i][0]) + lz * Math.sin(r.pitch || 0);
-      // (nothing goes under a rollback's bed: only something far below it, under an overpass it's on, isn't lifted)
-      if (!(h > y + 4)) top = Math.max(top, h);
-      break;
-    }
+    const h = g + rollbackHeight(lz) + lz * Math.sin(r.pitch || 0);
+    if (!(h > y + rise)) top = Math.max(top, h);
   }
   return top;
 }
@@ -1177,6 +1183,7 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
   // edges where the bed's high enough to be driven into from the side (made again where it's moved to: the same boxes)
   const reboxRollback = (r) => {
     rigsAt = null;
+    r.kind = 'rollback';
     const R = ROLLBACK, sn = Math.sin(r.yaw), cs = Math.cos(r.yaw), up = Math.sin(r.pitch);
     const at = (lz) => [r.x + sn * lz, r.z + cs * lz];
     const fresh = [];
@@ -1437,8 +1444,8 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
   }
   // the top of one at (x, z) for something at height `y`, or -Infinity; `wide`: how far past its edges something
   // centred there still overlaps it (a car's half-width: it's up on it once any of it is over it, not driven into it)
-  function rampTop(x, z, y, wide = 0) {
-    let top = Math.max(rollbackTop(rollbacks, x, z, y, wide), moving ? rollbackTop(moving(), x, z, y, wide) : -Infinity);
+  function rampTop(x, z, y, wide = 0, rise = 4) {
+    let top = Math.max(rollbackTop(rollbacks, x, z, y, wide, rise), moving ? rollbackTop(moving(), x, z, y, wide, rise) : -Infinity);
     for (const l of loose) {
       if (!l.profile) continue;
       const dx = x - l.hx, dz = z - l.hz;
@@ -1716,7 +1723,7 @@ export {
   TRACTOR, TRAILERS, PICKUP_HITCH, TRACTOR_WHEELS, hitchOf, towStep, towStraight, wrap,
   tractorGeo, wheelGeo, TRAILER_GEO, rigMaterial, tinted, setTint, createRigDrawer, trailerPose, paintFor, rgbOf,
   buildTruckRigs, RUNABOUT, OUTBOARD, runaboutHullGeo, outboardGeo, runaboutFits, boatOff, bunksNear, hullDistance,
-  ROLLBACK, rollbackDeck, rollbackGeo, rollbackTop, rollbackSpots, rollbackCab,
+  ROLLBACK, rollbackDeck, rollbackGeo, rollbackHeight, rollbackTop, rollbackSpots, rollbackCab,
   // (the model makers, for special-vehicles.js)
   piece, box, cyl, rod, fender, merge, lofted, truckTyre, SHINE, PAINT, GLOSS
 };
