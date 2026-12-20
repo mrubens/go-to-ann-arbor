@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Facades — Sample Viewer</title>
+  <link rel="icon" href="data:," />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./three/three.module.js",
+        "three/addons/": "./three/addons/",
+        "./js/device-tier.js": "data:text/javascript,export const uploadOnce=t=>t;export const phoneCanvas=c=>c;export const TIER={name:'full'};export const MOBILE=false;"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #f6f7f8;
+      --surface: #ffffff;
+      --border: #e2e5e9;
+      --ink: #161a1f;
+      --muted: #5d6673;
+      --accent: #1f5c43;
+      --accent-soft: #e8f2ed;
+      --danger: #b42318;
+      --radius: 10px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      font-family: var(--font); color: var(--ink); background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+    body.clean .sidebar,
+    body.clean .toolbar,
+    body.clean .status-pill,
+    body.clean .json-drawer,
+    body.clean .photo-pane { display: none !important; }
+    body.clean .app { grid-template-columns: 1fr; }
+
+    .app {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+    .app.sidebar-collapsed { grid-template-columns: 0 1fr; }
+    .app.sidebar-collapsed .sidebar { overflow: hidden; border-right: none; }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex; flex-direction: column;
+      background: var(--surface); border-right: 1px solid var(--border);
+      min-width: 0; overflow: hidden; z-index: 20;
+    }
+    .sb-head {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    }
+    .sb-head h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+    .sb-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+    .sb-search {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .sb-search input {
+      width: 100%; padding: 7px 10px;
+      font: 13px/1.3 var(--font); color: var(--ink);
+      background: var(--bg); border: 1px solid var(--border); border-radius: 7px;
+      outline: none;
+    }
+    .sb-search input:focus { border-color: var(--accent); background: #fff; }
+
+    .house-list {
+      flex: 1; overflow-y: auto; padding: 6px;
+      list-style: none; margin: 0;
+    }
+    .house-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 10px; border-radius: 7px; cursor: pointer;
+      font-size: 12.5px; color: var(--ink);
+      transition: background 0.1s;
+    }
+    .house-item:hover { background: var(--bg); }
+    .house-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .house-addr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .house-grade {
+      flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums;
+      padding: 1px 6px; border-radius: 99px;
+      background: var(--bg); color: var(--muted);
+    }
+    .house-item.active .house-grade { background: #d4e8de; color: var(--accent); }
+
+    .sb-footer {
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+      background: #fafbfc;
+    }
+    .metrics {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+    }
+    .metric {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 7px;
+    }
+    .metric-k { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-v { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 1px; }
+
+    .drop-zone {
+      border: 1px dashed #c5ccd6; border-radius: 7px; padding: 7px 9px;
+      font-size: 11.5px; color: var(--muted); text-align: center; cursor: pointer;
+      background: var(--surface); transition: border-color 0.15s, background 0.15s;
+    }
+    .drop-zone:hover, .drop-zone.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+    /* Main stage */
+    .stage-wrap {
+      position: relative; display: flex; flex: 1; min-width: 0; min-height: 0;
+      background: #cfe0ee;
+    }
+    .photo-pane {
+      display: none; flex: 0 0 42%; max-width: 48%;
+      background: #14171c; border-right: 1px solid var(--border);
+      position: relative; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .photo-pane.visible { display: flex; }
+    .photo-pane img {
+      max-width: 100%; max-height: 100%; object-fit: contain; display: block;
+    }
+    .photo-pane .photo-empty {
+      color: #9ba5b4; font-size: 13px; text-align: center; padding: 24px; line-height: 1.5;
+    }
+    .photo-label {
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(20, 23, 28, 0.72); color: #fff;
+      font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 6px;
+      backdrop-filter: blur(8px);
+    }
+
+    .viewport {
+      position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Top toolbar */
+    .toolbar {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      pointer-events: none; z-index: 10; flex-wrap: wrap;
+    }
+    .btn-group {
+      display: flex; align-items: center; gap: 2px;
+      background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px);
+      border: 1px solid rgba(22, 26, 31, 0.1); border-radius: 9px;
+      padding: 3px; box-shadow: var(--shadow); pointer-events: auto;
+    }
+    .btn {
+      appearance: none; border: none; background: transparent; color: var(--ink);
+      font: 500 12px/1 var(--font); padding: 6px 9px; border-radius: 6px;
+      cursor: pointer; white-space: nowrap; transition: background 0.1s, color 0.1s;
+    }
+    .btn:hover { background: rgba(22, 26, 31, 0.06); }
+    .btn.active { background: var(--ink); color: #fff; }
+    .btn.primary { background: var(--accent); color: #fff; }
+    .btn.primary:hover { background: #184a35; }
+
+    .status-pill {
+      position: absolute; bottom: 12px; left: 12px;
+      background: rgba(255, 255, 255, 0.88); backdrop-filter: blur(10px);
+      border: 1px solid rgba(22, 26, 31, 0.08); border-radius: 8px;
+      padding: 6px 11px; font-size: 12px; color: var(--ink);
+      box-shadow: var(--shadow); pointer-events: none; max-width: calc(100% - 24px);
+    }
+    .status-pill small { color: var(--muted); margin-left: 8px; }
+
+    /* JSON Drawer */
+    .json-drawer {
+      position: absolute; top: 56px; right: 12px; bottom: 12px; width: min(440px, calc(100% - 24px));
+      background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(14px);
+      border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+      display: none; flex-direction: column; overflow: hidden; z-index: 15;
+    }
+    .json-drawer.open { display: flex; }
+    .json-head {
+      padding: 9px 12px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 12px; font-weight: 600;
+    }
+    .json-err {
+      padding: 6px 12px; font-size: 11.5px; color: var(--danger);
+      background: #fef3f2; border-bottom: 1px solid #fecdca; display: none;
+    }
+    .json-err.show { display: block; }
+    .json-drawer textarea {
+      flex: 1; border: none; resize: none; padding: 10px 12px;
+      font: 11.5px/1.45 var(--mono); color: var(--ink); background: transparent;
+      outline: none; tab-size: 2;
+    }
+
+    @media (max-width: 780px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { position: fixed; inset: 0 auto 0 0; width: 280px; box-shadow: 0 0 40px rgba(0,0,0,0.2); }
+      .app.sidebar-collapsed .sidebar { transform: translateX(-100%); }
+      .stage-wrap { flex-direction: column; }
+      .photo-pane { flex: 0 0 38%; max-width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sb-head">
+        <h1>Open Facades Viewer</h1>
+        <span class="sb-count" id="house-count">Loading…</span>
+      </div>
+      <div class="sb-search">
+        <input id="search" type="search" placeholder="Filter address (e.g. 1211, 916, Hutchins)…" autocomplete="off" />
+      </div>
+      <ul class="house-list" id="house-list"></ul>
+      <div class="sb-footer">
+        <div class="metrics">
+          <div class="metric"><div class="metric-k">Size (m)</div><div class="metric-v" id="m-size">—</div></div>
+          <div class="metric"><div class="metric-k">Height</div><div class="metric-v" id="m-height">—</div></div>
+          <div class="metric"><div class="metric-k">Parts</div><div class="metric-v" id="m-parts">—</div></div>
+        </div>
+        <label class="drop-zone" id="drop-zone">
+          Drop BS&amp;A photo or spec `.json` (or click)
+          <input id="file-input" type="file" accept="image/*,.json" hidden />
+        </label>
+      </div>
+    </aside>
+
+    <main class="stage-wrap">
+      <section class="photo-pane" id="photo-pane">
+        <span class="photo-label">Reference Photo</span>
+        <img id="ref-photo" alt="Reference photo" style="display:none" />
+        <div class="photo-empty" id="photo-empty">
+          Drop a BS&amp;A parcel photo here<br />(or click the drop zone in the sidebar)<br />to compare side-by-side.
+        </div>
+      </section>
+
+      <section class="viewport" id="viewport">
+        <div class="toolbar">
+          <div class="btn-group">
+            <button class="btn" id="btn-sidebar" title="Toggle sidebar [B]">List</button>
+            <button class="btn" data-view="front">Front</button>
+            <button class="btn" data-view="three-quarter-l">3/4 L</button>
+            <button class="btn" data-view="three-quarter-r">3/4 R</button>
+            <button class="btn" data-view="back">Back</button>
+            <button class="btn" data-view="top">Top</button>
+          </div>
+          <div class="btn-group">
+            <button class="btn" id="btn-yard">Yard</button>
+            <button class="btn" id="btn-grid">Grid</button>
+            <button class="btn" id="btn-photo">Photo</button>
+            <button class="btn" id="btn-json">JSON</button>
+            <button class="btn primary" id="btn-snap">PNG</button>
+          </div>
+        </div>
+
+        <div class="status-pill" id="status-pill">
+          <span id="status-title">Loading…</span>
+          <small id="status-sub"></small>
+        </div>
+
+        <div class="json-drawer" id="json-drawer">
+          <div class="json-head">
+            <span>Open Facades Spec JSON</span>
+            <div style="display:flex;gap:4px">
+              <button class="btn" id="btn-prompt" title="Copy Open Facades schema prompt for ChatGPT / Gemini">Copy Prompt</button>
+              <button class="btn" id="btn-format">Format</button>
+              <button class="btn" id="btn-copy">Copy</button>
+              <button class="btn primary" id="btn-apply">Apply</button>
+            </div>
+          </div>
+          <div class="json-err" id="json-err"></div>
+          <textarea id="json-editor" spellcheck="false"></textarea>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { renderSpec } from './js/drafted/spec-render.js';
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('clean') === '1') document.body.classList.add('clean');
+
+    const viewport = document.getElementById('viewport');
+    const appEl = document.getElementById('app');
+    const listEl = document.getElementById('house-list');
+    const searchEl = document.getElementById('search');
+    const countEl = document.getElementById('house-count');
+    const jsonDrawer = document.getElementById('json-drawer');
+    const jsonEditor = document.getElementById('json-editor');
+    const jsonErr = document.getElementById('json-err');
+    const photoPane = document.getElementById('photo-pane');
+    const refPhoto = document.getElementById('ref-photo');
+    const photoEmpty = document.getElementById('photo-empty');
+
+    // ---- Three.js studio scene (lightweight WebGLRenderer — ~80 ms startup)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.06;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewport.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcfe0ee);
+    scene.fog = new THREE.Fog(0xcfe0ee, 55, 160);
+
+    const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 300);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 4;
+    controls.maxDistance = 65;
+
+    // Studio daylight rig
+    const hemi = new THREE.HemisphereLight(0xdceeff, 0x8ea077, 0.85);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff6e5, 2.25);
+    sun.position.set(14, 24, 18);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.near = 2;
+    sun.shadow.camera.far = 75;
+    const sc = 18;
+    sun.shadow.camera.left = -sc; sun.shadow.camera.right = sc;
+    sun.shadow.camera.top = sc; sun.shadow.camera.bottom = -sc;
+    sun.shadow.bias = -0.0005;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(0xc2d8f0, 0.45);
+    fill.position.set(-16, 10, -12);
+    scene.add(fill);
+
+    // Lawn ground plane + optional 1 m grid
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(90, 48),
+      new THREE.MeshStandardMaterial({ color: 0xb5bd8e, roughness: 0.96, metalness: 0 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.005;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const grid = new THREE.GridHelper(32, 32, 0x5c6b58, 0x9aa38c);
+    grid.position.y = 0.008;
+    grid.visible = false;
+    scene.add(grid);
+
+    const houseRoot = new THREE.Group();
+    scene.add(houseRoot);
+
+    let buildings = [];
+    let current = null; // { address, grade, spec }
+    let currentView = params.get('view') || 'front';
+    let showYard = params.get('yard') === '1';
+    let lastBounds = { width: 10, depth: 10, height: 6 };
+
+    function disposeGroup(g) {
+      g.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      g.clear();
+    }
+
+    function fitCamera(view = currentView) {
+      currentView = view;
+      document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+      const { width, depth, height } = lastBounds;
+      const span = Math.max(width, depth * 0.85, height * 1.45, 7);
+      const dist = span * 1.65;
+      const targetY = Math.max(1.8, height * 0.44);
+      controls.target.set(0, targetY, 0);
+
+      if (view === 'front') {
+        camera.position.set(0, Math.max(2.1, height * 0.42), depth * 0.5 + span * 1.38);
+      } else if (view === 'three-quarter-l') {
+        camera.position.set(-dist * 0.68, height * 0.62 + 1.4, dist * 0.78);
+      } else if (view === 'three-quarter-r') {
+        camera.position.set(dist * 0.68, height * 0.62 + 1.4, dist * 0.78);
+      } else if (view === 'back') {
+        camera.position.set(0, Math.max(2.2, height * 0.48), -(depth * 0.5 + span * 1.38));
+      } else if (view === 'top') {
+        camera.position.set(0, Math.max(16, span * 2.1), 0.01);
+      }
+      camera.lookAt(controls.target);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    function showSpec(spec, { title = 'Custom Spec', grade = null, view = null, yard = showYard, syncEditor = true } = {}) {
+      disposeGroup(houseRoot);
+      const model = renderSpec(spec, { yard });
+      houseRoot.add(model);
+      lastBounds = model.userData || { width: 10, depth: 10, height: 6 };
+
+      document.getElementById('status-title').textContent = title;
+      document.getElementById('status-sub').textContent =
+        (grade != null ? `grade ${grade} · ` : '') + (spec.notes || '');
+      document.getElementById('m-size').textContent =
+        `${lastBounds.width.toFixed(1)}×${lastBounds.depth.toFixed(1)}`;
+      document.getElementById('m-height').textContent = `${lastBounds.height.toFixed(1)} m`;
+      document.getElementById('m-parts').textContent =
+        `${spec.masses?.length || 0}m · ${spec.openings?.length || 0}o · ${spec.chimneys?.length || 0}c`;
+
+      if (syncEditor) {
+        jsonEditor.value = JSON.stringify(spec, null, 2);
+        jsonErr.classList.remove('show');
+      }
+      if (view) fitCamera(view);
+      else { controls.update(); renderer.render(scene, camera); }
+    }
+
+    function selectBuilding(b, view = currentView) {
+      current = b;
+      document.querySelectorAll('.house-item').forEach((el) => el.classList.toggle('active', el.dataset.id === b.id));
+      showSpec(b.spec, { title: b.address || b.id, grade: b.grade, view, yard: showYard });
+    }
+
+    function renderList(filter = '') {
+      const q = filter.trim().toLowerCase();
+      const matched = buildings.filter((b) =>
+        !q || (b.address || '').toLowerCase().includes(q) || (b.id || '').toLowerCase().includes(q)
+      );
+      countEl.textContent = `${matched.length} / ${buildings.length}`;
+      listEl.innerHTML = '';
+      for (const b of matched) {
+        const li = document.createElement('li');
+        li.className = 'house-item' + (current && current.id === b.id ? ' active' : '');
+        li.dataset.id = b.id;
+        li.innerHTML = `<span class="house-addr">${b.address || b.id}</span><span class="house-grade">${b.grade ?? '—'}</span>`;
+        li.addEventListener('click', () => selectBuilding(b));
+        listEl.appendChild(li);
+      }
+    }
+
+    // ---- File / photo loading
+    function setReferencePhoto(src) {
+      refPhoto.src = src;
+      refPhoto.style.display = 'block';
+      photoEmpty.style.display = 'none';
+      photoPane.classList.add('visible');
+      document.getElementById('btn-photo').classList.add('active');
+      resize();
+    }
+
+    async function handleFile(file) {
+      if (!file) return;
+      if (file.type.startsWith('image/')) {
+        setReferencePhoto(URL.createObjectURL(file));
+      } else if (file.name.endsWith('.json') || file.type === 'application/json') {
+        try {
+          const parsed = JSON.parse(await file.text());
+          const spec = parsed.spec || parsed;
+          if (!Array.isArray(spec.masses)) throw new Error('JSON must have a `masses` array (Open Facades spec).');
+          current = { id: file.name, address: parsed.address || file.name, grade: parsed.grade ?? null, spec };
+          showSpec(spec, { title: current.address, grade: current.grade, view: currentView, yard: showYard });
+        } catch (err) {
+          jsonDrawer.classList.add('open');
+          document.getElementById('btn-json').classList.add('active');
+          jsonErr.textContent = err.message;
+          jsonErr.classList.add('show');
+        }
+      }
+    }
+
+    // ---- Controls & events
+    function resize() {
+      const w = viewport.clientWidth || 800, h = viewport.clientHeight || 600;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+      renderer.render(scene, camera);
+    }
+    window.addEventListener('resize', resize);
+    new ResizeObserver(resize).observe(viewport);
+
+    document.querySelectorAll('[data-view]').forEach((b) =>
+      b.addEventListener('click', () => fitCamera(b.dataset.view))
+    );
+    document.getElementById('btn-sidebar').addEventListener('click', () => {
+      appEl.classList.toggle('sidebar-collapsed');
+      setTimeout(resize, 10);
+    });
+    const btnYard = document.getElementById('btn-yard');
+    btnYard.classList.toggle('active', showYard);
+    btnYard.addEventListener('click', () => {
+      showYard = !showYard;
+      btnYard.classList.toggle('active', showYard);
+      if (current) showSpec(current.spec, { title: current.address || current.id, grade: current.grade, yard: showYard, syncEditor: false });
+    });
+    const btnGrid = document.getElementById('btn-grid');
+    btnGrid.addEventListener('click', () => {
+      grid.visible = !grid.visible;
+      btnGrid.classList.toggle('active', grid.visible);
+    });
+    const btnPhoto = document.getElementById('btn-photo');
+    btnPhoto.addEventListener('click', () => {
+      photoPane.classList.toggle('visible');
+      btnPhoto.classList.toggle('active', photoPane.classList.contains('visible'));
+      resize();
+    });
+    const btnJson = document.getElementById('btn-json');
+    btnJson.addEventListener('click', () => {
+      jsonDrawer.classList.toggle('open');
+      btnJson.classList.toggle('active', jsonDrawer.classList.contains('open'));
+    });
+    document.getElementById('btn-apply').addEventListener('click', () => {
+      try {
+        const spec = JSON.parse(jsonEditor.value);
+        if (!Array.isArray(spec.masses)) throw new Error('Spec needs a `masses` array');
+        jsonErr.classList.remove('show');
+        current = { ...(current || { id: 'custom', address: 'Custom Spec', grade: null }), spec };
+        showSpec(spec, { title: current.address || 'Custom Spec', grade: current.grade, yard: showYard, syncEditor: false });
+      } catch (e) {
+        jsonErr.textContent = e.message;
+        jsonErr.classList.add('show');
+      }
+    });
+    document.getElementById('btn-format').addEventListener('click', () => {
+      try { jsonEditor.value = JSON.stringify(JSON.parse(jsonEditor.value), null, 2); jsonErr.classList.remove('show'); }
+      catch (e) { jsonErr.textContent = e.message; jsonErr.classList.add('show'); }
+    });
+    document.getElementById('btn-copy').addEventListener('click', () => navigator.clipboard?.writeText(jsonEditor.value));
+    const btnPrompt = document.getElementById('btn-prompt');
+    btnPrompt.addEventListener('click', async () => {
+      const dims = current ? `Target footprint: ~${lastBounds.width.toFixed(1)} m wide × ${lastBounds.depth.toFixed(1)} m deep, ~${lastBounds.height.toFixed(1)} m tall.` : 'Estimate realistic residential dimensions in meters (typically 8–12 m wide, 8–12 m deep, wall_h 2.9–3.3 m for 1–1.5 story or 5.5–6.2 m for 2 story).';
+      const prompt = [
+        'Draft this house from the attached photo as a single JSON object in the Open Facades spec format (return JSON only, no markdown commentary).',
+        dims,
+        'Coordinate system: x runs left-to-right across the street front (0..width), z runs front-to-back away from the street (0..depth), y is up from ground (0).',
+        'Schema:',
+        '{',
+        '  "version": "open-facades-draft/0.1",',
+        '  "notes": "short description",',
+        '  "masses": [{ "id": "main", "x": 0, "z": 0, "w": 10, "d": 9, "wall_h": 3.1, "base_h": 0, "open": false, "walls": { "material": "lap_siding|brick|shingle|stone|stucco", "color": "#rrggbb" }, "faces": {}, "trim": "#rrggbb", "roof": { "type": "gable|hip|shed|flat", "color": "#rrggbb", "ridge": "x|z", "ridge_h": 6.4, "apex": 0.5, "eave_a": 3.1, "eave_b": 3.1 } }],',
+        '  "openings": [{ "mass": "main", "face": "front|left|right|back", "kind": "window|door|garage_door", "x": 1.0, "y": 0.9, "w": 1.2, "h": 1.4, "cols": 2, "rows": 2, "frame": "#rrggbb", "shutters": "#rrggbb|null", "color": "#rrggbb" }],',
+        '  "chimneys": [{ "x": -0.6, "z": 2.0, "w": 0.7, "d": 1.0, "base_h": 0, "top_h": 7.0, "material": "brick|stone|metal", "color": "#rrggbb" }],',
+        '  "boxes": [{ "label": "front stoop", "x": 4.0, "z": -1.0, "w": 1.8, "d": 1.0, "y": 0, "h": 0.3, "color": "#a8a69e" }],',
+        '  "number": { "text": "1211", "mass": "main", "face": "front", "x": 3.5, "y": 1.5, "h": 0.13, "style": "plaque|digits", "font": "sans|serif|script", "color": "#f2f0e8", "plaque": "#222426" },',
+        '  "yard": []',
+        '}',
+        'Tips: Use ridge "x" for side-gables and "z" for front-gables. Use eave_a / eave_b on a ridge "z" gable for asymmetric cat-slide roof sweeps. Add pilasters, lintels, foundation skirts, flower boxes, and steps in "boxes".'
+      ].join('\n');
+      await navigator.clipboard?.writeText(prompt);
+      btnPrompt.textContent = 'Copied!';
+      setTimeout(() => { btnPrompt.textContent = 'Copy Prompt'; }, 1400);
+    });
+    document.getElementById('btn-snap').addEventListener('click', () => {
+      renderer.render(scene, camera);
+      const a = document.createElement('a');
+      a.href = renderer.domElement.toDataURL('image/png');
+      a.download = `${(current?.address || 'facade').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${currentView}.png`;
+      a.click();
+    });
+
+    searchEl.addEventListener('input', () => renderList(searchEl.value));
+    const fileInput = document.getElementById('file-input');
+    fileInput.addEventListener('change', () => handleFile(fileInput.files[0]));
+    const dropZone = document.getElementById('drop-zone');
+    for (const target of [dropZone, photoPane, document.body]) {
+      target.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('over'); });
+      target.addEventListener('dragleave', () => dropZone.classList.remove('over'));
+      target.addEventListener('drop', (e) => { e.preventDefault(); dropZone.classList.remove('over'); handleFile(e.dataTransfer.files[0]); });
+    }
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.key === '1') fitCamera('front');
+      else if (e.key === '2') fitCamera('three-quarter-l');
+      else if (e.key === '3') fitCamera('three-quarter-r');
+      else if (e.key === '4') fitCamera('back');
+      else if (e.key === '5') fitCamera('top');
+      else if (e.key.toLowerCase() === 'b') document.getElementById('btn-sidebar').click();
+    });
+
+    // ---- Programmatic API for headless batch rendering / critique loops
+    window.renderDraftSpec = (spec, opts = {}) => {
+      current = { id: 'scripted', address: opts.title || 'Draft', grade: opts.grade ?? null, spec };
+      showSpec(spec, {
+        title: current.address,
+        grade: current.grade,
+        view: opts.view || currentView,
+        yard: opts.yard ?? false,
+        syncEditor: false
+      });
+      return lastBounds;
+    };
+    window.setCameraView = (view) => fitCamera(view);
+
+    // ---- Boot: load drafted-houses.json
+    let resolveReady;
+    window.__viewerReady = new Promise((r) => { resolveReady = r; });
+
+    async function init() {
+      resize();
+      if (params.get('photo')) setReferencePhoto(params.get('photo'));
+      try {
+        const res = await fetch('./data/drafted-houses.json');
+        const data = await res.json();
+        buildings = (data.buildings || []).slice().sort((a, b) => {
+          const ah = /hutchins/i.test(a.address || '') ? 0 : 1;
+          const bh = /hutchins/i.test(b.address || '') ? 0 : 1;
+          return ah - bh || (b.grade || 0) - (a.grade || 0);
+        });
+        renderList();
+        const qAddr = params.get('address');
+        const pick = (qAddr && buildings.find((b) => (b.address || '').toLowerCase().includes(qAddr.toLowerCase())))
+          || buildings.find((b) => /1211 hutchins/i.test(b.address || ''))
+          || buildings.find((b) => /916 hutchins/i.test(b.address || ''))
+          || buildings[0];
+        if (pick) selectBuilding(pick, currentView);
+      } catch (err) {
+        document.getElementById('status-title').textContent = 'Could not load drafted-houses.json';
+        document.getElementById('status-sub').textContent = err.message;
+      }
+      resolveReady(true);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    init();
+    animate();
+  </script>
+</body>
+</html>
