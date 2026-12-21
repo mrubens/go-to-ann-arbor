@@ -53,6 +53,7 @@ const inRingXZ = (ring, x, z) => {
 // Lamp: the freeways' carriageways (motorway and trunk, cls 0) and their ramps (the links, cls 5, joined to one through
 // other links) as straight pieces with their half width: [ax, az, bx, bz, half], and in 100 m cells for freewayAt
 let RAMP_PIECES = [];
+const THROUGH_LANES = [];
 const FREEWAY_PIECES = (() => {
   const RG = GEO.roadGraph, N = RG.nodes, out = [];
   const freeway = RG.links.map((l) => l[7] === 0);
@@ -68,7 +69,11 @@ const FREEWAY_PIECES = (() => {
   RG.links.forEach(([a, b, , w, , , inner, cls], i) => {
     if (!freeway[i] && cls !== 5) return;
     const pts = [N[a * 2], N[a * 2 + 1], ...inner, N[b * 2], N[b * 2 + 1]];
-    for (let k = 0; k + 3 < pts.length; k += 2) (freeway[i] ? out : RAMP_PIECES).push([pts[k], pts[k + 1], pts[k + 2], pts[k + 3], w / 2]);
+    for (let k = 0; k + 3 < pts.length; k += 2) {
+      const piece = [pts[k], pts[k + 1], pts[k + 2], pts[k + 3], w / 2];
+      (freeway[i] ? out : RAMP_PIECES).push(piece);
+      if (cls === 0) THROUGH_LANES.push(piece);
+    }
   });
   return out;
 })();
@@ -84,6 +89,19 @@ for (const piece of FREEWAY_PIECES) {
     }
   }
 }
+// The nearest point on a through carriageway. The sound travels much farther
+// than the road collision grid. Sample only when the listener has moved.
+export function nearestFreeway(x, z, radius = 1500) {
+  let d2 = radius * radius, sx, sz;
+  for (const p of THROUGH_LANES) {
+    const ax = p[0], az = p[1], dx = p[2] - ax, dz = p[3] - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    const px = ax + dx * t, pz = az + dz * t, r2 = (px - x) ** 2 + (pz - z) ** 2;
+    if (r2 < d2) { d2 = r2; sx = px; sz = pz; }
+  }
+  return sx == null ? null : { x: sx, z: sz, distance: Math.sqrt(d2) };
+}
+
 // Lamp: whether (x, z) is on a freeway's carriageway or a ramp, or within `margin` m of its edge (up to 10)
 function freewayAt(x, z, margin = 0) {
   for (const [ax, az, bx, bz, hw] of freewayCells.get(Math.floor(x / FREEWAY_CELL) * 65536 + Math.floor(z / FREEWAY_CELL)) || []) {

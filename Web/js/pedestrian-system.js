@@ -162,7 +162,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
 
   // One instanced draw per level of detail; every pedestrian has a PersonRig that plants its footsteps on the
   // sidewalk (no sliding), with their own build, height, sex, hair, clothes and gait
-  const pedCrowd = new PersonCrowd(NUM_PEDS + GAME_PLAYERS);
+  const pedCrowd = new PersonCrowd(NUM_PEDS + GAME_PLAYERS, { weather: LIFE });
   // Lamp: umbrellas in the rain (near people only) and dogs on the leash (none on the Xbox, where animals are left out)
   const UMBRELLA_RANGE = 70, DOG_RANGE = 90;
   const umbrellas = createUmbrellas(Math.max(8, Math.min(160, Math.round(NUM_PEDS * 0.4))), !LEAN && !XBOX);

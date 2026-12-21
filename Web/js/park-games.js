@@ -452,7 +452,7 @@ export class ParkGames {
     this.x = x; this.z = z;
     const day = LIFE.hour >= 8 && LIFE.hour < 20.5 && cityUniforms.uInteriorGlow.value<.95 && !LIFE.rain;
     const snow = LIFE.snow || cityUniforms.uSnow.value>.08;
-    const month = previewMonth || LIFE.month;
+    const month = previewMonth() || LIFE.month;
     const summer = day && !snow && month>=4 && month<=10;
     if ((this.next -= dt)<=0 || day!==this.day || summer!==this.summer || snow!==this.snow ||
         (x-this.oldX)**2+(z-this.oldZ)**2 > 12**2) {

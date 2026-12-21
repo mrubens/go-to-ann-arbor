@@ -692,6 +692,20 @@ function chirp(ctx, seed) {
   }, 0.45, ANIMAL_RATE);
 }
 
+// Short songbird syllables, each sweeping through three pitches with a
+// little breath noise and vibrato. The phrasing varies on each call.
+function songNote(ctx, from, bend, to, len, seed) {
+  const r = randomSource(seed);
+  let phase = 0;
+  return makeBuffer(ctx, len, t => {
+    const u = t / len, v = 1 - u;
+    const hz = from * v * v + 2 * bend * u * v + to * u * u;
+    phase += TAU * hz * (1 + 0.019 * Math.sin(TAU * t * 43) + (r() - 0.5) * 0.02) / ANIMAL_RATE;
+    const env = Math.sin(Math.PI * u) ** 0.72 * (1 - u * 0.3);
+    return (Math.sin(phase) + 0.13 * Math.sin(2 * phase) + 0.05 * (r() - 0.5)) * env;
+  }, 0.47, ANIMAL_RATE);
+}
+
 // A car into the Cube (the-cube.js): a deep metallic clang, a big hollow steel box struck, its low modes ringing on
 function clang(ctx, seed) {
   const random = randomSource(seed);
@@ -1005,6 +1019,11 @@ export function createEventResources(ctx, resources) {
     snort: () => [snort(ctx, 1801), snort(ctx, 1802)],
     coo: () => [coo(ctx, 1901), coo(ctx, 1902)],
     caw: () => [caw(ctx, 2001), caw(ctx, 2002), caw(ctx, 2003)],
+    song: () => [
+      songNote(ctx, 3320, 2750, 1590, .17, 71), songNote(ctx, 1700, 3450, 2370, .11, 72),
+      songNote(ctx, 1950, 2230, 3640, .14, 73), songNote(ctx, 3500, 1900, 3110, .07, 74),
+      songNote(ctx, 4360, 4200, 2800, .093, 75), songNote(ctx, 2760, 4430, 3620, .06, 76)
+    ],
     chirp: () => [chirp(ctx, 2101), chirp(ctx, 2102), chirp(ctx, 2103)]
   };
   for (const kind in animals) lazy(out.animals, kind, animals[kind]);
@@ -1039,7 +1058,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const intensity = clamp(finite(options.intensity, 1));
   const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
-    coo: 0.22, caw: 0.36, chirp: 0.16, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
+    coo: 0.22, caw: 0.36, chirp: 0.16, song: 0.2, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
     bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
@@ -1249,6 +1268,14 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     let at = start;
     const n = 2 + Math.floor(random() * 3);
     for (let i = 0; i < n; i++) at = play(set[Math.floor(random() * set.length)], at, pitch * (1 - i * 0.015), 1 - i * 0.08) + 0.12 + random() * 0.14;
+  } else if (kind === 'song') {
+    const notes = resources.animals.song, pitch = 0.85 + random() * 0.26;
+    const phrases = [[0, 0, 3, 3, 3], [2, 1, 0], [5, 4, 5, 4], [2, 2, 1, 3], [4, 4, 5]];
+    let at = start;
+    for (const i of phrases[Math.floor(random() * phrases.length)]) {
+      at = play(notes[i], at, pitch * (.975 + .05 * random()), .7 + .3 * random()) +
+        (i === 3 || i === 5 ? .018 : .05 + random() * .09);
+    }
   } else if (kind === 'chirp') {
     // a sparrow's run of chirps; low intensity is a robin's slower, lower "tut"
     const set = resources.animals.chirp, robin = intensity < 0.6, pitch = (robin ? 0.62 : 0.9) + random() * 0.2;

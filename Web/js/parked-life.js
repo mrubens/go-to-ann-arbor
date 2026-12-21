@@ -153,7 +153,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
   const jobs = [];
   let wait = 4 + Math.random() * 4, lastKind = 'arrive';
   // the people: drawn by a crowd of their own, a few big
-  const crowd = new PersonCrowd(BUDGET.most + 1 + MOST_DOWN, { farDistance: 34 });
+  const crowd = new PersonCrowd(BUDGET.most + 1 + MOST_DOWN, { farDistance: 34, weather: LIFE });
   for (const m of crowd.meshes) group.add(m);
   let seed = 1;
   function person(x, z, yaw, ground) {

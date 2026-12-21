@@ -81,7 +81,7 @@ function fitResources(context, resources) {
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], slam: [10, 145], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70], meter: [3, 80] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
-const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28] };
+const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28], song: [4, 52] };
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.

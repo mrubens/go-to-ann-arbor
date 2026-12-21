@@ -5,6 +5,16 @@
 // seconds after local midnight each preset's clock shows
 const PRESET_TIME = { midday: 12 * 3600, golden: 19 * 3600 + 30 * 60, twilight: 20 * 3600 + 40 * 60, midnight: 23 * 3600 };
 
+// Only the simulated world reads this clock. Cooldowns, physics, network
+// refreshes, saves and the real "Now" observation still use the system clock.
+let pinned = null;
+export const worldNow = () => pinned ?? Date.now();
+export const calendarTime = () => pinned;
+export function setCalendarTime(ms) {
+  if (ms !== null && !Number.isFinite(ms)) throw new RangeError('Invalid calendar time');
+  pinned = ms;
+}
+
 let preset = 'now';
 function setClockPreset(id) { preset = id || 'now'; }
 
@@ -14,10 +24,31 @@ const PARTS = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Detroit', year: 'numeric', month: 'numeric', day: 'numeric',
   hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23'
 });
-function detroitOffset(ms) {
-  if (Math.abs(ms - offsetAt) < 60e3) return offset;
+export function detroitParts(ms = worldNow()) {
   const p = {};
-  for (const { type, value } of PARTS.formatToParts(new Date(ms))) p[type] = +value;
+  for (const { type, value } of PARTS.formatToParts(new Date(ms))) if (type !== 'literal') p[type] = +value;
+  return p;
+}
+export const two = n => String(n).padStart(2, '0');
+export const isoDay = ({ year, month, day }) => `${year}-${two(month)}-${two(day)}`;
+
+// Match a wall-clock minute independently of the browser's timezone. Try
+// Detroit's daylight offset first on a repeated hour. A skipped minute
+// or an impossible date has no matching instant.
+export function detroitInstant(ymd, hm) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(ymd) || !/^\d\d:\d\d$/.test(hm)) return null;
+  const [y, m, d] = ymd.split('-').map(Number), [h, minute] = hm.split(':').map(Number);
+  for (const west of [4, 5]) {
+    const ms = Date.UTC(y, m - 1, d, h + west, minute);
+    const p = detroitParts(ms);
+    if (p.year === y && p.month === m && p.day === d && p.hour === h && p.minute === minute) return ms;
+  }
+  return null;
+}
+
+function detroitOffset(ms) {
+  if (Math.floor(ms / 60e3) === Math.floor(offsetAt / 60e3)) return offset;
+  const p = detroitParts(ms);
   const asUTC = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
   offset = Math.round((asUTC - Math.floor(ms / 1000) * 1000) / 1000);
   offsetAt = ms;
@@ -25,15 +56,15 @@ function detroitOffset(ms) {
 }
 
 // { sec: seconds after local midnight (with fractions), live: true under "Now" }
-function gameTime(ms = Date.now()) {
+function gameTime(ms = worldNow()) {
   if (preset !== 'now' && PRESET_TIME[preset] != null) return { sec: PRESET_TIME[preset], live: false };
   const local = ms / 1000 + detroitOffset(ms);
-  return { sec: ((local % 86400) + 86400) % 86400, live: true };
+  return { sec: ((local % 86400) + 86400) % 86400, live: pinned == null };
 }
 
 // the moment the game shows, as a Date's milliseconds: now under "Now", and under a preset today at its hour (for the
 // stars, sky-stars.js)
-function gameMoment(ms = Date.now()) {
+function gameMoment(ms = worldNow()) {
   if (preset === 'now' || PRESET_TIME[preset] == null) return ms;
   const local = ((ms / 1000 + detroitOffset(ms)) % 86400 + 86400) % 86400;
   return ms + (PRESET_TIME[preset] - local) * 1000;

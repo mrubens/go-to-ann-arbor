@@ -153,7 +153,7 @@ function plowedSlush(frame, street) {
 // three.js multiplies in after it). A vertex-colored material (house and survey roofs, the river banks)
 // takes its vertex color into the mix itself and stops three.js multiplying it in again after, so its roofs whiten
 // too; a mesh without the colors reads them as white
-function dressForSnow(root, streamed) {
+function dressForSnow(root, streamed, queue) {
   let n = 0;
   root.traverse((o) => {
     if (o.instanceColor) return;
@@ -163,29 +163,58 @@ function dressForSnow(root, streamed) {
       if (!mat?.isMeshStandardNodeMaterial || (mat.transparent && !mat.userData.plowed) || mat.alphaTest > 0 || mat.alphaTestNode || mat.userData.snowDressed) continue;
       const share = mat.userData.snow ?? 1;
       if (typeof share === 'number' && share <= 0) continue;
-      mat.userData.snowDressed = true;
-      let base = mat.colorNode ? vec3(mat.colorNode) : materialColor.rgb;
-      if (mat.vertexColors) {
-        base = base.mul(vertexColor().rgb);
-        mat.vertexColors = false;
-      }
-      if (mat.userData.plowed) {
-        const slush = plowedSlush(mat.userData.roadFrame || null, mat.userData.streetSurvey);
-        mat.colorNode = mix(base, slush.color, slush.mask);
-      } else if (mat.userData.carSnow) {
-        // Use the same body-space pattern before and after getting in.
-        // Only the driver's shell has an interior face and a uniform paint.
-        const paint = mat.userData.paint;
-        const mask = carSnowAt(mat.userData.carSnow, paint ?? attribute('paintColor', 'vec3'), mat.userData.carSnowGlass ?? float(0));
-        mat.colorNode = mix(base, SNOW, paint ? frontFacing.select(mask, float(0)) : mask);
-      } else if (mat.userData.snowSurface && (TIER.name === 'full' || TIER.name === 'light')) {
-        settleSnow(mat, base, cityUniforms.uSnow.mul(share));
-      } else mat.colorNode = mix(base, SNOW, snowAt(snowShare(share)));
-      mat.needsUpdate = true;
+      if (queue) queue.add(mat);
+      else dressMaterial(mat, share);
       n++;
     }
   });
   return n;
+}
+
+function dressMaterial(mat, share) {
+  mat.userData.snowDressed = true;
+  let base = mat.colorNode ? vec3(mat.colorNode) : materialColor.rgb;
+  if (mat.vertexColors) {
+    base = base.mul(vertexColor().rgb);
+    mat.vertexColors = false;
+  }
+  if (mat.userData.plowed) {
+    const slush = plowedSlush(mat.userData.roadFrame || null, mat.userData.streetSurvey);
+    mat.colorNode = mix(base, slush.color, slush.mask);
+  } else if (mat.userData.carSnow) {
+    // Use the same body-space pattern before and after getting in.
+    // Only the driver's shell has an interior face and a uniform paint.
+    const paint = mat.userData.paint;
+    const mask = carSnowAt(mat.userData.carSnow, paint ?? attribute('paintColor', 'vec3'), mat.userData.carSnowGlass ?? float(0));
+    mat.colorNode = mix(base, SNOW, paint ? frontFacing.select(mask, float(0)) : mask);
+  } else if (mat.userData.snowSurface && (TIER.name === 'full' || TIER.name === 'light')) {
+    settleSnow(mat, base, cityUniforms.uSnow.mul(share));
+  } else mat.colorNode = mix(base, SNOW, snowAt(snowShare(share)));
+  mat.needsUpdate = true;
+}
+
+// The traversal puts expensive materials together (whole blocks of
+// facades, then rows of parked cars). Deal them across frames so a
+// downtown view never has to recompile that whole row at once.
+const BATCH = 7;
+export function spreadSnowWork(queue) {
+  if (queue.size <= BATCH) return;
+  const all = [...queue], frames = Math.ceil(all.length / BATCH);
+  queue.clear();
+  for (let i = 0; i < frames; i++) {
+    for (let j = i; j < all.length; j += frames) queue.add(all[j]);
+  }
+}
+
+// Compile under dry cover, then reveal the snow together. Loading on
+// an already snowy day uses normal startup.
+export function prepareSnow(queue, limit = BATCH) {
+  for (const mat of queue) {
+    queue.delete(mat);
+    if (!mat.userData.snowDressed) dressMaterial(mat, mat.userData.snow ?? 1);
+    if (--limit === 0) break;
+  }
+  return !queue.size;
 }
 
 const day = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
@@ -211,17 +240,17 @@ async function fetchSnowDepth() {
   return null;
 }
 
-async function loadSnowCover() {
+async function loadSnowCover(apply = true) {
   const depth = await fetchSnowDepth();
   if (depth == null) {
     // A failed hourly refresh isn't a thaw. Start bare if we've never had a reading.
     log('[snow] no snow depth from Open-Meteo, keeping the current cover');
-    return cityUniforms.uSnow.value;
+    return apply ? cityUniforms.uSnow.value : null;
   }
   const cover = groundCover(depth);
-  cityUniforms.uSnow.value = cover;
+  if (apply) cityUniforms.uSnow.value = cover;
   log(`[snow] ${Math.round(depth * 100)} cm on the ground in Ann Arbor: ${Math.round(cover * 100)}% white`);
   return cover;
 }
 
-export { dressForSnow, loadSnowCover };
+export { dressForSnow, loadSnowCover, groundCover };

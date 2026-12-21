@@ -9,6 +9,7 @@ import { buildGraffitiAlley } from './graffiti-alley.js';
 import { bandemerPark } from './bandemer-park.js';
 import { doyle } from './disc-golf-courses.js';
 import { buildDiscCourse } from './disc-golf-model.js';
+import { buildFarmersMarket } from './farmers-market.js';
 import { buhrPark } from './buhr-park.js';
 import { burnsPark } from './burns-park.js';
 import { gallupLivery } from './gallup-boathouse.js';
@@ -529,9 +530,10 @@ function buildLandmarks(scene) {
   const bandemer = bandemerPark(group,colliders);
   buildDiscCourse(group,colliders,doyle);
   const buhr = buhrPark(group,colliders,seats);
+  const market = campus.includes('Farmers Market') ? buildFarmersMarket(group, colliders) : null;
   gallupLivery(group,colliders);
   scene.add(group);
-  return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns, buhr, bandemer };
+  return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns, buhr, bandemer, market };
 }
 
 export { buildLandmarks, bryantParkLawn };

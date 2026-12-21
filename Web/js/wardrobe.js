@@ -153,7 +153,7 @@ function festiveCoat(q, cloth, fabric, front, px, style, height) {
 // per-actor flags (hood, quilted shell, team colours, backpack).
 const campusTrim = cloth => mix(color(0xffc324), color(0x0d2647), step(.25, cloth.r));
 const edgeShade = d => smoothstep(0, .019, abs(d)).oneMinus();
-export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, personal = false, style = null) {
+export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, personal = false, style = null, short = null) {
   const fabric = weave(plane(q), plane(dx), plane(dy));
   const x = abs(q.x), y = q.y, front = smoothstep(.015, .062, q.z);
   const back = smoothstep(.02, .053, q.z.negate());
@@ -219,6 +219,14 @@ export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height
     shell.assign(festiveCoat(q, cloth, fabric, front, px, style, height));
     height.mulAssign(torso);
   });
+  // A knit crew neck and seams in place of the jacket zipper and pockets.
+  if (short) {
+    const rib = seam(shoulder.sub(.061), .009, px);
+    const cotton = cloth.mul(fabric.x.mul(.27).add(fabric.y.mul(.37)).add(.96)
+      .sub(rib.mul(.32)).sub(hem.mul(.12)).sub(strap.mul(.26)).sub(creases.mul(19)));
+    shell.assign(mix(shell, cotton, short));
+    height.assign(mix(height, creases.add(fabric.y.mul(.0006)).add(rib.mul(.001)).mul(torso), short));
+  }
   const shadeNeck = personal
     ? smoothstep(1.49, 1.535, y).mul(.29).add(.39)
       .mul(smoothstep(.005, .049, x).mul(.36).add(.64))

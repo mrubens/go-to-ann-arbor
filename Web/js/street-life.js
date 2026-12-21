@@ -6,6 +6,8 @@
 //
 // For a look at another season, `?date=2026-07-15` (and `?hour=13`) in the page's address overrides the date (hour).
 
+import { calendarTime, detroitParts } from './game-clock.js';
+
 const LOOK_HOUR = { midday: 12.5, golden: 18.5, twilight: 20.5, midnight: 0.5 };
 const ASK = new URLSearchParams(location.search);
 const ASKED_DATE = /^\d{4}-\d{2}-\d{2}$/.test(ASK.get('date') || '') ? ASK.get('date') : null;
@@ -24,23 +26,15 @@ const LIFE = {
 };
 const listeners = [];
 
-function detroitParts(ms) {
-  const f = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', weekday: 'short', hourCycle: 'h23' });
-  const o = {};
-  for (const p of f.formatToParts(new Date(ms))) o[p.type] = p.value;
-  return o;
-}
-
 function setStreetLife(timeId, weather) {
-  const o = detroitParts(Date.now());
+  const o = detroitParts(), preview = calendarTime() == null;
   let year = +o.year, month = +o.month, day = +o.day;
-  if (ASKED_DATE) [year, month, day] = ASKED_DATE.split('-').map(Number);
-  const hour = ASKED_HOUR ?? (timeId === 'now' || !(timeId in LOOK_HOUR) ? +o.hour + +o.minute / 60 : LOOK_HOUR[timeId]);
+  if (preview && ASKED_DATE) [year, month, day] = ASKED_DATE.split('-').map(Number);
+  const hour = (preview ? ASKED_HOUR : null) ?? (timeId === 'now' || !(timeId in LOOK_HOUR) ? +o.hour + +o.minute / 60 : LOOK_HOUR[timeId]);
   const start = Date.UTC(year, 0, 1), at = Date.UTC(year, month - 1, day);
   const kind = timeId === 'now' ? weather?.kind : null; // rain falls only under the real sky (precipitation.set)
   const next = {
-    hour, month, day, dayOfYear: Math.round((at - start) / 864e5) + 1, weekday: new Date(at).getUTCDay(),
+    hour, year, month, day, dayOfYear: Math.round((at - start) / 864e5) + 1, weekday: new Date(at).getUTCDay(),
     rain: kind === 'rain' || kind === 'storm', snow: kind === 'snow', tempF: weather?.tempF ?? null
   };
   let changed = false;

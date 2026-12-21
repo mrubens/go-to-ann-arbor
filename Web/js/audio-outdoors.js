@@ -46,6 +46,31 @@ function lay(d, start, n, at) {
 }
 
 const SYNTH = {
+  // A whole carriageway at a distance. Shaped tire noise rising and falling
+  // with each vehicle, with an occasional lower, pitch-bending truck motor.
+  freeway(ctx) {
+    return loopBuffer(ctx, 13, (d, r) => {
+      const rnd = random(96);
+      for (let i = 0; i < 27; ++i) {
+        const heavy = i % 6 === 1, n = Math.floor((2 + rnd() * 3 + (heavy ? 2 : 0)) * r);
+        const amp = 0.4 + rnd() * 0.6, freq = TAU * (64 + rnd() * 57) / r;
+        let tire = 0, body = 0, bass = 0, phase = 0;
+        lay(d, Math.floor(rnd() * d.length), n, j => {
+          const u = j / n, a = 4 * u * (1 - u);
+          tire += (rnd() * 2 - 1 - tire) * 0.39;
+          body += (tire - body) * 0.088;
+          bass += (body - bass) * 0.047;
+          let voice = 0.42 * tire + body + bass;
+          if (heavy) {
+            phase += freq * (1.08 - 0.16 * u + 0.016 * body);
+            voice += 0.11 * Math.sin(phase) + 0.045 * Math.sin(phase * 2.01) + bass;
+          }
+          return voice * a * a * amp;
+        });
+      }
+    });
+  },
+
   // rain falling all round: a soft wash (noise, its highs eased off) under a dense crackle of tiny drop impacts, each a
   // millisecond or two of noise, most of them faint, a few big; a slow swell and ebb as the shower thickens and thins
   // (Lamp: noise only, no tones: drops rung as little sine pings sounded like a dripping tap, or beeps)
@@ -215,7 +240,8 @@ function thunder(ctx, seed, near) {
 }
 
 class OutdoorsAudio {
-  constructor(audioSystem) {
+  constructor(audioSystem, callSite) {
+    this.callSite = callSite;
     this.audio = audioSystem;
     this.buffers = {};
     this.wanted = new Set();
@@ -225,6 +251,9 @@ class OutdoorsAudio {
     this.accumulator = 0;
     this.context = null;
     this.said = '';
+    this.untilSong = 1.8;
+    this.untilDog = 9 + Math.random() * 10;
+    this.reply = null;
   }
 
   get playing() {
@@ -351,13 +380,45 @@ class OutdoorsAudio {
     return '';
   }
 
-  // Ten times a second, with what's around the listener (outdoors.js): s = { rain, storm, thunder, inCar, canopy, water: {x, z,
-  // distance, speed} | null, falls: {x, z, y, loud} | null, wind (m/s), insects: {peeper, cicada, cricket, katydid},
-  // chirpRate, snow, altitude }
+  // Calls are world-space events on the normal obstruction and voice budget.
+  // Keep a short double bark together, but forget it on leaving the yard.
+  calls(dt, s) {
+    const a = this.audio, callSite = this.callSite;
+    if (!callSite || !a.haveListener || s.altitude > 20 || s.indoors || s.inCar) {
+      this.reply = null;
+      return;
+    }
+    const r = Math.random;
+    if (this.reply && Math.hypot(a.listener.x - this.reply.x, a.listener.z - this.reply.z) > 55) {
+      this.reply = null;
+      this.untilDog = 9 + r() * 10;
+    }
+    if (s.song > 0 && (this.untilSong -= dt * s.song) <= 0) {
+      const tree = callSite(false);
+      if (tree) a.emit('song', tree, { intensity: 0.6 + 0.35 * r(), seed: r() * 1e6 });
+      this.untilSong = tree ? 3 + 5 * r() : 1.75;
+    }
+    if (!(s.dogs > 0)) { this.reply = null; return; }
+    if ((this.untilDog -= dt * (this.reply ? 1 : s.dogs)) <= 0) {
+      const dog = this.reply || callSite(true);
+      const again = !this.reply;
+      this.reply = null;
+      if (dog) {
+        const breed = dog.id % 32;
+        const heard = a.emit('bark', dog, { breed, size: 0.56 + breed / 75,
+          seed: r() * 1e6, intensity: 0.58 + r() * 0.28 });
+        if (heard && again && r() < 0.56) this.reply = dog;
+      }
+      this.untilDog = this.reply ? 0.35 + 0.3 * r() : dog ? 30 + 40 * r() : 3;
+    }
+  }
+
+  // Ten times a second, with the surroundings, hour and weather from outdoors.js.
   update(dt, s) {
-    if (!this.playing) return;
+    if (!this.playing) { this.reply = null; return; }
     this.accumulator += dt;
     if (this.accumulator < 0.1) return;
+    this.calls(this.accumulator, s);
     this.accumulator = 0;
     const a = this.audio;
     if (this.context !== a.context) { this.context = a.context; this.voices = {}; this.buffers = {}; this.thunders = []; }
@@ -401,6 +462,24 @@ class OutdoorsAudio {
       for (const fs of fv.filters) fs[1].gain.value = 5;
     }
 
+    // The road is a long line of traffic. Distance dulls the tires faster
+    // than the rumble. Use our own falloff instead of a point source's.
+    const road = s.freeway, distance = road?.distance ?? 1500;
+    const traffic = (s.traffic || 0) * 0.115 * clamp((1500 - distance) / 480) / Math.sqrt(1 + distance / 90);
+    const freeway = this.setBed('freeway', traffic * open * high * (1 - inCar * 0.7) * (1 - indoors * 0.87), now,
+      () => this.bed('freeway', 'freeway', [['highpass', 44, 0.55], ['lowpass', 1000, 0.55]], { place: true, ref: 2000 }));
+    if (freeway && road) {
+      const p = freeway.panner;
+      // Snap at first use or after a teleport so the sound doesn't pan
+      // across the whole city before it reaches the nearest road.
+      const lag = Math.hypot(road.x - p.positionX.value, road.z - p.positionZ.value) > 160 ? 0 : 0.65;
+      p.positionX.setTargetAtTime(road.x, now, lag);
+      p.positionY.setTargetAtTime(road.y, now, lag);
+      p.positionZ.setTargetAtTime(road.z, now, lag);
+      const hz = (550 + 3800 / (1 + distance / 115)) * (1 - indoors * 0.48) * (1 - inCar * 0.28);
+      freeway.filters[0][1].frequency.setTargetAtTime(hz, now, 0.7);
+    }
+
     // the wind in the leaves, once it's blowing more than a breeze: a rustle swelling with the gusts
     const wind = clamp((s.wind - 3.5) / 9);
     const lv = this.setBed('leaves', wind * (0.25 + 0.75 * clamp(s.canopy)) * 0.045 * (1 - inCar * 0.7) * (s.leafy ?? 1), now,
@@ -423,8 +502,8 @@ class OutdoorsAudio {
       const loudest = kinds.reduce((b, k) => ((ins[k] || 0) > (ins[b] || 0) ? k : b), 'peeper');
       kinds = kinds.map((k) => (k === loudest ? k : null));
     }
-    const quiet = (1 - inCar * 0.75) * high * open;
-    const LOUD = { peeper: 0.09, cicada: 0.05, cricket: 0.06, katydid: 0.045 };
+    const quiet = (1 - inCar * 0.75) * (1 - indoors * 0.85) * high * open;
+    const LOUD = { peeper: 0.09, cicada: 0.064, cricket: 0.075, katydid: 0.053 };
     const BAND = { peeper: 3000, cicada: 5000, cricket: 4400, katydid: 4200 };
     for (const k of ['peeper', 'cicada', 'cricket', 'katydid']) {
       const on = kinds.includes(k) ? clamp(ins[k]) : 0;

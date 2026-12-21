@@ -13,6 +13,7 @@ import { floatRing, TUBE_SEAT } from './river-tube.js';
 import { riverFlow, riverDepth, waterLevel } from './terrain.js';
 import { chuteNear, CASCADE_ENTRY } from './cascades.js';
 import { pierPush } from './river.js';
+import { LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig, PERSON_BONES } from './pedestrians.js';
 import { cityUniforms } from './tsl-materials.js';
 import { onSeason } from './seasons.js';
@@ -135,7 +136,7 @@ function buildRiverPeople(group) {
     group.add(m);
   }
   const vests = fleetVests(group, hulls.name, KAYAKS, PERSON_BONES.CHEST);
-  const crowd = new PersonCrowd(KAYAKS + TUBES);
+  const crowd = new PersonCrowd(KAYAKS + TUBES, { weather: LIFE });
   crowd.meshes.forEach((m) => group.add(m));
 
   const HULL_COLORS = [0xd8452e, 0xf2a71b, 0x2f8fd8, 0x3fae5a, 0xe6d23a, 0x8a4fc9, 0xe0533a, 0x1fa3a0, 0xf07a2a];

@@ -1,0 +1,142 @@
+/* Time of day, in the same glass as the other HUD menus. */
+#time-calendar.active .seg-label { max-width: 208px; }
+#time-calendar.is-open:not(.active) { background: var(--hover); color: var(--text); }
+#calendar-popover {
+  width: min(336px, 100vw - 16px);
+  min-width: 0;
+  padding: 14px 16px 12px;
+  color-scheme: dark;
+  font-variant-numeric: tabular-nums;
+  touch-action: pan-y;
+  transform-origin: 20% 0;
+}
+#calendar-popover :is(header, footer, .cal-month, button) {
+  display: flex;
+  align-items: center;
+}
+#calendar-popover button {
+  justify-content: center;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 550;
+  transition: background-color .12s;
+}
+#calendar-popover button:disabled { opacity: .38; cursor: default; }
+#calendar-popover button:enabled:hover, #calendar-popover select:hover { background-color: var(--hover); }
+#calendar-popover header { gap: 2px; margin: 0 -5px 8px; }
+#calendar-popover header button { height: 34px; min-width: 30px; }
+.cal-month { flex: 1; }
+.cal-month select {
+  field-sizing: content;
+  font: 650 16px var(--font-sans);
+  letter-spacing: -.03em;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  appearance: none;
+  cursor: pointer;
+  padding: 7px 4px;
+}
+.cal-month option { background: #22242b; }
+#cal-year { color: var(--text-2); }
+#cal-today { padding: 0 6px; color: var(--taxi); }
+.cal-week, #cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+}
+.cal-week {
+  color: var(--text-2);
+  font-weight: 500;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+#calendar-popover #cal-days button {
+  position: relative;
+  width: min(36px, 100%);
+  margin: 1px auto;
+  height: 35px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 500;
+}
+#cal-days .other { color: var(--text-3); }
+#cal-days [aria-current] { box-shadow: inset 0 0 0 1px var(--taxi); }
+#calendar-popover #cal-days [aria-pressed=true], #calendar-popover #cal-apply {
+  background-color: var(--taxi);
+  color: var(--taxi-ink);
+  font-weight: 660;
+}
+#cal-days span {
+  position: absolute;
+  display: flex;
+  gap: 2px;
+  inset: auto auto 4px;
+}
+#calendar-popover i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #82dfb4;
+  flex: none;
+}
+#calendar-popover i[data-type=ice], #calendar-popover i[data-type=river] { background: #8ac9ff; }
+#calendar-popover i[data-type=leaves] { background: #f59c65; }
+#calendar-popover i[data-type=lights] { background: #ffd24f; }
+#calendar-popover #cal-days i { width: 4px; height: 4px; }
+#calendar-popover #cal-days [aria-pressed=true] i { background: var(--taxi-ink); }
+.cal-detail {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  border-block: 1px solid var(--divider);
+  gap: 6px;
+  margin: 10px 0 6px;
+  padding: 10px 0;
+}
+.cal-detail label { font-size: 14px; font-weight: 600; }
+#cal-time {
+  background: var(--hover);
+  border: 1px solid var(--glass-border);
+  padding: 5px 8px;
+  border-radius: 8px;
+  font: 550 15px var(--font-sans);
+  color: inherit;
+  min-width: 117px;
+  min-height: 36px;
+}
+#cal-weather { grid-column: span 2; color: var(--text-2); font-size: 12px; }
+#cal-list { margin: 0 -6px; }
+#calendar-popover #cal-list button {
+  width: 100%;
+  padding: 7px 6px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 11px;
+}
+#cal-list span { display: grid; gap: 2px; }
+#cal-list strong { font-weight: 580; }
+#cal-list small { font-size: 12px; font-weight: 440; color: var(--text-2); }
+#cal-list time { margin-left: auto; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+#cal-list .chosen time { color: var(--taxi); }
+#calendar-popover footer { margin-top: 10px; gap: 9px; }
+#calendar-popover footer button { gap: 6px; height: 40px; background: var(--hover); flex: 1; }
+#calendar-popover #cal-apply:hover { background-color: #ffda4b; }
+.cal-credit { margin-top: 10px; text-align: center; font-size: 10.5px; color: var(--text-2); }
+.cal-credit a { color: inherit; text-underline-offset: 2px; }
+@media (max-height: 690px) {
+  #calendar-popover { padding-block: 8px; }
+  #calendar-popover #cal-days button { height: 29px; width: 29px; font-size: 13px; }
+  #calendar-popover #cal-days span { bottom: 2px; }
+  #calendar-popover footer {
+    position: sticky;
+    bottom: 0;
+    border-radius: 9px;
+    background: #25262a;
+  }
+}
+@media (max-width: 620px) {
+  body.touch-enabled .time-switch { display: contents; }
+  #cal-time { font-size: 16px; }
+}

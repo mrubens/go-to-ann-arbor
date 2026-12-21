@@ -17,7 +17,7 @@ import { entryGeometry, entryMaterial, doorPaint, porchWash } from './house-entr
 import { nearestRoads, PARKING_LOTS } from './city-config.js';
 import { historicDistrictAt } from './districts.js';
 import { groundHeight } from './terrain.js';
-import { festive, lightStringMaterial, LightStrings } from './holidays.js';
+import { lightStringMaterial, LightStrings } from './holidays.js';
 import { GEO } from './city-geodata.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 
@@ -2281,7 +2281,9 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
     const MF = frames[0];
     // Christmas lights on about a third of them, in their weeks: warm white mostly, the old many-colored, red and green or
     // ice blue strings
-    if (festive() && !garage && MF.edges && id(71) < (apt ? 0.1 : 0.34)) {
+    // The material toggles with the calendar, including on houses
+    // already in view when the player jumps to December.
+    if (!garage && MF.edges && id(71) < (apt ? 0.1 : 0.34)) {
       const s = id(72), style = s < 0.45 ? 0 : s < 0.78 ? 1 : s < 0.9 ? 2 : 3;
       for (const line of MF.edges) {
         // Hang these below the gutter's lip. Rakes stay at mid-board.

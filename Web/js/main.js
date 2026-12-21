@@ -45,7 +45,7 @@ import { setShopTypes } from './shop-types.js';
 import { createShopInteriors } from './shop-interiors.js';
 import { ThirdPersonControllerManager, TRAIN_STEP_DOWN } from './controllers.js';
 import { tumbleHooks } from './car-tumble.js';
-import { createFlyingTrees } from './holidays.js';
+import { createFlyingTrees, lookAtNight } from './holidays.js';
 import { TouchControls } from './touch-controls.js';
 import { reportTriangles, showTriangles } from './triangle-report.js';
 import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.js';
@@ -96,7 +96,9 @@ import { townTime, crowdShares, trafficShare } from './town-clock.js';
 import { createSeats, picnicPlanks } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { createDriverHorn } from './car-horn.js';
-import { fetchWeather, createPrecipitation } from './weather.js';
+import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
+import { calendarTime, setCalendarTime } from './game-clock.js';
+import { createCalendar, describeCalendar } from './calendar.js';
 import { setRoadWeather } from './road-feel.js';
 import { createFallingLeaves } from './falling-leaves.js';
 import { createOutdoors } from './outdoors.js';
@@ -132,7 +134,7 @@ import { buildB2BTrail } from './b2b-trail.js';
 import { buildBrickStreets } from './brick-streets.js';
 import { buildUtilityPoles } from './utility-poles.js';
 import { B2B_NAME, onB2B } from './b2b-route.js';
-import { dressForSnow, loadSnowCover } from './snow-cover.js';
+import { dressForSnow, loadSnowCover, groundCover, prepareSnow, spreadSnowWork } from './snow-cover.js';
 import { buildSnowBanks } from './snow-banks.js';
 import { createMoon } from './moon.js';
 import { createStars } from './sky-stars.js';
@@ -147,6 +149,7 @@ import { CHAMPION_TREES } from './champion-trees.js';
 import { VideoRecorder } from './recorder.js';
 import { createGroundShade } from './ground-shade.js';
 import { createShoeContacts } from './shoe-contact.js';
+import { marketAprons, nearMarketShed } from './market-site.js';
 import { createLawnBlades } from './lawn-blades.js';
 import { createGardens } from './gardens.js';
 import { createRootZones } from './root-zones.js';
@@ -499,6 +502,7 @@ async function initApp() {
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
       'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
+      'js/market-site.js', 'js/market-stalls.js', 'js/farmers-market.js',
       'js/buhr-park.js', 'js/buhr-site.js', 'js/buhr-arena.js', 'js/buhr-bath.js', 'js/buhr-play.js', 'js/buhr-farm.js', 'js/park-play-tools.js',
       'js/park-model.js', 'js/park-fence.js', 'js/burns-park.js', 'js/burns-buildings.js', 'js/burns-play.js', 'js/burns-site.js', 'js/gallup-boathouse.js', 'js/gallup-site.js', 'js/timber.js', 'js/ball-diamonds.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
@@ -694,8 +698,8 @@ async function initApp() {
     { cull: mobile ? setupSceneCulling : null }), { inputs: [heights], from: ['js/snow-banks.js'] });
   const snowBanks = snowBanksPart.made;
   // Cars parked in the lots and along the main streets downtown, solid to the player (parked-cars.js)
-  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations), ...ARGUS_STALLS], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z) || snowBanks.keepOut(x, z) || humpsPart.made.keepOut(x, z) || bikeRoutesPart.made.keepOut(x, z), truckRigs.pickupSpots,
-    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/allmendinger-site.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
+  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations), ...ARGUS_STALLS], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z) || snowBanks.keepOut(x, z) || humpsPart.made.keepOut(x, z) || bikeRoutesPart.made.keepOut(x, z) || nearMarketShed(x,z), truckRigs.pickupSpots,
+    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/market-site.js', 'js/allmendinger-site.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
   const parkedCars = parkedPart.made;
   // Kayaks pulled up on the river's banks at the parks, to get into there (kayak-launches.js)
   const launchesPart = live.keep('kayakLaunches', () => cityPart((g) => buildKayakLaunches(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/kayak-launches.js'] });
@@ -1072,7 +1076,7 @@ async function initApp() {
     return lawnSquares.get(key);
   };
   const shoeContacts = createShoeContacts(scene);
-  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies));
+  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons));
   const inRing = (r, x, z) => {
     let c = false;
     for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
@@ -1162,15 +1166,28 @@ async function initApp() {
   // During a thaw, follow the feed's hourly depth even in a long drive.
   // Each material only needs the snow shader once.
   let snowCover = 0, refreshSledding, snowDressed = false;
-  const coverWithSnow = () => loadSnowCover().then((cover) => {
-    snowCover = cover;
+  let liveSnow = 0, pendingSnow = 0, snowQueue;
+  function applyCover(cover) {
+    cityUniforms.uSnow.value = snowCover = cover;
     snowBanks.show(cover);
     refreshSledding?.();
-    if (cover <= 0 || snowDressed) return;
+  }
+  function showSnow(cover) {
+    if (cover > 0 && !snowDressed) prepareSurfaces();
+    pendingSnow = snowQueue?.size ? cover : 0;
+    if (!pendingSnow) applyCover(cover);
+  }
+  function prepareSurfaces() {
     snowDressed = true;
     poolsPart.group.traverse((o) => { if (o.isMesh && /^(Pool floor|Pool walls|Lane ropes)/.test(o.name)) for (const m of [o.material].flat()) m.userData.snow = 0; });
     const ground = streamedMaterials();
-    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, potholesPart, scootersPart, racksPart, metersPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group, ground);
+    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, potholesPart, scootersPart, racksPart, metersPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group, ground, snowQueue);
+    if (snowQueue) spreadSnowWork(snowQueue);
+  }
+  const coverWithSnow = () => loadSnowCover(false).then(cover => {
+    if (cover == null) return;
+    liveSnow = cover;
+    if (calendarTime() == null) showSnow(cover);
   });
   coverWithSnow();
   // Ann Arbor's date, checked about once a minute by the clock and as the page is shown again (a session left running
@@ -1187,15 +1204,12 @@ async function initApp() {
     if (!force && now - dateWatch.checkedAt < 60e3) return;
     dateWatch.checkedAt = now;
     const day = annArborDate(), hour = weatherHour();
-    if (day !== dateWatch.day || (snowCover > 0 && hour !== dateWatch.hour)) coverWithSnow().catch(() => {});
+    if (day !== dateWatch.day || (liveSnow > 0 && hour !== dateWatch.hour)) coverWithSnow().catch(() => {});
     dateWatch.hour = hour;
     if (day === dateWatch.day) return;
     log(`[date] ${dateWatch.day} → ${day} in Ann Arbor: the moon, the snow and the day's carts and closures looked at again`);
     dateWatch.day = day;
-    moonPart.made.setPhase?.();
-    poolsPart.made.setSeason?.();
-    landmarks.made.buhr.rink.setSeason();
-    refreshSeason(); // the trees' leaves and the lawns (seasons.js)
+    if (calendarTime() == null) refreshWorldDate();
     const cartsStale = (cartsPart.made.day || null) !== cartDay(cartData);
     Promise.all([builtClosures, loadCityClosures().catch(() => null)]).then(([was, list]) => {
       const closuresStale = list != null && closureKey(list) !== was;
@@ -2419,7 +2433,7 @@ async function initApp() {
     // (onColliders above)
     parkedCars.reset?.();
     parkBmx();
-    selectTime('now');
+    chooseDate(null);
     touchControls.reset();
     gamepadControls.reset();
     resetChaseView();
@@ -3092,6 +3106,33 @@ async function initApp() {
     return [wet * cold, crowdShares(t)];
   }
 
+  // The selected instant drives the "now" sky and shops. Real weather
+  // and snow refresh independently behind it, ready for Live now.
+  let liveWeather = lightingSystem.weather || FAIR, dateRequest = 0, pendingWeather = false;
+  function refreshWorldDate() {
+    moonPart.made.setPhase?.();
+    poolsPart.made.setSeason?.();
+    landmarks.made.buhr.rink.setSeason();
+    if (!refreshSeason()) lookAtNight();
+  }
+  function chooseDate(ms, lookup, preview) {
+    const request = ++dateRequest;
+    setCalendarTime(ms);
+    pendingWeather = ms != null && preview === undefined;
+    lightingSystem.weather = ms == null ? liveWeather : preview || FAIR;
+    showSnow(ms == null ? liveSnow : groundCover(preview?.depth || 0));
+    refreshWorldDate();
+    selectTime('now', 1.1);
+    if (pendingWeather) lookup.then(w => {
+      if (request !== dateRequest) return;
+      pendingWeather = false;
+      lightingSystem.weather = w || FAIR;
+      showSnow(groundCover(w?.depth || 0));
+      if (lightingSystem.activePresetId === 'now') selectTime('now', 0.6);
+    });
+  }
+  createCalendar(chooseDate);
+
   // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
   function selectTime(timeId, seconds = 0) {
     shownTimeId = timeId;
@@ -3105,8 +3146,9 @@ async function initApp() {
     fallingLeaves.set(timeId === 'now' ? lightingSystem.weather : null);
     colorGrade.applyPreset(lightingSystem.lookId, lightingSystem.lookBlend, seconds);
     timeButtons.forEach((btn) => {
-      btn.classList.toggle('active', btn.getAttribute('data-time') === timeId);
+      btn.classList.toggle('active', btn.getAttribute('data-time') === timeId && (timeId !== 'now' || calendarTime() == null));
     });
+    describeCalendar(timeId, lightingSystem.weather, pendingWeather);
     if (timeId === 'now') describeNow();
   }
   // "Now": Ann Arbor's real sky, its sunrise and sunset worked out here, put on again every minute
@@ -3119,7 +3161,7 @@ async function initApp() {
     const at = (t) => (t ? new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Detroit', hour: 'numeric', minute: '2-digit' }) : '-');
     btn.title = `Now in Ann Arbor · sunrise ${at(rise)}, sunset ${at(set)}`;
     const label = btn.querySelector('.seg-label');
-    const w = lightingSystem.weather;
+    const w = liveWeather;
     const temp = w && w.tempF != null ? ` · ${w.tempF}°` : '';
     if (label) label.textContent = `Now · ${at(Date.now())}${temp}`;
     if (w && w.live) btn.title += ` · ${w.text}${w.tempF != null ? `, ${w.tempF}°F` : ''}`;
@@ -3156,7 +3198,10 @@ async function initApp() {
       let above = pop.dataset.side === 'above';
       // The camera control moves to the top on touch screens; open toward the available space.
       if ((above ? spaceAbove : spaceBelow) < 160) above = spaceAbove > spaceBelow;
-      if (barBtn && barBtn.id === 'cb-mode') {
+      if (pop.id === 'calendar-popover') {
+        pop.style.right = 'auto';
+        pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 344, align.getBoundingClientRect().left))}px`;
+      } else if (barBtn && barBtn.id === 'cb-mode') {
         pop.style.right = 'auto';
         pop.style.left = `${Math.max(8, r.left)}px`;
       } else {
@@ -3196,7 +3241,8 @@ async function initApp() {
 
   timeButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      selectTime(btn.getAttribute('data-time'), 2);
+      if (btn.dataset.time === 'now' && calendarTime() != null) chooseDate(null);
+      else selectTime(btn.dataset.time, 2);
     });
   });
 
@@ -3756,6 +3802,8 @@ async function initApp() {
   const askWeather = () => {
     weatherAskedAt = Date.now();
     fetchWeather().then((w) => {
+      liveWeather = w;
+      if (calendarTime() != null) { describeNow(); return; }
       lightingSystem.weather = w;
       log(`[weather] ${w.live ? 'Ann Arbor now' : 'offline, so'}: ${w.text}${w.tempF != null ? `, ${w.tempF}°F` : ''}`);
       if (lightingSystem.activePresetId === 'now') selectTime('now');
@@ -4153,6 +4201,8 @@ async function initApp() {
     const rawDt = frameAt ? (profAt - frameAt) / 1000 : f.dt;
     frameAt = profAt;
     const frameDt = Math.min(Math.max(f.dt, 0.001), 0.05);
+    if (warmedUp && !snowQueue && !snowDressed && QUALITY.shadows) snowQueue = new Set();
+    if (pendingSnow && prepareSnow(snowQueue)) { applyCover(pendingSnow); pendingSnow = 0; }
     const dt = controllerManager.crashStep(frameDt, rawDt);
     // The studio occupies the same renderer and freezes the city in place, even mid-jump.
     if (warmedUp && avatarCreator.open) {
@@ -4216,6 +4266,7 @@ async function initApp() {
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
     skidEffects.update(dt, controllerManager.entities.car, roadTires, cameraSystem.camera);
     landmarks.made.buhr.update(dt, controllerManager.getActiveEntity().position, controllerManager.activeMode);
+    landmarks.made.market?.update(dt, controllerManager.getActiveEntity().position);
     dogParks.update(dt, controllerManager.getActiveEntity().position,
       controllerManager.activeMode === 'person' || controllerManager.activeMode === 'dog',
       controllerManager.activeMode === 'dog' ? controllerManager.entities.person.position : null);
@@ -4338,7 +4389,7 @@ async function initApp() {
     animalCtx.player = controllerManager.getActiveEntity();
     animalCtx.mode = controllerManager.activeMode;
     animalCtx.look = lightingSystem.lookId;
-    animalCtx.month = previewMonth || LIFE.month;
+    animalCtx.month = previewMonth() || LIFE.month;
     animalCtx.rain = LIFE.rain;
     animalCtx.evening = lightingSystem.activePresetId !== 'now' || LIFE.hour >= 12;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
@@ -4400,7 +4451,7 @@ async function initApp() {
     if (!XBOX || radarTick || mapSystem.isFullMapOpen) mapSystem.update();
     placeChampionSign();
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
-    if (lightingSystem.activePresetId === 'now' && Date.now() - nowCheckedAt > 60e3) {
+    if (calendarTime() == null && lightingSystem.activePresetId === 'now' && Date.now() - nowCheckedAt > 60e3) {
       nowCheckedAt = Date.now();
       selectTime('now');
     }

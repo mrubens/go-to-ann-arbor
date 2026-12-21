@@ -15,7 +15,7 @@ import { onSeason, seasonDay, seasonDate, seasonHour } from './seasons.js';
 
 // (December 25 is day 358, a day later in a leap year)
 const isFestive = (day) => {
-  const y = new Date().getFullYear(), xmas = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 359 : 358;
+  const y = +seasonDate().slice(0, 4), xmas = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 359 : 358;
   return day >= xmas - 30 && day <= xmas;
 };
 let on = isFestive(seasonDay());
@@ -41,7 +41,7 @@ function hanukkahNight(ymd, hour) {
 }
 let night8 = 0;
 const menorahNight = () => night8;
-function lookAtNight() {
+export function lookAtNight() {
   night8 = hanukkahNight(seasonDate(), seasonHour());
   cityUniforms.uMenorah.value = night8;
 }

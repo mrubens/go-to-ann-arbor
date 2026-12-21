@@ -35,6 +35,7 @@ import {
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { outdoorClothes, OUTFIT, OUTFIT_UNIT } from './outdoor-clothes.js';
 import { prepareShape, sculptAvatar, HAIR_SLICES, DRAPE_SLICES } from './avatar-shape.js';
 import { paintPortrait, avatarPortrait } from './avatar-skin.js';
 import { portrait, roundHead, sculptHead } from './portrait.js';
@@ -125,7 +126,7 @@ const BIND = [bindJoints(false), bindJoints(true)];
 // ============================================================================
 // 2. SKINNED LOFTED BODY GEOMETRY
 // ============================================================================
-const PART = { BODY: 0, LEG: 1, SHOE: 2, ARM: 3, HAND: 4, HEAD: 5, HAIR: 6, LONG_HAIR: 7, PACK: 8, COLLAR: 9, STRAP: 10 };
+const PART = { BODY: 0, LEG: 1, SHOE: 2, ARM: 3, HAND: 4, HEAD: 5, HAIR: 6, LONG_HAIR: 7, PACK: 8, COLLAR: 9, STRAP: 10, BEANIE: 11 };
 // Two in five carry a backpack (the same pick in the geometry's shader and the clothes' colors)
 const PACK_SHARE = 0.4;
 
@@ -855,6 +856,22 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
     B.loft(rows, PART.SHOE, { capStart: true, capEnd: true });
   });
 
+  // A close-fitting cap with a turned cuff that dips over the ears.
+  // It follows the head bone and folds away inside the head in warm weather.
+  if (!personal && !driving) {
+    const knit = [
+      [1.797, .022, .027], [1.787, .063, .074], [1.762, .091, .100],
+      [1.727, .103, .114], [1.701, .104, .116], [1.700, .111, .124],
+      [1.652, .113, .125], [1.648, .107, .119], [1.648, .087, .086]
+    ];
+    const rings = knit.filter((_, i) => close || (hi ? i !== 3 && i !== 7 : [0, 2, 5, 6].includes(i)));
+    B.loft(rings.map(([y, rx, rz]) => {
+      const pts = ringY(y, rx, rz, rz + .005, -.013, close ? 18 : hi ? 12 : 7);
+      for (const p of pts) p.y += (.021 * p.z / rz - .003) * Math.min(1, (1.797 - y) * 10);
+      return { pts, skin: [BONE.HEAD, BONE.HEAD, 0] };
+    }), PART.BEANIE, { capStart: true, capEnd: true });
+  }
+
   const geo = B.build();
   if (personal) prepareShape(geo, HEAD.m, roundHead);
   _geometryCache.set(key, geo);
@@ -958,7 +975,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     // hair volume on the shell (part 6), hair length on the long hair (part 7)
     const isLong = step(PART.LONG_HAIR - 0.5, skin.w);
     // the avatar's headwear presses the shell's volume down (style.w), never the long hair's length
-    const hairAmount = mix(clamp(info.w.mul(2.0), 0.0, 1.0).mul(isCustom.mul(avatarLook.style.w).oneMinus()), clamp(info.w.mul(2.0).sub(1.0), 0.0, 1.0), isLong);
+    const hairAmount = mix(clamp(info.w.mul(2.0), 0.0, 1.0).mul(isCustom.mul(avatarLook.style.w).oneMinus()).mul(knit.oneMinus()), clamp(info.w.mul(2.0).sub(1.0), 0.0, 1.0), isLong);
     const hair = step(abs(skin.w.sub(6.5)), .51);
     const headShape = mix(hairAmount, lane(11).mul(1.6).sub(.51), isHead);
     const grip = detail === 1 ? isHand : float(0);
@@ -982,6 +999,24 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       const fringe = hair.mul(extra.y).mul(lane(53).mul(1.88).sub(1));
       p.addAssign(vec3(0, fringe, fringe.mul(-.35)).mul(personal ? isCustom.oneMinus() : 1));
       p.assign(mix(p, vec3(0, 1.62, -.01), hair.mul(bald)));
+    }
+    if (!personal) {
+      const torso = isPart(PART.BODY);
+      // Pull the bare limbs in from the sleeve / trouser outline, leaving
+      // a loose cuff. Puff the jacket, including the shoulders and collar.
+      const arm = smoothstep(.32, .45, extra.z).mul(tee).mul(isArm);
+      const wrist = smoothstep(.68, .87, extra.z).mul(.17).add(.21);
+      const calf = smoothstep(.56, .66, p.y).oneMinus().mul(shorts).mul(isLeg);
+      const cuff = smoothstep(.56, .66, p.y).mul(smoothstep(.67, .855, p.y).oneMinus()).mul(shorts).mul(isLeg);
+      const ankle = smoothstep(.17, .32, p.y).oneMinus();
+      const jacket = torso.mul(smoothstep(1.42, 1.52, p.y).oneMinus()).add(isArm).add(isCollar).add(isPart(PART.STRAP));
+      const expansion = winter.mul(jacket).mul(.12).add(cuff.mul(.14))
+        .sub(arm.mul(wrist)).sub(calf.mul(ankle.mul(.21).add(.13)));
+      p.addAssign(vec3(extra.x, 0, extra.y).mul(expansion));
+      // A folded knit collar over some winter coats.
+      p.y.addAssign(smoothstep(1.46, 1.51, p.y).mul(isCollar).mul(scarf).mul(.037));
+      p.assign(mix(p, vec3(0, 1.635, -.013), isHat.mul(knit.oneMinus())));
+      p.assign(mix(p, vec3(0, 1.46, -.012), isCollar.mul(tee)));
     }
     const normal = attribute('normal', 'vec3');
     const n = personal ? mix(normal, attribute('avatarNormal', 'vec3'), portraitPart) : normal;
@@ -1027,25 +1062,40 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   const isArm = isPart(PART.ARM);
   const isHand = isPart(PART.HAND);
   const isHead = isPart(PART.HEAD);
+  const isHat = isPart(PART.BEANIE);
   const isPack = isPart(PART.PACK).add(isPart(PART.STRAP));
   const isCollar = isPart(PART.COLLAR);
   const isHairPart = isPart(PART.HAIR).add(isPart(PART.LONG_HAIR)).add(isPack);
 
   const female = femaleOf;
   const maizeBlue = av(fract(info.y.mul(0.5).floor().mul(0.5)).mul(2.0), avatarLook.wear.x);
-  // Upper bits carry a short smile. No extra pose rows, material or atlas.
-  const smile = info.y.mul(.125).floor().mul(.0625);
+  // Bits 3–7 carry a short smile. The outfit is written only into the
+  // crowd's copy, so a rig keeps its expression and appearance indoors.
+  const outfit = info.y.div(OUTFIT_UNIT).floor();
+  const smile = fract(info.y.div(OUTFIT_UNIT)).mul(32).floor().mul(.0625);
+  const tee = step(.5, outfit).mul(step(outfit, OUTFIT.SHORTS));
+  const shorts = step(abs(outfit.sub(OUTFIT.SHORTS)), .25);
+  const shellOn = step(abs(outfit.sub(OUTFIT.SHELL)), .25);
+  const winter = step(OUTFIT.COAT, outfit);
+  const knit = step(OUTFIT.KNIT, outfit);
   const casual = step(3.5, fract(info.y.mul(.125)).mul(8));
   const laneSeed = isCustom.greaterThan(.5).select(float(AVATAR_FACE_SEED), info.x);
   const lane = (salt) => fract(sin(laneSeed.add(salt).mul(12.9898)).mul(43758.5453));
   const skinCol = vertexStage(av(pickColorFromPalette(SKIN_COLORS, lane(17.0)), avatarLook.skin)).toVar();
   const hairCol = vertexStage(av(pickColorFromPalette(HAIR_COLORS, lane(3.0)), avatarLook.hair)).toVar();
   // (a maize or Michigan-blue jacket or hoodie: about two blue to every maize)
+  const everyday = mix(pickColorFromPalette(COAT_COLORS, lane(29)), pickColorFromPalette(COAT_COLORS_F, lane(29)), female);
+  const summer = pickColorFromPalette([0xeee8d7, 0xb4554b, 0x295e67, 0x657fa0, 0x333640, 0x98bca4], lane(29));
+  const slicker = pickColorFromPalette([0xcc9224, 0x2d4761, 0x356c72, 0x90413e], lane(29));
+  const cloth = mix(mix(everyday, summer, tee), slicker, shellOn);
   const coatCol = vertexStage(av(mix(
-    mix(pickColorFromPalette(COAT_COLORS, lane(29.0)), pickColorFromPalette(COAT_COLORS_F, lane(29.0)), female),
+    cloth,
     mix(color(MAIZE), color(MICHIGAN_BLUE), step(0.36, lane(97.0))),
     maizeBlue
   ), avatarLook.top)).toVar();
+  const wool = vertexStage(mix(pickColorFromPalette([0xa43c35, 0xf1dcc0, 0x27364f, 0x343232, 0xa96e3b, 0x546759], lane(37)),
+    mix(color(MICHIGAN_BLUE), color(MAIZE), step(.36, lane(97))), maizeBlue)).toVar();
+  const handCol = vertexStage(mix(skinCol, mix(color(0x201d24), color(0x3b3733), lane(31)), knit)).toVar();
   const shirtCol = vertexStage(av(pickColorFromPalette(SHIRT_COLORS, lane(71.0)), avatarLook.shirt)).toVar();
   const legsCol = vertexStage(av(
     mix(pickColorFromPalette(LEG_COLORS, lane(47.0)), pickColorFromPalette(LEG_COLORS_F, lane(47.0)), female),
@@ -1054,11 +1104,12 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   const bald = vertexStage(av(step(lane(41.0), 0.08).mul(float(1.0).sub(female)), avatarLook.cut.x)).toVar();
   // Lamp: a tailored jacket (lapels, shirt V) on about three in ten (the New York original's 58% was a Manhattan
   // office crowd's), on none in maize and blue, and on fewer on campus and in the neighbourhoods (`casual`)
-  const tailored = vertexStage(av(step(0.7, lane(89.0)).mul(float(1.0).sub(maizeBlue)).mul(float(1.0).sub(casual)), avatarLook.cut.y)).toVar();
-  const hood = vertexStage(av(step(.58, lane(91)).mul(tailored.oneMinus()), avatarLook.cut.z)).toVar();
-  const quilt = vertexStage(av(step(.37, lane(9)).mul(hood.oneMinus()).mul(tailored.oneMinus()).mul(maizeBlue.oneMinus()), avatarLook.cut.w)).toVar();
+  const tailored = vertexStage(av(step(0.7, lane(89.0)).mul(float(1.0).sub(maizeBlue)).mul(float(1.0).sub(casual)).mul(step(outfit, .5)), avatarLook.cut.y)).toVar();
+  const hood = vertexStage(av(max(shellOn, step(.58, lane(91)).mul(tailored.oneMinus()).mul(tee.oneMinus())), avatarLook.cut.z)).toVar();
+  const quilt = vertexStage(av(max(winter, step(.37, lane(9)).mul(hood.oneMinus()).mul(tailored.oneMinus()).mul(maizeBlue.oneMinus()).mul(tee.oneMinus())), avatarLook.cut.w)).toVar();
+  const scarf = winter.mul(hood.oneMinus());
   const hemY = vertexStage(av(mix(mix(.930, .908, female), .982, lane(61)), avatarLook.style.z)).toVar();
-  const sneaker = vertexStage(av(step(0.4, lane(5.0)), avatarLook.wear.y)).toVar();
+  const sneaker = vertexStage(av(max(tee, step(0.4, lane(5)).mul(winter.oneMinus()).mul(shellOn.oneMinus())), avatarLook.wear.y)).toVar();
   const upperCol = vertexStage(av(
     mix(
       mix(color(0x201e1c), color(0x4a3524), lane(23.0)),
@@ -1097,18 +1148,19 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
           const neckLine = mix(1.5, 1.49, tailored);
           const strap = step(abs(abs(q.x).sub(0.095)), 0.013).mul(step(1.14, q.y)).mul(hasPack);
           const torsoCol = mix(mix(mix(legsCol, mix(coatCol, shirtCol, shirtV), step(hemY, q.y)), packCol.mul(0.7), strap), skinCol, step(neckLine, q.y));
-          const sleeveCol = mix(coatCol, cuffCol, smoothstep(0.92, 0.96, extraAttr.z));
+          const sleeveCol = mix(mix(coatCol, cuffCol, smoothstep(.92, .96, extraAttr.z)), skinCol, tee.mul(step(.36, extraAttr.z)));
+          const legCol = mix(legsCol, skinCol, shorts.mul(step(q.y, .61)).mul(step(.15, q.y)));
           const shoeCol = mix(upperCol, soleCol, step(q.y, 0.022));
           const farCol = mix(
             mix(
-              mix(mix(mix(mix(torsoCol, legsCol, isLeg), shoeCol, isShoe), sleeveCol, isArm), skinCol, isHand),
+              mix(mix(mix(mix(torsoCol, legCol, isLeg), shoeCol, isShoe), sleeveCol, isArm), handCol, isHand),
               headCol,
               isHead
             ),
             hairPartCol,
             isHairPart
           );
-          return vec4(farCol, roughnessVal);
+          return vec4(mix(farCol, wool, isHat), roughnessVal);
         })()
       ),
       'vPersonFarSurface'
@@ -1120,18 +1172,22 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
 
   // Every lofted sub-mesh has a constant `partId` across its triangles, so each triangle only needs the colours &
   // style flags of its own body part.
+  const outer = mix(mix(coatCol, wool, isHat.add(isCollar.mul(scarf))), handCol, isHand);
   const vPartA = varying(
     vertexStage(
       vec4(
-        mix(mix(mix(mix(mix(coatCol, legsCol, isLeg), upperCol, isShoe), skinCol, max(isHand, isHead)), hairCol, isHairPart), packCol, isPack),
+        mix(mix(mix(mix(mix(outer, legsCol, isLeg), upperCol, isShoe), skinCol, isHead), hairCol, isHairPart), packCol, isPack),
         mix(mix(mix(mix(tailored, sneaker, isShoe), bald, isHairPart), isCustom, isHead), fitted, isHand)
       )
     ),
     'vPersonPartA'
   );
+  // Reuse B.w and C.rgb on clothing triangles for the sleeve/shorts
+  // cut and exposed skin, leaving the vertex and varying counts alone.
+  const summerCut = mix(tee, shorts, isLeg);
   const vPartB = varying(
     vertexStage(
-      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(isCustom, smile, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(hemY, smile, isHead))
+      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(isCustom, smile, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(summerCut, smile, isHead))
     ),
     'vPersonPartB'
   );
@@ -1143,7 +1199,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   const accent = mix(style, vec3(av(lane(31), avatarLook.style.x), av(lane(47), avatarLook.style.y), info.w), hairId);
   const held = step(.001, pose.element(base.add(int(skinAttr.y).mul(2)).add(1)).w);
   const handDetail = mix(attribute('hairDelta', 'vec3').mul(held), attribute('femaleDelta', 'vec3'), fitted);
-  const across = mix(accent, handDetail, isHand);
+  const across = mix(mix(accent, skinCol, isArm.add(isLeg)), handDetail, isHand);
   const vPartC = varying(vertexStage(vec4(across, partId)), 'vPersonPartC');
   const vCut = varying(vertexStage(vec4(hood, quilt, maizeBlue, hasPack)), 'vPersonCut');
   const sleeveAxis = abs(posAttr.x).sub(.185).sub(float(1.43).sub(posAttr.y).mul(.14));
@@ -1165,6 +1221,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     // On clothing triangles B.w is free after positioning the hem. Reuse it
     // to keep edits off other actors sharing the player's draw.
     const trim = personal ? avatarLook.trim.mul(vPartB.w) : null;
+    const short = personal ? null : vPartB.w;
     const q = vLocal.xyz;
     const outCol = vec3(colA).toVar();
     const dx = dFdx(q).toVar(), dy = dFdy(q).toVar();
@@ -1172,16 +1229,29 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const px = max(length(dx), length(dy)).max(.0002).toVar();
 
     If(pId.lessThan(0.5), () => {
-      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, personal, trim?.x));
+      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, personal, trim?.x, short));
     })
       .ElseIf(pId.lessThan(1.5), () => {
         outCol.assign(trousers(q, colA, param0, dx, dy, px, height, trim, avatarLook.upper));
+        if (!personal) {
+          const bare = smoothstep(.60, .614, q.y).oneMinus().mul(short);
+          const sock = smoothstep(.146, .155, q.y).oneMinus();
+          const calf = vPartC.xyz.mul(smoothstep(.53, .607, q.y).mul(-.25).add(1));
+          outCol.assign(mix(outCol, mix(calf, color(0xd9d6cb), sock), bare));
+          height.mulAssign(bare.oneMinus());
+        }
       })
       .ElseIf(pId.lessThan(2.5), () => {
         outCol.assign(shoe(q, colA, colB, param0, dx, dy, px, height, trim?.z));
       })
       .ElseIf(pId.lessThan(3.5), () => {
         outCol.assign(sleeve(q, colA, colB, vCut, dx, dy, px, height, trim?.x));
+        if (!personal) {
+          const bare = smoothstep(.353, .365, q.x).mul(short);
+          const arm = vPartC.xyz.mul(smoothstep(.35, .41, q.x).mul(.21).add(.79));
+          outCol.assign(mix(outCol, arm, bare));
+          height.mulAssign(bare.oneMinus());
+        }
       })
       .ElseIf(pId.lessThan(4.5), () => {
         const cuff = smoothstep(.843, .891, q.y);
@@ -1202,6 +1272,12 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       })
       .ElseIf(abs(pId.sub(PART.COLLAR)).lessThan(.5), () => {
         outCol.assign(collar(q, colA, colB, param0, vCut, dx, dy, px, height, trim?.x));
+      })
+      .ElseIf(pId.greaterThan(10.5), () => {
+        const cuff = smoothstep(1.697, 1.702, q.y.sub(q.z.mul(.17))).oneMinus();
+        const rib = sin(q.x.add(q.z).mul(410)).mul(smoothstep(.002, .009, px).oneMinus());
+        outCol.assign(colA.mul(rib.mul(.12).sub(cuff.mul(.27)).add(.95)));
+        height.assign(rib.mul(.00065));
       })
       .ElseIf(pId.greaterThan(7.5), () => {
         outCol.assign(bag(q, colA, step(9.5, pId), dx, dy, px, height));
@@ -1229,10 +1305,11 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
 class PersonCrowd {
   /**
    * @param {number} maxCount - most people drawn at once
-   * @param {{ farDistance?: number, castShadow?: boolean, player?: boolean }} options - beyond farDistance (m) people use the far LOD
+   * @param {{ farDistance?: number, castShadow?: boolean, player?: boolean, weather?: object }} options - beyond farDistance (m) people use the far LOD
    */
-  constructor(maxCount, { farDistance = 34, castShadow = true, player = false } = {}) {
+  constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null } = {}) {
     this.player = player;
+    this.weather = player ? null : weather;
     this.farDistance = farDistance;
     this.updates = 0;
     const levels = Number.isFinite(farDistance) ? [1, .5, 0] : [1];
@@ -1282,7 +1359,12 @@ class PersonCrowd {
       const h = rig.headPosition, view = l.driver.value;
       view.set(h.x, h.y, h.z, view.w);
     }
-    l.pose.value.array.set(rig.pose, l.count * STRIDE * 4);
+    const offset = l.count * STRIDE * 4;
+    const data = l.pose.value.array;
+    data.set(rig.pose, offset);
+    if (this.weather && rig.seed !== AVATAR_SEED) {
+      data[offset + (STRIDE - 1) * 4 + 1] += OUTFIT_UNIT * outdoorClothes(this.weather, rig.seed);
+    }
     l.count++;
   }
 

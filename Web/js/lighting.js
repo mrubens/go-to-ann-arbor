@@ -35,7 +35,7 @@ import { hot } from '../lamp-game.js';
 import { TIER } from './device-tier.js';
 import { cloudLayer, cloudDrift, cloudUV, CLOUD_SCALE } from './clouds.js';
 import { weatherPreset } from './weather.js';
-import { setClockPreset } from './game-clock.js';
+import { setClockPreset, worldNow } from './game-clock.js';
 
 class CitySunNode extends SunLightNode {
   setupDirect(builder) {
@@ -536,7 +536,7 @@ class LightingSystem {
     // A change of light alone never wets the street. Keep wetness on
     // the resolved look so transitions to and from rain still blend.
     const liveSky = presetId === 'now';
-    const sky = liveSky ? presetForSun(sunPosition(Date.now())) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
+    const sky = liveSky ? presetForSun(sunPosition(worldNow())) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
     const dry = { ...sky, roadWetness: DRY_PAVEMENT };
     const p = liveSky ? weatherPreset(dry, this.weather) : dry;
     if (!force && this.activePresetId === p.id && this.envRenderTarget !== null) {

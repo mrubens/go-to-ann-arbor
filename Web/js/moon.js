@@ -1,3 +1,4 @@
+import { worldNow } from './game-clock.js';
 import * as THREE from 'three/webgpu';
 import { uv, vec3, float, sqrt, dot, smoothstep, max, mix, fract, sin, floor, vec2, uniform } from 'three/tsl';
 import { log } from '../lamp-game.js';
@@ -15,7 +16,7 @@ const DIR = new THREE.Vector3(-0.42, 0.68, 0.60).normalize(); // lighting.js TIM
 // keep that size
 const DISTANCE = 40000, RADIUS = 520;
 
-function moonAge(now = Date.now()) {
+function moonAge(now = worldNow()) {
   const days = (now - NEW_MOON) / 864e5;
   return ((days / SYNODIC) % 1 + 1) % 1;
 }

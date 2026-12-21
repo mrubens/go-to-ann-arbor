@@ -12,6 +12,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { groundHeight, riverDepth, riverbedHeight, nearestWater, waterLevel } from './terrain.js';
 import { fleetVests, kayakGeometry, paddleGeometry, PADDLE_AT } from './touring-kayak.js';
 import { pierPush } from './river.js';
+import { LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig, PERSON_BONES } from './pedestrians.js';
 import { cityUniforms, createContactShadowMaterial } from './tsl-materials.js';
 import { board, pileMaterial, pileSurface, timberMaterial } from './timber.js';
@@ -362,7 +363,7 @@ function buildLivery(group) {
   for (const mesh of [kHull, pHull]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   if (canoes.instanceColor) canoes.instanceColor.needsUpdate = true;
   const vests = fleetVests(group, kHull.name, NPC_KAYAK, PERSON_BONES.CHEST);
-  const crowd = new PersonCrowd(NPC_PEDAL * 2 + NPC_KAYAK);
+  const crowd = new PersonCrowd(NPC_PEDAL * 2 + NPC_KAYAK, { weather: LIFE });
   crowd.meshes.forEach((c) => group.add(c));
   const boats = [kHull, kCockpit, pHull, pSeats, pTrim, canoes, paddles, wheels];
   for (const b of boats) b.instanceMatrix.needsUpdate = true;

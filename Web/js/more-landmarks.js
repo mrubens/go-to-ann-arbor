@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { MARKET_SHEDS } from './market-site.js';
 import { picnicPlanks } from './seats.js';
 import { positionWorld, normalWorld, cameraPosition, vertexColor, mx_noise_float, smoothstep, step, mix, max, abs, floor, fract, float, vec3, color, attribute, clamp, texture, uniform } from 'three/tsl';
 import { builder, groundOf, strips, landmarkGlass } from './campus-landmarks.js';
@@ -1357,31 +1358,18 @@ function kerrytown(B, T) {
   return out.map(({ s, maxY, decks }) => ({ s, maxY, colliders: [...strips(s.ring, maxY), ...decks] }));
 }
 
-// The Ann Arbor Farmers Market: long open sheds on the survey's outline of their roofs, each a gable along its own
-// length on green steel trusses (a post each side, a tie, rafters to the ridge, a king post and braces) every 6 m or
-// so, a pale standing-seam metal roof with its ridge cap, and the stalls' tables down both sides under the eaves, with
-// produce crates on some. The north shed along the Kerrytown side, the long one along Detroit St and two short sheds
-// off it, and the stub by Fifth Ave; laid out by hand on the outline (found by a point inside it). Open: only the posts
-// stop anyone.
+// The five open sheds over the brick aisles. Keep the roof and green steel
+// trusses in place year-round. farmers-market.js sets out the stalls.
 const MARKET_PAVERS = [0.56, 0.3, 0.24];
 function farmersMarket(B, T) {
   const s = surveyAt(168, -470);
   if (!s) return null;
   const K = ktTools(B, T), { beam } = K;
   const g = groundOf(s.ring) - 0.2;
-  // each shed: from a to b along its ridge, w wide
-  const sheds = [
-    { a: [115.5, -501.25], b: [184.5, -498.5], w: 8.6 },
-    { a: [192.1, -501.6], b: [147.1, -442.1], w: 8.4 },
-    { a: [144, -476], b: [172.5, -475.8], w: 8.6 },
-    { a: [138, -452.25], b: [154.5, -452.1], w: 8.4 },
-    { a: [191.75, -511.5], b: [191.75, -502.5], w: 8.5 }
-  ];
-  const ROOF_TOP = [0.72, 0.73, 0.71], ROOF_SEAM = [0.6, 0.61, 0.6], TABLE = [0.48, 0.35, 0.22], CLOTH = [[0.75, 0.2, 0.15], [0.2, 0.4, 0.6], [0.85, 0.8, 0.65]];
-  const CROPS = [[0.85, 0.4, 0.1], [0.7, 0.12, 0.1], [0.4, 0.55, 0.15], [0.55, 0.3, 0.45], [0.9, 0.75, 0.2]];
+  const ROOF_TOP = [0.72, 0.73, 0.71], ROOF_SEAM = [0.6, 0.61, 0.6];
   const colliders = [];
   let maxY = g;
-  sheds.forEach(({ a, b, w }, si) => {
+  MARKET_SHEDS.forEach(({ a, b, w }) => {
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
     const at = (u, v, y) => [a[0] + tx * u + nx * v, y, a[1] + tz * u + nz * v];
     const gy = Math.min(groundHeight(...[a[0], a[1]]), groundHeight(b[0], b[1]), groundHeight((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) - 0.15;
@@ -1390,7 +1378,14 @@ function farmersMarket(B, T) {
     // the floor: red brick pavers under the roof, out to its eaves, a hair over the ground at each corner (not the lawn
     // or the planting beds the yards put there, which stand LIFT.lawn up)
     const fl = (u, v) => { const p = at(u, v, 0); p[1] = groundHeight(p[0], p[2]) + LIFT.lawn + LIFT.over; return p; };
-    B.quad(B.brick, fl(-0.4, -(hw + o)), fl(L + 0.4, -(hw + o)), fl(L + 0.4, hw + o), fl(-0.4, hw + o), MARKET_PAVERS);
+    // Detroit St rises over the length of the sheds. Sample the grade along
+    // each aisle so the brick stays under people's feet in the middle too.
+    for (let u = -.4; u < L + .4; u += 4) {
+      const end = Math.min(L + .4, u + 4);
+      for (const v of [-(hw + o), 0]) {
+        B.quad(B.brick, fl(u, v), fl(end, v), fl(end, v + hw + o), fl(u, v + hw + o), MARKET_PAVERS);
+      }
+    }
     // the roof's two slopes, out past the posts, a seam every 0.6 m and the ridge's cap
     const ey = eave - (o * (ridge - eave)) / hw;
     for (const sg of [-1, 1]) {
@@ -1422,28 +1417,6 @@ function farmersMarket(B, T) {
         for (const v of [-pv, -pv * 0.5, 0, pv * 0.5, pv]) {
           const y = v === 0 ? ridge - 0.2 : eave + ((ridge - eave) * (1 - Math.abs(v) / pv)) - 0.12;
           beam(at(u, v, Math.abs(v) === pv ? eave : y), at(u + step, v, Math.abs(v) === pv ? eave : y), 0.08, GREEN_STEEL);
-        }
-        // the stalls in this bay, both sides: a table under a cloth, crates of produce on some
-        for (const sg of [-1, 1]) {
-          const c0 = u + 0.6, c1 = u + step - 0.6, v0 = sg * (pv - 2.0), v1 = sg * (pv - 1.0);
-          const q = (uu, vv, yy) => at(uu, vv, yy);
-          const box = (u0, u1, w0, w1, y0, y1, col) => {
-            const A = q(u0, w0, y0), Bq = q(u1, w0, y0), C = q(u1, w1, y0), D = q(u0, w1, y0);
-            const A2 = q(u0, w0, y1), B2 = q(u1, w0, y1), C2 = q(u1, w1, y1), D2 = q(u0, w1, y1);
-            B.quad(B.stone, A2, B2, C2, D2, col);
-            B.quad(B.stone, A, Bq, B2, A2, col); B.quad(B.stone, Bq, C, C2, B2, col);
-            B.quad(B.stone, C, D, D2, C2, col); B.quad(B.stone, D, A, A2, D2, col);
-          };
-          const hash = (si * 31 + k * 7 + (sg > 0 ? 3 : 0)) % 10;
-          if (hash === 9) continue; // an empty stall
-          box(c0, c1, Math.min(v0, v1), Math.max(v0, v1), gy + 0.72, gy + 0.78, TABLE);
-          box(c0 + 0.02, c1 - 0.02, Math.min(v0, v1) - 0.02, Math.max(v0, v1) + 0.02, gy + 0.3, gy + 0.72, CLOTH[hash % 3]);
-          if (XBOX || TIER.name === 'phone' || hash % 3 === 0) continue; // (no produce on a phone or the Xbox)
-          for (let cu = c0 + 0.3; cu < c1 - 0.5; cu += 0.75) {
-            const crop = CROPS[(hash + Math.round(cu * 3)) % CROPS.length];
-            box(cu, cu + 0.55, Math.min(v0, v1) + 0.15, Math.min(v0, v1) + 0.75, gy + 0.78, gy + 0.98, TABLE);
-            box(cu + 0.04, cu + 0.51, Math.min(v0, v1) + 0.19, Math.min(v0, v1) + 0.71, gy + 0.98, gy + 1.05, crop);
-          }
         }
       }
     }

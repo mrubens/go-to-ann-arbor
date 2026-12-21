@@ -2,9 +2,11 @@ import * as THREE from 'three/webgpu';
 import { Fn, attribute, float, fract, mix, normalize, positionLocal, sin, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
 import { groundHeight, nearestWater, riverDepth, riverFlow, waterLevel } from './terrain.js';
 import { CASCADE_DROPS } from './cascades.js';
+import { nearestFreeway } from './city-config.js';
 import { GEO } from './city-geodata.js';
 import { REAL_TREES } from './tree-geodata.js';
 import { cityUniforms, treeWind, waterDisturb } from './tsl-materials.js';
+import { worldNow, calendarTime } from './game-clock.js';
 import { sunTimes } from './lighting.js';
 import { TIER, XBOX } from './device-tier.js';
 import { OutdoorsAudio } from './audio-outdoors.js';
@@ -218,7 +220,7 @@ function createFireflies(count) {
 function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray }) {
   // the scene outlives a change to the code: take away what a previous run left in it
   for (const old of scene.children.filter((c) => c.name === 'Lightning' || c.name === 'Fireflies')) scene.remove(old);
-  const sound = new OutdoorsAudio(audioSystem);
+  const sound = new OutdoorsAudio(audioSystem, callSite);
   const bolt = createBolt();
   scene.add(bolt.mesh);
   const flies = XBOX ? null : createFireflies(SMALL ? 120 : 260);
@@ -236,21 +238,22 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     const real = presetId === 'now' ? w : null;
     if (real === weather && presetId === look) return;
     weather = real; look = presetId;
-    const [wx, wz] = real && real.live && real.wind ? real.wind : [0, 0];
+    const reported = real && (real.live || real.source);
+    const [wx, wz] = reported && real.wind ? real.wind : [0, 0];
     const speed = Math.hypot(wx, wz);
-    wind.speed = real && real.live ? speed : 3.5;
-    if (real && real.live && speed > 0.3) wind.dir.set(wx / speed, wz / speed);
-    else if (!(real && real.live)) wind.dir.set(0.86, 0.51);
-    wind.strength = real && real.live ? clamp(0.2 + speed / 5.5, 0.2, 2.4) : 1;
+    wind.speed = reported ? speed : 3.5;
+    if (reported && speed > 0.3) wind.dir.set(wx / speed, wz / speed);
+    else if (!reported) wind.dir.set(0.86, 0.51);
+    wind.strength = reported ? clamp(0.2 + speed / 5.5, 0.2, 2.4) : 1;
     // at the street the wind is about half what it is at the airport's 10 m mast
-    if (real && real.live) hydrantSpray?.setWind(wx * 0.45, wz * 0.45);
+    if (reported) hydrantSpray?.setWind(wx * 0.45, wz * 0.45);
     else hydrantSpray?.setWind(0.9, 0.35);
     if (controllerManager) {
-      const k = real && real.live ? Math.min(0.25, speed * 0.02) / Math.max(speed, 0.001) : 0;
+      const k = reported ? Math.min(0.25, speed * 0.02) / Math.max(speed, 0.001) : 0;
       controllerManager.windDrift = { x: wx * k, z: wz * k };
       // and a golf ball's (golf-play.js): the wind up where it flies, a little under the airport's 10 m mast; a light
       // breeze when the weather's a preset
-      controllerManager.golfWind = real && real.live ? { x: wx * 0.85, z: wz * 0.85 } : { x: 0.86 * 2, z: 0.51 * 2 };
+      controllerManager.golfWind = reported ? { x: wx * 0.85, z: wz * 0.85 } : { x: 0.86 * 2, z: 0.51 * 2 };
     }
     const kind = real?.kind;
     const rain = (kind === 'rain' || kind === 'storm') ? clamp(real.amount) : 0;
@@ -313,6 +316,33 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     if (done) { flash.pulses = []; flash.wrote = null; flash.base = null; }
   }
 
+  // Pick one actual tree or house in earshot, without keeping the collider
+  // scratch list. The same yard has the same dog each time we pass it.
+  function callSite(dog) {
+    const p = audioSystem.listener;
+    let site = null, count = 0;
+    for (const c of controllerManager.nearColliders(p.x, p.z, 55, false)) {
+      let x, z, h;
+      if (dog) {
+        const r = c.roofs?.[0];
+        if (!r || r.type === 'flat' || r.ha * r.hb < 15 || r.ha * r.hb > 75) continue;
+        const offset = (r.hb + 2.5) * (Math.round(r.cx) % 2 === 0 ? 1 : -1);
+        x = r.cx + offset * r.bx; z = r.cz + offset * r.bz; h = 0.6;
+      } else {
+        const t = c.knock;
+        if (t?.kind !== 'tree' || t.down || !(t.height >= 3)) continue;
+        x = t.x; z = t.z; h = Math.min(8, t.height * 0.65);
+      }
+      const d = Math.hypot(x - p.x, z - p.z);
+      if (!(d > (dog ? 16 : 6) && d < (dog ? 49 : 36)) || Math.random() * ++count >= 1) continue;
+      site = { x, z, h };
+    }
+    if (!site) return null;
+    const { x, z, h } = site;
+    const id = (Math.imul(Math.round(x * 10), 73856093) ^ Math.imul(Math.round(z * 10), 19349663)) >>> 0;
+    return { id, x, y: groundHeight(x, z) + h, z, seed: id };
+  }
+
   // what's around the listener, for the sound, a couple of times a second
   function sense(elapsed, camera) {
     const p = camera.position;
@@ -324,6 +354,12 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       env.park = inPark(p.x, p.z);
       env.canopy = clamp(treesNear(p.x, p.z) / 4 + (env.park ? 0.25 : 0));
       state.canopy = env.canopy;
+      if (sound.playing && (env.roadX == null || Math.hypot(p.x - env.roadX, p.z - env.roadZ) > 15)) {
+        env.roadX = p.x; env.roadZ = p.z;
+        const road = nearestFreeway(p.x, p.z);
+        if (road) road.y = groundHeight(road.x, road.z) + 1;
+        state.freeway = road;
+      }
       state.inCar = controllerManager?.activeMode === 'car';
       // inside a shop walked into (more-landmarks.js): the rain heard through its walls and windows
       state.indoors = Boolean(controllerManager?.walkIns?.roomAt(p.x, p.y, p.z));
@@ -349,9 +385,10 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
           speed: moving ? 1.5 * (controllerManager?.riverScale || 1) * riverDepth(near.x, near.z) : 0.2 };
       } else state.water = null;
     } else if (state.altitude >= 150) state.water = null;
-    if (elapsed - env.clockAt > 5) {
+    if (env.time !== calendarTime() || elapsed - env.clockAt > 5) {
       env.clockAt = elapsed;
-      env.clock = clock(Date.now() + tryDate);
+      env.time = calendarTime();
+      env.clock = clock(worldNow() + (env.time == null ? tryDate : 0));
     }
   }
 
@@ -369,6 +406,12 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     const inTown = downtown(env.x, env.z);
     const green = clamp(env.canopy * 0.7 + (env.park ? 0.5 : 0) + (inTown ? 0 : 0.2));
     const town = inTown ? 0.3 : 1;
+    const rush = Math.max(within(hour, 6.5, 9.5, 1), within(hour, 15.5, 19, 1));
+    state.traffic = (0.42 + 0.45 * within(hour, 4, 24, 3) + rush * 0.23) * (1 + wet * 0.28) * (1 - snow * 0.48);
+    const chorus = within(hour, dawn, c.rise + 3, 0.6) + 0.45 * within(hour, c.set - 2, dusk, 0.5);
+    state.song = (1 - night) * (1 - wet) * town * (0.4 + 0.6 * green) *
+      (0.32 + 0.68 * within(c.doy, 55, 273, 38)) * (0.65 + chorus);
+    state.dogs = within(hour, 6, 23, 1.5) * (1 - wet) * (inTown ? 0 : 1);
     const nearWater = state.water ? clamp(1 - state.water.distance / 400) : 0;
     const peeper = within(c.doy, 82, 142, 10) * within(hour, c.set + 0.2, 2, 0.6, 24) * warm(40) * (1 - snow)
       * (0.15 + 0.85 * Math.max(nearWater, env.park ? 0.5 : 0)) * (1 - wet * 0.5);
@@ -403,7 +446,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     sense(elapsed, camera);
     state.snow = cityUniforms.uSnow?.value ?? 0;
     const fireflies = season() || 0;
-    state.wind = weather?.live ? wind.speed : 2;
+    state.wind = (weather?.live || weather?.source) ? wind.speed : 2;
     sound.update(dt, state);
     if (flies) {
       const on = state.altitude < 60 ? fireflies : 0;

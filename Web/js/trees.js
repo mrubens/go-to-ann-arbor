@@ -1924,7 +1924,8 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     trunkR[i] = SPECIES[sp].trunk.r * dummy.scale.x;
     treeH[i] = heightOf[sp][variant] * dummy.scale.y;
     dummy.matrix.toArray(mats, i * 16);
-    if (festive() && litTree(t, sp)) {
+    // A December visit can begin with trees planted in summer.
+    if (litTree(t, sp)) {
       const key = `${Math.floor(t.x / LIT_CELL)},${Math.floor(t.z / LIT_CELL)}`;
       if (!lit.has(key)) lit.set(key, { trees: [] });
       const l = lit.get(key);

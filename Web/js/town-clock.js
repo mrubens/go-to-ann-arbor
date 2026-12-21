@@ -9,6 +9,7 @@ import { streetCounts } from './downtown-counts.js';
 // U-M Ann Arbor's terms, [first day of classes, last day of exams] (Detroit dates, inclusive), and the recesses in
 // them. Fall 2026's start (Aug 31) and Thanksgiving recess (Nov 25-27) are the Regents' calendar's; the rest follow
 // the usual pattern and want checking against the Registrar's calendar (ro.umich.edu/calendars) each year.
+import { worldNow } from './game-clock.js';
 const TERMS = [
   ['2025-08-25', '2025-12-17'], ['2026-01-07', '2026-04-29'],
   ['2026-08-31', '2026-12-17'], ['2027-01-06', '2027-04-28']
@@ -29,7 +30,7 @@ const parts = new Intl.DateTimeFormat('en-US', {
 const DAYS = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
 
 // { hour (0-24, with minutes), day (0 Sunday .. 6 Saturday), date 'YYYY-MM-DD', term: 'class' | 'weekend' | 'break' }
-function townTime(timeId = 'now', now = Date.now()) {
+function townTime(timeId = 'now', now = worldNow()) {
   const p = Object.fromEntries(parts.formatToParts(new Date(now)).map((x) => [x.type, x.value]));
   const date = `${p.year}-${p.month}-${p.day}`;
   const day = DAYS[p.weekday] ?? 2;
