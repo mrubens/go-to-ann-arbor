@@ -7,7 +7,7 @@ import { LIFT } from './ground-lifts.js';
 // Trace each worn edge round the pitcher's rubber, then lay the rings
 // on the same ground triangles as the surrounding lawn (setOnTerrain).
 // UVs store distance in from the grass and how scuffed the dirt is.
-export function infields(group,fields) {
+export function infields(group,fields,name) {
   if (!fields.length) return;
   const positions = [], wear = [], triangles = [];
   const {rand,noise} = surfaceGrain(1936);
@@ -54,7 +54,7 @@ export function infields(group,fields) {
   mat.opacityNode = uv().x.mul(1.8).add(chips.b.mul(.55)).add(soil.g.mul(.46)).sub(.27);
   mat.userData.snowSurface = 'dirt';
   const mesh = new THREE.Mesh(g,mat);
-  mesh.name = 'AllmendingerInfields';
+  mesh.name = name+'Infields';
   mesh.receiveShadow = true;
   group.add(mesh);
 }

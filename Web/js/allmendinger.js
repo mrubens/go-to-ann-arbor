@@ -136,7 +136,7 @@ export function allmendinger(group,colliders) {
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
   function top(x,z,y) {
-    if (x < -707 || x > -660 || z < 1287 || z > 1318) return -Infinity;
+    if (x < -707 || x > -660 || z < 1285 || z > 1318) return -Infinity;
     let best = -Infinity;
     for (const s of supportAreas) {
       const u = x-s.x, v = z-s.z;

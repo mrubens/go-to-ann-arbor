@@ -6,6 +6,7 @@ import { GEO } from './city-geodata.js';
 import { buildCampusLandmarks, builder, landmarkGlass } from './campus-landmarks.js';
 import { buildMoreLandmarks } from './more-landmarks.js';
 import { buildGraffitiAlley } from './graffiti-alley.js';
+import { burnsPark } from './burns-park.js';
 import { buildTheaterMarquees } from './theater-marquees.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { STADIUM, STADIUM_ROWS as ROWS, AISLE_EVERY, RIM_STEPS, RIM_RISE, N, radiiAt, bowlSurface, wallTopAt, FIELD_Y, WALL_TOP, SEAT_TOP, RIM_Y, WALL_Y, AISLE_IN, CONCOURSE } from './stadium-shape.js';
@@ -518,8 +519,10 @@ function buildLandmarks(scene) {
   // Lamp: on the Xbox none drawn beyond about a kilometre (the city's culling scales a distance by `farCut`)
   if (reach) group.traverse((o) => { if (o.isMesh && !o.userData.cullDistance) o.userData.cullDistance = reach / TIER.farCut; });
   console.info(`[landmarks] the Big House, ${campus.join(', ')}; ${before} pieces drawn as ${after}`);
+  // Park meshes are already batched by site and use the same frames as their seats and walls.
+  const burns = burnsPark(group,colliders,seats);
   scene.add(group);
-  return { group, colliders, seats, walkIns, signBands, obstacles, covered };
+  return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns };
 }
 
 export { buildLandmarks, bryantParkLawn };

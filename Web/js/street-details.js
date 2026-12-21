@@ -8,7 +8,8 @@ import { fitSupports, parkFinish } from './park-finish.js';
 import { PAD_LIFT, pavilionIndex } from './pavilion-sites.js';
 import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
-import { allmendingerGardens } from './allmendinger-gardens.js';
+import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
+import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
 import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
 import { fieldSeat } from './allmendinger-fields.js';
 import { anchorFrame, settleParkSeats } from './park-ground.js';
@@ -1039,8 +1040,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const AM = settleParkSeats(streetFurniture?.amenities || [], groundHeight, riverDepth, waterLevel,
     blockAt, trailGrid(TRAILS).clearance, orient);
   for (let i = 0; i < AM.length; i += 4) {
-    if (AM[i + 2] === 0 && fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1])) continue;
-    const moved = parkSeat(AM[i], AM[i + 1]);
+    if (AM[i + 2] === 0 && (fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1]) || burnsFixture(AM[i],AM[i+1]))) continue;
+    const moved = AM[i+2] === 1 && burnsBin(AM[i], AM[i+1]) || parkSeat(AM[i], AM[i+1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || dogParkFixture(x, z) || !blockAt(x, z)) continue; // a point in a street is a slip of the map
     // (Lamp: nor one under a field's bleachers (bleachers.js `keepOut`), where the map's bench or table is the stand's
@@ -1225,14 +1226,14 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       } else if (sport === 1) { // basketball: blacktop, white lines, a hoop at each end (one on a half court)
         const full = L >= 20, s = Math.min(1, (L - 1) / (full ? 28 : 14), (W - 1) / 15);
         const a = (full ? 14 : 7) * s, b = 7.5 * s, kw = 2.45 * s, kl = 5.8 * s, tp = 6.75 * s;
-        const painted = greenCourt(cx, cz);
-        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, painted ? 0x60824d : 0x4b4d52);
+        const burns = burnsHoops(cx,cz), painted = burns || greenCourt(cx, cz);
+        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, burns ? 0x669188 : painted ? 0x60824d : 0x4b4d52);
         rect(-a, a, -b, b);
         const ends = full ? [-1, 1] : [1];
         if (full) { line(0, -b, 0, b); arc(0, 0, 1.8 * s, 0, Math.PI * 2, 0xf2f2ee, 20); }
         for (const e of ends) {
           const base = e * a, k = base - e * kl;
-          if (painted) quad(Math.min(base, k), Math.max(base, k), -kw, kw, FURN_LAWN + 0.031, 0x315978);
+          if (painted && !burns) quad(Math.min(base, k), Math.max(base, k), -kw, kw, FURN_LAWN + 0.031, 0x315978);
           rect(Math.min(base, k), Math.max(base, k), -kw, kw);
           arc(k, 0, 1.8 * s, e > 0 ? Math.PI / 2 : -Math.PI / 2, e > 0 ? Math.PI * 1.5 : Math.PI / 2, 0xf2f2ee, 10);
           const rim = base - e * 1.6 * s;
@@ -1558,6 +1559,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // objects, are let go now; a live change to this module there plants the parks' trees again only on a reload)
   if (TIER.name === 'phone' && TIER.stream && parkTreeSites) parkTreeSites.length = 0;
   allmendingerGardens(group, treeField);
+  rainBeds(group,'Burns Park',burnsBeds);
   // the drafted houses' shrubs and hedges, in the trees' own leaves
   if (draftedYard.length) group.add(createShrubs(treeField, yardLeaves(draftedYard)));
   let understory;

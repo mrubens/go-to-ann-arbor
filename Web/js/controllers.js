@@ -4847,8 +4847,8 @@ class ThirdPersonControllerManager {
     log('[seats] stood up');
   }
 
-  // On a playground swing (playgrounds.js swings, from enterOrExit): sat on the seat holding its chains, facing the way
-  // they came from; forward and back pump it (in time with the swing it goes higher, against it it slows), and F
+  // On a playground swing (playgrounds.js swings, from enterOrExit): face the approach side on two-way seats.
+  // Forward and back pump it (in time with the swing it goes higher, against it it slows), and F
   // jumps off with the seat's swing at that moment (leaveSwing). `p.position` follows the seat loosely, for the camera.
   _swingState() {
     return this._swingSt || (this._swingSt = { pivot: new THREE.Vector3(), along: new THREE.Vector3(), point: new THREE.Vector3(), vel: new THREE.Vector3() });
@@ -4857,7 +4857,8 @@ class ThirdPersonControllerManager {
     const p = this.entities.person, sw = this.swings;
     if (!sw || seat.rider) return;
     const st = sw.state(seat, this._swingState());
-    const side = (p.position.x - st.pivot.x) * st.along.x + (p.position.z - st.pivot.z) * st.along.z >= 0 ? 1 : -1;
+    const approach = (p.position.x - st.pivot.x) * st.along.x + (p.position.z - st.pivot.z) * st.along.z;
+    const side = seat.frontOnly || approach >= 0 ? 1 : -1;
     sw.take(seat, p);
     const root = new THREE.Object3D();
     root.rotation.order = 'YXZ';

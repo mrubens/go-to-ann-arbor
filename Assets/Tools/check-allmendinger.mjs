@@ -90,7 +90,26 @@ assert.ok(!Object.values(gardenSeason(350)).some(Boolean));
 // A real opening from the basketball apron through the tennis fence.
 for (let x=-555;x<-551;x+=.04) assert.ok(!coverage(x,1295.56,.86));
 assert.ok(coverage(-553.2,1300.44,.86));
-assert.ok(p.swings.nearest(-697,1293,2));
+// The Hutchins swings have a north–south beam. Both seats, the frame
+// and the rider must agree even if you board from the west.
+const {setup} = await import('./dog-fixture.mjs');
+const {cm:controller,p:rider}=setup();
+controller.swings=p.swings;
+controller.keys.forward=1;
+for (const side of [-1,1]) {
+  const sx=-697.1, sz=1293.23+side*.85;
+  const {seat}=p.swings.nearest(sx,sz,.05);
+  assert.ok(coverage(sx+.75,1293.23+side*2,.7));
+  assert.ok(!coverage(sx+side*2,1293.23,.7));
+  rider.position.set(sx+side,.2,sz);
+  controller.boardSwing(seat);
+  assert.ok(Math.abs(rider.heading-Math.PI/2)<1e-6);
+  p.swings.update(.1,rider.position);
+  controller.updateSwing(.1);
+  assert.ok(rider.swing.root.position.x>sx && Math.abs(rider.swing.root.position.z-sz)<.001);
+  controller.leaveSwing();
+  assert.ok(rider.jumping && rider.speed>0 && !seat.rider);
+}
 assert.ok(!p.swings.nearest(-686,1298,2));
 assert.equal(p.top(-686,1298),-Infinity);
 assert.equal(p.top(0,0),-Infinity);
@@ -125,6 +144,17 @@ for (const dir of [-1,1]) {
 }
 assert.equal(besideLog({x,z:z+3},{x,z:z+2},{}),false);
 const wheel=yards.getObjectByName('Allmendinger roundabout');
+const {x:wx,z:wz}=wheel.position;
+assert.ok(Math.hypot(wx+699.45,wz-1287.96)<.1,'clearing by the Hutchins fence');
+assert.ok(coverage(wx,wz,.75));
+assert.equal(p.top(-678.08,1296.48),-Infinity,'no leftover platform by the slides');
+assert.ok(!coverage(-678.08,1296.48,.75));
+for (let i=0;i<32;i++) {
+  const u=Math.sin(i*Math.PI/16), v=Math.cos(i*Math.PI/16);
+  assert.ok(Math.abs(p.top(wx+u*1.28,wz+v*1.28)-.247)<.001,'support the entire rim');
+  assert.equal(p.top(wx+u*1.32,wz+v*1.32),-Infinity);
+  assert.ok(!coverage(wx+u,wz+v,.75));
+}
 const a=wheel.position.clone();
 for(let i=0;i<25;i++) {
   a.x=wheel.position.x+Math.sin(i*.05);

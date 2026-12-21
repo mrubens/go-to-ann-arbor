@@ -426,7 +426,7 @@ async function initApp() {
     await Promise.all([setOnTerrain(g.getObjectByName('CityGrid')), streamNear(made.yardLayers)]);
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/gallup-docks.js', 'js/cascades.js', 'js/argo-dam.js', 'js/river.js', 'js/water-reads.js', 'js/river-bed.js', 'js/river-finish.js', 'js/surface-tile.js', 'js/bridge-finishes.js', 'js/bridge-structure.js', 'js/timber.js', 'js/tsl-materials.js', 'js/playgrounds.js',
-    'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/allmendinger-fields.js', 'js/hiking-trails.js', 'js/ball-diamonds.js', 'js/metalwork.js',
+    'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/allmendinger-fields.js', 'js/burns-site.js', 'js/hiking-trails.js', 'js/ball-diamonds.js', 'js/metalwork.js',
     'js/yards.js', 'js/campus-grounds.js', 'js/diag-m.js', 'js/airport-district-data.js', 'js/transit-shelter.js', 'js/shelter-locations.js', 'data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'js/packed-data.js',
     'js/gas-stations.js', 'data/gas-stations.json'] });
   const cityGrid = grid.made;
@@ -448,7 +448,7 @@ async function initApp() {
   // the tables and chairs out on the patios and the sidewalks in front of the cafes, restaurants and bars (outdoor-seating.js)
   const seatingPart = await live.keep('outdoorSeating', () => cityPart((g) => buildOutdoorSeating(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/outdoor-seating.js', 'data/outdoor-seating.json'] });
   // the baseball and softball diamonds in the parks and at the schools (ball-diamonds.js)
-  const diamondsPart = await live.keep('ballDiamonds', () => cityPart((g) => buildBallDiamonds(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/ball-diamonds.js', 'js/allmendinger-fields.js', 'js/allmendinger-clay.js', 'js/surface-tile.js', 'data/ball-diamonds.json'] });
+  const diamondsPart = await live.keep('ballDiamonds', () => cityPart((g) => buildBallDiamonds(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/ball-diamonds.js', 'js/allmendinger-fields.js', 'js/allmendinger-clay.js', 'js/burns-site.js', 'js/surface-tile.js', 'data/ball-diamonds.json'] });
   const footballPart = await live.keep('footballFields', () => cityPart((g) => buildFootballFields(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/football-fields.js', 'js/sports-posts.js'] });
   // the bleachers by the fields and tracks (bleachers.js)
   // the freeways' guardrails, cable and concrete median barriers (freeway-barriers.js)
@@ -492,7 +492,8 @@ async function initApp() {
   const outskirts = outskirtsPart.made;
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
-  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js'] });
+  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
+      'js/park-model.js', 'js/park-fence.js', 'js/burns-park.js', 'js/burns-buildings.js', 'js/burns-play.js', 'js/burns-site.js', 'js/timber.js', 'js/ball-diamonds.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
   const parkingPart = await live.keep('parkingStructures', () => cityPart((g) => buildParkingStructures(g), { cull: setupSceneCulling, still: true }),
     { inputs: [heights], from: ['js/parking-structures.js', 'data/parking-structures.json'] });
@@ -554,7 +555,7 @@ async function initApp() {
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
-    'js/allmendinger-gardens.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
+    'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
   markInit('streetDetails');
@@ -1297,7 +1298,7 @@ async function initApp() {
   controllerManager.specials = specials;
   specials.rigs = truckRigs; // (the rollbacks at the curb, taken as the specials are)
   // the playgrounds' wave slides and decks, driven up like ramps (playgrounds.js)
-  controllerManager.playTop = cityGrid.playTop || null;
+  controllerManager.playTop = (x,z,h) => Math.max(cityGrid.playTop(x,z,h),landmarks.made.burns.top(x,z,h));
   controllerManager.playView = cityGrid.playView || null;
   // and their swings, sat on and pumped (playgrounds.js swings, controllers.js boardSwing)
   controllerManager.swings = cityGrid.swings || null;

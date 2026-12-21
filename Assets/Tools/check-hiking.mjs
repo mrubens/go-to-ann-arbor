@@ -42,13 +42,14 @@ assert.equal(HIKING_PATHS.filter(t => t[0] === 3 && t[2] < -1400 && t[3] > 400 &
 for (const [x, z] of [[-952, 2123], [-1076, -2787.3], [1235.2, -4267.5], [2024, 264.6]]) {
   assert.ok(walks.clearance(x, z) < 0, 'city survey connection ' + x + ', ' + z);
 }
-// Four surveyed lines change at Allmendinger. Each must keep its original
+// The Allmendinger paths and the Wells walk at Burns must keep their original
 // junction and be replaced once, without also drawing the original path.
 const revised = new Map([
   ['-617.5,1315.4,-624,1317.2', [0, 1.54, -623.17, 1319.56]],
   ['-572.8,1324.2,-560.1,1336.2', [0, 1.54, -558.27, 1334.78]],
   ['-705.3,1258.7,-601.7,1316.3', [2, 2, -602, 1316.14]],
   ['-608.3,1318,-553.4,1296', [0, 1.8, -553.4, 1296]],
+  ['1741.4,1415.3,1726.6,1460.5', [0, 1.8, 1731.14, 1460.01]],
 ]);
 const shared = new Set(TRAILS);
 for (const t of GEO.trails) {

@@ -35,7 +35,7 @@ function frameGeometry(w, h) {
     new THREE.CylinderGeometry(0.022, 0.022, w, 6).rotateZ(Math.PI / 2).translate(0, h, 0)
   ].map(flat));
 }
-// One straight section of the three-sided backstops at Allmendinger.
+// One straight section of the three-sided park backstops.
 // Each falls as a unit, with its mesh, uprights and rails together.
 function screenFrame() {
   const pieces = [];
@@ -73,7 +73,7 @@ export function chainLinkMaterial() {
 function createBallDiamonds(group, data) {
   group.name = 'BallDiamonds';
   const D = data?.diamonds?.slice() || [];
-  const clay = [];
+  const clay = new Map();
   const pos = [], col = [];
   const tmp = new THREE.Color();
   let hx = 0, hz = 0, fx = 0, fz = 1, rx = -1, rz = 0;
@@ -127,7 +127,9 @@ function createBallDiamonds(group, data) {
     if (field.screen) {
       D.splice(i, 3, x, z, h);
       D[i + 4] = base;
-      clay.push(field);
+      const park = field.park || 'Allmendinger';
+      if (!clay.has(park)) clay.set(park,[]);
+      clay.get(park).push(field);
       for (let j=1; j<field.screen.length; j++) {
         const [a,b] = field.screen[j-1], [c,d] = field.screen[j];
         placed.screens.push([(a+c)/2, (b+d)/2, Math.atan2(b-d,c-a), Math.hypot(c-a,d-b)/4.8]);
@@ -218,7 +220,7 @@ function createBallDiamonds(group, data) {
     }
   }
 
-  infields(group,clay);
+  for (const [park,fields] of clay) infields(group,fields,park);
   if (pos.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

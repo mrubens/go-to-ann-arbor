@@ -141,7 +141,8 @@ function nature({b,base,support,solid,stone}) {
 // A real low metal roundabout. Angular impulse comes from the component
 // of a passing stride tangent to the deck, and coasts down on its bearing.
 function roundabout(group,base,support,solid) {
-  const x = -678.08, z = 1296.48, y = base(x,z), r = 1.3;
+  // The small circle by the Hutchins fence, northwest of the swings.
+  const x = -699.45, z = 1287.96, y = base(x,z), r = 1.3;
   const b = metalwork();
   b.rod([0,.14,0],[0,.235,0],r,0xbb3432,undefined,36);
   b.rod([0,.232,0],[0,.247,0],r-.038,0x687574,undefined,36);

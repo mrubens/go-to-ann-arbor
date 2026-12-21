@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { positionWorld, floor, fract, sin, dot, vec2, mix, color } from 'three/tsl';
 import { drawOver, groundHeight } from './terrain.js';
+import { burnsPlay, burnsMulch, burnsSwings } from './burns-site.js';
 import { onHutchins } from './allmendinger-site.js';
 import { allmendinger, allmendingerChips } from './allmendinger.js';
 
@@ -120,7 +121,33 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     const p = new THREE.Vector3(cx + ax * along - az * across, y, cz + az * along + ax * across);
     return new THREE.Matrix4().compose(p, q.setFromAxisAngle(up, -angle), one);
   };
+  function hang(frame,underCanopy,frontOnly=false) {
+    swings.push(frame);
+    // the swing set's frame is solid: a box round each A-frame's legs, and one round the beam overhead; the seats
+    // swing through the open middle
+    const sx = frame.elements[12], sz = frame.elements[14], g = groundHeight(sx, sz);
+    const c = frame.elements[0], s = frame.elements[2];
+    const box = (ox, hx, hz, minY, maxY) => {
+      const bx = sx + c * ox, bz = sz + s * ox;
+      const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
+      colliders.push({ minX: bx - ex, maxX: bx + ex, minZ: bz - ez, maxZ: bz + ez, minY: g + minY, maxY: g + maxY,
+        underCanopy, obb: { cx: bx, cz: bz, hx, hz, cs: c, sn: -s } });
+    };
+    for (const ox of [-2.0, 2.0]) box(ox, 0.12, 1.0, -0.2, 2.5);
+    box(0, 2.15, 0.1, 2.3, 2.5);
+    // its two seats, each hung from the beam (in the frame's turn: the beam along its x, the seat swinging along z)
+    for (const ox of [-SEAT_X, SEAT_X]) {
+      const m = frame.clone().multiply(new THREE.Matrix4().makeTranslation(ox, PIVOT_Y, 0));
+      seats.push({ i: seats.length, rest: m, base: null, x: sx + c * ox, z: sz + s * ox, frontOnly,
+        theta: 0, omega: 0, pump: 0, rider: null, phase: (sx * 0.37 + sz * 0.61 + ox) % 6.283 });
+    }
+  }
   for (const [ring, cx, cz, angle, L, W] of list) {
+    if (burnsPlay(cx,cz)) {
+      chips.push(flatGeo([toRing(burnsMulch)], y));
+      for(const [x,z,yaw] of burnsSwings) hang(place(x,z,yaw,0,0),true);
+      continue;
+    }
     // The city rebuilt the Hutchins play area around the surviving swings.
     const local = onHutchins(cx, cz);
     if (local) grove = allmendinger(group, colliders);
@@ -128,28 +155,8 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     if (L < 6.5 || W < 4.5) continue;
     const along = L >= 14 && W >= 6.5 ? -L * 0.22 : 0;
     if (!local) towers.push(place(cx, cz, angle, along, 0));
-    if (along) {
-      const frame = place(cx, cz, angle, local ? -11 : L * 0.27, local ? -5 : 0);
-      swings.push(frame);
-      // the swing set's frame is solid: a box round each A-frame's legs, and one round the beam overhead; the seats
-      // swing through the open middle
-      const sx = frame.elements[12], sz = frame.elements[14], g = groundHeight(sx, sz);
-      const c = Math.cos(angle), s = Math.sin(angle);
-      const box = (ox, hx, hz, minY, maxY) => {
-        const bx = sx + c * ox, bz = sz + s * ox;
-        const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
-        colliders.push({ minX: bx - ex, maxX: bx + ex, minZ: bz - ez, maxZ: bz + ez, minY: g + minY, maxY: g + maxY,
-          underCanopy: local, obb: { cx: bx, cz: bz, hx, hz, cs: c, sn: -s } });
-      };
-      for (const ox of [-2.0, 2.0]) box(ox, 0.12, 1.0, -0.2, 2.5);
-      box(0, 2.15, 0.1, 2.3, 2.5);
-      // its two seats, each hung from the beam (in the frame's turn: the beam along its x, the seat swinging along z)
-      for (const ox of [-SEAT_X, SEAT_X]) {
-        const m = frame.clone().multiply(new THREE.Matrix4().makeTranslation(ox, PIVOT_Y, 0));
-        seats.push({ i: seats.length, rest: m, base: null, x: sx + c * ox, z: sz + s * ox,
-          theta: 0, omega: 0, pump: 0, rider: null, phase: (sx * 0.37 + sz * 0.61 + ox) % 6.283 });
-      }
-    }
+    // At Allmendinger the beam runs north–south and the seats face east.
+    if (along) hang(local ? place(-697.1, 1293.23, -Math.PI / 2, 0, 0) : place(cx, cz, angle, L * .27, 0), local, local);
     if (!local) sites.push({ x: cx + Math.cos(angle) * along, z: cz + Math.sin(angle) * along, c: Math.cos(angle), s: Math.sin(angle) });
   }
   const chipGeo = mergeGeometries(chips, false);

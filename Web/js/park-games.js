@@ -1,5 +1,5 @@
 // Small neighbourhood games share the pedestrian draw. The budget covers
-// one nearby court, one diamond, one lawn and the south field fetch group.
+// a court, a diamond, a lawn, Allmendinger fetch and Burns pétanque.
 import * as THREE from 'three/webgpu';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
@@ -13,8 +13,9 @@ import { ParkKit } from './park-equipment.js';
 import { ParkPlayer } from './park-players.js';
 import { diamondAt } from './allmendinger-fields.js';
 import { LawnFetch } from './allmendinger-fetch.js';
+import { Petanque, nearBoules } from './burns-petanque.js';
 
-export const GAME_PLAYERS = 2+3+2+2;
+export const GAME_PLAYERS = 2+3+2+2+2;
 const smooth = THREE.MathUtils.smoothstep;
 const dist2 = (a,x,z) => (a.x-x)**2+(a.z-z)**2;
 
@@ -429,6 +430,7 @@ class Game {
 export class ParkGames {
   constructor(scene,dog,courts,diamonds) {
     this.dog = dog;
+    this.scene = scene;
     this.kit = new ParkKit(scene,dog.fetch);
     this.people = new Array(GAME_PLAYERS);
     this.peopleCount = 0;
@@ -474,10 +476,15 @@ export class ParkGames {
       const d = dist2(m.pos,p.x,p.z);
       if (d<best) { best = d; this.scent = m.pos; }
     }
+    if (summer && nearBoules(x,z)) {
+      this.boules ??= new Petanque(this.scene);
+      this.boules.play(dt,this,crowd);
+    } else if (this.boules) this.boules.group.visible=false;
     this.kit.update(dt);
   }
 
   dispose() {
+    this.boules?.dispose();
     this.kit.dispose();
     this.peopleCount = 0;
     this.scent = null;

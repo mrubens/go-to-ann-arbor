@@ -23,12 +23,12 @@ const data = name => JSON.parse(readFileSync(new URL('../../Web/data/'+name+'.js
 const original = data('ball-diamonds').diamonds;
 assert.equal(park.count,original.length/6);
 assert.equal(stands.count,data('bleachers').bleachers.length/5);
-let changed = 0;
+const changed = new Set();
 for (let i=0;i<original.length;i+=6) {
-  if (park.diamonds[i]!==original[i]) changed++;
+  if (park.diamonds[i]!==original[i]) changed.add(original.slice(i,i+2).join(','));
   else assert.deepEqual(park.diamonds.slice(i,i+6),original.slice(i,i+6));
 }
-assert.equal(changed,2);
+assert.deepEqual(changed,new Set(['-618.74,1325.92','-546.46,1340.34','1680.58,1492.27','1778.1,1552.2']));
 const baseball = new ParkGames(cm.scene,dog,[],park.diamonds).matches[1];
 const clay = group.getObjectByName('AllmendingerInfields');
 assert(clay && clay.material.roughness>.9 && clay.material.normalNode);

@@ -160,19 +160,21 @@ function rainGarden(group,coords,rand,bloom) {
   return {green,winter};
 }
 
-export function allmendingerGardens(parent,treeField) {
+export function rainBeds(parent,name,outlines,treeField=null) {
   const group=new THREE.Group();
-  group.name='Allmendinger plantings';
+  group.name=treeField ? 'Allmendinger plantings' : name+' rain gardens';
   group.userData.terrain='set';
-  let state=42;
+  let state=treeField ? 42 : 713;
   const rand=()=> (state=state*48271%2147483647)/2147483647;
   const bloom=uniform(1);
-  const beds=basins.map(b=>rainGarden(group,b,rand,bloom));
-  const lilacs=planting(group,treeField,rand);
+  const beds=outlines.map(b=>rainGarden(group,b,rand,bloom));
+  const lilacs=treeField && planting(group,treeField,rand);
   onSeason(day=>{
     const s=gardenSeason(day);
-    lilacs.leaves.visible=s.leaves;
-    lilacs.flowers.visible=s.lilacs;
+    if (lilacs) {
+      lilacs.leaves.visible=s.leaves;
+      lilacs.flowers.visible=s.lilacs;
+    }
     bloom.value=s.flowers ? 1 : 0;
     for (const {green,winter} of beds) {
       green.visible=s.meadow;
@@ -180,4 +182,8 @@ export function allmendingerGardens(parent,treeField) {
     }
   });
   parent.add(group);
+}
+
+export function allmendingerGardens(parent,treeField) {
+  rainBeds(parent,'Allmendinger',basins,treeField);
 }

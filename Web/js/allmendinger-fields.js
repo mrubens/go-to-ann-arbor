@@ -2,6 +2,8 @@
 // 2026 orthophoto (a2maps.a2gov.org, CachedAerials/2026Color). These
 // little diamonds open onto the same lawn. No side or outfield fences.
 // Each "mapped" pair identifies a feature in the unmodified OSM imports.
+import { burnsDiamonds } from './burns-site.js';
+
 const fields = [
   {
     mapped: [-618.74,1325.92], plate: [-620.85,1330.16,-.753], base:19.81, pitch:14.88,
@@ -39,13 +41,14 @@ const fields = [
       -570.07,1333.03, -568.67,1334.28, -566.9,1335.14, -565.18,1335.5, -563.56,1335.55, -558.27,1334.78]
   }
 ];
+const measured = fields.concat(burnsDiamonds);
 const near = (x,z,[a,b]) => Math.abs(x-a)<.5 && Math.abs(z-b)<.5;
 
 // Rendering and pickup baseball both read the same plate, heading,
 // pitcher's distance and base paths, including on a live scene rebuild.
 export function diamondAt(rows,i) {
   const [x,z,h,depth,base] = rows.slice(i,i+5);
-  const park = fields.find(f => near(x,z,f.mapped) || near(x,z,f.plate));
+  const park = measured.find(f => near(x,z,f.mapped) || near(x,z,f.plate));
   return park ? { ...park, depth } : { plate:[x,z,h], depth, base, pitch:base>20 ? 18.44 : 14.02 };
 }
 
@@ -54,7 +57,7 @@ export function standAt(x,z) {
 }
 
 export const bleacherPads = fields.map(f => f.slab);
-export const infieldEdges = fields.map(f => f.edge.flat());
+export const infieldEdges = measured.map(f => f.edge.flat());
 
 export function standApproach(t) {
   if (t[2]===-617.5 && t[3]===1315.4 && t.at(-2)===-624 && t.at(-1)===1317.2) return fields[0].path;

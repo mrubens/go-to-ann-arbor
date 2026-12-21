@@ -16,7 +16,7 @@ export const lawns = [
   [385, -1101, 2.36], // Broadway Park West
   [3540, -3025, 0.88], // Bromley Park
   [3119, 3461, 0.19, 'disc'], // Buhr Park
-  [1801, 1421, 2.99, 'disc'], // Burns Park
+  [1594, 1523, 1.88, 'disc'], // Burns Park, inside the old oval by the school
   [-3358, 390, 3.04], // Burr Oak Park
   [2262, 4390, 1.47], // Clinton Park
   [907, -2922, 1.23], // Cloverdale Park
