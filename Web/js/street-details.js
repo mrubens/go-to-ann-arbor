@@ -1961,6 +1961,17 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     }
   }
 
+  // The last point in the pool is idle or the faintest of the far
+  // lights. update() assigns or turns it off again on the next frame.
+  function firelight(f) {
+    const pt = streetPointPool[STREET_POINT_POOL-1];
+    if (!pt?.parent) return;
+    pt.color.setHex(f.color);
+    pt.position.set(f.x, f.g+f.y, f.z);
+    pt.distance = f.dist;
+    pt.intensity = f.intensity * .067 * smoothFade(f.distance,34,52);
+  }
+
   scene.add(group);
   // Tree trunks and lamp posts, solid to the player: { x, z, r }
   const obstacles = [...buildPosts(group, 'basketball', hoops), ...buildPosts(group, 'fanBasketball', fanHoops),
@@ -2037,7 +2048,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       ...(furnMeshes[kind] ? { parts: [furnMeshes[kind], i] } : { fixed: true }), ...(kind === 'flagpole' ? { posed: flagPosed(i) } : {}) }));
   }
   // (`streetTrees`: the trees along the curbs, for the parking meters to stand clear of: parking-meters.js)
-  return { group, footprints, signalClock, signalIntersections, audioSignals, treeField, obstacles, update, canopy, blackout, pavilionTop, streetTrees: sidewalkTreePositions, understory };
+  return { group, footprints, signalClock, signalIntersections, audioSignals, treeField, obstacles, update, firelight, canopy, blackout, pavilionTop, streetTrees: sidewalkTreePositions, understory };
 }
 
 export { buildStreetDetails, createTrafficSignalLensMaterial };

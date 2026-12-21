@@ -37,6 +37,12 @@ export function seasonTips(date, sunset) {
   } else if (day < '05-01') {
     list.push({ type: 'birds', title: 'Spring robins', place: 'The Diag', time: '09:00' });
   }
+  if (day >= '08-15' && day < '11-01') {
+    const weekday = new Date(date+'T12:00Z').getUTCDay();
+    if (weekday === 5 || weekday === 6) list.unshift({
+      type: 'lights', title: 'Backyard fires', place: 'Neighborhoods · Mild, dry evenings', time: afterSunset(45)
+    });
+  }
   if (day >= '09-25' && day < '11-01') list.push({ type: 'leaves', title: 'Fall color', place: 'The Arb', time: afterSunset(-55) });
   return list;
 }

@@ -10,6 +10,7 @@ import { worldNow, calendarTime } from './game-clock.js';
 import { sunTimes } from './lighting.js';
 import { TIER, XBOX } from './device-tier.js';
 import { OutdoorsAudio } from './audio-outdoors.js';
+import { createBackyards } from './backyard-fires.js';
 import { log } from '../lamp-game.js';
 
 // Lamp: the outdoors as the weather, the river and the season make it (made in main.js, updated each frame):
@@ -217,9 +218,10 @@ function createFireflies(count) {
   return { mesh, uCam, uOn, tend };
 }
 
-function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray }) {
+function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray, addColliders, removeColliders, nearGround }) {
   // the scene outlives a change to the code: take away what a previous run left in it
-  for (const old of scene.children.filter((c) => c.name === 'Lightning' || c.name === 'Fireflies')) scene.remove(old);
+  for (const old of scene.children.filter((c) => c.name === 'Lightning' || c.name === 'Fireflies' || c.name === 'Backyard fires')) scene.remove(old);
+  const fires = addColliders && createBackyards(scene, addColliders, removeColliders, nearGround);
   const sound = new OutdoorsAudio(audioSystem, callSite);
   const bolt = createBolt();
   scene.add(bolt.mesh);
@@ -397,6 +399,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     const c = env.clock;
     if (!c) return;
     const hour = look === 'now' || !PRESET_HOUR[look] ? c.hour : PRESET_HOUR[look](c);
+    state.hour = hour;
     const t = weather?.tempF ?? lightingSystem.weather?.tempF ?? null;
     const temp = t ?? (c.doy > 160 && c.doy < 250 ? 75 : 50);
     const warm = (lo) => clamp((temp - lo) / 6);
@@ -447,6 +450,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     state.snow = cityUniforms.uSnow?.value ?? 0;
     const fireflies = season() || 0;
     state.wind = (weather?.live || weather?.source) ? wind.speed : 2;
+    state.fire = fires && fires.update(dt, camera.position, state.hour, env.clock.set, weather, wind);
     sound.update(dt, state);
     if (flies) {
       const on = state.altitude < 60 ? fireflies : 0;
@@ -460,6 +464,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       said = now; env.saidAt = elapsed;
       log(`[outdoors] season: day ${env.clock.doy}, ${env.clock.hour.toFixed(1)} h (sunset ${env.clock.set.toFixed(1)}), ${now}`);
     }
+    return state.fire;
   }
 
   return { update, sound };

@@ -46,6 +46,32 @@ function lay(d, start, n, at) {
 }
 
 const SYNTH = {
+  // Dry wood. A low uneven rush with groups of tiny crackles and
+  // occasional deeper snaps, damped quickly after their first attack.
+  fire(ctx) {
+    return loopBuffer(ctx, 8, (d,r) => {
+      const rnd = random(71);
+      let lo = 0, swell = 0;
+      for (let i=0; i<d.length; i++) {
+        lo += (rnd()*2-1-lo)*.042;
+        swell += (lo-swell)*.002;
+        d[i] = lo * (.36+Math.min(.24,Math.abs(swell)*12));
+      }
+      for (let i=0;i<148;i++) {
+        const start = Math.floor(d.length*rnd()), size = rnd()**3;
+        for (let k=0;k<1+size*4;k++) {
+          const n = Math.round(r*(.004+size*.027)*(.68+.57*rnd()));
+          const level = (.052+.78*size)/(k+1);
+          let body = 0;
+          lay(d,start+Math.floor(k*rnd()*r*.066),n,j=>{
+            body += (rnd()*2-1-body)*(.7-.32*size);
+            return body*level*(1-j/n)**5;
+          });
+        }
+      }
+    },.115);
+  },
+
   // A whole carriageway at a distance. Shaped tire noise rising and falling
   // with each vehicle, with an occasional lower, pitch-bending truck motor.
   freeway(ctx) {
@@ -445,6 +471,16 @@ class OutdoorsAudio {
     this.setBed('rainWater', rain * onWater * 0.05 * (1 - inCar * 0.7) * (1 - indoors), now,
       () => this.bed('rainWater', 'noise', [['highpass', 2600, 0.6], ['lowpass', 9000, 0.4]], { stereo: true, rate: 0.8 }));
 
+    const fire = s.fire;
+    const burn = fire ? clamp(1-fire.distance/17)**2 * open * (1-inCar*.8) * (1-indoors*.91) : 0;
+    const crackle = this.setBed('fire',burn*.19,now,() =>
+      this.bed('fire','fire',[['highpass',120,.65],['lowpass',6800,.5]],{place:true,ref:3}));
+    if (crackle && burn>0) {
+      crackle.panner.positionX.value = fire.x;
+      crackle.panner.positionY.value = fire.g+fire.y;
+      crackle.panner.positionZ.value = fire.z;
+    }
+
     // the river along its banks: a murmur from the nearest open water, more of it the faster it runs
     const w = s.water;
     const rv = this.setBed('river', w ? clamp(1 - w.distance / 160) ** 1.5 * (0.025 + 0.03 * clamp(w.speed / 2)) * open : 0, now,
@@ -516,7 +552,7 @@ class OutdoorsAudio {
     // snow on the ground hushes the town: the traffic's rumble under it (audio-system.js reads this)
     a.muffle = 1 - clamp(s.snow) * 0.45;
 
-    const said = ['rain', 'water', 'falls', 'leaves', ...['peeper', 'cicada', 'cricket', 'katydid']]
+    const said = ['rain', 'water', 'falls', 'leaves', 'fire', ...['peeper', 'cicada', 'cricket', 'katydid']]
       .map((k) => {
         const v = k === 'rain' ? this.voices.rainHiss : k === 'water' ? this.voices.river : this.voices[k];
         return v && v.level > 0.001 ? `${k} ${(v.level * 100).toFixed(1)}` : null;

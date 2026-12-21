@@ -1572,7 +1572,8 @@ async function initApp() {
   soundButton?.addEventListener('click', () => audioSystem.setEnabled(!audioSystem.enabled));
   updateSoundButton();
   // storms, the live wind, fireflies and the sounds of outdoors (outdoors.js)
-  const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray });
+  const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray,
+    addColliders, removeColliders, nearGround });
 
   // recording mode: the top bar's record button saves a video of the drive into Movies
   // (made here when the page was opened before the button was in it, so it shows without a reload)
@@ -4474,7 +4475,8 @@ async function initApp() {
     if (under > .5) fallingLeaves.mesh.visible = false;
     else fallingLeaves.update(cameraSystem.camera, elapsed, controllerManager.activeMode === 'dog' || dog.following ? dog : null);
     audioSystem.update(dt, elapsed, cameraSystem.camera, lightingSystem.lookId === 'midnight', under);
-    outdoors.update(dt, elapsed, cameraSystem.camera);
+    const fire = outdoors.update(dt, elapsed, cameraSystem.camera);
+    if (fire) streetDetails.firelight?.(fire);
     {
       const car = controllerManager.entities.car;
       const driving = controllerManager.activeMode === 'car' && car;
