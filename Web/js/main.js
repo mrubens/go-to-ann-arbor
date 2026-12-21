@@ -2310,7 +2310,7 @@ async function initApp() {
     // something else, what was left goes on without them rather than stopping dead where it was
     const was = cm.activeMode, left = cm.getActiveEntity();
     const jump = was !== 'person' ? cm.exitJump() : null;
-    if ((jump || was === 'car' || dog.riding) && mode === 'person') {
+    if ((jump || was === 'car' || was === 'cyclist' || dog.riding) && mode === 'person') {
       if (dog.riding && !jump) {
         const choice = cm.enterOrExit(parkedCars, trafficSystem);
         if (choice) { selectMode('person', choice.exit); savePlayerState(); }

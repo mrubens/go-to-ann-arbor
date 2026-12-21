@@ -2,6 +2,7 @@
 // from the stand to the centre of the clear lane. The car controller
 // owns the ride from the first frame, even on a quick getaway.
 import * as THREE from 'three/webgpu';
+import { PERSON_BONES as B } from './pedestrians.js';
 import { groundHeight } from './terrain.js';
 import { blockLift } from './wheel-support.js';
 
@@ -19,6 +20,47 @@ const { lerp, smoothstep } = THREE.MathUtils;
 const V = () => new THREE.Vector3();
 const up = new THREE.Vector3(0, 1, 0);
 const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Keep the last riding posture as the rider takes a running step.
+// Only the pose crosses the bike. The walker already has a checked
+// landing spot and full steering and collision control.
+export function stepOff(bike, rider, speed) {
+  const step = { speed, age: 0, duration: .24, slowing: true };
+  if (!rider?.perched || Math.hypot(rider.x - bike.position.x, rider.z - bike.position.z) > 1.6 ||
+      globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return step;
+  step.start = rider.pose.slice();
+  step.hip = rider.boneTransform(B.PELVIS, V(), rotation);
+  return step;
+}
+
+const joints = [
+  [B.CHEST, B.PELVIS], [B.HEAD, B.CHEST],
+  [B.UPPER_ARM_L, B.CHEST], [B.FOREARM_L, B.UPPER_ARM_L],
+  [B.UPPER_ARM_R, B.CHEST], [B.FOREARM_R, B.UPPER_ARM_R],
+  [B.THIGH_L, B.PELVIS], [B.SHIN_L, B.THIGH_L], [B.FOOT_L, B.SHIN_L], [B.TOE_L, B.FOOT_L],
+  [B.THIGH_R, B.PELVIS], [B.SHIN_R, B.THIGH_R], [B.FOOT_R, B.SHIN_R], [B.TOE_R, B.FOOT_R],
+];
+const rotation = new THREE.Quaternion(), from = new THREE.Quaternion();
+const joint = V(), parentAt = V();
+
+export function stepPose(p) {
+  const { start, age, hip, duration } = p.stepOff;
+  if (!start || age >= duration) return;
+  const rig = p.rig, t = age / duration, mix = smoothstep(t, 0, 1);
+  // Carry the hip with the first stride and lift clear of the deck.
+  // Blend rotations down the chain to keep elbows and knees connected.
+  rig.boneTransform(B.PELVIS, joint, rotation);
+  joint.lerp(parentAt.copy(hip).add(p.position), 1 - mix);
+  joint.y += .095 * 4 * t * (1 - t);
+  rotation.slerp(from.fromArray(start, B.PELVIS * 8), 1 - mix);
+  rig.writeBone(B.PELVIS, rotation, joint);
+  for (const [bone, parent] of joints) {
+    rig.boneTransform(parent, parentAt, rotation);
+    rig.jointFrom(parent, bone, rotation, parentAt, joint);
+    rotation.fromArray(rig.pose, bone * 8).slerp(from.fromArray(start, bone * 8), 1 - mix);
+    rig.writeBone(bone, rotation, joint);
+  }
+}
 
 function floor(cm, x, z) {
   return groundHeight(x, z) + blockLift(x, z, cm.paved) + (cm.bikeRacks?.dockLift(x, z) || 0);

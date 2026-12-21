@@ -79,7 +79,7 @@ import { hasShaft, trunkContact, followTrunk, rideLogs } from './tree-contact.js
 import { stepOut } from './vehicle-access.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { doorLayout } from './car-door.js';
-import { PEDALLED, startPickup, mountPose } from './cycle-transfer.js';
+import { PEDALLED, startPickup, mountPose, stepOff, stepPose } from './cycle-transfer.js';
 import { dropBike, standBike, updateBikeFall, liftPose } from './bike-fall.js';
 import { beginTransfer, advanceTransfer, poseTransfer } from './door-transfer.js';
 import { touringKayak } from './touring-kayak.js';
@@ -294,8 +294,8 @@ const carDrive = (kind) => {
   d.drag = Math.min(d.drag, (0.8 * pull) / (d.speed * d.speed));
   return d;
 };
-// Faster than this (m/s, about 14 km/h) and getting out of the car is a tumble out of its door
-const EXIT_SPEED = 4;
+// A car door is a much tighter exit than stepping off a bike at a run.
+const DOOR_EXIT_SPEED = 4; // m/s
 // and faster than this (m/s, about 7 mph) the driver doesn't climb down out of a train's cab at all (main.js says so)
 const TRAIN_STEP_DOWN = 3;
 // Ten feet of clearance above the surface below the jumper.
@@ -984,6 +984,14 @@ class ThirdPersonControllerManager {
         else this.dog.passenger.leave();
       } else if (into && car.dogPassenger) car.dogPassenger.door();
       if (dog?.family && !dog.riding && (mode === 'dog' || mode === 'person')) dog.handOver(mode === 'person');
+      // A family handoff plants both walkers, so start the stride last.
+      person.stepOff = ridden && mode === 'person' && person.grounded && !person.swimming ? exit?.stride : null;
+      if (person.stepOff) {
+        person.speed = person.stepOff.speed;
+        person.rig.vx = person.rig.tvx = Math.sin(person.heading) * person.speed;
+        person.rig.vz = person.rig.tvz = Math.cos(person.heading) * person.speed;
+        person.stepOff.hip?.sub(person.position);
+      }
     }
     // a car left with a bike's ways by an earlier swap loses them
     if (car?.bike && this.carLook && !MOTO_SPECS[this.carLook.kind]) { car.riderMesh?.removeFromParent(); delete car.bike; delete car.quiet; delete car.riderMesh; delete car.riderPose; }
@@ -1001,6 +1009,7 @@ class ThirdPersonControllerManager {
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
     this.entities.person.footing?.reset();
+    this.entities.person.stepOff = null;
     this.dog?.footing?.reset();
     if (this.dog?.companion?.mode === 'person') this.setMode('dog');
     this.finishDoor();
@@ -2632,7 +2641,10 @@ class ThirdPersonControllerManager {
     }
     // (and from one in the air or going over, at any speed: out of its door where it is, not set down on the ground)
     // (never off a train: it's stopped first, enterOrExit)
-    if (mode === 'car' && !v.train && (v.airborne || v.tumble || Math.hypot(v.speed, v.vx || 0, v.vz || 0) > EXIT_SPEED)) return 'thrown';
+    if (mode === 'car' && !v.train) {
+      const limit = v.bike && v.speed > FOOT.walk ? FOOT.run : DOOR_EXIT_SPEED;
+      if (v.airborne || v.tumble || Math.hypot(v.speed, v.vx || 0, v.vz || 0) > limit) return 'thrown';
+    }
     return null;
   }
 
@@ -2713,7 +2725,7 @@ class ThirdPersonControllerManager {
       }
       const car = mode === 'car' && !v.train;
       if (this.dog?.riding && (v.airborne || v.tumble)) return null;
-      const exit = car ? this.carExit(v) : null;
+      let exit = car ? this.carExit(v) : null;
       if (car && !exit) {
         this.onExitBlocked?.();
         return null;
@@ -2722,6 +2734,12 @@ class ThirdPersonControllerManager {
       if (mode === 'car' && v.train) {
         if (Math.abs(v.train.v) > TRAIN_STEP_DOWN) return null;
         v.train.v = 0;
+      }
+      // Save the forward pace before parking the bike. Cycle mode
+      // chooses its standing spot later, in placePersonBeside.
+      if ((mode === 'cyclist' || (car && v.bike)) && !v.airborne && !v.tumble && !exit?.wet && v.speed > FOOT.walk) {
+        exit ??= {};
+        exit.stride = stepOff(v, v.riderRig || p.rig, Math.min(v.speed, FOOT.run));
       }
       v.speed = 0;
       if (mode === 'car') this.stopCar(v);
@@ -4004,7 +4022,10 @@ class ThirdPersonControllerManager {
         else if (p.fallen?.getUp >= 0) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, 0, true, DIVE_GET_UP + p.fallen.getUp);
         else if (p.swimming) p.rig.swim(dt, p.position.x, (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1) + Math.min(0, p.position.y + 1 - (waterLevel(p.position.x, p.position.z) ?? p.position.y + 1)), p.position.z, p.heading, Math.min(1, Math.abs(p.speed) / 1.8));
         else if (p.footing?.vault.active) p.footing.vault.human(p);
-        else if (!p.fallen) p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+        else if (!p.fallen) {
+          p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, jumpAir);
+          if (p.stepOff) stepPose(p);
+        }
         const helmet = c?.riderMesh;
         if (helmet?.isMesh) {
           helmet.visible = p.fallen?.helmet === helmet;
@@ -5042,7 +5063,10 @@ class ThirdPersonControllerManager {
     const pull = this.freshJump(p);
     const foot = footing(this,p);
     if (p.sled || p.golf || p.fishing || p.hookGame || p.sitting || p.swing ||
-        p.onBus || p.chute || p.fallen || p.swimming) foot.reset();
+        p.onBus || p.chute || p.fallen || p.swimming) {
+      foot.reset();
+      p.stepOff = null;
+    }
     if (p.sled) return; // sledding.js moves the rider and the runners together
     // lined up over a golf ball (golf-play.js places and poses them)
     if (p.golf || p.fishing || p.hookGame) { p.speed = p.verticalVel = 0; p.grounded = true; return; }
@@ -5146,7 +5170,14 @@ class ThirdPersonControllerManager {
 
     targetSpeed = aimThrow || foot.hold ? 0 : stairSpeed(p, targetSpeed, this.stairAt);
     const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
-    const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / maxSpeed : 12;
+    // Give a dismount two or three strides to slow down. Braking,
+    // sprinting or jumping takes over immediately.
+    if (p.stepOff) {
+      p.stepOff.age += dt;
+      if (p.speed <= FOOT.walk || run || this.keys.backward || !p.grounded || pull || p.jumpPrep || foot.hold || aimThrow) p.stepOff.slowing = false;
+      if (!p.stepOff.slowing && p.stepOff.age >= p.stepOff.duration) p.stepOff = null;
+    }
+    const acceleration = accelerating ? 5.5 * Math.abs(targetSpeed) / maxSpeed : p.stepOff?.slowing ? 6 : 12;
     // flying off a swing (leaveSwing), they carry its speed until they land
     if (p.launched && !p.jumping) p.launched = false;
     if (!p.launched) p.speed += Math.max(-acceleration * dt, Math.min(acceleration * dt, targetSpeed - p.speed));
