@@ -3,7 +3,7 @@ import { Fn, attribute, texture, uv, mix, vec3, float, step, normalMap, normalVi
 import { Body, paintFeathers } from './animal-models.js';
 
 // The birds of the river and the sky (animals.js): mallards (drakes and hens), Canada geese, the great blue heron and
-// the red-tailed hawk; and the town's (city-birds.js): rock pigeons, American crows, robins and house sparrows. One skeleton for every bird (a body, a neck of three, a head, a tail, two wings of three and two
+// the red-tailed hawk; and the town's (city-birds.js): rock pigeons, American crows, robins, northern cardinals and house sparrows. One skeleton for every bird (a body, a neck of three, a head, a tail, two wings of three and two
 // legs of three), each species its own proportions and colours, built as lofted rings like the squirrel
 // (animal-models.js), with one feather texture shared by all of them.
 //
@@ -269,6 +269,27 @@ const SPECIES = {
       return [0, 0, 0.25, 0];
     }
   },
+  // Northern cardinal. A pair shares a long tail and orange, seed-cracking
+  // bill, the female buff with red highlights on crest, wings and tail.
+  cardinal: {
+    len: .147, w: .041, h: .041, d: .043, cy: .093, rise: .022, float: 0, zfold: .57,
+    neck: [[0,.101,.055],[0,.12,.064],[0,.133,.072],[0,.14,.079]], neckR: [.027,.018],
+    head: { r: .022, long: 1.08 }, bill: { len: .017, w: .009, h: .010, droop: .002, tip: .07 },
+    legs: { x: .014, hip: [.071,0], knee: [.04,.008], ankle: .011, r: .003, foot: { len: .025, w: .015 } },
+    tail: { len: .11, w: .027, up: -.006 }, wing: { half: .15, chord: .068, at: [.025,.107,.031], tipShape: .36, sweep: .033 },
+    paint(part, p, n) {
+      const upper = sm(-.2, .7, n.y);
+      if (part === 'bill') return [C(0xff6d28), C(0xe7642f)];
+      if (part === 'leg' || part === 'foot') return [C(0x755048), C(0x765044)];
+      if (part === 'head' && p.z > .083 && p.y < .154 || part === 'neck' && p.z > .081) return [C(0x21191a), C(0x5b4133)];
+      if (part === 'crest') return [C(0xe43329), C(0xad5140)];
+      if (part === 'wing' || part === 'tail') return [mixC(C(0x752528), C(0xb92020), upper), mixC(C(0x815340), C(0xb14c37), upper)];
+      return [mixC(C(0xe32b20), C(0xb11c1d), upper), mixC(C(0xe5bc8a), C(0x97724d), upper)];
+    },
+    mat(part) {
+      return part === 'bill' || part === 'leg' || part === 'foot' ? [1,0,0,0] : [0,0,.28,0];
+    }
+  },
   // The house sparrow: A the male (grey crown, chestnut behind the eye, white cheek, black bib, streaked back, white wing
   // bar), B the female (buff and brown, a pale stripe over the eye)
   sparrow: {
@@ -356,6 +377,7 @@ const toR = (n) => n.replace(/L$/, 'R');
 function birdBody(S, detail) {
   const b = new Body(birdBones(S).map((x) => ({ ...x })));
   const hi = detail > 0, goose = S === SPECIES.goose;
+  const perching = S.len <= .3;
   const segs = hi ? 26 : 8, steps = hi ? 4 : 1;
   const part = (name, extra = {}) => ({
     col: (p, n, a, u, side) => S.paint(name, { x: p.x, y: p.y, z: p.z, chord: extra.chordAt ? extra.chordAt(p) : 0 }, n, u, side),
@@ -396,6 +418,13 @@ function birdBody(S, detail) {
     hk.push({ c: [0, hc[1]-.21*hr, hc[2]+.95*hl*hr], rx:.001, ry:.001, down:.001 });
   }
   b.loft(hk, { segs, steps, bones: goose ? ['head'] : ['head', 'neck2'], scale: 40, vScale: 40, ...part('head') });
+  if (S === SPECIES.cardinal) {
+    b.loft([
+      { c: [0,hc[1]+.005,hc[2]+.002], rx: .017, ry: .011 },
+      { c: [0,hc[1]+.019,hc[2]-.007], rx: .012, ry: .009 },
+      { c: [0,hc[1]+.036,hc[2]-.022], rx: .0005, ry: .0005 }
+    ], { segs: hi ? 12 : 6, steps: 2, bones: ['head'], scale: 32, ...part('crest') });
+  }
   const B = S.bill, bz = hc[2] + hr * 0.8 * hl, by = hc[1] - hr * 0.2;
   const bill = [];
   for (let i = 0; i <= 6; i++) {
@@ -447,13 +476,13 @@ function birdBody(S, detail) {
     const chord = Wg.chord * (u < 0.55 ? 1 - u * 0.12 : (1 - 0.066) * (1 - ((u - 0.55) / 0.45) ** (1.3 + Wg.tipShape)) * 0.82 + 0.12 * (1 - u));
     const sweep = Wg.sweep * u * u;
     wingKeys.push({ c: [wx + u * Wg.half - (i === 0 ? 0.01 : 0), wy, wz - sweep - chord * 0.5], rx: Math.max(0.004, chord * 0.5), ry: Math.max(0.0018, 0.016 * (Wg.chord / 0.2) * (1 - u * 0.75)) });
-    if (goose) {
+    if (goose || perching) {
       // Rounded wrist, broad inner web and narrow outer fan. Start
       // inside the chest so the folded shoulder flows into the back.
       const key = wingKeys[i];
       const width = [.26,.76,.96,1.01,1,.88,.72,.51,.085][i];
       const inset = [.33,.105,.008,0,.005,.015,.016,.012,.02][i];
-      key.c[1] += .014 * Math.cos(u*Math.PI*2);
+      key.c[1] += (goose ? .014 : .08*Wg.chord) * Math.cos(u*Math.PI*2);
       key.c[2] = wz - sweep - Wg.chord*(width*.5+inset);
       key.rx = Wg.chord * width * .5;
       key.ry *= 1.2;
@@ -496,9 +525,22 @@ function birdBody(S, detail) {
       { c: [L.x, L.hip[0] - (L.hip[0] - L.knee[0]) * 0.4, (L.hip[1] + L.knee[1]) / 2], rx: L.r * 1.25 },
       { c: [L.x, L.knee[0], L.knee[1]], rx: L.r },
       { c: [L.x, (L.knee[0] + L.ankle) / 2, L.knee[1] - 0.005], rx: L.r * 0.85 },
-      { c: [L.x, (goose ? .007 : L.ankle + .004), L.knee[1] - 0.01], rx: L.r * 0.9 }
+      { c: [L.x, (perching ? .005 : goose ? .007 : L.ankle + .004), L.knee[1] - 0.01], rx: L.r * 0.9 }
     ], { ...legOpts, mirror, ...part('leg') });
     const F = L.foot;
+    if (perching && hi) {
+      // Three fine toes forward, one back around the branch. Start all
+      // four at the shank. The webbed foot below belongs on a duck.
+      for (const toe of [-1,0,1,2]) {
+        const spread = toe === 2 ? 0 : toe * F.w * .62;
+        const reach = toe === 2 ? -.48 : toe ? .85 : 1.14;
+        b.loft([0,.23,.8,1].map(t => ({
+          c: [L.x + spread*t, .002 + .004*(1-t)**2, L.knee[1] - .01 + F.len*reach*t],
+          rx: L.r*(.64-.5*t)
+        })), { ...legOpts, mirror, bones: ['footL'], upRef: [0,1,0], segs: 5, steps: 1, ...part('foot') });
+      }
+      continue;
+    }
     if (goose && hi) {
       // A feathered thigh disappearing under the body, then three
       // raised toes spreading the web. The heel meets the ankle.
@@ -599,10 +641,10 @@ function poseBird(bones, map, p) {
   for (const [side, k] of [['L', 1], ['R', -1]]) {
     const sh = r('shoulder' + side), el = r('elbow' + side), ha = r('hand' + side);
     sh.order = 'YXZ';
-    if (map.jaw != null) {
+    if (map.jaw != null || p.foldLength) {
       // Fold the fan of flight feathers along the back. The broad
       // secondaries roll over the flank, the primaries meet at the tail.
-      bones[map['shoulder'+side]].scale.set(1-.36*f,1,1-.4*f);
+      bones[map['shoulder'+side]].scale.set(1-((1 - (p.foldLength || .64))*f),1,1-.4*f);
       sh.x = -1.694*f;
       sh.y = k * (1.22*f + .19*unf*up*p.beat);
       sh.z = k * (.029*f + unf*(p.beat*.94*sw + .12*p.glide + .37*p.hiss));
@@ -658,6 +700,8 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   featherUsers++;
   const tex = sharedFeathers;
   const defs = birdBones(S);
+  // Tuck the primaries against the tail in proportion to this species.
+  const foldLength = S.len <= .3 ? Math.min(.93, (S.len*.5 + S.tail.len*.65 + S.wing.at[2])/S.wing.half) : 0;
   const nearBody = birdBody(S, 1), farBody = birdBody(S, 0);
   const nearGeo = nearBody.geometry();
   const inverses = defs.map((b) => new THREE.Matrix4().makeTranslation(-b.at[0], -b.at[1], -b.at[2]));
@@ -673,7 +717,7 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   bake.bind(new THREE.Skeleton(sk.bones, inverses), new THREE.Matrix4());
   const far = {};
   function standIn(pose) {
-    poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, ...pose });
+    poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, foldLength, ...pose });
     bake.updateMatrixWorld(true);
     bake.skeleton.update();
     const geo = new THREE.BufferGeometry();
@@ -698,7 +742,10 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   for (const [k, m] of Object.entries(mats)) batch(k, farGeo, m);
   // The first few birds can leave the limited pool of animated bodies
   // while still in plain sight. Keep their flight silhouette over the pond.
-  if (kind === 'goose') batch('flight', standIn({ fold: 0, glide: 1, legsUp: 1 }), mats.A);
+  if (kind === 'goose' || kind === 'mallard' || kind === 'heron') {
+    const pose = kind === 'heron' ? { retract: 1, trail: 1 } : { legsUp: 1 };
+    batch('flight', standIn({ fold: 0, glide: 1, ...pose }), mats.A);
+  }
   farSkinned.deleteAttribute('skinIndex'); farSkinned.deleteAttribute('skinWeight');
 
   function make(plumage = 'A') {
@@ -714,7 +761,7 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   }
   const bytes = (g) => Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, 0) + (g.index?.array.byteLength || 0);
   return {
-    kind, spec: S, make, far, materials: mats, pose: (body, p) => { p.zfold = S.zfold; poseBird(body.bones, body.index, p); },
+    kind, spec: S, make, far, materials: mats, pose: (body, p) => { p.zfold = S.zfold; p.foldLength = foldLength; poseBird(body.bones, body.index, p); },
     stats: { triangles: nearGeo.index.count / 3, farTriangles: farGeo.index.count / 3, bytes: bytes(nearGeo) + bytes(farGeo) + (far.flight ? bytes(far.flight.geometry) : 0), textureBytes: featherUsers === 1 ? tex.bytes : 0 },
     dispose() {
       nearGeo.dispose(); farGeo.dispose(); far.flight?.geometry.dispose();

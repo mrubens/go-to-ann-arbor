@@ -256,19 +256,24 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     neighborhood yards: forage, hop in bursts, sit up, flick tails, chase round trunks, come near someone standing
     still, and bolt up the nearest tree from anything coming (a passing train too: each moving car within 260 m of the
     view is a threat its length wide, from main.js animalCtx.trains, for the deer as well); driving across the Diag scatters them; asleep at
-    midnight. `river-birds.js` (with the town's other birds off, `BIRDS` in animals.js, only its ducks and geese are on: `WATERFOWL`, `waterfowlOnly`, no heron or hawks): mallards (drakes and hens) at Argo Pond, Riverside, Island Park, Fuller and Gallup, and at about twenty spots along the Border to Border Trail where its path runs within 30 m of the water (`trailSites`, 400 m apart: a few mallards on the water, geese grazing the grass either side of the path and now and then on it; a bike coming, the player's or a trail rider's, they step off its line rather than fly, and only one right on them hops away);
+    midnight. `river-birds.js` (mallards and geese year-round, the heron from March through November and red-tailed hawks in daylight): mallards (drakes and hens) at Argo Pond, Riverside, Island Park, Fuller and Gallup, and at about twenty spots along the Border to Border Trail where its path runs within 30 m of the water (`trailSites`, 400 m apart: a few mallards on the water, geese grazing the grass either side of the path and now and then on it; a bike coming, the player's or a trail rider's, they step off its line rather than fly, and only one right on them hops away);
     Canada geese on Gallup's water and grazing its lawns (one startled with nowhere in reach to fly to, up or down the river, paddles or waddles off, and one something reaches after all flaps straight up and comes down a few metres off (`hopUp`): nothing disappears in view (the person: "Nothing should disappear"); squirrels likewise leap clear or climb on, and go home or to bed only over 90 m from the camera; deer bound off and leave only out of sight; they hiss and honk at someone on foot walking up, then
     waddle off); a great blue heron in the shallows below the Cascades (`CASCADE_FOOT` in cascades.js), lifting away
     slowly; a red-tailed hawk or two circling over the Arb and the river by day, crying now and then.
-    `city-birds.js` (by 48 m cells, fixed by place, within ~110 m of the view, none at night): rock pigeon flocks on
+    `city-birds.js` (by 38 m cells, nearest first, within 72–90 m of the view, none at night): rock pigeon flocks on
     downtown and campus sidewalks and the Diag/Liberty Plaza (head-bob walk, peck, coo, drift to someone standing
     still, shuffle from a stroller, go up together in a wide circle and land nearby); house sparrows by the shops and
-    in neighborhoods (hop, quick pecks, chirp, dart into the nearest tree and come back); robins on lawns (run, stop,
+    in neighborhoods (hop, quick pecks, chirp, dart into the nearest tree and come back). Northern cardinals feed in pairs
+    on park paths and lawns. Robins are more common on the lawn in spring (run, stop,
     cock the head, tug); crows in 2–4s on grass (long stride, caw runs, wariest, fly 35–80 m off). Up off the ground,
     rows sit on streetlight arms and signal mast arms (each pole's obstacle carries `arm`, read from its collider's
-    `knock`), along gable and hip ridges (house colliders' `roofs`) and on treetops over 6 m: they look about, preen
+    `knock`), along gable and hip ridges (house colliders' `roofs`). They look about, preen
     and call, ignore traffic below, flush when something comes level or the pole goes over; cells already peopled
-    get their perchers once the street's colliders stream in. Up to 120 birds (56 on a phone). Coo/caw/chirp are
+    get their perchers once the street's colliders stream in. Up to 92 town birds (44 on a phone). The November–February
+    evening crow roost near the Diag is a separate flock. Its birds and all distant town birds in flight beat their
+    wings in one dynamic mesh (`bird-flight.js`). The [winter roost](https://lsa.umich.edu/eeb/news-events/all-news/search-news/what-the-flock---why-crows-congregate-on-the-umich-campus.html)
+    and [seasonal robin activity](https://www.allaboutbirds.org/guide/American_Robin/lifehistory) inform the simulation.
+    Flock sizes and feeding places are artistic choices. Coo/caw/chirp are
     synthesized in audio-events.js. `deer.js`:
     white-tailed deer (a herd of a buck with antlers and three does, another of three does) on two meadows of the
     Nichols Arboretum, at dawn and dusk only (the golden and twilight looks): graze, step on to fresh grass, stand
@@ -279,7 +284,7 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     white tail underside), `poseDeer` for walk, bound, graze and alert; a baked stand-in past 110 m. Birds fly off
     low from boats (river-people.js's `people`), the player and the helicopter, and roost silent at night. Models:
     `animal-models.js` (the squirrel: skinned body, painted fur, `Body` the shared lofting kit) and `animal-birds.js`
-    (the four birds: skinned bodies, painted feathers, wings that fold and spread, `poseBird`); each species shares one
+    (the nine birds, with skinned bodies, painted feathers and wings that fold and spread in `poseBird`); each species shares one
     shape and texture, with a baked instanced stand-in far off. Their calls are synthesized in audio-events.js
     (chatter, quack, honk, hiss, wingbeat, hawk) and placed by `ANIMAL_REACH` in audio-system.js.
     THE RULE: animals are never struck, hurt or knocked down by anything (car, bike, helicopter, kayak, a falling

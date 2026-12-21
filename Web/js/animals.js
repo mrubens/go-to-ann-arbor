@@ -24,14 +24,8 @@ import { log } from '../lamp-game.js';
 import { createSquirrelKit, poseSquirrel } from './animal-models.js';
 import { createDeer } from './deer.js';
 import { polesNear, wiresFrom, wirePoint } from './utility-poles.js';
-
-const BIRDS = false;
-// Lamp: but the river's ducks and geese are back (WATERFOWL), on the water and the grass by the Huron and along the
-// Border to Border Trail: only the mallards and Canada geese, nothing perched up off the ground or circling overhead
-const WATERFOWL = true;
-// the birds' modules are only fetched when they're on (about 105 KB of code otherwise loaded for nothing)
-const { createRiverBirds } = BIRDS || WATERFOWL ? await import('./river-birds.js') : {};
-const { createCityBirds } = BIRDS ? await import('./city-birds.js') : {};
+import { createCityBirds } from './city-birds.js';
+import { createRiverBirds } from './river-birds.js';
 
 const POPULATE = 62, RELEASE = 85; // alive within this far of the view (m); let go beyond this
 const FULL = TIER.name === 'full'; // the strongest tier gets the designed counts; the leaner ones fewer
@@ -104,15 +98,13 @@ function makeHabitat() {
 // ============================================================================
 function buildAnimals(group) {
   group.name = 'Animals';
-  const kit = createSquirrelKit({ farCount: MAX });
-  for (const m of Object.values(kit.far)) group.add(m);
+  const birdsOnly = TIER.name === 'phone';
+  const kit = birdsOnly ? null : createSquirrelKit({ farCount: MAX });
+  if (kit) for (const m of Object.values(kit.far)) group.add(m);
   const habitat = makeHabitat();
-  // Birds are off: the person asked for them gone (seen from the street they read as blimps in the sky). Set BIRDS to
-  // bring the river's and the town's birds back. The ducks and geese on the water and its banks are on (WATERFOWL).
-  const noBirds = { update() {}, dispose() {} };
-  const riverBirds = BIRDS || WATERFOWL ? createRiverBirds(group, { parkAt: habitat.parkAt, waterfowlOnly: !BIRDS }) : noBirds;
-  const deer = createDeer(group, { parkAt: habitat.parkAt, treesNear: (x, z, r, out) => treesNear(x, z, r, out) });
-  const cityBirds = !BIRDS ? noBirds : createCityBirds(group, { parkAt: habitat.parkAt, treesNear: (x, z, r, out) => treesNear(x, z, r, out) });
+  const riverBirds = createRiverBirds(group, { parkAt: habitat.parkAt });
+  const deer = birdsOnly ? null : createDeer(group, { parkAt: habitat.parkAt, treesNear });
+  const cityBirds = createCityBirds(group, { parkAt: habitat.parkAt, treesNear: birdsOnly ? null : treesNear });
 
   // --- trees, in cells -------------------------------------------------------------------------------------------
   // Kept up as the city's colliders change: only what's new since the last look is read (the list grows at its end,
@@ -875,6 +867,19 @@ function buildAnimals(group) {
     }
     return best;
   }
+  // The phone skips the city-wide tree index and the two mammal rigs.
+  // Use the same player and traffic threats to drive the local flocks.
+  if (birdsOnly) return {
+    cityBirds, riverBirds,
+    update(dt, elapsed, ctx) {
+      dt = Math.min(dt, .1);
+      gatherThreats(ctx, dt);
+      threatsAround(ctx);
+      cityBirds.update(dt, elapsed, ctx, threats, player);
+      riverBirds.update(dt, elapsed, ctx, threats);
+    },
+    dispose() { cityBirds.dispose(); riverBirds.dispose(); }
+  };
   let reported = false, lastLog = 0;
   function update(dt, elapsed, ctx) {
     dt = Math.min(dt, 0.1);

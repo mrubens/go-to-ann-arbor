@@ -91,16 +91,13 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const landY = (x, z) => Math.max(groundUnderStreets(x, z) + blockLift(x, z), b2bTop(x, z));
 const deep = (x, z, d = 0.6) => riverDepth(x, z) > d && waterLevel(x, z) != null;
 
-function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
-  // (waterfowlOnly: the ducks and geese, not the heron or the hawks: animals.js)
+function createRiverBirds(group, { parkAt }) {
   let sites = null;
   const kits = {
     mallard: createBirdKit('mallard', { farCount: 60 }),
     goose: createBirdKit('goose', { farCount: 40 }),
-    ...(waterfowlOnly ? {} : {
-      heron: createBirdKit('heron', { farCount: 2 }),
-      hawk: createBirdKit('hawk', { farCount: 2, farPose: { fold: 0, glide: 1, legsUp: 1 } })
-    })
+    heron: createBirdKit('heron', { farCount: 2 }),
+    hawk: createBirdKit('hawk', { farCount: 2, farPose: { fold: 0, glide: 1, legsUp: 1 } })
   };
   const NEAR = { mallard: TIER.stream ? 4 : 7, goose: TIER.name === 'full' ? 6 : 3, heron: 1, hawk: 2 };
   for (const k of Object.values(kits)) for (const m of Object.values(k.far)) group.add(m);
@@ -723,13 +720,14 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
   }
 
   const order = [], given = { mallard: 0, goose: 0, heron: 0, hawk: 0 };
-  let lastLog = 0, reported = false, checkedAt = -10;
+  let lastLog = 0, reported = false, checkedAt = -10, lastLook, lastMonth;
   function update(dt, now, ctx, threats) {
     cue = ctx.cue || null;
     look = ctx.look || 'midday';
     const cp = ctx.camera.position;
-    if (now - checkedAt > 1.5) {
+    if (now - checkedAt > 1.5 || lastLook !== look || lastMonth !== ctx.month) {
       checkedAt = now;
+      lastLook = look; lastMonth = ctx.month;
       if (!sites && nearestWater(1204, -884, 200)) {
         sites = [...SITES, ...trailSites(SITES)];
         log(`[animals] ducks and geese at ${sites.length} places on the river, ${sites.length - SITES.length} of them along the Border to Border Trail`);
@@ -740,12 +738,13 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
         else if (sitesAlive.has(site) && d > LET_GO) { dropAll(sitesAlive.get(site)); sitesAlive.delete(site); }
       }
       const fd = Math.hypot(CASCADE_FOOT.x - cp.x, CASCADE_FOOT.z - cp.z);
-      if (!heronAlive && fd < ALIVE && !waterfowlOnly) heronAlive = populateHeron();
-      else if (heronAlive && fd > LET_GO) { dropAll(heronAlive); heronAlive = null; }
+      const wading = !sleeping() && ctx.month >= 3 && ctx.month <= 11;
+      if (!heronAlive && fd < ALIVE && wading) heronAlive = populateHeron();
+      else if (heronAlive && (!wading || fd > LET_GO)) { dropAll(heronAlive); heronAlive = null; }
       // hawks in daylight only, within sight of their ground
       const day = look === 'midday' || look === 'golden';
       const hd = Math.min(...HAWKS.map((h) => Math.hypot(h.at[0] - cp.x, h.at[1] - cp.z)));
-      if (!hawksAlive && day && hd < 900 && !waterfowlOnly) hawksAlive = populateHawks();
+      if (!hawksAlive && day && hd < 900) hawksAlive = populateHawks();
       else if (hawksAlive && (!day || hd > 1100)) { dropAll(hawksAlive); hawksAlive = null; }
     }
     order.length = 0;
@@ -769,7 +768,10 @@ function createRiverBirds(group, { parkAt, waterfowlOnly = false }) {
       else dropBody(b); // give bodies back before handing them on
     }
     for (const b of order) draw(b, b.near);
-    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) m.instanceMatrix.needsUpdate = m.count > 0;
+    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) {
+      m.visible = m.count > 0;
+      if (m.visible) m.instanceMatrix.needsUpdate = true;
+    }
 
     if (!reported) {
       reported = true;

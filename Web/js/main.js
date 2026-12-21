@@ -53,8 +53,8 @@ import { gpuOnly, releaseUploaded, useRenderer, keepUndrawnArrays } from './gpu-
 import { createVertexPacker } from './vertex-pack.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
 import { TIER, XBOX, MOBILE as mobile, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, richLights } from './device-tier.js';
-// (no squirrels, deer or their sounds where memory is short, as on the Xbox: their skinned bodies, shaders and calls)
-const NO_ANIMALS = XBOX || TIER.name === 'phone';
+// Keep the Xbox's opt-out. Phones have a smaller birds-only budget.
+const NO_ANIMALS = XBOX;
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { DiscGolf } from './disc-golf.js';
@@ -109,7 +109,7 @@ import { buildBikeRacks, loadBikeRacks } from './bike-racks.js';
 import { probe, gpuTimer } from './gpu-probe.js';
 import { buildPools } from './pools.js';
 import { buildOutdoorSeating } from './outdoor-seating.js';
-import { setStreetLife } from './street-life.js';
+import { LIFE, setStreetLife } from './street-life.js';
 import { setSitSpots } from './pedestrian-system.js';
 import { PlayerDog } from './player-dog.js';
 import { buildDogParks } from './dog-parks.js';
@@ -137,7 +137,7 @@ import { buildSnowBanks } from './snow-banks.js';
 import { createMoon } from './moon.js';
 import { createStars } from './sky-stars.js';
 import { cityUniforms, treeWind, waterDisturb, setShopHour } from './tsl-materials.js';
-import { refreshSeason } from './seasons.js';
+import { previewMonth, refreshSeason } from './seasons.js';
 import { buildRoadWork } from './road-work.js';
 import { buildPotholes } from './potholes.js';
 import { buildSpeedHumps } from './speed-humps.js';
@@ -1016,7 +1016,7 @@ async function initApp() {
   }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
-  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/deer.js'] });
+  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
@@ -4064,7 +4064,8 @@ async function initApp() {
   let fpsTimer = 0;
   let nextPlayerSave = 0;
   let heardStrokes = 0;
-  const animalCtx = { camera: cameraSystem.camera, dog, player: null, mode: 'car', look: 'midday', cars: trafficSystem.cars, buses: trafficSystem.buses, paddlers: riverPeoplePart.made.people || [], trains: railways.trains, colliders: allColliders, cue: (k, at, i) => audioSystem?.cue(k, at, i) };
+  const animalCtx = { camera: cameraSystem.camera, dog, player: null, mode: 'car', look: 'midday', cars: trafficSystem.cars, buses: trafficSystem.buses, paddlers: riverPeoplePart.made.people || [], trains: railways.trains, colliders: allColliders,
+    paved, near: (x, z, r) => controllerManager.nearColliders(x, z, r, false), cue: (k, at, i) => audioSystem?.cue(k, at, i) };
   let warmedUp = false; // see the first frame below
 
   if (elFps) elFps.textContent = '60';
@@ -4337,6 +4338,9 @@ async function initApp() {
     animalCtx.player = controllerManager.getActiveEntity();
     animalCtx.mode = controllerManager.activeMode;
     animalCtx.look = lightingSystem.lookId;
+    animalCtx.month = previewMonth || LIFE.month;
+    animalCtx.rain = LIFE.rain;
+    animalCtx.evening = lightingSystem.activePresetId !== 'now' || LIFE.hour >= 12;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
     if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
