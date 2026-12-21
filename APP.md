@@ -103,6 +103,10 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   cabinet carries less far), landing on the sidewalk's top (`curb`), on its side, where it can be knocked again, with a
   steel clank and coins spilling (`meter` in audio-events.js; createCoinSpill: quarters, dimes and pennies bouncing and
   lying on the pavement for half a minute).
+  Ray Fisher Stadium and Hutchins Stadium (Alumni Field) at the Wilpon complex both have map pins and walking arrivals.
+  The two home plates, directions of play and field extents are estimated from the [2025 city aerial](https://a2maps.a2gov.org/a2arcgis/rest/services/CachedAerials/2025Color/MapServer).
+  They share the town's pickup games and simplified circular outfield fences. The survey buildings stand in for the grandstands.
+
   At the Big House the runner's shoes and contact shadows follow each visible row, including the short steps
   up to the concourse at the head of each aisle. `stadiumTread` uses the same row endpoints as the mesh in
   `stadium-seating.js`. Its numbered planks, rented pads, concrete aisles and the maize block M on the east side
@@ -199,6 +203,21 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   The calendar sets the sky, clocks, season, holiday lights, pool and rink surfaces, street activity, wildlife,
   and local weather. Road work, collection routes and the river gauge remain tied to the current city.
   In the repeated fall hour the earlier occurrence is used. A skipped spring hour can't be selected.
+- **Michigan home games**. Choose a game under a date, then Set time. Walk up to the gates or use the map.
+  Try September 12, 2026 just before noon at Michigan Stadium, or March 21, 2026 at 2 PM for two games
+  at Wilpon and 8 PM for hockey at Yost. Fans gather before the published start and disperse after a
+  typical game length. The stands fill at the Big House and both diamonds. Play on the field stays open.
+  The calendar uses a snapshot of [Michigan Athletics](https://mgoblue.com/calendar) for football,
+  ice hockey, men's and women's basketball, baseball and softball from fall 2024 through spring 2027.
+  Only home starts in Ann Arbor with published times are included. Refresh with
+  `python3 Assets/Tools/build-michigan-schedule.py` and check with `node Assets/Tools/check-game-days.mjs`.
+- **Football tailgates**. Pick a fall home game and choose the tailgates 90 minutes before kickoff.
+  Search the map for “tailgate” to enter Pioneer on foot. “Golf and Outing tailgates” and “U-M Golf Course
+  tailgates” find the two lawns along Stadium Boulevard while they're active. Look for cornhole,
+  potluck tables, folding chairs and cars you can drive. The groups, layouts and closing times are
+  simulated. Opening hours follow [Pioneer](https://www.michigangamedayparking.com/rules-regulations),
+  [Golf & Outing](https://www.aagoc.org/parking) and
+  [Michigan Athletics](https://mgoblue.com/sports/2017/6/16/michigan_football_parking_inventory).
 - **The city**: time of day from the buttons at the top, Teleport (every landmark: Main Street, the Diag, Burton Tower,
   Kerrytown, the Big House, the Arb, Gallup Park, the Cascades, Hill, the Union, UMMA, the library, Crisler, Amtrak, the Gandy Dancer, Graffiti Alley, the League, Rackham, Yost, the Farmers Market, Tower Plaza, Huron High, Ann Arbor Airport (outside the city, its apron by the FBO); and places in the outer neighborhoods, not modelled landmarks, their buildings the city's survey: Briarwood, Pioneer High, Arbor Hills, Buhr Park, County Farm Park, Leslie Park, Skyline High, Veterans Memorial Park), M the full map (the city limits dashed) (true north up), H hides the HUD, N sound, and the reset button (after sound) puts the car, bike, kayak, helicopter and walker back at their starts (`resetGame` in `main.js`).
 - **A controller** works too (`gamepad-controls.js`): left stick move or steer, right stick look, RT and LT gas and

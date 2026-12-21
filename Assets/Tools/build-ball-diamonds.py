@@ -47,6 +47,8 @@ for e in json.load(open(os.path.join(REF, 'osm.json')))['elements']:
         skipped += 1
         continue
     c = poly.centroid
+    if 395 < c.x < 554 and 1290 < c.y < 1485:
+        continue  # the two measured Wilpon diamonds below
     cands = list(poly.exterior.coords)[:-1] if poly.geom_type == 'Polygon' else []
     cands += list(poly.minimum_rotated_rectangle.exterior.coords)[:-1]
     best = None
@@ -80,6 +82,11 @@ for e in json.load(open(os.path.join(REF, 'osm.json')))['elements']:
     hx += math.sin(h) * 3
     hz += math.cos(h) * 3
     diamonds += [round(hx, 2), round(hz, 2), round(h, 3), round(depth - 3, 1), base, 1 if t.get('lit') == 'yes' else 0]
+
+# The two U-M diamonds are missing in this pitch import. Estimated from
+# a2maps.a2gov.org CachedAerials/2025Color. Keep the circular outfield
+# inside both foul poles, clear of the cages and grandstands.
+diamonds += [520, 1311, -.772, 96, 27.43, 0, 417.3, 1474.1, 2.344, 59.5, 18.29, 0]
 
 out = os.path.join(ROOT, 'Web/data/ball-diamonds.json')
 json.dump({'diamonds': diamonds}, open(out, 'w'), separators=(',', ':'))

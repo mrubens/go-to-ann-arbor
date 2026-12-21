@@ -478,6 +478,8 @@ LANDMARKS.push({ id: 'huron', name: 'Huron High School', short: 'Huron High', x:
 for (const [id, name, short, x, z] of [
   ['nickels', 'Nickels Arcade', 'Nickels Arcade', 576, 140],
   ['atomic', 'Atomic Object', 'Atomic Object', -134, -280],
+  ['fisher', 'Ray Fisher Stadium', 'Ray Fisher', 520, 1311],
+  ['hutchins', 'Hutchins Stadium (Alumni Field)', 'Hutchins', 417.3, 1474.1],
   ['bandshell', 'West Park Band Shell', 'Band Shell', -736, -490],
   ['skatepark', 'Ann Arbor Skatepark', 'Skatepark', -2561, -534],
   ['airport', 'Ann Arbor Municipal Airport', 'Airport', 223, 6026]
@@ -602,6 +604,8 @@ const TELEPORT_LOCATIONS = {
   market: view(206, -500, 155, -478, 0.5), // the Farmers Market sheds
   towerplaza: view(548, 203, 496, 182, 7), // Tower Plaza, looking up
   skatepark: { ...view(-2566, -536, -2546, -570, 0), foot: true }, // on the plaza at Veterans Memorial Park's skate park, looking at the bowl
+  fisher: { ...view(514,1308,517,1323), foot:true },
+  hutchins: { ...view(429,1477,419,1468), foot:true },
   westparkdiamond: { ...view(-532.4, -492.8, -553.6, -458.9, 0), foot: true }, // behind home plate at West Park's ball field
   // the outer neighborhoods (places, not modelled landmarks: their buildings are the city's survey)
   briarwood: view(97, 4508, 140, 4365, 2), // Briarwood Mall from its south lot

@@ -113,6 +113,8 @@ function searchPlaces(landmarks, menu = [], locations = {}) {
     byKey.set(key, added);
     places.push(added);
   }
+  byKey.get('fisher')?.names.push('Michigan baseball', 'Wilpon baseball');
+  byKey.get('hutchins')?.names.push('Alumni Field', 'Michigan softball', 'Wilpon softball');
   byKey.get('cobblestone')?.names.push('Ticknor-Campbell House', 'Cobblestone Farm Museum');
   byKey.get('doyle')?.names.push('Mary Beth Doyle', 'Doyle Park', 'Brown Park', 'Mary Beth Doyle Park Disc Golf',
     'Doyle Disc Golf', 'Brown Park Disc Golf', 'Disc Golf 18 Holes', 'Frisbee Golf 18 Holes');

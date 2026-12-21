@@ -16,6 +16,8 @@ import {
   TELEPORT_LOCATIONS
 } from './city-config.js';
 import { rankSearch, bestRoad, searchPlaces } from './map-search.js';
+import { tailgatePlaces } from './tailgate-site.js';
+import { LIFE } from './street-life.js';
 import { B2B_NAME, B2B_LINES, B2B_BOUNDS } from './b2b-route.js';
 import { groundHeight } from './terrain.js';
 import { layOutHoles } from './golf.js';
@@ -1204,7 +1206,8 @@ class CityMapSystem {
       const b2b = this.placeList.find((p) => p.key === 'b2b');
       if (b2b) b2b.names.push('B2B', 'B2B Trail', 'Border-to-Border Trail', 'Huron River Trail', 'Bike Trail');
     }
-    return this.placeList;
+    const lawns = tailgatePlaces(LIFE);
+    return lawns.length ? this.placeList.concat(lawns) : this.placeList;
   }
 
   // Enter in the search field: the map closes and the player goes to the best match (a house once the addresses are in)

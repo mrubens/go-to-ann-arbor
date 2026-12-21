@@ -39,6 +39,9 @@ for e in ways:
     L0, L1 = math.hypot(*e0), math.hypot(*e1)
     length, depth, ax = (L0, L1, e0) if L0 >= L1 else (L1, L0, e1)
     c = p.minimum_rotated_rectangle.centroid
+    # A single rectangle around a curved grandstand crosses home plate.
+    if 390 < c.x < 550 and 1280 < c.y < 1500:
+        continue
     # facing: across the rows, toward the nearest field
     nx, nz = -ax[1] / (math.hypot(*ax) or 1), ax[0] / (math.hypot(*ax) or 1)
     near = min(fields, key=lambda f: f.distance(c), default=None)
@@ -50,6 +53,8 @@ mapped = len(out) // 5
 D = json.load(open(os.path.join(ROOT, 'Web/data/ball-diamonds.json')))['diamonds']
 for i in range(0, len(D), 6):
     hx, hz, h, depth, base, lit = D[i:i + 6]
+    if 390 < hx < 550 and 1280 < hz < 1500:
+        continue
     if any(math.hypot(out[k] - hx, out[k + 1] - hz) < 60 for k in range(0, mapped * 5, 5)):
         continue
     # down the first-base line past the bench, behind the line fence, facing across toward the line
@@ -62,6 +67,10 @@ for i in range(0, len(D), 6):
     na, nb = 0.7071, -s * 0.7071
     out += [round(cx, 2), round(cz, 2), round(math.atan2(fx * na + rx * nb, fz * na + rz * nb), 3), 4.6 if base < 20 else 7.0, 1.9]
 
+# Wilpon. Short straight sections on the open parts of the first and third
+# base lines and in the outfield. Leave the survey buildings and paths clear.
+out += [406, 1439, 1.54, 19, 6, 459, 1426, -.72, 18, 5,
+        495, 1297, 0, 32, 6, 535, 1324, -1.57, 32, 6]
 path = os.path.join(ROOT, 'Web/data/bleachers.json')
 json.dump({'bleachers': out}, open(path, 'w'), separators=(',', ':'))
 print(f'{mapped} mapped bleachers, {len(out) // 5 - mapped} by ball diamonds, skipped {skipped}, {os.path.getsize(path)} bytes')

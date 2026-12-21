@@ -1,0 +1,141 @@
+// Sightseers by the gates, and fans in the actual seats. These only
+// exist near a scheduled home game. Leave ordinary foot traffic alone.
+import * as THREE from 'three/webgpu';
+import { TIER, XBOX } from './device-tier.js';
+import { LIFE } from './street-life.js';
+import { grade } from './park-model.js';
+import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
+import { poseOf } from './shop-interiors.js';
+import { gameCrowds } from './home-games.js';
+import { ENTRANCES, approach, followLane, mixSeed } from './game-day-paths.js';
+import { fillBowl } from './stadium-fans.js';
+
+const ground = (_,x,z) => grade(x,z);
+const small = TIER.name === 'phone' || XBOX;
+
+export function supporter(id) {
+  const female = mixSeed(id) < .51;
+  const rig = new PersonRig({
+    seed: mixSeed(id+30)*973, female, scale: (female ? .9 : .95) + mixSeed(id+17)*.12,
+    girth: .89+.27*mixSeed(id+43), hair: female && mixSeed(id+136) < .6 ? 1 : .33*mixSeed(id+5)
+  });
+  rig.setStyle(PERSON_STYLE.CASUAL | (mixSeed(id+8) < .88 ? PERSON_STYLE.MAIZE_BLUE : 0));
+  rig.clearance = .08;
+  return rig;
+}
+
+export function createGameDays(scene, seats) {
+  const root = new THREE.Group(), anchor = new THREE.Object3D();
+  root.name = 'MichiganHomeGames';
+  scene.add(root);
+  const sites = new Map(), at = {};
+  let clock = 0, version = -1, matches = [], bowl, crowd;
+
+  // Reserve seats just like other pedestrians. Relinquish only our own
+  // seats, in particular when the calendar changes during a visit.
+  function refresh() {
+    version = LIFE.version;
+    matches = gameCrowds(LIFE);
+    for (const spots of sites.values()) {
+      for (const p of spots.fans) if (p.seat.taken === p) p.seat.taken = null;
+    }
+    for (const match of matches) {
+      const { game, filled } = match, venue = game.venue;
+      const gate = ENTRANCES[venue];
+      if (!sites.has(venue)) {
+        const seed = Object.keys(ENTRANCES).indexOf(venue)*10000+1000;
+        const spots = approach(gate,seed,small);
+        spots.fans = [];
+        if (game.sport === 'baseball' || game.sport === 'softball') {
+          for (const seat of seats.within(...gate.center,57,[])) {
+            if (seat.kind !== 'bleacher') continue;
+            const id = seed+5000+spots.fans.length;
+            spots.fans.push({ id, seat, phase:mixSeed(id+531), spot:{pose:'sit',h:.46} });
+          }
+        }
+        sites.set(venue,spots);
+      }
+      match.site = sites.get(venue);
+      for (const p of match.site.fans) {
+        if (!p.seat.taken && mixSeed(p.id+396) < filled*(small ? .27 : .58)) p.seat.taken = p;
+      }
+    }
+  }
+
+  function draw(p, x,z,yaw, observer) {
+    const distance = Math.hypot(observer.x-x,observer.z-z);
+    if (distance > (small ? 51 : 93)) return;
+    const rig = p.rig || (p.rig = supporter(p.id));
+    if (p.spot) {
+      anchor.position.set(x,p.seat ? p.seat.y-.46 : grade(x,z),z);
+      anchor.rotation.set(0,yaw,0);
+      rig.perch(anchor,poseOf(p,clock));
+      rig.showSmile(.54);
+    } else {
+      if (p.last !== frame-1) rig.placed = false;
+      rig.update(step,x,z,yaw,ground);
+      p.last = frame;
+    }
+    crowd.add(rig,distance);
+  }
+
+  let step, frame = 0;
+  function update(dt, camera) {
+    if (version !== LIFE.version) refresh();
+    root.visible = false;
+    if (!matches.length) {
+      if (bowl) bowl.clear();
+      return;
+    }
+    const observer = camera.position;
+    clock += dt;
+    step = dt;
+    frame++;
+    if (bowl) bowl.mesh.visible = false;
+    let outdoors = false, atStands = false;
+    for (const { game, site, outside, filled, leaving } of matches) {
+      const { center:[cx,cz], radius } = ENTRANCES[game.venue];
+      const distance = Math.hypot(cx-observer.x,cz-observer.z);
+      if (game.sport === 'football' && filled > 0 && distance < (small ? 320 : 520)) {
+        if (!bowl) {
+          bowl = fillBowl(small);
+          root.add(bowl.mesh);
+        }
+        bowl.mesh.visible = root.visible = true;
+        bowl.mesh.count = Math.round(bowl.mesh.instanceMatrix.count*filled);
+      }
+      if (distance > radius + (small ? 55 : 98) || observer.y-grade(cx,cz) > 65) continue;
+      if (!outdoors) {
+        if (!crowd) {
+          crowd = new PersonCrowd(small ? 156 : 386,{weather:LIFE,farDistance:24,castShadow:false});
+          root.add(...crowd.meshes);
+        }
+        crowd.begin();
+        outdoors = root.visible = true;
+      }
+      if (game.sport === 'football' && bowl?.mesh.visible) {
+        bowl.visit(camera,draw);
+        atStands = true;
+      }
+      for (const p of site.fans) if (p.seat.taken === p) {
+        const {x,z,yaw} = p.seat;
+        draw(p,x,z,yaw,observer);
+      }
+      for (const p of site.clusters) if (p.present < outside) {
+        draw(p,p.x,p.z,p.yaw+.18*Math.sin(clock*.67+p.phase*14),observer);
+      }
+      for (const lane of site.lanes) for (const p of lane.people) {
+        if (p.present >= outside) continue;
+        // Only reverse a route on entry. Avoid flipping a visible crowd
+        // across the plaza when the live clock ticks past full time.
+        if (p.last !== frame-1) p.leaving = leaving;
+        followLane(lane,p.phase,clock,p.leaving,at);
+        draw(p,at.x,at.z,at.yaw,observer);
+      }
+    }
+    if (bowl && !atStands) bowl.clear();
+    if (outdoors) crowd.end();
+    else if (crowd) for (const mesh of crowd.meshes) mesh.visible = false;
+  }
+  return { update };
+}

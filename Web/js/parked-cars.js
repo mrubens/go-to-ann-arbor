@@ -299,6 +299,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     return ![0, 2.2, -2.2].some((d) => nearTrack(s.x + sn * d, s.z + cs * d, 3.2));
   };
   if (nearTrack) { spots = spots.filter(offTrack); empty = empty.filter(offTrack); }
+  const occasional = spots.filter(s=>s.occasion);
+  for (const s of occasional) s.y = LAWN_Y;
   const streamed = TIER.stream > 0;
   const colliders = [];
   const byKind = {};
@@ -372,16 +374,38 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     const sn = Math.sin(s.yaw || 0), cs = Math.cos(s.yaw || 0);
     try { return [0, 1.6, -1.6].some((d) => blocked(s.x + sn * d, s.z + cs * d)); } catch { return false; }
   };
+  // Temporary parking uses the normal cells, tyres and collision boxes.
+  // An absent car and a car actually taken from a stall are distinct.
+  function presence(s) {
+    const c = s.occ;
+    if (!c || (c.gone && !c.absent)) return;
+    c.absent = c.gone = !s.open;
+    c.collider.maxY = s.open ? c.g+c.y+1.6 : -Infinity;
+  }
+  function setEventParking(isOpen) {
+    for (const s of occasional) {
+      const open = isOpen(s.occasion);
+      if (s.open === open) continue;
+      s.open = open;
+      presence(s);
+      lastX = Infinity;
+    }
+  }
   const carOf = (s) => {
     const kind = kindAt(s);
     const look = annArborCar(kind, Math.floor(hash(s.x + lift(s), s.z, 5) * 1000));
     // (a Christmas tree or antlers in their weeks: holidays.js)
     // (and now and then a bike on a roof rack or a hitch rack: car-bikes.js)
-    return record({ ...s, spot: s, deco: decoOf(kind, hash(s.x + lift(s), s.z, 12), true), rack: s.deck ? 0 : rackOf(kind, hash(s.x + lift(s), s.z, 13), true),
+    const car = record({ ...s, spot: s, deco: decoOf(kind, hash(s.x + lift(s), s.z, 12), true), rack: s.deck ? 0 : rackOf(kind, hash(s.x + lift(s), s.z, 13), true),
       bikeHex: bikeHexOf(hash(s.x, s.z, 14)),
       // (or a kayak or a canoe on its roof, or lumber, a ladder or boxes on a pickup's bed: car-cargo.js)
       // (none on a pickup with a trailer hitched behind its tailgate: trailers.js)
       cargo: s.deck || s.rig ? 0 : cargoOf(kind, hash(s.x + lift(s), s.z, 15)), cargoHex: cargoHexOf(hash(s.x, s.z, 16)) }, kind, look.hex, look.style);
+    if (s.occasion) {
+      s.occ = car;
+      presence(s);
+    }
+    return car;
   };
   // streamed: the spots by cell, and the most cars of each kind there are ever within reach, for the meshes' room
   const cellKey = (x, z) => Math.floor(x / CELL) * 100000 + Math.floor(z / CELL);
@@ -1078,7 +1102,13 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       if (!step || typeof step !== 'object') continue;
       const [x, z, y] = Array.isArray(step.take) ? step.take : [];
       const floor = Number.isFinite(y) ? y : null;
-      const car = Number.isFinite(x) && Number.isFinite(z) ? nearest(x, z, 0.6, null, floor == null ? null : groundHeight(x, z) + floor) : null;
+      let car = Number.isFinite(x) && Number.isFinite(z) ? nearest(x, z, 0.6, null, floor == null ? null : groundHeight(x, z) + floor) : null;
+      // A save can resume on a different day. A loaded cell can
+      // already contain this stall, hidden from nearest() until kickoff.
+      if (step.take && !car) {
+        car = occasional.find(s=>s.x===x && s.z===z && s.occ?.absent)?.occ;
+        if (car) car.gone = car.absent = false;
+      }
       // streamed, a car taken where no cell is made yet stays gone once one is
       if (step.take && !car && streamed) goneAt.add(spotKey(x, z, floor));
       if (step.take && !car && !streamed) continue;
@@ -1230,6 +1260,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
         for (const c of set.cars) {
           if (c.snowPatches) { c.snowPatches = null; c.snow = 1; }
           if (c.gone) { c.gone = false; c.collider.maxY = c.g + c.y + 1.6; }
+          if (c.spot?.occasion) presence(c.spot);
           if (c.cargo) c.cargoOn = true; // (what was thrown off is gone from the ground: main.js looseCargo.reset)
         }
       }
@@ -1251,7 +1282,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   const shade = (noSunShadows) => { strength.value = noSunShadows ? 1 : .74; };
   const leftRide = (kind,hex) => sets.find(s => s.kind === kind)?.left.find(c => !c.gone && (hex == null || c.hex === hex)) ?? null;
   return { group, colliders, shade, leftRide, canWreck, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
-    streamed, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven,
+    streamed, setEventParking, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set onCrash(fn) { onCrash = fn; }, set near(fn) { near = fn; } };
 }
 

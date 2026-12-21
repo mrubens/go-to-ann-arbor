@@ -82,6 +82,7 @@
   flex: none;
 }
 #calendar-popover i[data-type=ice], #calendar-popover i[data-type=river] { background: #8ac9ff; }
+#calendar-popover i[data-type=game] { background: #f4ce52; box-shadow: 0 0 0 1px #415f9e; }
 #calendar-popover i[data-type=leaves] { background: #f59c65; }
 #calendar-popover i[data-type=lights] { background: #ffd24f; }
 #calendar-popover #cal-days i { width: 4px; height: 4px; }
@@ -115,7 +116,7 @@
   justify-content: flex-start;
   gap: 11px;
 }
-#cal-list span { display: grid; gap: 2px; }
+#cal-list span { display: grid; gap: 2px; min-width: 0; white-space: normal; line-height: 1.24; }
 #cal-list strong { font-weight: 580; }
 #cal-list small { font-size: 12px; font-weight: 440; color: var(--text-2); }
 #cal-list time { margin-left: auto; font-size: 12px; color: var(--text-2); white-space: nowrap; }

@@ -159,6 +159,9 @@ import { landings } from './transit-shelter.js';
 import { createStreetField } from './street-reflections.js';
 import { buildFarCity } from './far-city.js';
 import { createFarArterials } from './far-traffic.js';
+import { createGameDays } from './game-days.js';
+import { createTailgates } from './tailgates.js';
+import { tailgateParking, tailgatePlaces } from './tailgate-site.js';
 import { createParkedLife } from './parked-life.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
@@ -698,8 +701,8 @@ async function initApp() {
     { cull: mobile ? setupSceneCulling : null }), { inputs: [heights], from: ['js/snow-banks.js'] });
   const snowBanks = snowBanksPart.made;
   // Cars parked in the lots and along the main streets downtown, solid to the player (parked-cars.js)
-  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations), ...ARGUS_STALLS], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z) || snowBanks.keepOut(x, z) || humpsPart.made.keepOut(x, z) || bikeRoutesPart.made.keepOut(x, z) || nearMarketShed(x,z), truckRigs.pickupSpots,
-    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/market-site.js', 'js/allmendinger-site.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
+  const parkedPart = live.keep('parkedCars', () => cityPart((g) => buildParkedCars(g, railways.nearTrack, [...parkingPart.made.stalls, ...pumpSpots(gasStations), ...ARGUS_STALLS, ...tailgateParking()], (x, z) => truckRigs.keepOut(x, z) || specials.keepOut(x, z) || snowBanks.keepOut(x, z) || humpsPart.made.keepOut(x, z) || bikeRoutesPart.made.keepOut(x, z) || nearMarketShed(x,z), truckRigs.pickupSpots,
+    (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z), busBays)), { inputs: [heights, traffic, parkingPart, rigsPart, specialsPart, snowBanksPart, humpsPart, bikeRoutesPart], from: ['js/parked-cars.js', 'js/tailgate-site.js', 'js/market-site.js', 'js/allmendinger-site.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/curb-parking.js', 'js/railways.js', 'js/gas-stations.js', 'js/more-landmarks.js', 'data/curb-cuts.bin.gz'] });
   const parkedCars = parkedPart.made;
   // Kayaks pulled up on the river's banks at the parks, to get into there (kayak-launches.js)
   const launchesPart = live.keep('kayakLaunches', () => cityPart((g) => buildKayakLaunches(g), { cull: setupSceneCulling }), { inputs: [heights], from: ['js/kayak-launches.js'] });
@@ -779,6 +782,7 @@ async function initApp() {
   allColliders.push(...specials.colliders);
   allColliders.push(...airportPart.made.colliders);
   allColliders.push(...bleachersPart.made.colliders);
+  const tailgates = createTailgates(scene, allColliders, parkedCars);
   allColliders.push(...barriersPart.made.colliders);
   allColliders.push(...roundaboutsPart.made.colliders);
   // the big pools' fences (pools.js)
@@ -1276,6 +1280,7 @@ async function initApp() {
   parkedCars.near = (x, z, r) => controllerManager.nearColliders(x, z, r);
   // the parked cars driven off by someone who walks up and gets in, and traffic pulling in to park (parked-life.js): their
   // paths kept off the buildings, and the posts and trees round them
+  const gameDays = createGameDays(scene, seatSpots);
   const parkedLifeGroup = new THREE.Group();
   parkedLifeGroup.name = 'ParkedLife';
   scene.add(parkedLifeGroup);
@@ -3298,7 +3303,7 @@ async function initApp() {
   }
   // how tall and wide each landmark is, for the flyover's circle (a mural or sculpture is small; the rest a building)
   const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], westpark: [20, 140], fuller: [20, 160],
-    burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], huron: [25, 160], cascades: [10, 120] };
+    burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], fisher: [38, 144], hutchins: [31, 105], huron: [25, 160], cascades: [10, 120] };
   function startChampionFlyover() {
     if (championFlying) return;
     const t = championShown;
@@ -3540,7 +3545,7 @@ async function initApp() {
       }
     },
     onTeleport: (x, z) => {
-      const stop = southBandemer.find(p => p.x === x && p.z === z);
+      const stop = southBandemer.find(p => p.x === x && p.z === z) || tailgatePlaces(LIFE).find(p=>p.x===x && p.z===z);
       if (stop) return visit(x,z,stop.heading);
       return toFishingSpot(x,z) || teleportTo(x,z);
     }
@@ -4317,6 +4322,8 @@ async function initApp() {
       }
     }
     cameraSystem.update(dt, elapsed);
+    gameDays.update(dt, cameraSystem.camera);
+    tailgates.update(dt, cameraSystem.camera.position);
     showThrowAim();
     if (discGolf.active) discGolf.view.mark(discGolf.on,cameraSystem.camera);
     const lensDepth = submergedDepth(cameraSystem.camera.position);

@@ -49,7 +49,9 @@ const near = (x,z,[a,b]) => Math.abs(x-a)<.5 && Math.abs(z-b)<.5;
 export function diamondAt(rows,i) {
   const [x,z,h,depth,base] = rows.slice(i,i+5);
   const park = measured.find(f => near(x,z,f.mapped) || near(x,z,f.plate));
-  return park ? { ...park, depth } : { plate:[x,z,h], depth, base, pitch:base>20 ? 18.44 : 14.02 };
+  // The rubber at Hutchins is 43 feet from home.
+  const pitch = near(x,z,[417.3,1474.1]) ? 13.11 : base>20 ? 18.44 : 14.02;
+  return park ? { ...park, depth } : { plate:[x,z,h], depth, base, pitch };
 }
 
 export function standAt(x,z) {

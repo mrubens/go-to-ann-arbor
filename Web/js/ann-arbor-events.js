@@ -3,6 +3,8 @@
 import { dayOfYear } from './seasons.js';
 import { marketOpens } from './market-site.js';
 import { detroitParts, two } from './game-clock.js';
+import { homeGames } from './home-games.js';
+import { tailgateGame, invitation } from './tailgate-site.js';
 
 export function onThisDay(date) {
   const list = [];
@@ -11,6 +13,9 @@ export function onThisDay(date) {
   const day = date.slice(5);
   if (day === '11-25') list.push({ type: 'lights', title: 'First night of lights', place: 'Main Street', time: '18:00' });
   if (day === '12-25') list.push({ type: 'lights', title: 'Christmas lights', place: 'Main Street', time: '18:00' });
+  const game = tailgateGame(date);
+  if (game) list.push(invitation(game));
+  list.push(...homeGames(date));
   return list;
 }
 
