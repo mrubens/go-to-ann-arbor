@@ -231,7 +231,7 @@ export class FamilyDog {
     const friend = this.settled && d.visitor;
     const watching = this.prey && (gap < .3 || !pace);
     const target = watching ? Math.atan2(this.prey.x-p.x,this.prey.z-p.z) :
-      friend ? Math.atan2(friend.x-p.x,friend.z-p.z) :
+      friend ? (d.greeting?.side ? d.greeting.yaw : Math.atan2(friend.x-p.x,friend.z-p.z)) :
       this.settled ? h.heading : gap > .055 ? Math.atan2(dx,dz) : g.heading;
     const a = wrap(target-g.heading), rate = this.settled ? 4 : 6;
     g.turn = clamp(a*10,-rate,rate);

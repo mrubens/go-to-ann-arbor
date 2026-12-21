@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { goodbye } from './dog-greetings.js';
 import { TIER, XBOX } from './device-tier.js';
 import { COUNTERS, bikeway } from './downtown-counts.js';
 import { blockAt, districtAt, LANDMARKS, HIKES } from './city-config.js';
@@ -1386,6 +1387,10 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   }
 
   function endConversation(conversation) {
+    if (conversation.dogs) {
+      goodbye(conversation.dogs.a);
+      return;
+    }
     conversation.a.conversation = null;
     conversation.a.socialTime = clock + 30 + Math.random() * 60;
     conversation.b.conversation = null;
@@ -1613,7 +1618,8 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       p.rig.placed = false;
       return;
     }
-    const partner = p.conversation && (p.conversation.a === p ? p.conversation.b : p.conversation.a);
+    const other = p.conversation && (p.conversation.a === p ? p.conversation.b : p.conversation.a);
+    const partner = other?.position ?? other; // the player's handler is a controller entity
     const sideStep = p.dodgeTarget - p.dodge;
     let fx = p.ux * p.dir, fz = p.uz * p.dir;
     const ahead = p.dir > 0 ? p.len - p.t : p.t, leg = p.nextRoute?.[p.nextLeg];

@@ -4,6 +4,8 @@ import { positionWorld, vec2, mix, color, texture } from 'three/tsl';
 import { gravel } from './surface-tile.js';
 import { drawOver, groundHeight } from './terrain.js';
 import { burnsPlay, burnsMulch, burnsSwings } from './burns-site.js';
+import { gallupPlay } from './gallup-play.js';
+import { gallupPlayAt, bridgePlay, gallupSwings } from './gallup-site.js';
 import { onHutchins } from './allmendinger-site.js';
 import { allmendinger, allmendingerChips } from './allmendinger.js';
 
@@ -143,7 +145,14 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
         theta: 0, omega: 0, pump: 0, rider: null, phase: (sx * 0.37 + sz * 0.61 + ox) % 6.283 });
     }
   }
+  const areas = new Set();
   for (const [ring, cx, cz, angle, L, W] of list) {
+    const area = gallupPlayAt(cx,cz);
+    if (area) {
+      if (area===bridgePlay && !areas.has(area)) hang(place(...gallupSwings,0,0),true);
+      areas.add(area);
+      continue;
+    }
     if (burnsPlay(cx,cz)) {
       chips.push(flatGeo([toRing(burnsMulch)], y));
       for(const [x,z,yaw] of burnsSwings) hang(place(x,z,yaw,0,0),true);
@@ -160,28 +169,38 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     if (along) hang(local ? place(-697.1, 1293.23, -Math.PI / 2, 0, 0) : place(cx, cz, angle, L * .27, 0), local, local);
     if (!local) sites.push({ x: cx + Math.cos(angle) * along, z: cz + Math.sin(angle) * along, c: Math.cos(angle), s: Math.sin(angle) });
   }
-  const chipGeo = mergeGeometries(chips, false);
-  // drawn in front of the lawn it sits on (drawOver, terrain.js): only a centimetre above it, the grass cut to the
-  // slopes its own way came up through the chips in spikes. The shared aggregate tile, turned off the street grid and
-  // stretched, gives long chips with dark gaps between them; a broad, smooth wash of the same tile shades the bed in
-  // drifts, so no square cells show at any distance.
-  const chipMat = drawOver(new THREE.MeshStandardNodeMaterial({ roughness: 1 }));
-  const w = positionWorld.xz;
-  const turn = (a, sx, sy) => vec2(w.x.mul(Math.cos(a)).sub(w.y.mul(Math.sin(a))).mul(sx), w.x.mul(Math.sin(a)).add(w.y.mul(Math.cos(a))).mul(sy));
-  const chip = texture(gravel(), turn(.61, .46, 1.18));
-  const cross = texture(gravel(), turn(-.94, 1.21, .52).add(.37));
-  const drift = texture(gravel(), turn(.27, .045, .045)).g;
-  const tone = chip.a.mul(.42).add(cross.a.mul(.22)).add(drift.mul(.48)).sub(.12).clamp(0, 1);
-  const gaps = chip.r.max(cross.r).mul(.55).add(.45);
-  chipMat.colorNode = mix(color(0x5c4029), color(0xa07b52), tone).mul(gaps);
-  const chipMesh = new THREE.Mesh(chipGeo, chipMat);
-  chipMesh.receiveShadow = true;
-  group.add(chipMesh);
+  if (chips.length) {
+    const chipGeo = mergeGeometries(chips, false);
+    // drawn in front of the lawn it sits on (drawOver, terrain.js): only a centimetre above it, the grass cut to the
+    // slopes its own way came up through the chips in spikes. The shared aggregate tile, turned off the street grid and
+    // stretched, gives long chips with dark gaps between them; a broad, smooth wash of the same tile shades the bed in
+    // drifts, so no square cells show at any distance.
+    const chipMat = drawOver(new THREE.MeshStandardNodeMaterial({ roughness: 1 }));
+    const w = positionWorld.xz;
+    const turn = (a, sx, sy) => vec2(w.x.mul(Math.cos(a)).sub(w.y.mul(Math.sin(a))).mul(sx), w.x.mul(Math.sin(a)).add(w.y.mul(Math.cos(a))).mul(sy));
+    const chip = texture(gravel(), turn(.61, .46, 1.18));
+    const cross = texture(gravel(), turn(-.94, 1.21, .52).add(.37));
+    const drift = texture(gravel(), turn(.27, .045, .045)).g;
+    const tone = chip.a.mul(.42).add(cross.a.mul(.22)).add(drift.mul(.48)).sub(.12).clamp(0, 1);
+    const gaps = chip.r.max(cross.r).mul(.55).add(.45);
+    chipMat.colorNode = mix(color(0x5c4029), color(0xa07b52), tone).mul(gaps);
+    const chipMesh = new THREE.Mesh(chipGeo, chipMat);
+    chipMesh.receiveShadow = true;
+    group.add(chipMesh);
+  }
   const mat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.05 });
   if (towers.length) group.add(instanced(towerGeometry(), mat, towers));
   if (swings.length) group.add(instanced(swingGeometry(), mat, swings));
   const seatMesh = seats.length ? instanced(seatGeometry(), mat, seats.map((t) => t.rest)) : null;
   if (seatMesh) { seatMesh.name = 'SwingSeats'; group.add(seatMesh); }
+  // Custom seats have their own meshes, but share boarding, pumping
+  // and dismount with the ordinary instanced seats.
+  const gallup = areas.size ? gallupPlay(group,colliders,areas,CHAIN,PIVOT_Y) : null;
+  if (gallup) seats.push(...gallup.swings);
+  const move = (dt,p) => {
+    grove?.spin(dt,p);
+    gallup?.update?.(dt,p);
+  };
   // The deck's and the slide's height above the ground at (x, z), or -Infinity off them (in the tower's frame: the
   // geometry's +x is `angle` in the world, the deck from x -2.25 to 0.05, the slide on from there)
   const top = (x, z, feet = Infinity) => {
@@ -192,9 +211,14 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
       if (lx > -2.25 && lx < 0.05 && Math.abs(lz) < 1.15) return DECK_TOP;
       if (lx >= 0.05 && lx < 0.05 + SLIDE_LEN && Math.abs(lz) < SLIDE_HALF) return slideY(lx - 0.05);
     }
-    return grove ? grove.top(x, z, feet) : -Infinity;
+    return Math.max(grove?.top(x,z,feet) ?? -Infinity,gallup?.top(x,z,feet) ?? -Infinity);
   };
-  return { count: towers.length + Number(!!grove), top, view: grove?.view, colliders, swings: seatMesh ? swingSeats(seatMesh, seats, grove?.spin) : null };
+  const view = (p,eye,look) => {
+    grove?.view(p,eye,look);
+    gallup?.view(p,eye,look);
+  };
+  return { count: towers.length + Number(!!grove) + areas.size, top, view, colliders,
+    swings: seats.length ? swingSeats(seatMesh,seats,move) : null };
 }
 
 // The swing seats as a pendulum each: `theta` from hanging straight down, positive toward the frame's +z, `omega` its
@@ -222,6 +246,11 @@ function swingSeats(mesh, seats, spin) {
   };
   const write = (seat) => {
     _m.copy(base(seat)).multiply(_r.makeRotationX(-seat.theta));
+    if (seat.custom) {
+      _m.decompose(seat.custom.position,seat.custom.quaternion,seat.custom.scale);
+      seat.custom.updateMatrixWorld();
+      return;
+    }
     const [m, j] = where(seat.i);
     m.setMatrixAt(j, _m);
     m.instanceMatrix.needsUpdate = true;

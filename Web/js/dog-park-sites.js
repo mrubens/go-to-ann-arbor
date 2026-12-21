@@ -5,7 +5,17 @@
 // The first edge holds the entrance. Wind clockwise on the map so the
 // left-hand normal in x/z points INTO the run. Keep both gates on-site.
 export const GATE_HALF = 1.24, GATE_DEPTH = 3.25;
-export const AGILITY = { x:3912.6, bar:5694, tunnel:5684, ramp:5673, half:.93, length:2.7, rise:1.27 };
+// Swift Run's open-play loop. The tall obstacles face along the two long
+// straights, with enough turning room at the far end for a sprinting dog.
+export const AGILITY = {
+  x:3912.6, bar:5694, tunnel:5684, ramp:5673, half:.93, length:2.7, rise:1.27,
+  weave:{ z:5664, gap:2.35, count:6 },
+  back:3903,
+  tire:{ z:5655, radius:.95, base:.39 },
+  walk:{ z:5665.5, half:.6, run:3.58, flat:1.82, rise:1.04 },
+  table:{ z:5675, half:.82, rise:.465 },
+  seesaw:{ z:5684, half:.58, length:3.15, rise:.56 },
+};
 export const DOG_PARKS = [
   {
     id: 'olson-dogs', name: 'Olson Park Dog Park', short: 'Olson Dog Park',
@@ -81,7 +91,11 @@ export function dogParkFixture(x, z) {
   const p = nearDogPark(x, z, 4);
   if (!p) return false;
   const a = p.agility;
-  if (a && Math.abs(x-a.x) < 3.1 && z > a.ramp-7 && z < a.bar+6) return true;
+  if (a && z > a.weave.z-(a.weave.count-1)*a.weave.gap-5) {
+    if (Math.abs(x-a.x)<3.1 && z<a.bar+6) return true;
+    if (Math.abs(x-a.back)<3.1 && z<a.seesaw.z+a.seesaw.length+4) return true;
+    if (x>a.back && x<a.x && z<a.tire.z+1) return true;
+  }
   const ax = x - p.gateX, az = z - p.gateZ, inward = ax*p.fx + az*p.fz;
   // Leave room for both posts and the waste bin flanking the outer gate.
   if (inward > -3 && inward < 10 && Math.abs(ax*p.fz - az*p.fx) < (inward < 2 ? 4.3 : 2.6)) return true;

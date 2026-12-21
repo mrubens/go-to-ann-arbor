@@ -1,6 +1,7 @@
 // Four planted paws. Target and contact positions live in the street's
 // coordinates so the body can turn or climb a curb over a stationary paw.
 import { Vector3, Quaternion, Matrix4 } from 'three/webgpu';
+import { HELLO, canContinue, goodbye, sideStep } from './dog-greetings.js';
 
 export const BODY = 0, HEAD = 1, JAW = 2, EAR = 3, TAIL = 5, LEG = 9;
 export const EYES = LEG + 4 * 4;
@@ -49,7 +50,7 @@ export function dogRig(id) {
     swing: false, load: 0, pitch: 0, ground: 0, plant: false,
     print: { paw: true, side: 1, contact: 1 }
   }));
-  return { id, x: 0, z: 0, y: 0, yaw: 0, turn: 0, vx: 0, vz: 0, speed: 0, age: 0, phase: 0,
+  return { id, greeting:null, visitor:null, hello:0, again:0, nosing:0, x: 0, z: 0, y: 0, yaw: 0, turn: 0, vx: 0, vz: 0, speed: 0, age: 0, phase: 0,
     placed: false, active: false, breed: null, paws, snap: new Vector3(),
     torso: new Matrix4(), head: new Matrix4(), pose: new Float32Array(DOG_ROWS * 4) };
 }
@@ -135,6 +136,7 @@ function solveLeg(d, i, s) {
 // The lead is a damped constraint on the chest. Solve the spring
 // analytically to keep a skipped frame from throwing a dog backwards.
 function follow(d, dt, ox, oz, fx, fz, side) {
+  if (sideStep(d,dt)) { d.age += dt; return; }
   const s = d.breed.scale, out = (side < 0 ? .53 : .68) * Math.max(.8, s) * side;
   const tx = ox + fz * out + fx * .668, tz = oz - fx * out + fz * .668;
   if (!d.placed || (d.x - tx) ** 2 + (d.z - tz) ** 2 > 2.4 ** 2) {
@@ -147,8 +149,7 @@ function follow(d, dt, ox, oz, fx, fz, side) {
   d.x = tx + (x + vx * dt) * decay; d.z = tz + (z + vz * dt) * decay;
   d.vx = (d.vx - rate * vx * dt) * decay; d.vz = (d.vz - rate * vz * dt) * decay;
   const speed = Math.hypot(d.vx, d.vz);
-  const aim = speed > .19 ? Math.atan2(d.vx, d.vz)
-    : d.hello > .28 ? Math.atan2(d.visitor.x-d.x,d.visitor.z-d.z) : Math.atan2(fx, fz);
+  const aim = speed > .19 ? Math.atan2(d.vx, d.vz) : Math.atan2(fx, fz);
   const turn = aim - d.yaw;
   d.turn = clamp(turn - Math.round(turn / TAU) * TAU, -1.8, 1.8);
   d.yaw += d.turn * (1 - Math.exp(-dt * 9));
@@ -325,6 +326,17 @@ function pose(d, dt, s, move) {
   const stride = Math.sin(gait) * move, bob = Math.cos(2 * gait - .93) * move;
   let roll = -.026 * stride, y = .493 + .011 * bob + .0028 * Math.sin(t * 4.7 + seed);
   let bodyTilt = pitch + .014 * bob;
+  // Reach from the shoulder. Match a smaller dog's hindquarters without
+  // rotating the whole dog or moving any of its four planted paws.
+  let reach=0;
+  if (d.nosing) {
+    const p=d.visitor;
+    const rump=p.y+(.51+.389*((p.breed.leg ?? 1)-1))*p.breed.scale;
+    const nose=d.y+(.666+.389*((d.breed.leg ?? 1)-1))*s;
+    reach=clamp((nose-rump)/s,-.29,.51)*d.nosing;
+    y -= .24*reach;
+    bodyTilt += .56*reach;
+  }
   if (d.bow) {
     y -= .103*d.bow;
     bodyTilt += .365*d.bow;
@@ -369,10 +381,15 @@ function pose(d, dt, s, move) {
     nod -= .158*r.stalk + r.pitch*.56 + r.gallop*.072*Math.sin(gait);
   }
   if (d.hello > 0) {
-    const p = d.visitor, a = Math.atan2(p.x-d.x,p.z-d.z) - d.yaw;
-    const weight = clamp(Math.min(1.83-d.hello,d.hello)*4,0,1);
+    const p=d.visitor;
+    const back=.318*p.breed.scale*p.breed.long*d.nosing, neck=.276*s*d.nosing;
+    const dx=p.x-Math.sin(p.yaw)*back-d.x-Math.sin(d.yaw)*neck;
+    const dz=p.z-Math.cos(p.yaw)*back-d.z-Math.cos(d.yaw)*neck;
+    const a=Math.atan2(dx,dz)-d.yaw;
+    const weight=clamp(Math.min(HELLO-d.hello,d.hello)*4,0,1);
     glance += (clamp(Math.atan2(Math.sin(a),Math.cos(a)),-1,1)-glance)*weight;
-    nod += (.12 + .064*Math.sin(11*d.hello) + .25*(s-p.breed.scale))*weight - .28*d.bow;
+    nod += (.12 + .25*(s-p.breed.scale))*(weight-d.nosing) - .28*d.bow;
+    nod += 1.06*reach + d.nosing*.063*Math.sin(20*t+seed);
   }
   q.multiply(delta.setFromAxisAngle(Y, clamp((r ? .2 : .56) * d.turn + glance, -.98, .98)));
   q.multiply(delta.setFromAxisAngle(X, nod));
@@ -457,14 +474,17 @@ export function stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close) {
   if (d.visitor) {
     const b = d.visitor;
     d.hello -= dt;
-    if (!draw || !b.active || b.visitor !== d || d.hello <= 0 || d.speed>2.8 ||
-        (b.x-d.x)**2+(b.z-d.z)**2>2.66**2 || d.chase || d.play?.ride) {
-      d.visitor = null;
-      d.hello = 0;
-    } else if (d.play && d.site && d.speed<.5) {
-      // Stagger the invitation and response between two park dogs.
-      const t = d.hello - (d.id < b.id ? .95 : .56);
-      d.bow = ease(clamp(1-Math.abs(t)*2.55,0,1));
+    if (!draw || !b.active || b.visitor!==d || d.hello<=0 || d.speed>2.8 ||
+        !d.greeting || !canContinue(d.greeting)) {
+      goodbye(d);
+    } else {
+      const t=HELLO-d.hello;
+      const first=d.greeting.a===d;
+      if (d.site && d.speed<.5) d.bow=ease(clamp(1-Math.abs(t-(first ? .31 : .43))*4.1,0,1));
+      const close=Math.hypot(d.x-b.x,d.z-b.z)<.48*(d.breed.scale+b.breed.scale);
+      const aim=close && d.greeting.side && Math.cos(d.yaw-b.yaw)<-.46;
+      const weight=aim?clamp(Math.min(t-(first ? .76 : 1.16),d.hello-.13)*3,0,1):0;
+      d.nosing+=(weight-d.nosing)*(1-Math.exp(-dt*13));
     }
   }
   if (d.play) d.age += dt;

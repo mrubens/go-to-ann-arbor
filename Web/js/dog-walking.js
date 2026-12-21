@@ -5,6 +5,7 @@ import {
   Fn, If, attribute, attributeArray, dot, float, instanceIndex, int, mix, normalLocal, normalize,
   sin, texture, varying, vec2, vec3, vec4, vertexStage
 } from 'three/tsl';
+import { goodbye } from './dog-greetings.js';
 import { paintHair } from './animal-models.js';
 import { bumpNormal } from './surface-tile.js';
 import { dogModel, eyeX, eyeY } from './dog-model.js';
@@ -54,6 +55,7 @@ export function dressDog(d, b, lead = b.index) {
   d.pose[k+23] = height;
   d.pose[k+27] = tilt;
   d.pose[k+31] = width;
+  goodbye(d);
   d.active = false;
   d.reply = d.answerIn = d.hello = d.again = 0;
   d.visitor = null;
@@ -309,7 +311,7 @@ export function createDogs(walkers, lean = false, reserve = 0) {
     },
     get available() { return free.length; },
     take(pick) { return free.length ? dress(free.pop(), pick) : null; },
-    release(d) { if (d) free.push(d); },
+    release(d) { if (d) { goodbye(d); free.push(d); } },
     begin() {
       lines.begin();
       for (let i = 0; i < batches.length; i++) {

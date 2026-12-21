@@ -111,15 +111,30 @@ export function parkModel(group,colliders,name,atlasHeight=512) {
         pads.face(p(i,j+1),p(i+1,j+1),p(i+1,j),p(i,j),hex,stone);
       }
     }
-    function circle(u,v,r,hex,up=.016,inner=0) {
+    function circle(u,v,r,hex,up=.016,inner=0,aspect=1) {
       const n=Math.max(24,Math.ceil(7*r)), m=Math.ceil((r-inner)/1.1);
-      const p=(i,j)=>base(u+Math.cos(i*6.283185/n)*(inner+j*(r-inner)/m),v+Math.sin(i*6.283185/n)*(inner+j*(r-inner)/m),up);
+      const p=(i,j)=>base(u+Math.cos(i*6.283185/n)*(inner+j*(r-inner)/m),v+aspect*Math.sin(i*6.283185/n)*(inner+j*(r-inner)/m),up);
       for(let j=0;j<m;j++) for(let i=0;i<n;i++) {
         if (!j&&!inner) pads.triangle(p(i,j),p(i+1,j+1),p(i,j+1),hex,stone,[0,0],[0,0],[0,0]);
         else pads.face(p(i,j),p(i+1,j),p(i+1,j+1),p(i,j+1),hex,stone);
       }
     }
-    return {x,z,y,a,point,level,base,box,rod,face,triangle,solid,walk,pad,circle};
+    // Contour a narrow path to the terrain. Cut across the bisector of
+    // each bend so consecutive segments meet along one edge.
+    function path(line,width,hex,up=.018) {
+      const rows=[];
+      for (let i=0;i<line.length;i++) {
+        const [u,v]=line[i];
+        const [a,b]=line[Math.max(0,i-1)], [p,q]=line[Math.min(i+1,line.length-1)];
+        const k=width*.5/Math.max(.01,Math.hypot(p-a,q-b));
+        const row=[-1,1].map(s=>[u+s*(b-q)*k,v+s*(p-a)*k]);
+        const n=Math.max(1,Math.ceil(Math.hypot(u-a,v-b)/1.36));
+        const prev=rows.at(-1) || row;
+        for(let j=1;j<=n;j++) rows.push(row.map(([i,z],m)=>[prev[m][0]+(i-prev[m][0])*j/n,prev[m][1]+(z-prev[m][1])*j/n]));
+      }
+      pads.skin(rows.map(row=>row.map(([u,v])=>base(u,v,up))),hex,stone,false);
+    }
+    return {x,z,y,a,point,level,base,box,rod,face,triangle,solid,walk,pad,circle,path};
   }
   function plaque(words,w=512,h=112,fill='#245c50',text='#f5f0d7') {
     return art.tile(w,h,(ctx,W,H)=>{

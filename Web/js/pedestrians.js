@@ -1560,6 +1560,7 @@ class PersonRig {
     this.landRoll = 0; // forefoot-to-heel cushion roll on standing/walking landings
     this.headTurn = 0; // the head leads into turns
     this.crossingLook = 0;
+    this.dogChat = null;
     this.bank = 0; // lean into the turn (rad, + to the right)
     this.lean = 0; // standing weight: +1 on the left leg .. -1 on the right
     this.leanTarget = 0;
@@ -2938,17 +2939,32 @@ class PersonRig {
     const prepDrive = smooth(0.7, 1, this.jumpPrep) * (1 - 0.55 * run);
     const landNorm = this.landDrop / s;
     const breathe = Math.sin(this.time * 1.7) * 0.008 * idle;
+    // Two short beats with the free hand. Aim the head and shoulders at
+    // the other walker without changing a player's steering or leash grip.
+    const chat = this.dogChat;
+    let greeting = 0, answer = 0, glance = 0;
+    if (chat && chat.a.conversation===chat && chat.b.conversation===chat) {
+      const first=chat.a.rig===this;
+      const self=first?chat.a:chat.b, other=first?chat.b:chat.a;
+      const from=self.position??self, to=other.position??other;
+      const delta=Math.atan2(to.x-from.x,to.z-from.z)-yaw;
+      const left=chat.dogs.a.hello;
+      const weight=clamp01(Math.min(chat.duration-left,left)*4)*idle;
+      glance=Math.max(-1.13,Math.min(1.13,Math.atan2(Math.sin(delta),Math.cos(delta))))*weight;
+      greeting=weight*smooth(0,.6, .6-Math.abs(left-(first?2.48:1.13)));
+      answer=weight*.09*Math.sin(left*11)*smooth(0,.45, .45-Math.abs(left-(first?1.17:2.42)));
+    }
     const chestLean = 0.012 + (0.018 * g + (0.065 + 0.035 * sprint) * run) * fwdLean
       + 0.2 * prepSquat * (1 - 0.5 * run) - 0.07 * airB * clamp01(vyNorm) + 1.15 * landNorm;
     _qChest.copy(_qPelvis)
-      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0)))
+      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0) + .37*glance))
       .multiply(qX(_q, chestLean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
       .multiply(qZ(_q, -0.8 * this.pelvisRoll));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = this.portraitPose ? 0 : (Math.sin(this.time * 0.37 + this.seed) * 0.22 + this.crossingLook) * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
-    qY(_qa, yaw + this.headTurn + look + this.smile*this.glanceYaw)
-      .multiply(qX(_q, headPitch + this.smile*.24 + (pet ? .22 + .17*pet.brace + (pet.target ? .31*pet.pat : 0) : 0)));
+    qY(_qa, yaw + this.headTurn + look + this.smile*this.glanceYaw + glance)
+      .multiply(qX(_q, headPitch + answer + this.smile*.24 + (pet ? .22 + .17*pet.brace + (pet.target ? .31*pet.pat : 0) : 0)));
     if (sport) qY(_qa,yaw+sport.look).multiply(qX(_q,sport.pitch));
     this.writeBone(BONE.HEAD, _qa, this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v));
 
@@ -2986,7 +3002,9 @@ class PersonRig {
       const hold = i === 1 ? this.hold : 0;
       const lead = this.leash === side ? .83 : 0;
       const gesture = pet && side === (this.leash || -1);
+      const speaking = !lead && !hold && side===(this.leash || -1)*-1 ? greeting : 0;
       let flex = lerp(lerp(lerp(groundFlex, airFlex, airB), 0.42, hold), .025, lead);
+      flex += .48*speaking;
       if (gesture) {
         flex += .89*pet.brace + 1.79*pet.wave + .29*pet.hold + .29*pet.pat;
         // A low backswing and an underarm throw. The ball follows handAt
@@ -2997,7 +3015,7 @@ class PersonRig {
       const jumpAbd = 0.14 + 0.2 * Math.sin(Math.PI * jumpProg) + (oppLead < 0 ? 0.08 * moveJump : 0);
       const abduction0 = 0.095 + (this.clearance || 0) + (this.girth - 1) * 0.35 + run * (0.06 + 0.03 * sprint) + this.back * run * 0.05
         + 0.1 * prepSquat + airB * jumpAbd + landNorm * 1.65;
-      const abduction = lerp(lerp(abduction0, 0.16, hold), .244, lead)
+      const abduction = lerp(lerp(abduction0, 0.16, hold), .244, lead) + .31*speaking
         + (gesture ? (.66 + .34*Math.sin(this.time*14))*pet.wave - .12*pet.pat : 0);
       const crossIn0 = -side * ((0.05 * g + (0.16 + 0.08 * sprint) * fwdRun) * Math.min(1.1, posD) * (1 - airB)
         + (0.1 * (1 - moveJump) + 0.18 * moveJump) * airB * Math.max(0, airFlex));
@@ -3016,6 +3034,7 @@ class PersonRig {
       const runAirElbow = oppLead > 0 ? lerp(1.38, 1.1, descendReach) : lerp(0.95, 1.08, descendReach);
       const airElbow = lerp(standAirElbow, runAirElbow, moveJump);
       let elbow = lerp(lerp(lerp(groundElbow, airElbow, airB), 1.85, hold), .918, lead);
+      elbow += .79*speaking;
       if (gesture) {
         elbow += 1.08*pet.wave + .91*pet.hold;
         elbow = lerp(elbow, .27, pet.brace);

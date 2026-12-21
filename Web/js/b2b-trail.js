@@ -9,7 +9,8 @@ import { GEO } from './city-geodata.js';
 import { LIFT } from './ground-lifts.js';
 import { trailBed } from './trail-bed.js';
 import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
-import { B2B_ROUTE, b2bPlaces, b2bMiles, placesFrom } from './b2b-route.js';
+import { print } from './metalwork.js';
+import { B2B_ROUTE, b2bNearest, b2bPlaces, b2bMiles, placesFrom } from './b2b-route.js';
 
 // Lamp: the Border to Border Trail's own look (b2b-route.js, OpenStreetMap's route relation 38467), over the paths
 // GEO.trails already lays (golf.js buildTrails) and the footbridges river.js builds: its ten feet of asphalt laid fresh
@@ -288,6 +289,45 @@ function panel(w, h, front, back, d = 0.025) {
 const place = (geo, x, y, z, yaw) => geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z),
   new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1)));
 
+// The community-painted stretch along the north side of Gallup's
+// Rotary lot. Follow the curved B2B and sample its actual bed, so the
+// paint stays on the trail under a moving wheel or a low camera.
+function gallupMural(group,weather) {
+  const W=LEAN ? 64 : 128,H=16*W;
+  const [c,ctx]=canvas(W,H);
+  ctx.fillStyle='#535153';
+  ctx.fillRect(0,0,W,H);
+  ctx.translate(0,H);
+  ctx.rotate(-Math.PI/2);
+  print(ctx,'BLACK  LIVES  MATTER',H/2,W/2,H*.989,W*.86,'#f4d66e','900 104px Arial');
+  const pos=[],coords=[],index=[];
+  for(let i=0;i<=96;i++) {
+    const t=i/96;
+    const p=b2bNearest(4469.84+53.9*t,678.87+27.08*t,3,true);
+    if (!p) return;
+    for(const s of [-1,1]) {
+      const side=1.47*s*Math.sign(p.tx);
+      const x=p.x-p.tz*side,z=p.z+p.tx*side;
+      const h=b2bTop(x,z);
+      if (!Number.isFinite(h)) return;
+      pos.push(x,h+.004,z);
+      coords.push((s+1)/2,t);
+    }
+    const a=i*2;
+    if (i) index.push(a-2,a-1,a,a,a-1,a+1);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setIndex(index);
+  g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2));
+  g.computeVertexNormals();
+  const mesh=new THREE.Mesh(g,drawOver(trailFinish(texture(c),false,weather),.024));
+  mesh.name='Gallup trail mural';
+  mesh.receiveShadow=true;
+  mesh.userData.cullDistance=220;
+  group.add(mesh);
+}
+
 function buildB2BTrail(group, weather, wind) {
   group.name = 'B2BTrail';
   // --- the surface
@@ -308,6 +348,7 @@ function buildB2BTrail(group, weather, wind) {
     for (const piece of splitByCell(mesh, 300)) { piece.userData.cullDistance = SURFACE_REACH; laid.push(piece); }
   }
 
+  gallupMural(group,weather);
   dressBanks(group, shoulders, weather, wind, LEAN);
 
   // --- the signs: a wayfinding sign at each place along it (where the trail passes nearest it), its faces giving the

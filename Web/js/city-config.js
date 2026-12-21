@@ -564,6 +564,7 @@ const TELEPORT_LOCATIONS = {
   library: view(178, 190, 205, 160, 1.5), // the downtown library's Fifth Ave entrance
   crisler: view(165, 1708, 137, 1623, 0.5), // Crisler Center from the south
   amtrak: view(418, -870, 429, -903, 1), // the Amtrak station's glass front
+  rotary: { ...view(4535.38, 664.95, 4537.71, 654.27), foot: true }, // east end of Gallup, facing the nest and sails
   cascades: view(380, -1214.5, 470, -1224, 0), // the Argo Cascades, looking downstream
   // the Border to Border Trail (b2b-route.js), arrived at on the bike, on the trail and facing along it: through Gallup
   // Park toward the Arb, and beside Argo Pond toward the cascades

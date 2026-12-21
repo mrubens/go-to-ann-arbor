@@ -214,7 +214,9 @@ function batchStaticGroupMeshes(rootGroup, excludeMaterials = null) {
     if (!obj.isMesh || obj.isInstancedMesh || !obj.geometry || !obj.material) return;
     if (excludeMaterials && excludeMaterials.has(obj.material)) return;
     const attrs = obj.geometry.attributes;
-    if (!attrs.position || !attrs.normal || !attrs.uv) return;
+    // Authored park fixtures already follow the ground. Merging them
+    // strips their finish and color attributes and applies terrain twice.
+    if (!attrs.position || !attrs.normal || !attrs.uv || attrs.finish) return;
     if (!buckets.has(obj.material)) {
       buckets.set(obj.material, []);
     }

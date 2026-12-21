@@ -346,10 +346,14 @@ export class DogOwner {
       turnToDog = false;
     }
     if (!this.led) this.effort *= Math.exp(-dt*9);
+    const greeting = p.conversation?.dogs;
+    // Hold the lead steady while talking. Resume following the instant
+    // the player pulls away, or if there's too little slack.
+    if (greeting && !fetching && distance<2.14 && Math.abs(game.desired)<.4) pace=0;
     const tx = to.x-pos.x, tz = to.z-pos.z, dist = Math.max(.001, Math.hypot(tx,tz));
     this.speed += (pace-this.speed) * (1-Math.exp(-dt*9));
     const step = Math.min(dist, dt*this.speed);
-    const face = game.fetch.throwing ? game.fetch.aim : turnToDog ? pet : to;
+    const face = game.fetch.throwing ? game.fetch.aim : greeting?.handler ?? (turnToDog ? pet : to);
     const want = Math.atan2(face.x-pos.x,face.z-pos.z);
     p.heading += wrap(want-p.heading)*(1-Math.exp(-dt*10));
     const ox = pos.x, oz = pos.z;

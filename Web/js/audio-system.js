@@ -333,16 +333,22 @@ class CityAudioSystem {
       const partner = people.find(person => person.id === pair.b && person.conversation === pair);
       if (!partner || source.speed > 0.15 || partner.speed > 0.15) continue;
       let state = this.conversations.get(pair);
+      // Passing dog walkers only have time for a brief exchange.
+      if (pair.dogs && state?.sequence >= 2) continue;
       if (!state) {
-        state = { reply: false, sequence: 0, next: now + 0.3 };
+        state = { reply: false, sequence: 0, next: now + (pair.dogs ? .08 : .3) };
         this.conversations.set(pair, state);
       }
       if (now < state.next) continue;
       const speaker = state.reply ? partner : source;
-      if (this.emit('talk', speaker, { intensity: 0.3, seed: speaker.seed + state.sequence, voiceSeed: speaker.seed })) {
+      // A player walking a dog is part of this conversation. Give the
+      // reply enough presence to carry over passing traffic in chase view.
+      const greeting = !!pair.dogs && (source.player || partner.player);
+      const intensity = greeting ? .96 : .3;
+      if (this.emit('talk', speaker, { intensity, greeting, seed: speaker.seed + state.sequence, voiceSeed: speaker.seed })) {
         const voice = this.events[this.events.length - 1].voice;
         const pause = 0.35 + (Math.sin(speaker.seed * 53 + state.sequence * 17.13) * 0.5 + 0.5) * 0.75;
-        state.next = voice.endTime + pause;
+        state.next = pair.dogs ? Math.max(voice.endTime + .17, now + 1.25) : voice.endTime + pause;
         state.reply = !state.reply;
         state.sequence++;
       } else {
@@ -417,7 +423,8 @@ class CityAudioSystem {
     const range0 = crash ? 50 + severity * 110 : kind === 'trainhorn' ? 1200 : kind === 'horn' ? 140 : kind === 'talk' ? 30 : kind === 'shout' ? 55 : kind === 'footstep' ? 22 : 35;
     // the animals (animals.js): a hawk is heard across the Arb, a goose across the pond, a squirrel only near
     const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
-    const ref = animal ? animal[0] : ref0, range = animal ? animal[1] : range0;
+    const ref = animal ? animal[0] : kind === 'talk' && options.greeting ? 4.2 : ref0;
+    const range = animal ? animal[1] : range0;
     if (Math.hypot(source.x - this.listener.x, source.y - this.listener.y, source.z - this.listener.z) > range) return false;
     if (crash || options.priority) {
       // Impacts are immediate, between the 10 Hz ambience updates. Reclaim finished events first, then let

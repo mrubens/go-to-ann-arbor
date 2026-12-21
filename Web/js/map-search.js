@@ -111,6 +111,7 @@ function searchPlaces(landmarks, menu = [], locations = {}) {
     byKey.set(key, added);
     places.push(added);
   }
+  byKey.get('rotary')?.names.push('Rotary Centennial Playground', 'Gallup Playground', 'Gallup Park Playground');
   return places;
 }
 

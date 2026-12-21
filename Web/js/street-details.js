@@ -9,6 +9,7 @@ import { PAD_LIFT, pavilionIndex } from './pavilion-sites.js';
 import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
+import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
 import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
 import { fieldSeat } from './allmendinger-fields.js';
@@ -1041,7 +1042,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     blockAt, trailGrid(TRAILS).clearance, orient);
   for (let i = 0; i < AM.length; i += 4) {
     if (AM[i + 2] === 0 && (fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1]) || burnsFixture(AM[i],AM[i+1]))) continue;
-    const moved = AM[i+2] === 1 && burnsBin(AM[i], AM[i+1]) || parkSeat(AM[i], AM[i+1]);
+    const moved = gallupFixture(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
+      || AM[i+2] === 1 && burnsBin(AM[i], AM[i+1]) || parkSeat(AM[i], AM[i+1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || dogParkFixture(x, z) || !blockAt(x, z)) continue; // a point in a street is a slip of the map
     // (Lamp: nor one under a field's bleachers (bleachers.js `keepOut`), where the map's bench or table is the stand's

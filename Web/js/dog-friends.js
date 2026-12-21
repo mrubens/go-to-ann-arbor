@@ -1,5 +1,6 @@
 // All breeds use the existing dog batches. Only the six (or five)
 // in the nearest run are stepped. The selected dog leaves a hole in the pack.
+import { available, greet, goodbye, readyToGreet, sideStep } from './dog-greetings.js';
 import { DOG_PARKS, dogParkAt, nearDogPark } from './dog-park-sites.js';
 import { dogRig, freeStride, stepDog } from './dog-stride.js';
 import { breeds, dressAs } from './dog-walking.js';
@@ -31,7 +32,8 @@ export class ParkDogs {
 
   // A repeatable scatter, with a greeter just inside the inner gate.
   reset(d, site) {
-    d.hello = d.again = 0;
+    goodbye(d);
+    d.hello = d.again = d.parting = 0;
     d.visitor = null;
     const i = d.slot;
     const fx = Math.sin(site.aim), fz = Math.cos(site.aim);
@@ -53,12 +55,14 @@ export class ParkDogs {
   }
 
   leave() {
+    if (this.pack) for (const d of this.pack) goodbye(d);
     if (this.away) this.reset(this.away, this.away.site);
     this.away = this.near = null;
     this.cue = '';
   }
 
   choose(d) {
+    goodbye(d);
     this.away = d;
     d.show = false;
     this.near = null;
@@ -109,9 +113,10 @@ export class ParkDogs {
     const dx = eye.x-d.x, dz = eye.z-d.z, dist = Math.hypot(dx,dz);
     d.range = dist;
     d.show = dist < 92;
-    if (!d.show) { d.active = false; return; }
+    if (!d.show) { goodbye(d); d.active = false; return; }
     let interested = false;
     d.rest -= dt; d.next -= dt;
+    if (d.parting > 0) d.parting -= dt;
     if (d.delay > 0 && (d.delay -= dt) <= 0) {
       d.delay = 0; r.bark = 1;
       sound?.('bark', d, d.breed.scale, d.breed.index);
@@ -122,10 +127,23 @@ export class ParkDogs {
       d.chase = d.next = 0;
       d.rest = .39;
     }
-    if (d.hello > 0 && !d.chase && !d.called) {
-      d.toX = d.visitor.x; d.toZ = d.visitor.z;
-      d.rest = .3;
-    } else if (d.chase) {
+    if (d.greeting && !d.chase && !d.called) {
+      const x=d.x,z=d.z;
+      sideStep(d,dt);
+      if (dogParkAt(d.x,d.z)!==p) {
+        d.x=x; d.z=z;
+        goodbye(d);
+      }
+      d.rest=.3;
+      d.range=Math.hypot(eye.x-d.x,eye.z-d.z);
+      r.base=this.ground(d.x,d.z);
+      r.interest=r.wag=1;
+      r.up=r.look=0;
+      r.sniff*=Math.exp(-dt*9);
+      stepDog(d,dt,0,0,0,1,this.ground,true,1,true);
+      return;
+    }
+    if (d.chase) {
       // Aim for the first bounce, then follow the roll. Leave the
       // catch to the player and watch the ball from either flank.
       const target = ball.airborne ? ball.aim : ball.pos;
@@ -160,6 +178,10 @@ export class ParkDogs {
     const close = pet && dist < 3.25 && Math.abs(eye.y-d.y) < .78;
     const room = close ? .59*d.breed.scale*d.breed.long + .57*pet.breed.scale*pet.breed.long : 0;
     let pause = interested ? dist < 1.58 : d.rest > 0;
+    // Turn and walk out of close contact after a greeting.
+    if (d.parting > 0 && close && dist < room && !d.chase) {
+      tx = -dx; tz = -dz; pause = false;
+    }
     // Make room for a throw before the player starts to run. Otherwise
     // a greeter can stand between the dog's eyes and the ball at rest.
     const fetching = close && ball.chasing;
@@ -177,13 +199,13 @@ export class ParkDogs {
       }
     }
     const pack = this.pack;
-    if (!pause) {
-      for (let j = 0; j < pack.length; j++) {
-        const b = pack[j];
-        if (d === b || b === this.away) continue;
-        const x = d.x-b.x, z = d.z-b.z, rr = x*x + z*z;
-        if (rr < 1) { tx += x*(1-rr)*12; tz += z*(1-rr)*12; }
-      }
+    for (let j = 0; j < pack.length; j++) {
+      const b = pack[j];
+      if (d === b || b === this.away || (pause && !b.greeting)) continue;
+      const x = d.x-b.x, z = d.z-b.z, rr = x*x + z*z;
+      // A third dog waiting its turn should give the pair some space.
+      if (pause && rr < .72) { tx=tz=0; pause=false; }
+      if (!pause && rr < 1) { tx += x*(1-rr)*12; tz += z*(1-rr)*12; }
     }
     const turn = angle(Math.atan2(tx,tz)-d.yaw);
     d.turn = Math.max(-1, Math.min(1,turn));
@@ -199,7 +221,10 @@ export class ParkDogs {
         // Less room is needed for a shoulder-to-shoulder pass.
         const rx = d.x-eye.x, rz = d.z-eye.z, gap = Math.hypot(rx,rz);
         const nose = Math.abs(rx*Math.sin(pet.yaw) + rz*Math.cos(pet.yaw));
-        const keep = room * (.65 + .35*nose/Math.max(.001,gap));
+        let keep = room * (.65 + .35*nose/Math.max(.001,gap));
+        // The pair finishes much closer than ordinary passing distance.
+        // Restore that clearance over a few steps instead of snapping apart.
+        if (d.parting > 0 && !fetching && pet.speed < .42) keep = Math.min(keep,gap+dt*.45);
         if (gap < keep) {
           d.x = eye.x + keep * (gap > .001 ? rx/gap : Math.cos(pet.yaw));
           d.z = eye.z + keep * (gap > .001 ? rz/gap : -Math.sin(pet.yaw));
@@ -270,9 +295,7 @@ export class ParkDogs {
     const g = this.cm.dog;
     if (!g || (this.meetIn -= dt) > 0) return;
     this.meetIn = .21;
-    if (pet && (g.riding || g.passenger.exiting || g.fetch.busy || g.swim || g.shake ||
-        g.airborne || g.people.walker || g.nose.mark || g.nose.trace ||
-        (g.following && !g.family.free))) pet = null;
+    if (pet && !readyToGreet(g)) pet = null;
     if (this.pack && !g.fetch.busy) {
       for (let i=0; i<this.pack.length; i++) {
         const a = this.pack[i];
@@ -291,32 +314,30 @@ export class ParkDogs {
     let count = 0;
     for (let i=0; i<all.length; i++) {
       const q = all[i], d = q.dog;
-      if (!d || !q.placed || !d.active || q.node || q.waiting || q.ragdoll || q.rig.diving ||
-          q.dodge || q.dodgeTarget || q.seat || q.t<2 || q.len-q.t<2 ||
+      if (!d || q.conversation || !available(q) ||
           (d.x-eye.x)**2+(d.z-eye.z)**2 > 26**2) continue;
-      if (pet && !g.park && this.sayHi(d,pet)) {
-        q.pause = Math.max(q.pause || 0,1.42);
+      if (pet && !g.park && this.sayHi(d,pet,q,g.owner.human)) {
+        if (!q.conversation) q.pause = Math.max(q.pause || 0,1.42);
         continue;
       }
       for (let j=0; j<count; j++) {
         const other = walkers[j];
-        if (!this.sayHi(d,other.dog)) continue;
-        q.pause = Math.max(q.pause || 0,1.42);
-        other.pause = Math.max(other.pause || 0,1.42);
+        if (!this.sayHi(d,other.dog,q,other)) continue;
+        if (!q.conversation) {
+          q.pause = Math.max(q.pause || 0,1.42);
+          other.pause = Math.max(other.pause || 0,1.42);
+        }
         break;
       }
       walkers[count++] = q;
     }
   }
 
-  sayHi(a,b) {
-    if (a === b || !a.active || !b.active || a.again>0 || b.again>0 || a.speed>2.5 || b.speed>2.5 ||
+  sayHi(a,b,handler=null,other=null) {
+    if (a === b || a.greeting || b.greeting || !a.active || !b.active || a.again>0 || b.again>0 || a.speed>2.5 || b.speed>2.5 ||
         (a.x-b.x)**2+(a.z-b.z)**2 > 1.86**2 || Math.abs(a.y-b.y)>.52 ||
         !this.cm.dog.trail.clear(a,b,.14)) return false;
-    a.visitor = b;
-    b.visitor = a;
-    a.hello = b.hello = 1.83;
-    a.again = b.again = 10;
+    greet(this.cm,a,b,handler,other);
     return true;
   }
 

@@ -15,6 +15,7 @@ import { dogCab } from './dog-seats.js';
 import { DogPassenger } from './dog-passenger.js';
 import { DogAccessories } from './dog-gear.js';
 import { DogCompanion } from './dog-companion.js';
+import { goodbye } from './dog-greetings.js';
 import { DogNose } from './dog-instincts.js';
 import { DogScents } from './dog-scents.js';
 import { Fetch } from './dog-fetch.js';
@@ -251,6 +252,7 @@ export class PlayerDog {
 
   endGreeting() {
     const d = this.rig;
+    goodbye(d);
     d.visitor = null;
     d.hello = d.bow = d.again = 0;
   }
@@ -452,10 +454,12 @@ export class PlayerDog {
         this.vy = 0;
       }
       const a = this.park?.agility;
-      if (a && Math.abs(p.x-a.x) < 1.5) {
-        // Leaving a side of the A-frame is a short drop. The slope
-        // itself is shallow enough to keep all four feet planted.
-        if (!this.airborne && p.y > floor+.25 && Math.abs(p.z-a.ramp) < a.length) {
+      if (a) {
+        // A sudden loss of support at a side rail or a high seesaw end
+        // is a drop. Keep all four feet planted on the contact slopes.
+        if (!this.airborne && p.y > floor+.25 &&
+            (Math.abs(p.x-a.x)<1.5 && Math.abs(p.z-a.ramp)<a.length ||
+             Math.abs(p.x-a.back)<1.4 && p.z>a.walk.z-a.walk.run-a.walk.flat && p.z<a.seesaw.z+a.seesaw.length+.32)) {
           this.airborne = true;
           this.vy = 0;
         }
@@ -570,7 +574,6 @@ export class PlayerDog {
     r.swim = smooth(r.swim, this.swim ? 1 : 0, 16, dt);
     if (!this.swim && r.swim < .02) r.swim = 0;
     this.people.lookUp();
-    if (this.fetch.busy || this.nose.mark || this.nose.trace || this.people.walker || this.swim || this.airborne) d.hello = 0;
     stepDog(d,dt,0,0,0,1,this.ground,true,1,true);
     this.people.update(dt);
     const y = this.ground(p.x,p.z);
