@@ -278,6 +278,8 @@ function createOutdoorSeating(group, data) {
     const kind = s.style >= 2 ? 'picnic' : s.umbrella ? 'parasol' : 'table';
     obstacles.push({ x: s.x, z: s.z, r: s.style >= 2 ? 0.9 : s.style === 1 ? 0.48 : 0.36, kind, height: s.umbrella ? 2.4 : 0.76, parts });
     if (s.style >= 2) {
+      // Keep the pole and canopy of a covered table solid.
+      if (!s.umbrella) Object.assign(obstacles.at(-1), { yaw:s.yaw, baseY:g });
       // both benches, three places along each
       for (const side of [-1, 1]) for (const a of [-0.6, 0, 0.6]) {
         const ox = Math.cos(s.yaw) * a + Math.sin(s.yaw) * side * 0.63, oz = -Math.sin(s.yaw) * a + Math.cos(s.yaw) * side * 0.63;

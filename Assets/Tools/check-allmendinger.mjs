@@ -129,6 +129,19 @@ for (const lane of [-676.384,-675.396]) {
   assert.ok(h>.14 && h<.19);
 }
 const {x,z}=hollowLog;
+// Each ray through the sawn end should see one face. The old capped
+// bark rods and end-grain rim put two triangles at the same depth.
+{
+  const arch=yards.getObjectByName('Allmendinger Park');
+  const ray=new THREE.Raycaster();
+  for (const s of [-1,1]) for(let j=0;j<35;j++) {
+    const a=(j+.253)*Math.PI/35;
+    ray.ray.origin.set(x+1.024*Math.cos(a),.454+1.024*Math.sin(a),z+s*2);
+    ray.ray.direction.set(0,0,-s);
+    const face=ray.intersectObject(arch,false).filter(h=>Math.abs(h.point.z-z-s*hollowLog.half)<.0002);
+    assert.equal(face.length,1,'single layer on the tunnel rim');
+  }
+}
 assert.equal(p.top(x,z,.21),-Infinity);
 assert.ok(p.top(x,z,2)>1.3);
 assert.ok(!coverage(x,z,.8) && coverage(x,z,1.5) && coverage(x+1,z,.4));

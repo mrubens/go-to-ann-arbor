@@ -406,6 +406,7 @@ export class PlayerDog {
     const n = Math.max(1, Math.ceil(Math.hypot(vx,vz)*dt/.18)), t = dt/n;
     let floor = p.y;
     for (let i = 0; i < n; i++) {
+      const previousX = p.x, previousZ = p.z;
       p.x = clamp(p.x+vx*t,TOWN_BOUNDS.minX+4,TOWN_BOUNDS.maxX-4);
       p.z = clamp(p.z+vz*t,TOWN_BOUNDS.minZ+4,TOWN_BOUNDS.maxZ+760);
       const tx = p.x, tz = p.z;
@@ -414,6 +415,12 @@ export class PlayerDog {
       if (!this.park) this.clearTraffic(p,radius);
       if (!this.riding) this.people.contact(fx,fz);
       const hit = this.cm.dogContact(p,radius,.79*scale,false,foot.skip);
+      // A running start from the grass can clear the whole table. A dog
+      // pressed against the bench shouldn't bank that speed for a jump.
+      if (hit?.picnic && !this.airborne && !this.riding) {
+        const advance = ((p.x-previousX)*fx+(p.z-previousZ)*fz)/t;
+        this.speed = clamp(advance, Math.min(0,this.speed), Math.max(0,this.speed));
+      }
       // Passive flight after a bike impact. Keep glancing momentum along a
       // wall, with a small rebound instead of pushing the muzzle into it.
       if (this.riding && (p.x !== tx || p.z !== tz)) {
@@ -439,7 +446,8 @@ export class PlayerDog {
           this.vy = 0;
         }
       }
-      if (carried && !foot.support && p.y>floor+.34 && !this.airborne) {
+      if (!foot.support && p.y>floor+.34 && !this.airborne &&
+          (carried || this.cm.picnicHeight?.(previousX,previousZ,p.y)>-Infinity)) {
         this.airborne = true;
         this.vy = 0;
       }

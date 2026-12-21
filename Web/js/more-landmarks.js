@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { picnicPlanks } from './seats.js';
 import { positionWorld, normalWorld, cameraPosition, vertexColor, mx_noise_float, smoothstep, step, mix, max, abs, floor, fract, float, vec3, color, attribute, clamp, texture, uniform } from 'three/tsl';
 import { builder, groundOf, strips, landmarkGlass } from './campus-landmarks.js';
 import { plazaGlass } from './landmark-glass.js';
@@ -2703,6 +2704,7 @@ function shopKit(B, T) {
     }
     // solid to the car, and two places on each bench facing the table
     solidBox(B, x, z, ax, az, L / 2, 0.82, y - 0.3, y + 0.8);
+    picnicPlanks(B.solids.at(-1), y, 'shop');
     for (const sb of [-0.62, 0.62]) for (const a of [-0.45, 0.45]) {
       const [sx, , sz] = Q(a, sb, 0);
       seatAt(B, sx, y + 0.47, sz, -bx * Math.sign(sb), -bz * Math.sign(sb), 'picnic table');
@@ -4166,7 +4168,8 @@ function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBand
     im.castShadow = true;
     im.receiveShadow = true;
     group.add(im);
-    const c = { minX: k.x - k.hx, maxX: k.x + k.hx, minZ: k.z - k.hz, maxZ: k.z + k.hz, minY: g - 0.3, maxY: g + k.height };
+    const c = B2.solids.find(b => b.picnic) ??
+      { minX: k.x - k.hx, maxX: k.x + k.hx, minZ: k.z - k.hz, maxZ: k.z + k.hz, minY: g - 0.3, maxY: g + k.height };
     c.knock = { kind: k.kind, x: k.x, z: k.z, g, height: k.height, r: Math.max(k.hx, k.hz), parts: [im, 0], down: false };
     colliders.push(c);
   }

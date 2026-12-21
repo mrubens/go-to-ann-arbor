@@ -97,38 +97,51 @@ function nature({b,base,support,solid,stone}) {
   // Double-lobed sand bed, boulders at the waist and a hollow log at
   // the north end. Keep an open passage sized for a dog beneath the log.
   const {x,z,half} = hollowLog, floor = base(x,z)+.044;
-  for (let i=0;i<2;i++) {
-    const ring = [];
-    for (let n=0;n<28;n++) {
-      const a = -tau*n/28;
-      const u = x-i*.63+Math.cos(a)*(i?2.56:2.78), v = z+i*3.68+Math.sin(a)*(i?2.78:2.64);
-      ring.push([u,base(u,v)+.054+i*.009,v]);
-    }
-    b.cap(ring,0xd5b579,rock);
-    for (let j=0;j<ring.length;j++) {
-      const a = ring[j], p = ring[(j+1)%ring.length];
-      if (i ? a[2]<z+1.99 : a[2]>z+1.8) continue;
-      b.rod(a,p,.076,0x795b3e,wood,7);
-    }
+  // A single bed through the waist, with no overlapping discs or
+  // edging logs running through the sand when viewed from the tunnel.
+  const bed = [];
+  for (let j=0;j<=36;j++) {
+    const v = 1.91-4.545*Math.cos(j*Math.PI/36), north = v/2.64, south = (v-3.68)/2.78;
+    const n = Math.abs(north)<=1 ? 2.78*Math.sqrt(1-north*north) : -Infinity;
+    const s = Math.abs(south)<=1 ? 2.56*Math.sqrt(1-south*south) : -Infinity;
+    const row = [Math.max(n,s-.63),Math.min(-n,-s-.63)].map(du => [x+du,base(x+du,z+v)+.055,z+v]);
+    bed.push(row);
   }
+  b.skin(bed,0xd5b579,rock,false);
+  const border = [...bed.map(row=>row[0]),...bed.map(row=>row[1]).reverse()];
+  border.forEach((a,j)=>b.rod(a,border[(j+1)%border.length],.076,0x795b3e,wood,7));
   for (const s of sides) for (let n=0;n<6;n++) {
     const u = x+2.22*s-.3-n*.097, v = z+.93+n*.4;
     stone(u,base(u,v)+.116,v,.295,.26,.31,n+(s+1)*4,true);
   }
-  const arc = (w,r) => Array.from({length:21},(_,i) => {
-    const a = i*Math.PI/20;
-    return [x+r*Math.cos(a),floor+.22+r*Math.sin(a),z+w];
+  // One shell. The bark and cut ends meet along the same scalloped edge.
+  // Capped rods over a flat ring used to flicker across both ends.
+  const crown = floor+.22;
+  const rim = (s,r) => Array.from({length:91},(_,i) => {
+    const a = i*Math.PI/90;
+    // Five faces per half-round stave. A continuous inner lining leaves
+    // the full crawl space open instead of projecting ribs into the bore.
+    const radius = r ?? [1.078,1.129,1.15,1.15,1.129][i%5];
+    return [x+radius*Math.cos(a),crown+radius*Math.sin(a),z+s*half];
   });
-  b.skin([arc(-half,1.08),arc(half,1.08)],walnut,wood,false);
-  b.skin([arc(-half,.925),arc(half,.925)],0x785738,wood,false,true);
-  for (const s of sides) {
-    b.skin([arc(half*s,1.08),arc(half*s,.925)],cut,end,false,s<0);
-    b.box(.16,.36,2*half,x+s,floor+.05,z,bark,wood);
-    solid(x+s,z,.085,half,0,floor-.12,floor+.59);
+  const front = rim(1), back = rim(-1);
+  for (let i=0;i<90;i+=5) {
+    b.skin([back.slice(i,i+6),front.slice(i,i+6)],i%10?0x78512d:0x916237,wood,false);
   }
-  for (let i=0;i<=18;i++) {
-    const a = Math.PI*i/18, dx = 1.055*Math.cos(a), dy = 1.055*Math.sin(a);
-    b.rod([x+dx,floor+.22+dy,z-half],[x+dx,floor+.22+dy,z+half],.096,i%2?0x78512d:0x916237,wood);
+  b.skin([rim(-1,.925),rim(1,.925)],0x785738,wood,false,true);
+  for (const s of sides) {
+    const edge = rim(s,1.046), inner = rim(s,.925);
+    b.skin([s<0?back:front,edge],0xae7745,end,false,s<0);
+    b.skin([edge,inner],cut,end,false,s<0);
+    // No box caps sticking into the cut ends at the spring line.
+    const outside = x+s*1.078, inside = x+s*.925, low = floor-.13;
+    const wall = (a,w) => [[a,low,z+w],[a,crown,z+w]];
+    b.skin([wall(outside,-half),wall(outside,half)],bark,wood,false,s<0);
+    b.skin([wall(inside,-half),wall(inside,half)],walnut,wood,false,s>0);
+    for (const w of [-half,half]) {
+      b.skin([wall(outside,w),wall(inside,w)],0x996b43,end,false,s*w<0);
+    }
+    solid(x+s,z,.085,half,0,floor-.12,floor+.59);
   }
   solid(x,z,.93,half,0,floor+1.13,floor+1.37);
   support(x,z,1.16,(u,v,y) => {

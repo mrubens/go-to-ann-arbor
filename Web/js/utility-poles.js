@@ -42,6 +42,9 @@ const WIRES_GONE = 260; // (m) where they've faded out altogether: past it, a ce
 // where the wires are underground: the downtown core and central campus (x east, z south of Main & Liberty, m)
 const UNDERGROUND = [[-300, 700, -170, 300], [700, 1450, -250, 820], [-120, 420, 1250, 1900]];
 const underground = (x, z) => UNDERGROUND.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
+// No pole on the short stretch of Depot St in front of the Gandy Dancer's entrance gable. The run breaks there, so
+// no wire crosses it either, and the rest of the street keeps its poles.
+const depotFront = (x, z) => x > 525 && x < 560 && z > -845 && z < -822;
 
 // Lamp: the squirrels' way along the wires (animals.js): each standing pole as a trunk to climb, and the phone line
 // (the higher of the two low lines, off the pole's middle) from it to the next pole along the run, as a path to run.
@@ -181,7 +184,7 @@ function buildUtilityPoles(group, paved, weather, byRail = null) {
           pz += tx * side * .99;
           if (byRail(px, pz)) continue;
         }
-        if (blockAt(px, pz) && !onCut(px, pz) && !underground(px, pz) && !nearTrack(px, pz, 3.1)) { x = px; z = pz; ok = true; break; }
+        if (blockAt(px, pz) && !onCut(px, pz) && !underground(px, pz) && !depotFront(px, pz) && !nearTrack(px, pz, 3.1)) { x = px; z = pz; ok = true; break; }
       }
       if (!ok) { if (run.length > 1) runs.push(run); run = []; continue; }
       const p = [x, groundHeight(x, z), z, Math.atan2(tx, tz), hash(x, z) < 0.12];

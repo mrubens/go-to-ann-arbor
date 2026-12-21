@@ -12,6 +12,38 @@ export function seatInPlace(seat) {
   return !fixture?.down && !fixture?.loose;
 }
 
+// The top and the two bench planks share the table's level frame, even
+// on a slope. Use its real height for impacts and jumps. Keep the wider
+// trestle as the obstacle at ground level.
+export function picnicPlanks(box, base, style = 'park') {
+  const patio = style === 'patio', shop = style === 'shop';
+  box.maxY = base + (shop ? .76 : patio ? .78 : .77);
+  box.picnic = {
+    bench: base + (shop ? .455 : patio ? .47 : .46),
+    width: shop ? .395 : patio ? .355 : .39,
+    end: patio ? .695 : .754
+  };
+  return box;
+}
+
+// Don't lift a passing walker onto the bench. Once the feet have
+// cleared it the next step is just the 31 cm rise to the tabletop.
+// Bridge the narrow gap between the two planks with the foot span.
+export function picnicTop(tables, x, z, feet) {
+  let y = -Infinity;
+  if (!tables || !Number.isFinite(feet)) return y;
+  for (const c of tables) {
+    const t = c.picnic;
+    if (c.knock?.down || c.knock?.loose || feet < t.bench-.035) continue;
+    const {cx,cz,cs,sn,hx} = c.obb;
+    const dx = x-cx, dz = z-cz;
+    if (Math.abs(dx*cs-dz*sn)>hx) continue;
+    const v = Math.abs(dx*sn+dz*cs);
+    if (v <= t.end) y = Math.max(y, v <= t.width ? c.maxY : t.bench);
+  }
+  return y;
+}
+
 export function createSeats({ benches = [], seats = [], bleachers = [], boxOf = () => null }) {
   const list = [];
   for (const b of benches) {

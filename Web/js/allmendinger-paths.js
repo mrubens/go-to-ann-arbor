@@ -9,7 +9,8 @@ import { bleacherPads } from './allmendinger-fields.js';
 
 const grit = {kind:3,rough:.96,metal:0}, stamp = {kind:4,rough:.82,metal:0};
 const enamel = {rough:.6,metal:.18}, green = 0x24483e;
-const concrete = 0xb6afa5, asphalt = 0x525253, paint = 0x4688bb;
+// The spurs are the park walk's own tar (tsl-materials.js), so they read as one pour with it.
+const concrete = 0xb6afa5, asphalt = 0x464647, paint = 0x4688bb;
 
 // Short course lengths to follow the slopes. Width runs across the
 // segment, length between the end points. A thin joint between panels.
@@ -32,16 +33,17 @@ export function approaches(kit,ground,group,art) {
   // Turnouts at both sets of bleachers. The west route joins at the
   // east end of the stand. The east one comes up its west side.
   for (const pad of bleacherPads) slab(path,...pad);
-  // Accessible grill and table above the path, and short aprons across
-  // the asphalt walk into the playground. No curb across a route.
-  slab(path,-672.55,1294.6,-669.13,1288.45,1.68,asphalt,.032,false);
+  // Accessible grill and table above the path, and short aprons from
+  // the edge of the 2 m asphalt walk into the playground. No curb across
+  // a route. Each starts where the walk ends, not on top of it.
+  slab(path,-671.92,1293.46,-669.13,1288.45,1.68,asphalt,.032,false);
   slab(path,-669.79,1289.6,-668.53,1286.93,3.55);
   slab(path,-669.29,1287.28,-669.37,1281.58,3.94);
-  slab(path,-686.74,1284.11,-686.15,1288,1.57,asphalt,.032,false);
+  slab(path,-686.56,1285.31,-686.15,1288,1.57,asphalt,.032,false);
   slab(path,-687.8,1288,-684.5,1287.78,2.84);
-  slab(path,-667.12,1297.3,-669.17,1301.07,1.78,asphalt,.032,false);
+  slab(path,-667.6,1298.18,-669.17,1301.07,1.78,asphalt,.032,false);
   slab(path,-667.96,1300.78,-663.88,1303.45,3.24,concrete,.035);
-  slab(path,-694.98,1277.25,-698.41,1281.06,1.88,asphalt,.028,false);
+  slab(path,-695.68,1278.02,-698.41,1281.06,1.88,asphalt,.028,false);
   // Paved infill at the junction of the porch, asphalt walk and concrete walk.
   slab(path,-604.88,1317.75,-601.5,1317.27,1.92,0x948e85,.02,false);
   accessibleBays(kit,ground,art);

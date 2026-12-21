@@ -90,7 +90,7 @@ import { firstFrameDrawn } from './first-frame.js';
 import { buildHelipads } from './helipads.js';
 import { speedLimitAt } from './speed-limits.js';
 import { townTime, crowdShares, trafficShare } from './town-clock.js';
-import { createSeats } from './seats.js';
+import { createSeats, picnicPlanks } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation } from './weather.js';
@@ -796,9 +796,11 @@ async function initApp() {
     const box = { minX: o.x - r, maxX: o.x + r, minZ: o.z - r, maxZ: o.z + r, minY: g - 1, maxY: g + (o.kind === 'sign' ? o.height + .2 : 6), thin: true, knock };
     // Align the solid footprint with the seat planks. A square
     // around a rotated table can close an otherwise clear aisle.
-    if (o.feet && (o.kind === 'picnic' || o.kind === 'bench')) {
+    const picnic = o.kind === 'picnic' && o.yaw != null && o.baseY != null;
+    if (picnic || (o.feet && o.kind === 'bench')) {
       const cs = Math.cos(o.yaw), sn = Math.sin(o.yaw);
-      const hx = o.kind === 'picnic' ? .944 : .91, hz = o.kind === 'picnic' ? .754 : .272;
+      const hx = picnic ? (o.feet ? .944 : .925) : .91, hz = picnic ? .754 : .272;
+      if (picnic) picnicPlanks(box, o.baseY, o.feet ? 'park' : 'patio');
       const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
       box.minX = o.x - ex; box.maxX = o.x + ex;
       box.minZ = o.z - ez; box.maxZ = o.z + ez;

@@ -190,7 +190,18 @@ class Footing {
     for (let i=0;i<list.length;i++) {
       const c = list[i];
       if (c.parked) this.vehicle(c.parked,true);
-      else if (c.dogFence || (c.yardFence && !c.hedge) || c.knock?.kind === 'fence' ||
+      else if (c.picnic && !c.knock?.down && !c.knock?.loose) {
+        // A park table can stand on a raised pad above the walking
+        // surface. Give a facing jump enough time to get past its lip,
+        // including a start right against the bench. Keep full stride.
+        const {cx,cz,cs,sn,hx,hz} = c.obb;
+        const dx = p.x + Math.sin(e.heading)*1.25-cx;
+        const dz = p.z + Math.cos(e.heading)*1.25-cz;
+        const rise = c.maxY-p.y;
+        if (rise>0 && rise<1.22 && Math.abs(dx*cs-dz*sn)<hx && Math.abs(dx*sn+dz*cs)<hz) {
+          this.lift = Math.max(this.lift,rise+.26);
+        }
+      } else if (c.dogFence || (c.yardFence && !c.hedge) || c.knock?.kind === 'fence' ||
                c.knock?.kind === 'poolfence') this.fence(c);
     }
     this.cars(true);

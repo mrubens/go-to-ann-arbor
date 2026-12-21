@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { positionWorld, floor, fract, sin, dot, vec2, mix, color } from 'three/tsl';
+import { positionWorld, vec2, mix, color, texture } from 'three/tsl';
+import { gravel } from './surface-tile.js';
 import { drawOver, groundHeight } from './terrain.js';
 import { burnsPlay, burnsMulch, burnsSwings } from './burns-site.js';
 import { onHutchins } from './allmendinger-site.js';
@@ -161,11 +162,18 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   }
   const chipGeo = mergeGeometries(chips, false);
   // drawn in front of the lawn it sits on (drawOver, terrain.js): only a centimetre above it, the grass cut to the
-  // slopes its own way came up through the chips in spikes. Mottled in two sizes of patch so it reads as mulch.
+  // slopes its own way came up through the chips in spikes. The shared aggregate tile, turned off the street grid and
+  // stretched, gives long chips with dark gaps between them; a broad, smooth wash of the same tile shades the bed in
+  // drifts, so no square cells show at any distance.
   const chipMat = drawOver(new THREE.MeshStandardNodeMaterial({ roughness: 1 }));
-  const cell = (s) => { const p = floor(positionWorld.xz.mul(s)); return fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453)); };
-  const mottle = cell(2.5).mul(0.6).add(cell(9).mul(0.4));
-  chipMat.colorNode = mix(color(0x6e4f33), color(0x9a7650), mottle);
+  const w = positionWorld.xz;
+  const turn = (a, sx, sy) => vec2(w.x.mul(Math.cos(a)).sub(w.y.mul(Math.sin(a))).mul(sx), w.x.mul(Math.sin(a)).add(w.y.mul(Math.cos(a))).mul(sy));
+  const chip = texture(gravel(), turn(.61, .46, 1.18));
+  const cross = texture(gravel(), turn(-.94, 1.21, .52).add(.37));
+  const drift = texture(gravel(), turn(.27, .045, .045)).g;
+  const tone = chip.a.mul(.42).add(cross.a.mul(.22)).add(drift.mul(.48)).sub(.12).clamp(0, 1);
+  const gaps = chip.r.max(cross.r).mul(.55).add(.45);
+  chipMat.colorNode = mix(color(0x5c4029), color(0xa07b52), tone).mul(gaps);
   const chipMesh = new THREE.Mesh(chipGeo, chipMat);
   chipMesh.receiveShadow = true;
   group.add(chipMesh);

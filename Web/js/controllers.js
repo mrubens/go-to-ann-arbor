@@ -72,7 +72,7 @@ import { TRACTOR, TRAILERS, TRACTOR_WHEELS, TRAILER_GEO, hitchOf, towStep, towSt
   RUNABOUT, OUTBOARD, runaboutHullGeo, outboardGeo, runaboutFits, boatOff, bunksNear, hullDistance } from './trailers.js';
 import { stairSpeed } from './step-contact.js';
 import { benchMove, benchPose, rise } from './bench-transfer.js';
-import { seatFooting, seatInPlace } from './seats.js';
+import { picnicTop, seatFooting, seatInPlace } from './seats.js';
 import { blockLift, fitBicycle, sampleTyres } from './wheel-support.js';
 import { axleContact, fitAxles, settleWheels } from './axle-contact.js';
 import { hasShaft, trunkContact, followTrunk, rideLogs } from './tree-contact.js';
@@ -430,6 +430,7 @@ function collisionBody(mode, radius, heading, margin = 0, box = null, body = {})
   const car = mode === 'car';
   const sin = Math.sin(heading), cos = Math.cos(heading);
   const hx = (box?.boxW ?? 0.86) + margin, hz = (box?.boxL ?? 2.18) + margin;
+  body.walking = mode === 'person';
   body.car = car; body.sin = sin; body.cos = cos; body.hx = hx; body.hz = hz;
   body.radius = radius + margin; body.centerZ = box?.axles?.centerZ || 0;
   body.extX = car ? Math.abs(cos) * hx + Math.abs(sin) * hz : body.radius;
@@ -502,6 +503,7 @@ function clearsEaves(k, x, y, z, body) {
 // objects. A per-manager counter could mark a pole seen for another one,
 // or skip it on the first query after rebuilding the cells.
 let colliderQuery = 0;
+const COLLIDER_CELL = 48;
 const colliderKey = (ix, iz) => (ix + 4096) * 8192 + (iz + 4096);
 const colliderOrder = (a, b) => a._order - b._order;
 
@@ -519,6 +521,7 @@ const isBuildingSolid = c => !isStadium(c) && !c.stand && !c.stepOn && !c.thin &
 function buildingContact(c, x, y, z, body, contact) {
   if (y + body.bottom >= c.maxY || y + body.top <= (c.minY ?? 0)) return false;
   if (c.knock?.log?.clear) return false;
+  if (body.walking && c.picnic && !c.knock?.loose && y >= c.picnic.bench-.035) return false;
   if (body.car && c.thin) {
     const tree = c.fixedTree || (hasShaft(c.knock) && c.knock);
     if (tree && !tree.landed) return trunkContact(tree, x, z, body, contact);
@@ -2880,7 +2883,7 @@ class ThirdPersonControllerManager {
         : ground + (this.isPointOnSidewalk(x, z) ? TOWN_BOUNDS.sidewalkHeight : 0.0);
       // Compare a shop floor or doorstep to the raised sidewalk. Adding
       // the curb to the finished floor lifted the player 22 cm indoors.
-      return Math.max(baseY, this.walkIns?.top(x, z, feet) ?? -Infinity,
+      return Math.max(baseY, this.picnicHeight(x, z, feet), this.walkIns?.top(x, z, feet) ?? -Infinity,
         visual ? this.tennisTop?.(x, z, deck) ?? -Infinity : -Infinity,
         this.agilityTop?.(x, z) ?? -Infinity,
         this.pavilionTop?.(x, z, deck) ?? -Infinity,
@@ -2898,9 +2901,14 @@ class ThirdPersonControllerManager {
     return Math.max(ground, track);
   }
 
+  picnicHeight(x, z, feet) {
+    const key = colliderKey(Math.floor(x/COLLIDER_CELL), Math.floor(z/COLLIDER_CELL));
+    return picnicTop(this._colliderCells?.get(key)?.tables, x, z, feet);
+  }
+
   // Static colliders within `r` of (x, z), kept in their original order and indexed once into 48 m cells.
   nearColliders(x, z, r, ordered = true) {
-    const CELL = 48;
+    const CELL = COLLIDER_CELL;
     const key = colliderKey;
     if (!this._colliderCells) {
       this._colliderCells = new Map();
@@ -2912,6 +2920,9 @@ class ThirdPersonControllerManager {
             let list = this._colliderCells.get(k);
             if (!list) this._colliderCells.set(k, (list = []));
             list.push(c);
+            // Reuse the grid without overwriting the scratch collision
+            // list while a shoe or paw samples its floor.
+            if (c.picnic) (list.tables ??= []).push(c);
           }
         }
       });
@@ -3842,7 +3853,7 @@ class ThirdPersonControllerManager {
   // A box that moved (a parked car shoved along) is found from the cells it's in now as well
   refreshCollider(c) {
     if (!this._colliderCells) return;
-    const CELL = 48;
+    const CELL = COLLIDER_CELL;
     for (let ix = Math.floor(c.minX / CELL); ix <= Math.floor(c.maxX / CELL); ix++) {
       for (let iz = Math.floor(c.minZ / CELL); iz <= Math.floor(c.maxZ / CELL); iz++) {
         const k = (ix + 4096) * 8192 + (iz + 4096);
