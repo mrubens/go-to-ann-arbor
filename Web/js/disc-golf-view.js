@@ -3,6 +3,7 @@ import { discGeometry, orientDisc } from './flying-disc.js';
 import { grade } from './park-model.js';
 import { feet } from './disc-golf-courses.js';
 import { DISCS, SWING, tapIn } from './disc-golf-flight.js';
+import { AIM_VIEWS, FLIGHT_VIEWS, ClearView } from './disc-golf-camera.js';
 
 export const relative = n => n === 0 ? 'Even' : n > 0 ? '+'+n : '−'+(-n);
 const range = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -22,6 +23,7 @@ export class DiscView {
     this.tag = document.getElementById('disc-target');
     this.aim = document.getElementById('disc-aim');
     this.point = new THREE.Vector3();
+    this.clear = new ClearView();
     this.mesh = new THREE.Mesh(discGeometry(), new THREE.MeshStandardNodeMaterial({
       vertexColors:true, roughness:.58, emissive:0x4d1201
     }));
@@ -63,11 +65,11 @@ export class DiscView {
     this.gauge.hidden = !aiming;
     this.hud.classList.toggle('putt',close);
     if (!aiming) return;
-    const choose = o.practice ? 'distance' : !o.card.length && !o.strokes ? 'tees' : 'disc';
+    const choose = o.practice ? 'distance' : 'disc';
     this.sweep.hidden = !lining;
     this.hud.classList.toggle('lining',lining);
     this.help.textContent = lining ? 'Tap again when the needle is in the middle' :
-      '↕ Change '+choose+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
+      (!o.practice && !o.card.length && !o.strokes ? '↑ Tees  ·  ↓ Disc' : '↕ Change '+choose)+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
     if (lining) this.swing(o.off);
     const label = close ? 'Tap to putt' : shot.name+(o.distance > shot.range ? ' · Max '+feet(shot.range)+' ft' : '');
     if (this.choice.textContent !== label) this.choice.textContent = label;
@@ -116,7 +118,7 @@ export class DiscView {
     if (this.tag.textContent !== text) this.tag.textContent = text;
   }
 
-  camera(o,pos,look) {
+  camera(o,pos,look,trees = []) {
     const sn = Math.sin(o.aim), cs = Math.cos(o.aim);
     const d = o.flight;
     if (d && o.distance > 6) {
@@ -124,16 +126,29 @@ export class DiscView {
       // plus a little clearance, below the canopy.
       const f = Math.min(1,d.time*2.6);
       const back = Math.min(4.7,2.6+range(o.lie,d)*.064);
-      const x = d.x-sn*back-cs*.74, z = d.z-cs*back+sn*.74;
-      pos.set(x, Math.max(grade(x,z)+1.55,d.y+.98),z);
+      // The camera eases along behind a fast disc, so look for trees
+      // from where it will be rather than from where it is heading.
+      const lag = d.done ? 0 : .1;
+      const place = ([far,side,up],late = lag) => {
+        const x = d.x-sn*back*far-cs*.74*side-(d.vx || 0)*late;
+        const z = d.z-cs*back*far+sn*.74*side-(d.vz || 0)*late;
+        return { x, y:Math.max(grade(x,z)+1.55,d.y+.98)+up, z };
+      };
+      pos.copy(place(this.clear.choose(FLIGHT_VIEWS,trees,place,[[d,1]]),0));
       look.set(d.x+sn*(2-f), d.y+.05, d.z+cs*(2-f));
       return 10;
     }
     const {x,y,z} = o.lie;
     const back = o.distance < 9 ? 2.33 : 3.02;
-    pos.set(x-back*sn-1.02*cs,y+1.82,z-back*cs+1.02*sn);
     // Keep the throwing arm clear of the marker and the basket.
     const ahead = Math.min(6,o.distance);
+    if (o.cut) this.clear.reset();
+    const place = ([far,side,up]) => ({
+      x:x-back*far*sn-1.02*side*cs, y:y+1.82+up, z:z-back*far*cs+1.02*side*sn
+    });
+    pos.copy(place(this.clear.choose(AIM_VIEWS,trees,place,[
+      [{ x,y:y+1.1,z },3], [{ x:x+ahead*sn,y:y+1.3,z:z+ahead*cs },2]
+    ])));
     look.set(x+ahead*sn-.08*cs, y+.99+(o.target.y-y)*ahead/o.distance, z+ahead*cs+.08*sn);
     if (o.cut) { o.cut = false; return 'cut'; }
     return 14;

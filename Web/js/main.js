@@ -1980,9 +1980,16 @@ async function initApp() {
     { keys: ['Space'], pad: [BUTTON.A], does: 'Stop needle in the middle' },
     ...controlHints.discFlight
   ];
+  controlHints.discTee = [
+    { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
+    { keys: ['KeyW'], pad: [STICK.LEFT], does: 'Tees' },
+    { keys: ['KeyS'], pad: [STICK.LEFT], does: 'Disc' },
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' },
+    ...controlHints.discFlight
+  ];
   controlHints.discGolf = [
     { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
-    { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.on?.practice ? 'Distance' : discGolf.choosing ? 'Tees' : 'Disc'; } },
+    { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.on?.practice ? 'Distance' : 'Disc'; } },
     { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' },
     ...controlHints.discFlight
   ];

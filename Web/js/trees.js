@@ -2291,10 +2291,10 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     object.matrixAutoUpdate = false;
     object.matrixWorldAutoUpdate = false;
   });
-  // A planted tree's trunk radius and height (m), or null
+  // A planted tree's trunk radius and height (m) and species, or null
   function info(site) {
     const i = indexOf.get(site);
-    return i === undefined ? null : { r: trunkR[i], h: treeH[i] };
+    return i === undefined ? null : { r: trunkR[i], h: treeH[i], sp: Math.floor(data[i * 4 + 3]) };
   }
   // Expand the shared model's trunk into world coordinates only
   // when this particular tree falls. The tyre samples follow its bend.
@@ -2402,7 +2402,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     for (const t of field.list) {
       const size = field.info(t);
       // a champion tree (champion-trees.js) is solid but never knocked over
-      if (size) out.push({ x: t.x, z: t.z, r: 0.22, kind: 'tree', trunk: size.r, height: size.h, fixed: !!t.champion,
+      if (size) out.push({ x: t.x, z: t.z, r: 0.22, kind: 'tree', trunk: size.r, height: size.h, evergreen: size.sp === 6, fixed: !!t.champion,
         stem: () => field.stem(t), pose: (turn, tree) => field.pose(t, turn, tree) });
     }
     return out;

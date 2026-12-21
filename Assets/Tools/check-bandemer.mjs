@@ -8,7 +8,7 @@ const { bandemerPark } = await import('../../Web/js/bandemer-park.js');
 const { jumpBike, southBandemer } = await import('../../Web/js/bandemer-site.js');
 const { bandemer, doyle, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/disc-golf-courses.js');
 const { holes:BANDEMER, tees:TEES } = bandemer;
-const { GolfDisc, DISCS, SWING, powerAt, swingAt } = await import('../../Web/js/disc-golf-flight.js');
+const { GolfDisc, DISCS, SWING, powerAt, swingAt, chooseDisc } = await import('../../Web/js/disc-golf-flight.js');
 const { DiscGolf } = await import('../../Web/js/disc-golf.js');
 const { grade } = await import('../../Web/js/park-model.js');
 const { TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
@@ -180,7 +180,21 @@ const saved = game.snapshot();
 game.quit();
 game.resume(saved);
 assert.deepEqual(game.snapshot(),saved);
-assert.equal(game.hints,'discGolf');
+assert.equal(game.hints,'discTee');
+// The disc suits the distance until the player changes it. Aiming at a
+// slant on a stick leaves it alone, and a new lie picks again.
+{
+  const o=game.on, auto=o.disc, tee=o.tee;
+  assert.equal(auto,chooseDisc(o.distance));
+  k.left=.7; k.backward=.7; step(); step();
+  assert.equal(o.disc,auto);
+  k.left=0; k.backward=0; step();
+  k.backward=1; step(); step(); k.backward=0; step();
+  assert.equal(o.disc,(auto+DISCS.length-1)%DISCS.length);
+  assert.equal(o.tee,tee);
+  game.address([o.lie.x,o.lie.z]);
+  assert.equal(o.disc,auto);
+}
 // A closure during flight can't add a stroke. Going out of bounds
 // counts both the throw and the penalty, then returns to the old lie.
 k.up=1; step(); k.up=0; step();
@@ -315,5 +329,29 @@ assert(game.on.phase==='throw' && game.on.strokes===1 && Math.abs(game.on.off)>.
 for (let j=0;j<10 && !game.on.flight;j++) step();
 assert(Math.abs(game.on.flight.yaw-game.on.aim)>.05);
 game.quit();
+// Ring the player with one trunk or spruce at a time. The camera must
+// see past it to the player, both aiming and with the disc in the air.
+{
+  const { covers } = await import('../../Web/js/disc-golf-camera.js');
+  const query = cm.nearColliders, a = new THREE.Vector3(), b = new THREE.Vector3();
+  let moved = 0;
+  for (const evergreen of [false,true]) for (const r of evergreen ? [4.5] : [1.6,2.4,3.2]) for (let i=0;i<24;i++) {
+    game.start({hole:3,tee:0});
+    const o=game.on, an=i*Math.PI/12;
+    const tree={kind:'tree',x:o.lie.x+r*Math.sin(an),z:o.lie.z+r*Math.cos(an),g:o.lie.y,trunk:.32,height:14,evergreen};
+    cm.nearColliders=()=>[{knock:tree}];
+    const chest={x:o.lie.x,y:o.lie.y+1.1,z:o.lie.z};
+    cameraSystem.override(1/30,a,b);
+    if (game.view.clear.index) moved++;
+    assert.equal(covers(tree,a,chest,.25),0,'aiming, '+(evergreen?'spruce':'trunk')+' '+r+' m off at '+i*15);
+    o.flight={x:o.lie.x,y:o.lie.y+1.4,z:o.lie.z,vx:0,vz:0,time:1};
+    cameraSystem.override(1/30,a,b);
+    assert.equal(covers(tree,a,o.flight,.25),0,'flying, '+(evergreen?'spruce':'trunk')+' '+r+' m off at '+i*15);
+    o.flight=null;
+    game.quit();
+  }
+  assert(moved>5);
+  cm.nearColliders=query;
+}
 game.dispose();
 console.log('Bandemer & Mary Beth Doyle: 5 layouts, 27 holes, tee changes, scoring, flight, legacy saves, BMX and rowing OK');

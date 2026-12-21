@@ -14,7 +14,13 @@ const result = ['', 'Ace!', 'Birdie', 'Par', 'Bogey', 'Double bogey', 'Triple bo
 const par = 3;
 const floor = (x,z) => grade(x,z)+.012;
 const turn = k => (Number(k.left)||0) - (Number(k.right)||0);
-const change = k => Math.sign((Number(k.forward)>.5) - (Number(k.backward)>.5));
+const lift = k => (Number(k.forward)||0) - (Number(k.backward)||0);
+// Aiming with a stick or thumb pad at a slant mustn't change the disc:
+// only a push that is mostly up or down counts.
+const change = k => {
+  const v = lift(k), n = Math.abs(v);
+  return n > .5 && (n > .98 || n > 1.5*Math.abs(turn(k))) ? Math.sign(v) : 0;
+};
 const total = card => card.reduce((a,b) => a+b,0);
 const onCourse = (course,x,z) => course.contains(x,z,14) && riverDepth(x,z) < .08;
 
@@ -26,16 +32,30 @@ export class DiscGolf {
     this.soundOn = soundOn;
     this.view = new DiscView(scene);
     this.pose = new DiscThrow();
-    this.follow = (dt,pos,look) => this.on && this.view.camera(this.on,pos,look);
+    this.follow = (dt,pos,look) => this.on && this.view.camera(this.on,pos,look,this.woods());
     this.trees = [];
+    this.near = [];
     this.on = null;
+  }
+
+  // The standing trees that could come between the camera and the disc.
+  woods() {
+    const {flight,lie} = this.on, at = flight || lie, out = this.near;
+    out.length = 0;
+    for (const c of this.cm.nearColliders(at.x,at.z,12,false)) {
+      const k = c.knock || c.fixedTree;
+      if (k?.kind !== 'tree' || k.down) continue;
+      out.push({ x:k.x, z:k.z, g:k.g ?? grade(k.x,k.z), trunk:k.trunk || .18, height:k.height || 8, evergreen:k.evergreen });
+    }
+    return out;
   }
 
   get active() { return !!this.on; }
   get hints() {
     if (this.on.phase === 'line') return 'discLine';
     if (this.on.phase !== 'aim') return 'discFlight';
-    return this.on.distance <= tapIn ? 'discPutt' : 'discGolf';
+    if (this.on.distance <= tapIn) return 'discPutt';
+    return this.choosing && !this.on.practice ? 'discTee' : 'discGolf';
   }
   get choosing() { return this.on && !this.on.card.length && !this.on.strokes; }
 
@@ -91,16 +111,19 @@ export class DiscGolf {
   aim(dt,p,k) {
     const o = this.on, button = !!k.up, dir = change(k);
     if (dir && !o.selector && !o.t && o.distance > tapIn) {
-      if (this.choosing) {
+      // On a round's first throw, up goes through the tees and down
+      // through the discs. Practice only changes the distance.
+      if (this.choosing && (o.practice || dir > 0)) {
         const tees = (o.practice || o.course.holes[o.hole]).tees;
         o.tee = (o.tee+dir+tees.length)%tees.length;
         this.address(tees[o.tee]);
         return;
       }
+      // The disc for the distance is already in hand (address).
       o.disc = (o.disc+dir+DISCS.length)%DISCS.length;
       this.view.show(o);
     }
-    o.selector = dir;
+    if (dir || Math.abs(lift(k)) < .35) o.selector = dir;
     if (o.distance > tapIn) {
       o.aim += turn(k)*dt*(o.t ? .22 : o.distance < 16 ? .62 : .38);
     }
