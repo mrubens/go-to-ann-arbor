@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { positionWorld, vec2, mix, color, texture } from 'three/tsl';
 import { gravel } from './surface-tile.js';
 import { drawOver, groundHeight } from './terrain.js';
+import { buhrPlay, buhrMulch, buhrSwings } from './buhr-site.js';
 import { burnsPlay, burnsMulch, burnsSwings } from './burns-site.js';
 import { gallupPlay } from './gallup-play.js';
 import { gallupPlayAt, bridgePlay, gallupSwings } from './gallup-site.js';
@@ -116,7 +117,7 @@ function instanced(geo, mat, matrices) {
 // `flatGeo(rings, y)` makes the chips' ground; adds everything to `group`
 function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   if (!list || !list.length) return { count: 0, top: () => -Infinity, colliders: [], swings: null };
-  let grove = null;
+  let grove = null, customLots = 0;
   const chips = [], towers = [], swings = [], seats = [], sites = [], colliders = [];
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const place = (cx, cz, angle, along, across) => {
@@ -153,7 +154,14 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
       areas.add(area);
       continue;
     }
+    if (buhrPlay(cx,cz)) {
+      customLots++;
+      chips.push(flatGeo([toRing(buhrMulch)],y));
+      hang(place(...buhrSwings,0,0),true);
+      continue;
+    }
     if (burnsPlay(cx,cz)) {
+      customLots++;
       chips.push(flatGeo([toRing(burnsMulch)], y));
       for(const [x,z,yaw] of burnsSwings) hang(place(x,z,yaw,0,0),true);
       continue;
@@ -217,7 +225,7 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     grove?.view(p,eye,look);
     gallup?.view(p,eye,look);
   };
-  return { count: towers.length + Number(!!grove) + areas.size, top, view, colliders,
+  return { count: towers.length + Number(!!grove) + customLots + areas.size, top, view, colliders,
     swings: seats.length ? swingSeats(seatMesh,seats,move) : null };
 }
 

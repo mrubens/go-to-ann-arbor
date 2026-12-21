@@ -8,6 +8,7 @@ import { fitSupports, parkFinish } from './park-finish.js';
 import { PAD_LIFT, pavilionIndex } from './pavilion-sites.js';
 import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
+import { buhrTennis, buhrBeds } from './buhr-site.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
 import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
@@ -1219,8 +1220,9 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       const L = CT[i + 4], W = CT[i + 5], hl = L / 2, hw = W / 2;
       if (sport === 0) { // tennis: green apron, blue court
         const s = Math.min(1, (L - 2) / 23.77, (W - 1) / 10.97), a = 11.885 * s, b = 5.485 * s, bs = 4.115 * s, sv = 6.4 * s;
-        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, 0x3f6e4c);
-        quad(-a - 0.6, a + 0.6, -b - 0.6, b + 0.6, FURN_LAWN + 0.03, 0x2f5c86);
+        const buhr = buhrTennis(cx,cz);
+        quad(-hl, hl, -hw, hw, FURN_LAWN + 0.02, buhr ? 0x905f50 : 0x3f6e4c);
+        quad(-a - 0.6, a + 0.6, -b - 0.6, b + 0.6, FURN_LAWN + 0.03, buhr ? 0x55776f : 0x2f5c86);
         rect(-a, a, -b, b); line(-a, -bs, a, -bs); line(-a, bs, a, bs);
         line(-sv, -bs, -sv, bs); line(sv, -bs, sv, bs); line(-sv, 0, sv, 0);
         line(-a, 0, -a + 0.3, 0); line(a, 0, a - 0.3, 0);
@@ -1562,6 +1564,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   if (TIER.name === 'phone' && TIER.stream && parkTreeSites) parkTreeSites.length = 0;
   allmendingerGardens(group, treeField);
   rainBeds(group,'Burns Park',burnsBeds);
+  rainBeds(group,'Buhr Park',buhrBeds,null,true);
   // the drafted houses' shrubs and hedges, in the trees' own leaves
   if (draftedYard.length) group.add(createShrubs(treeField, yardLeaves(draftedYard)));
   let understory;

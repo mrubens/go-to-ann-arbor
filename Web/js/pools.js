@@ -6,6 +6,8 @@ import { asset } from './city-asset.js';
 import { groundHeight, GROUND_ORDER } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { splitByCell } from './merge-static.js';
+import { arenaLocal, buhrPool, poolYard } from './buhr-site.js';
+import { seasonDate } from './seasons.js';
 import { TIER } from './device-tier.js';
 
 // Lamp: Ann Arbor's outdoor swimming pools where OpenStreetMap has them (data/pools.json, Assets/Tools/build-pools.py):
@@ -35,7 +37,6 @@ function inSeason(ymd) {
   const labor = Date.UTC(y, 8, 1 + ((8 - sep1.getUTCDay()) % 7)); // the first Monday in September
   return day >= memorial - 2 * 86400e3 && day <= labor;
 }
-const annArborDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });
 const COPING = 0.38; // the coping's width round the water
 const LIP = 0.07; // its top over the water
 const DECK = 2.6; // a big pool's concrete deck beyond the coping
@@ -271,12 +272,15 @@ function createPools(group, data) {
   // (each run of it between two posts drawn as one instance of a quad, `segs`: so a panel can be knocked down by itself,
   // torn off its posts and laid flat by a car hitting it at about 25 mph: knockdowns.js)
   const segs = [];
+  const sharedBasins = [];
   const panels = [];  const ropes = [], ladders = [], blocks = [], chairs = [];
   // a seat facing `in` (x, z) at (x, y, z): its yaw turns local +z that way
   const facing = (inX, inZ) => Math.atan2(inX, inZ);
 
   for (const rec of data?.pools || []) {
-    const [kind, depth] = rec;
+    const [kind, normalDepth] = rec;
+    const buhr = buhrPool(rec[2], rec[3]), wading = buhr === 'wading';
+    const depth = wading ? 0.61 : normalDepth;
     const big = kind === 1;
     let pts = [];
     for (let i = 2; i + 1 < rec.length; i += 2) pts.push([rec[i], rec[i + 1]]);
@@ -301,13 +305,26 @@ function createPools(group, data) {
       const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % n], l = Math.hypot(x1 - x0, z1 - z0);
       if (l > longest) { longest = l; longI = i; ux = (x1 - x0) / l; uz = (z1 - z0) / l; }
     }
+    // Buhr's longest wall also runs past the diving well. Lane one
+    // follows the north wall of the 25-yard rectangle.
+    if (buhr === 'lap') {
+      longest = Math.hypot(rec[4] - rec[2], rec[5] - rec[3]);
+      ux = (rec[4] - rec[2]) / longest; uz = (rec[5] - rec[3]) / longest;
+    }
     const tOf = (x, z) => (x - cx) * ux + (z - cz) * uz, wOf = (x, z) => -(x - cx) * uz + (z - cz) * ux;
     const at2 = (t, w) => [cx + ux * t - uz * w, cz + uz * t + ux * w];
     const tw = pts.map(([x, z]) => [tOf(x, z), wOf(x, z)]);
     let t0 = Infinity, t1 = -Infinity, w0 = Infinity, w1 = -Infinity;
     for (const [t, w] of tw) { t0 = Math.min(t0, t); t1 = Math.max(t1, t); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
     const len = Math.max(1, t1 - t0);
-    const shallowAt = (x, z) => 1 - smooth01((tOf(x, z) - t0) / len);
+    const shallowAt = (x, z) => {
+      if (!buhr) return 1 - smooth01((tOf(x, z) - t0) / len);
+      const [u, v] = arenaLocal(x, z);
+      // Walk in from the shared deck on the west. The separate deep
+      // end of the main pool is in the south leg of the L.
+      if (wading) return 1 - Math.min(1, Math.max(0, (u - 21) / 7));
+      return (1 - 0.45 * smooth01((u + 12) / 23)) * (1 - smooth01((v - 60) / 8));
+    };
     // how far out from the walls the floor curves up: wider for a deeper pool, at most a third of its width
     const bowl = Math.max(1, Math.min(0.34 * (w1 - w0), 0.34 * len, 1.2 + depth * 0.8));
     const pool = {
@@ -316,7 +333,7 @@ function createPools(group, data) {
       // the floor: about a metre down at the shallow end, sloping to `depth` at the deep end, and curving up along
       // every wall to the rim like a bowl's, so whatever falls in can drive or climb back out
       floor(x, z) {
-        const base = level - (depth - (depth - 1.05) * shallowAt(x, z));
+        const base = level - (depth - (depth - (wading ? 0.03 : 1.05)) * shallowAt(x, z));
         let d = Infinity;
         for (let i = 0; i < n; i++) {
           const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], ex = bx - ax, ez = bz - az;
@@ -358,7 +375,7 @@ function createPools(group, data) {
     };
     // a big pool's lanes, 2.5 m wide across it from its side wall, each with its span when it runs 20 m or more
     const lanes = [];
-    if (big) {
+    if (big && !wading) {
       for (let k = 0; w0 + 2.5 * (k + 1) <= w1 + 0.3; k++) {
         const s = span(w0 + 1.25 + 2.5 * k);
         lanes.push(s && s[1] - s[0] >= 20 ? s : null);
@@ -437,8 +454,10 @@ function createPools(group, data) {
     }
 
     // a big pool's concrete deck round the coping, its outer edge on the lawn, a skirt under it
-    if (big) {
-      const dense = densify(pts, 2.5), m = dense.length;
+    if (buhr) sharedBasins.push(offset(pts, COPING - 0.02));
+    const dense = big && !buhr ? densify(pts, 2.5) : null;
+    if (dense) {
+      const m = dense.length;
       const inn = offset(dense, COPING - 0.02), out = offset(dense, COPING + DECK), db = deck.pos.length / 3;
       for (let i = 0; i < m; i++) {
         const [ix, iz] = inn[i], [ox, oz] = out[i], g = groundHeight(ox, oz);
@@ -449,7 +468,12 @@ function createPools(group, data) {
         const a = db + i * 3, b = db + ((i + 1) % m) * 3;
         deck.idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
       }
-      const ring = offset(dense, COPING + DECK + 1.5), sb = screen.pos.length / 3;
+    }
+    // The two basins at Buhr share one screen. Leave its first span,
+    // the gate next to the bathhouse, open.
+    if (big && !wading) {
+      const ring = buhr ? densify(poolYard, 3.5) : offset(dense, COPING + DECK + 1.5);
+      const m = ring.length, sb = screen.pos.length / 3;
       for (let i = 0; i < m; i++) {
         const [fx, fz] = ring[i], g = groundHeight(fx, fz) + LIFT.lawn;
         screen.pos.push(fx, g + 0.08, fz, fx, g + 1.95, fz);
@@ -457,7 +481,7 @@ function createPools(group, data) {
       }
       // the gate: the fence's longest run left open, so it can be walked in to swim; the rest is solid (thin boxes
       // along it, as the freeway barriers are)
-      let gate = 0, gl = 0;
+      let gate = 0, gl = buhr ? Infinity : 0;
       for (let i = 0; i < m; i++) {
         const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % m], l = Math.hypot(bx - ax, bz - az);
         if (l > gl) { gl = l; gate = i; }
@@ -476,10 +500,11 @@ function createPools(group, data) {
         // a panel of about 3.5 m, the segments along it one piece; a new one round a corner, not one bent round it
         if (!P || P.len >= 3 || P.ux * ux + P.uz * uz < 0.85) {
           P = { segs: [], cols: [], len: 0, sx: 0, sz: 0, n: 0, nx: 0, nz: 0, mesh: null };
+          const panel = P;
           P.knock = { kind: 'poolfence', x: 0, z: 0, g: y0 + LIFT.lawn, height: 2, parts: [], down: false,
             // (laid over square to its line, away from the car; the rest of the panel out of the way with it)
-            aim: (dx, dz) => (dx * P.nx + dz * P.nz >= 0 ? [P.nx, P.nz] : [-P.nx, -P.nz]),
-            out: () => { for (const c of P.cols) c.maxY = -1e6; } };
+            aim: (dx, dz) => (dx * panel.nx + dz * panel.nz >= 0 ? [panel.nx, panel.nz] : [-panel.nx, -panel.nz]),
+            out: () => { for (const c of panel.cols) c.maxY = -1e6; } };
           panels.push(P);
         }
         const c = { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: y0 - 0.3, maxY: y0 + LIFT.lawn + 2.1,
@@ -494,6 +519,7 @@ function createPools(group, data) {
       for (const Q of panels) { const l = Math.hypot(Q.nx, Q.nz) || 1; Q.nx /= l; Q.nz /= l; }
     }
 
+    if (wading) continue;
     // ladders down the long walls, two metres in from each end (one near the deep end in a small pool)
     const ladderOn = (i, s) => {
       const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % n], l = Math.hypot(x1 - x0, z1 - z0);
@@ -540,6 +566,19 @@ function createPools(group, data) {
         chairs.push([gx, Math.min(top, groundHeight(gx, gz) + LIFT.lawn + 0.03), gz, facing(-ox, -oz)]);
       }
     }
+  }
+
+  if (sharedBasins.length) {
+    // One level deck with an opening for each basin, so the water,
+    // including the irregular shallow end, stays completely clear.
+    const vectors = ring => ring.map(([x, z]) => new THREE.Vector2(x, z));
+    const tris = THREE.ShapeUtils.triangulateShape(vectors(poolYard), sharedBasins.map(vectors));
+    const base = deck.pos.length / 3;
+    for (const [x, z] of [poolYard, ...sharedBasins].flat()) {
+      deck.pos.push(x, groundHeight(x, z) + LIFT.lawn + 0.03, z);
+      deck.tw.push(...arenaLocal(x, z));
+    }
+    for (const [a, b, c] of tris) deck.idx.push(base + a, base + c, base + b);
   }
 
   let waterMesh = null;
@@ -650,9 +689,9 @@ function createPools(group, data) {
     return null;
   }
 
-  // the season: filled or drained, by Ann Arbor's date ('YYYY-MM-DD', today's when not given)
+  // Follow the same local day (or explicit season preview) as the rink.
   let open = true;
-  function setSeason(ymd = annArborDay()) {
+  function setSeason(ymd = seasonDate()) {
     const now = inSeason(ymd);
     if (now === open && filled.value === (open ? 1 : 0)) return open;
     open = now;

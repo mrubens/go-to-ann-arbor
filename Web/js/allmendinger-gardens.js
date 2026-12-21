@@ -120,7 +120,7 @@ function planting(group,treeField,rand) {
 
 // Scatter drifts of flowers and grasses with the same meshes used
 // on residential streets. The winter stalks share the summer roots.
-function rainGarden(group,coords,rand,bloom) {
+function rainGarden(group,coords,rand,bloom,meadow) {
   const ring = new THREE.CatmullRomCurve3(coords.map(([x,z])=>new THREE.Vector3(x,0,z)),true)
     .getPoints(coords.length*4).slice(0,-1);
   const bounds = new THREE.Box3().setFromPoints(ring);
@@ -133,7 +133,7 @@ function rainGarden(group,coords,rand,bloom) {
     return yes;
   }
   const stems={Grasses:[],Salvia:[],Daisies:[],SeedHeads:[]};
-  const step = TIER.name==='phone' ? 1.49 : .97;
+  const step = (TIER.name==='phone' ? 1.49 : .97)*(meadow ? 1.26 : 1);
   for(let a=bounds.min.x;a<bounds.max.x;a+=step) for(let d=bounds.min.z;d<bounds.max.z;d+=step) {
     const x=a+rand()*step, z=d+rand()*step;
     if(!inside(x,z)) continue;
@@ -141,7 +141,7 @@ function rainGarden(group,coords,rand,bloom) {
     const type = v<.61 ? 'Grasses' : v<1.41 ? 'Salvia' : 'Daisies';
     const accent = type==='Salvia' ? (x+d>704 ? 0x7794de : 0x8850be) :
       Math.sin(a*.51+d)>0 ? 0xf2cf4a : 0xcb75bc;
-    const site={x,y:height(x,z),z,angle:rand()*tau,size:(1.14+rand()*.7)*(step>.99?1.32:1),accent};
+    const site={x,y:height(x,z),z,angle:rand()*tau,size:(1.14+rand()*.7)*(TIER.name==='phone'?1.32:1)*(meadow?1.13:1),accent};
     stems[type].push(site);
     if(rand()<.31) stems.SeedHeads.push(site);
   }
@@ -149,7 +149,7 @@ function rainGarden(group,coords,rand,bloom) {
   group.add(green,winter);
   for(const [kind,sites] of Object.entries(stems)) {
     if(!sites.length) continue;
-    const g=perennial(kind,false), mat=new THREE.MeshStandardNodeMaterial({side:THREE.DoubleSide,roughness:.98});
+    const g=perennial(kind,false,meadow), mat=new THREE.MeshStandardNodeMaterial({side:THREE.DoubleSide,roughness:.98});
     const tones=sites.flatMap(s=>new THREE.Color(s.accent).toArray());
     g.setAttribute('blossom',new THREE.InstancedBufferAttribute(new Float32Array(tones),3));
     const ink=attribute('plantInk','vec4'), petals=ink.w.equal(1);
@@ -160,14 +160,14 @@ function rainGarden(group,coords,rand,bloom) {
   return {green,winter};
 }
 
-export function rainBeds(parent,name,outlines,treeField=null) {
+export function rainBeds(parent,name,outlines,treeField=null,meadow=false) {
   const group=new THREE.Group();
   group.name=treeField ? 'Allmendinger plantings' : name+' rain gardens';
   group.userData.terrain='set';
   let state=treeField ? 42 : 713;
   const rand=()=> (state=state*48271%2147483647)/2147483647;
   const bloom=uniform(1);
-  const beds=outlines.map(b=>rainGarden(group,b,rand,bloom));
+  const beds=outlines.map(b=>rainGarden(group,b,rand,bloom,meadow));
   const lilacs=treeField && planting(group,treeField,rand);
   onSeason(day=>{
     const s=gardenSeason(day);

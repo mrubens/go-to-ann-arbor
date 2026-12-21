@@ -280,7 +280,13 @@ export class DogNose {
     const canPull = !this.trace && Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
     // Even the strongest chase leaves room to countersteer at a sprint.
     if (canPull && (keys.forward || (this.breath <= 0 && this.pause > .22 && !chase && !keys.boost && Math.abs(g.speed)<1))) {
-      this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
+      // Follow the player's line up a narrow ramp or onto a play deck,
+      // even with a tempting tree or squirrel on the other side of a
+      // handrail. The dog can still look, stop to sniff or follow Q.
+      const onPath = keys.forward && g.cm.playTop && (
+        Number.isFinite(g.cm.playTop(p.x,p.z,p.y)) ||
+        Number.isFinite(g.cm.playTop(p.x+2.15*Math.sin(g.heading),p.z+2.15*Math.cos(g.heading),p.y+.86)));
+      if (!onPath) this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
     }
     const look = clamp(angle,-.85,.85);
     const height = target.kind === 'goose' ? .59 - .21*target.p.hiss : 0;

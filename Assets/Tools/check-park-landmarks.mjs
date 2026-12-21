@@ -22,10 +22,14 @@ for (const snow of [false, true, false]) {
     assert.equal(rankSearch(name, places, []).place?.key, id);
     assert.ok(Math.hypot(loc.x - l.x, loc.z - l.z) < 45, name + ' pin near arrival');
     assert.equal(getLocationLabel(loc.x, loc.z, id).split(' · ')[0], name);
-    assert.equal(!!loc.foot, id === 'allmendinger' || id === 'burnspark');
+    assert.equal(!!loc.foot, id !== 'gallup');
     const [x, z, h, w] = l.overview;
     assert.ok(Math.hypot(x - l.x, z - l.z) < w && h > 30 && w >= 110, name + ' has a park-scale view');
   }
+  assert.equal(rankSearch('Buhr Ice Arena', places, []).place?.key, 'buhr');
+  assert.equal(rankSearch('Buhr Park Pool', places, []).place?.key, 'buhr');
+  assert.equal(rankSearch('Ticknor-Campbell House', places, []).place?.key, 'cobblestone');
+  assert.equal(rankSearch('Cobblestone Farm', places, []).place?.key, 'cobblestone');
   if (snow) assert.equal(rankSearch('Buhr Park sledding', places, []).place?.key, 'sled-buhr');
 }
 // Across the mixed-use blocks, the same landmark is available away from its pin.

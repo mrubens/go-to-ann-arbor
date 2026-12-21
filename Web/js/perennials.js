@@ -33,7 +33,8 @@ export function veins(width = 128, height = 256) {
   return map;
 }
 
-export function perennial(kind, fine = true) {
+// Large meadows keep the same blooms, with fewer stems per tuft.
+export function perennial(kind, fine = true, meadow = false) {
   const pos = [], paint = [], tex = [], index = [];
   let seed = 7891;
   const rand = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
@@ -179,12 +180,12 @@ export function perennial(kind, fine = true) {
         h, h * .79, w * 1.78, straw);
     }
   } else if (kind === 'Grasses') {
-    for (let i = 0; i < (fine ? 40 : 26); i++) {
+    for (let i = 0; i < (meadow ? 17 : fine ? 40 : 26); i++) {
       const a = i * 2.4, spread = rand(), r = .03 + rand() * .072;
       leaf(a, Math.sin(a) * r, -.044, Math.cos(a) * r, .102 + .163 * spread,
         .38 + .2 * rand() - .108 * spread, .073 + .146 * spread, .01 + .011 * rand(), i % 4 ? 0x86943d : 0xaa9848);
     }
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < (meadow ? 3 : 7); k++) {
       seed = 8281 + 99893 * k;
       const a = k * 2.4, l = .075 + .17 * rand();
       const at = stem(a, l, .52 + .23 * rand(), 0xb3a053, .0023);
@@ -193,7 +194,7 @@ export function perennial(kind, fine = true) {
   } else {
     const dry = kind === 'SeedHeads', spike = kind === 'Salvia';
     const green = spike ? 0x567239 : 0x5d773a;
-    const count = spike ? 7 : 9;
+    const count = meadow ? 3 : spike ? 7 : 9;
     if (!dry) for (let j = 0; j < (fine ? 18 : 8); j++) {
       const a = j * 2.4;
       leaf(a, Math.sin(a) * .025, -.032, .025 * Math.cos(a), .14 + rand() * .093,

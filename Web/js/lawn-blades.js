@@ -17,9 +17,10 @@ import { PATCH, lawnExclusions, plantPatch } from './lawn-patches.js';
 import { parkSurfaces } from './allmendinger-site.js';
 import { corners } from './park-model.js';
 import { boules, courtPad, wellsDrive } from './burns-site.js';
+import { buhrPads, poolYard } from './buhr-site.js';
 import { liveryYard, playMats } from './gallup-site.js';
 
-const hardscape = parkSurfaces.concat([liveryYard,...playMats.map(([x,z,r,s,a])=>[x,z,r*2,s*2,a]),courtPad,...boules,...wellsDrive,
+const hardscape = parkSurfaces.concat([poolYard.flat()],[...buhrPads,liveryYard,...playMats.map(([x,z,r,s,a])=>[x,z,r*2,s*2,a]),courtPad,...boules,...wellsDrive,
   [1689.18,1572.6,12,12.6,-.032],[1668.3,1599.5,4.16,2.88,-1.09]].map(corners));
 
 // Four different sprays of fine fescue between the larger modelled

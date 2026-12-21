@@ -111,6 +111,8 @@ function searchPlaces(landmarks, menu = [], locations = {}) {
     byKey.set(key, added);
     places.push(added);
   }
+  byKey.get('cobblestone')?.names.push('Ticknor-Campbell House', 'Cobblestone Farm Museum');
+  byKey.get('buhr')?.names.push('Buhr Park Pool', 'Buhr Park Ice Arena', 'Buhr Ice Arena');
   byKey.get('rotary')?.names.push('Rotary Centennial Playground', 'Gallup Playground', 'Gallup Park Playground');
   return places;
 }

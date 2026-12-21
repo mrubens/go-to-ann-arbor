@@ -432,6 +432,8 @@ for (const [id, name, x, z, overview] of [
   ['gallup', 'Gallup Park', 3962, 316, [3945, 347, 65, 156]],
   ['buhr', 'Buhr Park', 3066, 3542, [3050, 3556, 76, 160]]
 ]) LANDMARKS.push({ id, name, short: name, x, z, overview, district: districtLabel(districtAt(x, z)) });
+LANDMARKS.push({ id: 'cobblestone', name: 'Cobblestone Farm', short: 'Cobblestone Farm', x: 3137, z: 3790,
+  district: districtLabel(districtAt(3137,3790)), reach: 64, overview: [3133, 3794, 47, 106] });
 // A park and its school or neighbours may share one street block. Use the
 // surveyed rings beyond the pin as well, without claiming the whole block.
 const parkLots = GEO.parks.filter(p => LANDMARKS.some(l => l.overview && l.name === p.name)).flatMap(p =>
@@ -585,7 +587,8 @@ const TELEPORT_LOCATIONS = {
   arborhills: view(4123, 2600, 4075, 2552, 1), // Arbor Hills' shops on Washtenaw
   allmendinger: { ...view(-672.2, 1294.5, -679, 1306), foot: true }, // on the path from Hutchins, facing the playground
   burnspark: { ...view(1596.1, 1436.9, 1603.8, 1445.95), foot: true }, // fork of the Wells walks
-  buhr: view(3103, 3539, 3103, 3423, 0), // Buhr Park from its lot
+  buhr: { ...view(3087.1, 3547.5, 3064, 3544), foot: true }, // approach to the open-air arena
+  cobblestone: { ...view(3165.4, 3796.37, 3152.43, 3771.52), foot: true },
   countyfarm: view(3560, 2780, 3545, 2638, 0), // County Farm Park's meadows
   leslie: view(1629, -3149, 1841, -3307, 0), // Leslie Park
   skyline: view(-2521, -2642, -2380, -2837, 2), // Skyline High from its lot
