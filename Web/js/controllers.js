@@ -4014,7 +4014,11 @@ class ThirdPersonControllerManager {
         const groundY = this.personFloor(p.position.x, p.position.z);
         const air = p.position.y - groundY;
         const jumpAir = p.jumping ? Math.max(0.006, air) : p.jumpPrep > 0 ? -(1 - p.jumpPrep / 0.085) : air > 0.3 ? air : 0;
-        if (p.golf || p.fishing || p.hookGame) p.rig.perch(this._sitRoot(p), (p.golf || p.fishing || p.hookGame).pose);
+        if (p.golf?.disc) {
+          p.rig.sport = p.golf.disc;
+          p.rig.update(dt, p.position.x, p.position.z, p.heading, personGround, this, 0);
+          p.rig.sport = null;
+        } else if (p.golf || p.fishing || p.hookGame) p.rig.perch(this._sitRoot(p), (p.golf || p.fishing || p.hookGame).pose);
         else if (p.sitting) p.rig.perch(this._sitRoot(p), this._sitPose(p.sitting));
         else if (p.sled) p.rig.perch(p.sled.root, p.sled.pose);
         else if (p.swing) p.rig.perch(p.swing.root, p.swing.pose);
@@ -6035,7 +6039,9 @@ class ThirdPersonControllerManager {
     }
     const ballistic = prevY + c.vy * dt - 4.9 * dt * dt;
     // fast over a crest it flies; off a roof's edge (or anything well above the ground) it drops at any speed
-    const clearance = c.roofSupport?.roofs ? 1.6 * dt : .08;
+    // Compare vertical speeds at a BMX lip as well as at a roof edge.
+    // A fixed 8 cm step can keep the tyres glued down at 120 Hz.
+    const clearance = c.roofSupport?.roofs || (c.bmx && this.rampTop(x, z) > -Infinity) ? 1.6 * dt : .08;
     if ((ballistic > ground + clearance && hv > 9) || ballistic > ground + 1.2) {
       c.airborne = true;
       c.vy -= 9.8 * dt;

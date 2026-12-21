@@ -12,6 +12,7 @@ import { buhrTennis, buhrBeds } from './buhr-site.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
 import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
+import { bandemerBin, bandemerEdges, onFairway } from './bandemer-site.js';
 import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
 import { fieldSeat } from './allmendinger-fields.js';
 import { anchorFrame, settleParkSeats } from './park-ground.js';
@@ -1044,7 +1045,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   for (let i = 0; i < AM.length; i += 4) {
     if (AM[i + 2] === 0 && (fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1]) || burnsFixture(AM[i],AM[i+1]))) continue;
     const moved = gallupFixture(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
-      || AM[i+2] === 1 && burnsBin(AM[i], AM[i+1]) || parkSeat(AM[i], AM[i+1]);
+      || AM[i+2] === 1 && (burnsBin(AM[i], AM[i+1]) || bandemerBin(AM[i], AM[i+1]))
+      || parkSeat(AM[i], AM[i+1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || dogParkFixture(x, z) || !blockAt(x, z)) continue; // a point in a street is a slip of the map
     // (Lamp: nor one under a field's bleachers (bleachers.js `keepOut`), where the map's bench or table is the stand's
@@ -1516,6 +1518,12 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     (x, z) => blockAt(x, z) && isClearOfPoles(x, z, 1.5));
   keptTrees.push(...campus);
   keptTrees.push(...champions);
+  const edge = keptTrees.filter(t => t.x > 280 && t.x < 360 && t.z > -2375 && t.z < -2075);
+  for (const [x,z] of bandemerEdges) {
+    if (onFairway(x,z) || edge.some(t => (t.x-x)**2 + (t.z-z)**2 < 12)) continue;
+    keptTrees.push({ x, z, y: CP_LAWN_Y, scale: 1.1 + hashPos(x,3,z)*.43, species: x%3 ? 3 : 4,
+      likeStreet: true, wild: true, woods: true });
+  }
   // Lamp: none on the Border to Border Trail (b2b-route.js): a tree whose trunk stands within its half width and 0.6 m
   // of its line is taken off it: a real one (surveyed, a champion, an Open Facades yard tree) stepped just clear of its
   // edge, a fill tree left out
@@ -1549,7 +1557,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   }));
   log(`[trees] ${beforeWalks - keptTrees.length} fill trees kept off park paths`);
   // every tree's crown from above (x, z, radius), for the town's picture under the far ground (outskirts.js paintTown)
-  keepWhere(keptTrees, t => t.champion || (!dogParkFixture(t.x, t.z) && groveTree(t)));
+  keepWhere(keptTrees, t => t.champion || (!dogParkFixture(t.x, t.z) && groveTree(t) && !onFairway(t.x, t.z)));
   const canopy = new Float32Array(keptTrees.length * 3);
   keptTrees.forEach((t, i) => {
     canopy[i * 3] = t.x; canopy[i * 3 + 1] = t.z;
@@ -1649,7 +1657,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       wildLots++;
     }
     await nextTask();
-    keepWhere(bushes, (b) => clearance(b.x, b.z) >= Math.max(b.w, b.len) / 2 + 0.15);
+    keepWhere(bushes, (b) => !onFairway(b.x, b.z, Math.max(b.w, b.len) / 2) &&
+      clearance(b.x, b.z) >= Math.max(b.w, b.len) / 2 + 0.15);
     // (Lamp: none on the Border to Border Trail: a bush whose spread reaches within 0.4 m of its tread's edge is left
     // out, as the trees beside it are stepped off it above)
     let offPath = 0;

@@ -111,9 +111,12 @@ export function parkModel(group,colliders,name,atlasHeight=512) {
         pads.face(p(i,j+1),p(i+1,j+1),p(i+1,j),p(i,j),hex,stone);
       }
     }
-    function circle(u,v,r,hex,up=.016,inner=0,aspect=1) {
+    function circle(u,v,r,hex,up=.016,inner=0,aspect=1,edge=null) {
       const n=Math.max(24,Math.ceil(7*r)), m=Math.ceil((r-inner)/1.1);
-      const p=(i,j)=>base(u+Math.cos(i*6.283185/n)*(inner+j*(r-inner)/m),v+aspect*Math.sin(i*6.283185/n)*(inner+j*(r-inner)/m),up);
+      const p=(i,j)=>{
+        const a = i*2*Math.PI/n, radius = inner+j*((edge ? edge(a)*r : r)-inner)/m;
+        return base(u+Math.cos(a)*radius,v+aspect*Math.sin(a)*radius,up);
+      };
       for(let j=0;j<m;j++) for(let i=0;i<n;i++) {
         if (!j&&!inner) pads.triangle(p(i,j),p(i+1,j+1),p(i,j+1),hex,stone,[0,0],[0,0],[0,0]);
         else pads.face(p(i,j),p(i+1,j),p(i+1,j+1),p(i,j+1),hex,stone);

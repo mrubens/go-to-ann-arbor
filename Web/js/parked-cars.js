@@ -1249,7 +1249,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
 
   console.info(`[parked] ${spots.length} parked cars, ${spots.filter((s) => s.street).length} on the streets`);
   const shade = (noSunShadows) => { strength.value = noSunShadows ? 1 : .74; };
-  const leftRide = kind => sets.find(s => s.kind === kind)?.left.find(c => !c.gone) ?? null;
+  const leftRide = (kind,hex) => sets.find(s => s.kind === kind)?.left.find(c => !c.gone && (hex == null || c.hex === hex)) ?? null;
   return { group, colliders, shade, leftRide, canWreck, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
     streamed, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set onCrash(fn) { onCrash = fn; }, set near(fn) { near = fn; } };

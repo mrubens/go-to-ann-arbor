@@ -1,0 +1,205 @@
+// Exercise the real poses, terrain, power gauge and scorekeeping without a renderer.
+import assert from 'node:assert/strict';
+import { noop } from './offline-scene.mjs';
+const THREE = await import('three/webgpu');
+const { setup } = await import('./dog-fixture.mjs');
+const { loadTerrain, riverDepth } = await import('../../Web/js/terrain.js');
+const { bandemerPark } = await import('../../Web/js/bandemer-park.js');
+const { BANDEMER, TEES, jumpBike, southBandemer, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/bandemer-site.js');
+const { GolfDisc, DISCS, powerAt } = await import('../../Web/js/disc-golf-flight.js');
+const { DiscGolf } = await import('../../Web/js/disc-golf.js');
+const { grade } = await import('../../Web/js/park-model.js');
+const { TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
+globalThis.__menorahWatch?.unref();
+await loadTerrain();
+
+const site = new THREE.Group(), walls = [];
+const course=bandemerPark(site,walls);
+const boathouses=walls.filter(c=>c.replaces);
+assert.deepEqual(boathouses.map(c=>c.replaces.cz).sort((a,b)=>a-b),[-1900.5,-1827.25]);
+for (const c of boathouses) {
+  const b=c.replaces;
+  assert(Math.hypot(b.cx-c.obb.cx,b.cz-c.obb.cz)<.1);
+  assert.equal(c.underCanopy,false);
+  assert(Math.abs(c.maxY-grade(b.cx,b.cz)-b.height)<.01);
+}
+const start = TELEPORT_LOCATIONS.bandemer;
+assert.deepEqual(discTeeAt(start.x,start.z),{hole:0,tee:0});
+assert.equal(discTeeAt(0,0),null);
+assert.equal(BANDEMER.length,9);
+assert.deepEqual(TEES.map((_,i) => feet(BANDEMER.reduce((sum,h) => sum+distance(h.tees[i],h.pin),0))),[1760,2220,2530]);
+for (const [hole,h] of BANDEMER.entries()) {
+  assert.equal(h.tees.length,3);
+  for (const [tee,t] of h.tees.entries()) {
+    assert.deepEqual(discTeeAt(...t),{hole,tee});
+    assert(!walls.some(c=>c.minX<t[0] && c.maxX>t[0] && c.minZ<t[1] && c.maxZ>t[1]));
+    if (tee) assert(distance(t,h.pin) > distance(h.tees[tee-1],h.pin));
+    for (let s=0;s<=20;s++) {
+      const at = t.map((v,j)=>v+(h.pin[j]-v)*s/20);
+      assert(onFairway(...at));
+      assert(riverDepth(...at)<.08);
+    }
+  }
+  assert(site.getObjectByName('Bandemer Park disc golf '+h.number));
+}
+for (const m of site.children) {
+  assert(Array.from(m.geometry.attributes.position.array).every(Number.isFinite));
+  assert(m.userData.cullDistance);
+}
+
+// Take the orange BMX straight down the long line from rest. The
+// landing between each pair of jumps matters as much as the launches.
+for(const p of southBandemer) {
+  assert(!walls.some(c=>c.minX<p.x && c.maxX>p.x && c.minZ<p.z && c.maxZ>p.z));
+  assert(riverDepth(p.x,p.z)<.08);
+}
+const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
+assert.equal(course.top(317,-1931,0),-Infinity);
+for (const hz of [24,30,60,120]) {
+  const ride=Object.assign(Object.create(ThirdPersonControllerManager.prototype),{
+    entities:{},scene:new THREE.Group(),activeMode:'car',keys:{},carLook:{...jumpBike},
+    nearColliders:()=>[],resolveHorizontalCollision:noop,carRoof:()=>-Infinity,onTrailerRamp:()=>false,
+    feelShove:noop,feelRoad:noop,isPointOnSidewalk:()=>false,playTop:course.top
+  });
+  const b=ride.entities.car=ride.createBikeEntity(ride.carLook,new THREE.Group());
+  const {x,z,yaw}=jumpBike;
+  ride.stopCar(b);
+  b.position.set(x,grade(x,z),z);
+  b.heading=yaw;
+  b.speed=b.skid=0;
+  b.airborne=false;
+  ride.keys.forward=1;
+  const flights=[];
+  for(let i=0;i<hz*13 && b.position.x<412;i++){
+    const air=b.airborne;
+    ride.updateCar(1/hz);
+    if(b.airborne&&!air) flights.push({start:b.position.x,height:0});
+    if(b.airborne) {
+      const f=flights.at(-1), p=b.position;
+      f.height=Math.max(f.height,p.y-ride.getGroundHeight(p.x,p.z,'car'));
+    }
+  }
+  assert(!b.airborne && b.position.x>=412);
+  assert.equal(flights.length,3);
+  for(const [j,f] of flights.entries()) {
+    assert(Math.abs(f.start-[361,378,396][j])<1);
+    assert(f.height>.3 && f.height<2.5);
+  }
+}
+
+function throwAt(d,range,trees=[],dt=.05,disc=0,wind=null) {
+  const b = new GolfDisc({x:0,y:1.05,z:.55},{x:0,z:0},0,DISCS[disc],range,{x:0,y:0,z:d},wind,()=>0);
+  for (let i=0;i<12/dt && !b.done;i++) b.advance(dt,trees);
+  assert(b.done);
+  return b;
+}
+assert.equal(powerAt(0),0);
+assert.equal(powerAt(1.28),1);
+assert.equal(powerAt(2.56),0);
+const trunk = {x:0,z:6,trunk:.15,height:9};
+for (const dt of [1/120,1/60,1/30,.05]) {
+  for (const m of [1.55,2.6,4,8,13,17]) assert.equal(throwAt(m,m,[],dt).state,'caught');
+  assert.notEqual(throwAt(14,6,[],dt).state,'caught');
+  const hit = throwAt(14,14,[trunk],dt);
+  assert(hit.hitTree && hit.z < trunk.z && hit.state !== 'caught');
+  assert.equal(throwAt(14,14,[{...trunk,down:true}],dt).state,'caught');
+  assert(throwAt(25,15,[],dt,1).skips);
+}
+assert(throwAt(28,22,[],.05,1,{x:6,z:0}).x > throwAt(28,22,[],.05,1,{x:-6,z:0}).x);
+assert(Array.from({length:12},(_,i)=>throwAt(12,9+i*.25)).some(d=>d.hitCage && d.state!=='caught'));
+
+const element = () => ({ classList:{add:noop,remove:noop,toggle:noop},style:{},querySelector:element,setAttribute:noop });
+document.getElementById = element;
+const { cm,p } = setup(), cameraSystem = {};
+const { makeAccessories } = await import('../../Web/js/avatar-accessories.js');
+p.avatar = makeAccessories(cm.scene,'person','test');
+p.earbuds = new THREE.Group();
+cm.getGroundHeight = cm.personFloor = grade;
+cm.teleportActiveTo = (x,z) => p.position.set(x,grade(x,z),z);
+cm.golfWind = {x:1.72,z:1.02};
+const game = new DiscGolf({scene:cm.scene,cm,cameraSystem,soundOn:()=>false,onChange:noop});
+const k = cm.keys;
+function step(dt=1/30) {
+  game.update(dt);
+  if (!game.active) return;
+  cm.poseCharacters(dt);
+  game.syncHand();
+  if (game.on) {
+    const a = new THREE.Vector3(), b = a.clone();
+    cameraSystem.override(dt,a,b);
+    assert([...a.toArray(),...b.toArray(),...game.view.mesh.position.toArray()].every(Number.isFinite));
+    if (game.on.phase==='aim') assert(p.rig.handAt(1,a).distanceTo(game.view.mesh.position)<.1);
+  }
+}
+game.start({hole:0,tee:0});
+k.forward=1; step(); step();
+assert.equal(game.on.tee,1);
+k.forward=0; step();
+k.up=1; step(); cm.keysSuspended=true; step(); k.up=0; cm.keysSuspended=false; step();
+assert.equal(game.on.strokes,0);
+const saved = game.snapshot();
+game.quit();
+game.resume(saved);
+assert.deepEqual(game.snapshot(),saved);
+assert.equal(game.hints,'discGolf');
+// A closure during flight can't add a stroke. Going out of bounds
+// counts both the throw and the penalty, then returns to the old lie.
+k.up=1; step(); k.up=0; step();
+assert.equal(game.hints,'discFlight');
+assert.deepEqual(game.snapshot(),saved);
+for (let i=0;i<9;i++) step();
+assert.equal(game.on.phase,'fly');
+assert.deepEqual(game.snapshot(),saved);
+game.on.flight.done=true;
+game.on.flight.x=650;
+step();
+assert.equal(game.on.next,null);
+const penalty = {...saved,strokes:2};
+assert.deepEqual(game.snapshot(),penalty);
+for (let i=0;i<60;i++) step();
+assert.deepEqual(game.snapshot(),penalty);
+cm.activeMode='car'; step();
+assert(!game.active && !cameraSystem.override && !p.golf);
+cm.activeMode='person';
+game.resume({...saved,lie:[NaN,-2300]});
+assert(!game.active);
+game.resume({...saved,lie:[500,-2160]});
+assert(!game.active);
+const [px,pz]=BANDEMER[0].pin;
+game.resume({...saved,strokes:2,lie:[px,pz+2.1]});
+assert.equal(game.hints,'discPutt');
+k.up=1; step(); k.up=0; step();
+for(let i=0;i<40;i++) step();
+assert.equal(game.on.phase,'score');
+assert.deepEqual(game.snapshot(),{...saved,hole:1,lie:BANDEMER[1].tees[saved.tee],card:[3]});
+game.quit();
+for (let tee=0;tee<3;tee++) {
+  const first = 2*tee;
+  game.start({hole:first,tee});
+  const seen=[];
+  while (game.active) {
+    const o = game.on;
+    assert(o.phase==='aim' && o.strokes<7,'stuck at hole '+(o.hole+1)+' on '+TEES[tee].name);
+    assert.deepEqual([p.prevX,p.prevZ],[o.lie.x,o.lie.z]);
+    if (!o.strokes) seen.push(o.hole);
+    step();
+    // Aiming at the chains alone leaves a little work to do after
+    // longer drives. Let the meter round to the nearest input frame.
+    const n = Math.max(1,Math.round(1.28*30*o.distance/DISCS[o.disc].range));
+    k.up=1;
+    for (let j=0;j<n;j++) step();
+    k.up=0;
+    step();
+    for (let j=0;j<540 && game.active && o.phase!=='aim';j++) step();
+    if (o.card.length===9) {
+      assert.equal(o.score,o.card.reduce((s,k)=>s+k-3,0));
+      const scoreOrder = [...game.view.card.innerHTML.matchAll(/<small>(\d)<\/small>(\d+)/g)];
+      assert.deepEqual(scoreOrder.map(m=>+m[2]),BANDEMER.map((_,i)=>o.card[(i+9-first)%9]));
+    }
+  }
+  assert.deepEqual(seen,BANDEMER.map((_,i)=>(i+first)%9));
+  assert.equal(game.snapshot(),null);
+  assert(!game.view.mesh.visible && !p.golf && !cameraSystem.override);
+}
+game.dispose();
+console.log('Bandemer: boathouses, BMX, 27 pads, distances, flight, impacts, saves and scoring OK');

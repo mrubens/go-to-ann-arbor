@@ -6,9 +6,10 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
+  'Play disc golf': 'i-disc', 'End round': 'i-get-out',
   Sled: 'i-sled', 'Sled again': 'i-sled', 'Get off sled': 'i-get-out', 'Back to top': 'i-reset',
   Jump: 'i-jump', Hop: 'i-jump', Wheelie: 'i-wheelie', Handbrake: 'i-handbrake', 'Emergency brake': 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
-  'Ride bike': 'i-bike', 'Ride e-scooter': 'i-bike', 'Ride hoverboard': 'i-bike',
+  'Ride bike': 'i-bike', 'Ride BMX': 'i-bike', 'Ride e-scooter': 'i-bike', 'Ride hoverboard': 'i-bike',
   'Ride in buggy': 'i-get-in', 'Get off': 'i-get-out',
   'Ride in kayak': 'i-kayak', 'Ride in canoe': 'i-kayak', 'Ride in rowboat': 'i-kayak',
   'Ride on tube': 'i-kayak', 'Ride in pedal boat': 'i-kayak', 'Ride in motorboat': 'i-kayak',
@@ -164,7 +165,13 @@ class TouchControls {
     if (!this.getInOut || !this.root) return;
     const p = this.controller.entities.person;
     // Getting on and off a route bus can leave the mode unchanged.
-    if (this.mode === 'person' && this.up) this.up.hidden = !!p.onBus;
+    if (this.mode === 'person' && this.up) {
+      this.up.hidden = !!p.onBus;
+      if (p.golf?.disc || this.up.getAttribute('aria-label') === 'Throw disc') {
+        this.up.setAttribute('aria-label',p.golf?.disc ? 'Throw disc' : 'Jump');
+        this.setIcon('up',p.golf?.disc ? 'i-disc' : 'i-jump');
+      }
+    }
     this.getInOut.hidden = (this.mode === 'dog' && !words) || (this.mode === 'person' && !!p.chute);
     this.getInOut.setAttribute('aria-label', words);
     this.setIcon('getinout', words.startsWith('Play as ') ? 'i-paw' : TOUCH_ICONS[words] || 'i-get-in');

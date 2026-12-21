@@ -6,6 +6,7 @@ import { GEO } from './city-geodata.js';
 import { buildCampusLandmarks, builder, landmarkGlass } from './campus-landmarks.js';
 import { buildMoreLandmarks } from './more-landmarks.js';
 import { buildGraffitiAlley } from './graffiti-alley.js';
+import { bandemerPark } from './bandemer-park.js';
 import { buhrPark } from './buhr-park.js';
 import { burnsPark } from './burns-park.js';
 import { gallupLivery } from './gallup-boathouse.js';
@@ -523,10 +524,11 @@ function buildLandmarks(scene) {
   console.info(`[landmarks] the Big House, ${campus.join(', ')}; ${before} pieces drawn as ${after}`);
   // Park meshes are already batched by site and use the same frames as their seats and walls.
   const burns = burnsPark(group,colliders,seats);
+  const bandemer = bandemerPark(group,colliders);
   const buhr = buhrPark(group,colliders,seats);
   gallupLivery(group,colliders);
   scene.add(group);
-  return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns, buhr };
+  return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns, buhr, bandemer };
 }
 
 export { buildLandmarks, bryantParkLawn };

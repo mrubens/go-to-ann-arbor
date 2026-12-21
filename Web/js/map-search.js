@@ -1,6 +1,8 @@
 // The full map's search (city-map.js): how well a typed text matches a place's or a street's name, and which wins.
 // Plain data in, no page: node can run it against the real landmarks and streets.
 
+import { southBandemer } from './bandemer-site.js';
+
 /** A text's words: lower case, letters and digits ('Michigan Stadium (The Big House)' → michigan stadium the big house) */
 const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
@@ -112,6 +114,10 @@ function searchPlaces(landmarks, menu = [], locations = {}) {
     places.push(added);
   }
   byKey.get('cobblestone')?.names.push('Ticknor-Campbell House', 'Cobblestone Farm Museum');
+  if (byKey.has('bandemer')) {
+    byKey.get('bandemer').names.push('Bandemer', 'Bandemer Park Disc Golf', 'Disc Golf', 'Frisbee Golf');
+    places.push(...southBandemer);
+  }
   byKey.get('buhr')?.names.push('Buhr Park Pool', 'Buhr Park Ice Arena', 'Buhr Ice Arena');
   byKey.get('rotary')?.names.push('Rotary Centennial Playground', 'Gallup Playground', 'Gallup Park Playground');
   return places;

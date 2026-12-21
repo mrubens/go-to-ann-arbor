@@ -57,6 +57,8 @@ import { TIER, XBOX, MOBILE as mobile, QUALITY_CHOOSABLE, qualityChoice, setQual
 const NO_ANIMALS = XBOX || TIER.name === 'phone';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
+import { DiscGolf } from './disc-golf.js';
+import { discTeeAt, jumpBike, southBandemer } from './bandemer-site.js';
 import { FishingPlay } from './fishing-play.js';
 import { HookGame } from './hook-game.js';
 import { Sledding } from './sledding.js';
@@ -494,6 +496,7 @@ async function initApp() {
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
+      'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js', 'js/bandemer-signs.js',
       'js/buhr-park.js', 'js/buhr-site.js', 'js/buhr-arena.js', 'js/buhr-bath.js', 'js/buhr-play.js', 'js/buhr-farm.js', 'js/park-play-tools.js',
       'js/park-model.js', 'js/park-fence.js', 'js/burns-park.js', 'js/burns-buildings.js', 'js/burns-play.js', 'js/burns-site.js', 'js/gallup-boathouse.js', 'js/gallup-site.js', 'js/timber.js', 'js/ball-diamonds.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
@@ -557,7 +560,7 @@ async function initApp() {
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
-    'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
+    'js/bandemer-site.js', 'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
   markInit('streetDetails');
@@ -1303,7 +1306,7 @@ async function initApp() {
   controllerManager.specials = specials;
   specials.rigs = truckRigs; // (the rollbacks at the curb, taken as the specials are)
   // the playgrounds' wave slides and decks, driven up like ramps (playgrounds.js)
-  controllerManager.playTop = (x,z,h) => Math.max(cityGrid.playTop(x,z,h),landmarks.made.burns.top(x,z,h),landmarks.made.buhr.top(x,z,h));
+  controllerManager.playTop = (x,z,h) => Math.max(cityGrid.playTop(x,z,h),landmarks.made.burns.top(x,z,h),landmarks.made.buhr.top(x,z,h),landmarks.made.bandemer.top(x,z,h));
   controllerManager.playView = cityGrid.playView || null;
   // and their swings, sat on and pumped (playgrounds.js swings, controllers.js boardSwing)
   controllerManager.swings = cityGrid.swings || null;
@@ -1496,6 +1499,8 @@ async function initApp() {
     dog.fetch.strays = new CourtBalls(scene,courts,dog.fetch);
   }
   dog.games = new ParkGames(scene,dog,courts,diamondsPart.made.diamonds || []);
+  const discGolf = new DiscGolf({ scene, cm: controllerManager, cameraSystem,
+    soundOn: () => audioSystem.enabled, onChange: () => watchAction(controllerManager.activeMode, true) });
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
   // fishing at the town's fishing spots: from one on foot, Fish (fishing-play.js)
@@ -1944,6 +1949,17 @@ async function initApp() {
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
+  controlHints.discFlight = [{ keys: ['KeyF'], pad: [BUTTON.X], does: 'End round' }];
+  controlHints.discPutt = [
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Tap to putt' },
+    ...controlHints.discFlight
+  ];
+  controlHints.discGolf = [
+    { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
+    { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.choosing ? 'Tees' : 'Disc'; } },
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold · release at stripe' },
+    ...controlHints.discFlight
+  ];
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
   // swing is held to fill the meter and let go to hit
   controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
@@ -2056,6 +2072,7 @@ async function initApp() {
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
     if (sledding.active) return 'Get off sled';
+    if (discGolf.active) return 'End round';
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
     if (hookGame.active) return 'Stop playing';
@@ -2067,6 +2084,7 @@ async function initApp() {
     const play = dog.playCue;
     if (play) return play;
     if (sledding.launchAt(p.position)) return sledding.hill ? 'Sled again' : 'Sled';
+    if (discTeeAt(p.position.x, p.position.z)) return 'Play disc golf';
     if (teeToPlay(p) >= 0) return 'Play golf';
     if (spotToFish(p) >= 0) return 'Fish';
     if (hookGameNear(p)) return 'Play Hook Game';
@@ -2076,6 +2094,7 @@ async function initApp() {
     if (!c) return '';
     if (c.sit) return 'Sit';
     if (c.swing) return 'Swing';
+    if (c.parked?.kind === 'bmx' || (c.mode === 'car' && !c.parked && !c.moving && cm.entities.car.bmx)) return 'Ride BMX';
     if (c.rack || c.mode === 'cyclist') return 'Ride';
     return 'Get in';
   }
@@ -2136,6 +2155,7 @@ async function initApp() {
     if (mode === 'car' && controllerManager.entities.car.bike && !controllerManager.entities.car.quiet) mode = 'motorbike';
     if (mode === 'person' && controllerManager.entities.person.onBus) mode = 'bus';
     if (mode === 'person' && sledding.active) mode = 'sled';
+    if (mode === 'person' && discGolf.active) mode = discGolf.hints;
     if (mode === 'person' && golf.active) mode = 'golf';
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && hookGame.active) mode = 'hookgame';
@@ -2341,6 +2361,7 @@ async function initApp() {
     // a round of golf or a line in the water ended now, not left to end on its own a frame later (and its saved round
     // with it)
     if (golf.active) golf.quit();
+    if (discGolf.active) discGolf.quit();
     if (fishing.active) fishing.quit();
     if (hookGame.active) hookGame.quit();
     sledding.quit();
@@ -2691,6 +2712,7 @@ async function initApp() {
     const p = cm.entities.person;
     // golf: from a tee, a round; while playing, stopped
     if (was === 'person' && sledding.active) { sledding.quit(true); return; }
+    if (was === 'person' && discGolf.active) { discGolf.quit(); return; }
     if (was === 'person' && golf.active) { golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
     if (was === 'person' && hookGame.active) { hookGame.quit(); return; }
@@ -2698,6 +2720,8 @@ async function initApp() {
       if (dog.enter()) return;
       const hill = sledding.launchAt(p.position);
       if (hill) { toSledHill(hill); return; }
+      const disc = discTeeAt(p.position.x, p.position.z);
+      if (disc) { discGolf.start(disc); return; }
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
       const spot = spotToFish(p);
@@ -3432,6 +3456,7 @@ async function initApp() {
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp) {
     sledding.quit();
+    discGolf.quit();
     arrival = null;
     endChampionFlyover();
     trafficSystem.onPlayerTeleport?.();
@@ -3465,7 +3490,11 @@ async function initApp() {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
-    onTeleport: (x, z) => toFishingSpot(x, z) || teleportTo(x, z)
+    onTeleport: (x, z) => {
+      const stop = southBandemer.find(p => p.x === x && p.z === z);
+      if (stop) return visit(x,z,stop.heading);
+      return toFishingSpot(x,z) || teleportTo(x,z);
+    }
   });
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
@@ -3517,13 +3546,16 @@ async function initApp() {
     return visit(s.x, s.z, Math.atan2(Math.cos(s.faceA), Math.sin(s.faceA)), 0);
   }
 
-  // The BMX stands at the skatepark's run-in, got on like any bike left parked (parked-cars.js). Ridden off and left
+  // The skatepark and Bandemer each have a BMX at the run-in. Ridden off and left
   // somewhere else, it stays there. (The superbike is one of traffic's motorbikes: motorcycles.js, its wheelie and nitrous in the controls list)
   const BMX_HOME = { kind: 'bmx', hex: 0x05cabe, x: -2570.43, z: -530.68, yaw: Math.atan2(.554, -.832), y: 0 };
   function parkBmx() {
-    if (controllerManager.carLook?.kind === 'bmx' || parkedCars.leftRide('bmx')) return;
-    const done = parkedCars.take(null, { ...BMX_HOME });
-    if (done?.collider) addColliders([done.collider]);
+    const ride = controllerManager.carLook;
+    for (const bike of [BMX_HOME, jumpBike]) {
+      if ((ride?.kind === 'bmx' && ride.hex === bike.hex) || parkedCars.leftRide('bmx', bike.hex)) continue;
+      const done = parkedCars.take(null, { ...bike });
+      if (done?.collider) addColliders([done.collider]);
+    }
   }
   parkBmx();
   // How to do the BMX's tricks, on getting on it
@@ -3539,6 +3571,7 @@ async function initApp() {
   function toSledHill(hill) {
     const cm = controllerManager;
     if (golf.active) golf.quit();
+    if (discGolf.active) discGolf.quit();
     if (fishing.active) fishing.quit();
     if (hookGame.active) hookGame.quit();
     if (cm.entities.person.swing) cm.leaveSwing(false);
@@ -4163,6 +4196,7 @@ async function initApp() {
     gamepadControls.update(dt);
     if (mapSystem.isFullMapOpen || dog.controlling) horn.cancel();
     else horn.update(dt, controllerManager.getActiveEntity(), hornKey || gamepadControls.hornHeld || touchControls.hornHeld);
+    discGolf.update(dt);
     golf.update(dt);
     fishing.update(dt);
     hookGame.update(dt, cameraSystem.camera);
@@ -4173,6 +4207,7 @@ async function initApp() {
       controllerManager.swings.update(dt, walker.position, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
     skidEffects.update(dt, controllerManager.entities.car, roadTires, cameraSystem.camera);
@@ -4228,6 +4263,7 @@ async function initApp() {
     }
     cameraSystem.update(dt, elapsed);
     showThrowAim();
+    if (discGolf.active) discGolf.view.mark(discGolf.on,cameraSystem.camera);
     const lensDepth = submergedDepth(cameraSystem.camera.position);
     {
       const cm = controllerManager;
@@ -4602,7 +4638,7 @@ async function initApp() {
         hud.canRun = !!stamina;
         if (onFoot) renderControlHints(dialMode);
       }
-      if (onFoot || pedal) touchControls.setRunAvailable(!!stamina);
+      if (onFoot || pedal) touchControls.setRunAvailable(!!stamina && !discGolf.active);
       if (elNos) {
         const nos = dialMode === 'car' ? ent.nos : null;
         const reserve = stamina || nos;
@@ -4676,7 +4712,7 @@ async function initApp() {
              guestAvatar: avatars.guest?.guestId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
-             golf: golf.snapshot(), fishing: fishing.snapshot(),
+             golf: golf.snapshot(), discGolf: discGolf.snapshot(), fishing: fishing.snapshot(),
              // (a train the player has: where on its line, and how fast it's going)
              train: controllerManager.entities.car.train ? { ...controllerManager.carLook, v: controllerManager.entities.car.train.v } : null };
   }
@@ -4700,6 +4736,7 @@ async function initApp() {
     if (typeof state.hudHidden === 'boolean') hudChosen = true;
     if (typeof state.hudHidden === 'boolean' && hudToggleBtn && state.hudHidden !== document.body.classList.contains('hud-minimized')) hudToggleBtn.click();
     if (state.map === true) mapSystem.toggleFullMap(true);
+    if (state.discGolf) discGolf.resume(state.discGolf);
     if (state.golf && controllerManager.activeMode === 'person') golf.restore(state.golf);
     if (state.fishing && controllerManager.activeMode === 'person') fishing.restore(state.fishing);
   }
@@ -4736,7 +4773,9 @@ async function initApp() {
     // the Xbox: Lamp's stage at 1920x1080 (scale 1); elsewhere the window's shape at the tier's pixels
     stopFilling?.();
     stopFilling = fillWindow(renderer, (w, h) => { stage = { w, h }; fitCameras(); });
-    const was = pendingRestore(); if (was) startFrom(was); else golf.resume(); // (a golf round saved at the last close)
+    const was = pendingRestore();
+    if (was) startFrom(was);
+    else { golf.resume(); if (!golf.active) discGolf.resume(); }
   // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
   }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
@@ -4750,7 +4789,7 @@ async function initApp() {
       opening?.draws.dispose();
       controllerManager._dashboard?.mirrors.rear?.target.dispose();
       refreshSledding = null;
-      stopFilling?.(); shoeContacts?.dispose(); blades?.dispose(); gardens?.dispose(); audioSystem.dispose(); golf.dispose(); fishing.dispose(); hookGame.dispose(); sledding.dispose(); groundShade.group.removeFromParent(); groundShade.dispose();
+      stopFilling?.(); shoeContacts?.dispose(); blades?.dispose(); gardens?.dispose(); audioSystem.dispose(); golf.dispose(); discGolf.dispose(); fishing.dispose(); hookGame.dispose(); sledding.dispose(); groundShade.group.removeFromParent(); groundShade.dispose();
       cameraSystem.release(); mapSystem.release(); renderPipeline.dispose(); colorGrade.dispose(); ssrPass?.dispose(); aoPass?.dispose(); scenePass.dispose(); } });
   container.appendChild(renderer.domElement);
 }
