@@ -1892,7 +1892,7 @@ body.touch-enabled .pop-item { min-height: 44px; }
 .golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
-/* Bandemer. The fill is the share of the disc's full range. */
+/* Bandemer. The stripe stays at basket distance as the throw builds. */
 #disc-golf { bottom: 107px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .disc-power:not([hidden]) { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 22px; font-size: 14px; }
 .disc-power .icon { width: 20px; height: 20px; color: var(--taxi); }

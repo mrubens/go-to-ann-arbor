@@ -69,11 +69,10 @@ export class DiscView {
     this.help.textContent = lining ? 'Tap again when the needle is in the middle' :
       '↕ Change '+choose+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
     if (lining) this.swing(o.off);
-    const label = close ? 'Tap to putt' : shot.name+' · Max '+feet(shot.range)+' ft';
+    const label = close ? 'Tap to putt' : shot.name+(o.distance > shot.range ? ' · Max '+feet(shot.range)+' ft' : '');
     if (this.choice.textContent !== label) this.choice.textContent = label;
-    // No stripe at the basket's distance: judge the power from the
-    // distance tag and the disc's full range on the label.
-    this.stripe.hidden = true;
+    this.stripe.style.left = Math.min(100,100*o.distance/shot.range)+'%';
+    this.stripe.hidden = o.distance > shot.range;
     this.charge(o.power);
   }
 

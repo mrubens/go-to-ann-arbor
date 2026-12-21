@@ -128,15 +128,15 @@ export class DiscGolf {
     this.pose.aim(p,-.54+.34*Math.min(1,4*Math.max(0,o.t)));
   }
 
-  // The needle sweeps until a fresh press, or two full swings, stops it
-  // wherever it is. Read the between-frames tap edge as for a putt.
+  // The needle sweeps for as long as it takes: only a fresh press throws.
+  // Read the between-frames tap edge as for a putt.
   line(dt,p,k) {
     const o = this.on, button = !!k.up;
     o.s += dt;
     o.off = swingAt(o.s,o.disc);
     p.heading = o.aim;
     this.view.swing(o.off);
-    if ((button && !o.pressed) || p.pullPressed || o.s >= 2*SWING[o.disc].period) this.release();
+    if ((button && !o.pressed) || p.pullPressed) this.release();
     o.pressed = button;
     this.pose.aim(p,-.2);
   }

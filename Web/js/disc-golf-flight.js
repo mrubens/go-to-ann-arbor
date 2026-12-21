@@ -26,9 +26,9 @@ export function powerAt(seconds) {
 // aim, and the edge pulls the launch line off by the disc's spread.
 // Longer discs swing faster and wider, so drives take the cleanest timing.
 export const SWING = [
-  { period: 1.15, spread: .1 },
-  { period: .95, spread: .13 },
-  { period: .8, spread: .16 }
+  { period: 1.6, spread: .1 },
+  { period: 1.35, spread: .13 },
+  { period: 1.15, spread: .16 }
 ];
 export const swingAt = (seconds, disc) => -Math.cos(2*Math.PI*seconds/SWING[disc].period);
 

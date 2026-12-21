@@ -303,11 +303,15 @@ for (const course of [bandemer,doyle]) for (const [tee,color] of course.tees.ent
   assert.equal(game.snapshot(),null);
   assert(!game.view.mesh.visible && !p.golf && !cameraSystem.override);
 }
-// Letting the needle run out stops it at the edge, off the line.
+// The needle never throws by itself. Stopped at the edge, it pulls the
+// disc off the line.
 game.start({course:doyle.id,hole:0,tee:0});
 k.up=1; for (let j=0;j<10;j++) step(); k.up=0; step();
-for (let j=0;j<200 && game.on.phase==='line';j++) step();
-assert(game.on.phase!=='line' && Math.abs(game.on.off)>.9);
+for (let j=0;j<900;j++) step();
+assert(game.on.phase==='line' && !game.on.strokes);
+for (let j=0;j<60 && Math.abs(game.on.off)<.97;j++) step();
+k.up=1; step(); k.up=0;
+assert(game.on.phase==='throw' && game.on.strokes===1 && Math.abs(game.on.off)>.7);
 for (let j=0;j<10 && !game.on.flight;j++) step();
 assert(Math.abs(game.on.flight.yaw-game.on.aim)>.05);
 game.quit();
