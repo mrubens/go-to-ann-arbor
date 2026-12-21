@@ -903,6 +903,14 @@ class ThirdPersonControllerManager {
     for (const action of Object.keys(this.keys)) this.keys[action] = false;
   }
 
+  // Take up the saved mode once every mode's place is put back. Placing
+  // each one switches into it, so the player still counts as riding the
+  // last, the kayak: on foot they would step out of it, into the river.
+  resumeMode(mode, select = m => this.setMode(m)) {
+    if (mode === 'person') this.entities.person.riding = null;
+    select(mode);
+  }
+
   setMode(mode, exit = null) {
     if (!this.entities[mode]) return;
     const person = this.entities.person;

@@ -1426,7 +1426,7 @@ async function initApp() {
         if (!p || ![p.x, p.y, p.z, p.heading].every(Number.isFinite)) continue;
         restorePlace(mode, p);
       }
-      controllerManager.setMode(Object.hasOwn(controllerManager.entities, saved.activeMode) ? saved.activeMode : 'car');
+      controllerManager.resumeMode(Object.hasOwn(controllerManager.entities, saved.activeMode) ? saved.activeMode : 'car');
       // the car the player drives (one taken from a parking spot or traffic), and whether they're in something
       // (a train: the one they had, back where it stood on its line, theirs again; a line without it leaves them their
       // own car there)
@@ -4807,7 +4807,7 @@ async function initApp() {
       restorePlace(mode, p);
       if (Number.isFinite(p.speed)) controllerManager.entities[mode].speed = p.speed;
     }
-    selectMode(Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode);
+    controllerManager.resumeMode(Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode, selectMode);
     if (state.time) selectTime(state.time);
     if (state.camera) selectCamera(state.camera, true);
     if (Number.isFinite(state.zoom)) cameraSystem.zoomMultiplier = state.zoom;
