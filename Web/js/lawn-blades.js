@@ -17,7 +17,7 @@ import { PATCH, lawnExclusions, plantPatch } from './lawn-patches.js';
 import { parkSurfaces } from './allmendinger-site.js';
 import { corners } from './park-model.js';
 import { boules, courtPad, wellsDrive } from './burns-site.js';
-import { teePads } from './bandemer-site.js';
+import { teePads } from './disc-golf-courses.js';
 import { buhrPads, poolYard } from './buhr-site.js';
 import { liveryYard, playMats } from './gallup-site.js';
 

@@ -8,7 +8,7 @@ globalThis.__menorahWatch?.unref();
 
 const menu = [...readFileSync(new URL('../../Web/index.html', import.meta.url), 'utf8')
   .matchAll(/data-teleport="([^"]+)".*?class="pop-name">([^<]+)/g)].map(([, key, name]) => ({ key, name }));
-const parks = { bandemer: 'Bandemer Park', burnspark: 'Burns Park', gallup: 'Gallup Park', buhr: 'Buhr Park', allmendinger: 'Allmendinger Park' };
+const parks = { doyle: 'Mary Beth Doyle Park', bandemer: 'Bandemer Park', burnspark: 'Burns Park', gallup: 'Gallup Park', buhr: 'Buhr Park', allmendinger: 'Allmendinger Park' };
 for (const snow of [false, true, false]) {
   setSledHills(snow);
   const places = searchPlaces(LANDMARKS, menu, TELEPORT_LOCATIONS);
@@ -26,6 +26,9 @@ for (const snow of [false, true, false]) {
     const [x, z, h, w] = l.overview;
     assert.ok(Math.hypot(x - l.x, z - l.z) < w && h > 30 && w >= 110, name + ' has a park-scale view');
   }
+  for (const query of ['Mary Beth Doyle', 'Brown Park', 'Doyle disc golf', 'Disc golf 18', 'Frisbee golf 18 holes']) {
+    assert.equal(rankSearch(query, places, []).place?.key, 'doyle',query);
+  }
   for (const query of ['Bandemer','Disc golf', 'Frisbee golf', 'Bandemer disc golf']) {
     assert.equal(rankSearch(query, places, []).place?.key, 'bandemer');
   }
@@ -38,11 +41,11 @@ for (const snow of [false, true, false]) {
   if (snow) assert.equal(rankSearch('Buhr Park sledding', places, []).place?.key, 'sled-buhr');
 }
 // Across the mixed-use blocks, the same landmark is available away from its pin.
-for (const [x, z, name] of [[375, -1971, parks.bandemer], [1770, 1450, parks.burnspark], [3100, 3360, parks.buhr],
+for (const [x, z, name] of [[3150, 4690, parks.doyle], [375, -1971, parks.bandemer], [1770, 1450, parks.burnspark], [3100, 3360, parks.buhr],
   [-572, 1412, parks.allmendinger], [4637, 404, parks.gallup]]) {
   assert.equal(getLocationLabel(x, z).split(' · ')[0], name);
 }
 for (const [x, z, name] of [[1528, 1698, parks.burnspark], [3145, 3140, parks.buhr]]) {
   assert.notEqual(getLocationLabel(x, z).split(' · ')[0], name);
 }
-console.log('Five park landmarks, entrances, flyovers and seasonal search OK');
+console.log('Six park landmarks, entrances, flyovers and seasonal search OK');

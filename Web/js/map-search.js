@@ -114,6 +114,8 @@ function searchPlaces(landmarks, menu = [], locations = {}) {
     places.push(added);
   }
   byKey.get('cobblestone')?.names.push('Ticknor-Campbell House', 'Cobblestone Farm Museum');
+  byKey.get('doyle')?.names.push('Mary Beth Doyle', 'Doyle Park', 'Brown Park', 'Mary Beth Doyle Park Disc Golf',
+    'Doyle Disc Golf', 'Brown Park Disc Golf', 'Disc Golf 18 Holes', 'Frisbee Golf 18 Holes');
   if (byKey.has('bandemer')) {
     byKey.get('bandemer').names.push('Bandemer', 'Bandemer Park Disc Golf', 'Disc Golf', 'Frisbee Golf');
     places.push(...southBandemer);

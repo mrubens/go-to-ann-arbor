@@ -1,7 +1,7 @@
-// Walk up to the course board or any tee in Bandemer. Start anywhere
-// and wrap at nine. A score belongs to the set of tees you started on.
+// Walk up to a course board or any tee. Play once around the course
+// from there, keeping the chosen set of tees for the whole round.
 import { hot, load, save, rumble } from '../lamp-game.js';
-import { BANDEMER, TEES, distance, feet, onFairway } from './bandemer-site.js';
+import { bandemer, courses, distance, feet } from './disc-golf-courses.js';
 import { grade } from './park-model.js';
 import { riverDepth } from './terrain.js';
 import { DiscThrow } from './flying-disc.js';
@@ -9,14 +9,14 @@ import { GolfDisc, DISCS, chooseDisc, powerAt, tapIn } from './disc-golf-flight.
 import { DiscView, relative } from './disc-golf-view.js';
 import { discSound } from './disc-golf-cues.js';
 
-const round = 'discGolfRound', record = 'discGolfBest';
+const round = 'discGolfRound';
 const result = ['', 'Ace!', 'Birdie', 'Par', 'Bogey', 'Double bogey', 'Triple bogey'];
 const par = 3;
 const floor = (x,z) => grade(x,z)+.012;
 const turn = k => (Number(k.left)||0) - (Number(k.right)||0);
 const change = k => Math.sign((Number(k.forward)>.5) - (Number(k.backward)>.5));
 const total = card => card.reduce((a,b) => a+b,0);
-const onCourse = (x,z) => onFairway(x,z,14) && riverDepth(x,z) < .08;
+const onCourse = (course,x,z) => course.contains(x,z,14) && riverDepth(x,z) < .08;
 
 export class DiscGolf {
   constructor({scene,cm,cameraSystem,onChange,soundOn}) {
@@ -38,18 +38,22 @@ export class DiscGolf {
   }
   get choosing() { return this.on && !this.on.card.length && !this.on.strokes; }
 
-  start({hole,tee,strokes = 0,card = [],lie}) {
-    const o = this.on = { hole,tee,strokes,card,score:total(card)-par*card.length };
+  start({course = bandemer.id,hole,tee,strokes = 0,card = [],lie,practice = false}) {
+    const site = courses.find(c => c.id === course);
+    const first = practice ? site?.practice : site?.holes[hole];
+    if (!first?.tees[tee]) return;
+    const o = this.on = { course:site,hole,tee,strokes,card,score:total(card)-par*card.length };
+    if (practice) o.practice = { ...first, made:0, attempts:0 };
     const p = this.cm.entities.person;
     p.golf = { disc: this.pose };
     p.jumping = false;
     p.jumpPrep = 0;
     this.camera.override = this.follow;
-    this.address(lie || BANDEMER[hole].tees[tee]);
+    this.address(lie || first.tees[tee]);
   }
 
   address([x,z]) {
-    const o = this.on, p = this.cm.entities.person, h = BANDEMER[o.hole];
+    const o = this.on, p = this.cm.entities.person, h = o.practice || o.course.holes[o.hole];
     const [tx,tz] = h.pin;
     o.target = { x:tx, y:grade(tx,tz), z:tz };
     o.distance = distance([x,z],h.pin);
@@ -64,6 +68,7 @@ export class DiscGolf {
     o.disc = chooseDisc(o.distance);
     o.t = o.power = 0;
     o.cut = true;
+    p.pullPressed = false;
     o.pressed = !!this.cm.keys.up;
     o.selector = change(this.cm.keys);
     o.phase = 'aim';
@@ -86,8 +91,9 @@ export class DiscGolf {
     const o = this.on, button = !!k.up, dir = change(k);
     if (dir && !o.selector && !o.t && o.distance > tapIn) {
       if (this.choosing) {
-        o.tee = (o.tee+dir+TEES.length)%TEES.length;
-        this.address(BANDEMER[o.hole].tees[o.tee]);
+        const tees = (o.practice || o.course.holes[o.hole]).tees;
+        o.tee = (o.tee+dir+tees.length)%tees.length;
+        this.address(tees[o.tee]);
         return;
       }
       o.disc = (o.disc+dir+DISCS.length)%DISCS.length;
@@ -102,12 +108,15 @@ export class DiscGolf {
       o.t += dt;
       o.power = powerAt(o.t);
     }
-    if (!button && o.t) {
+    // A tap can start and end between frames. Read the same input
+    // edge the movement controller consumes just after this update.
+    const tapped = o.distance <= tapIn && !o.pressed && p.pullPressed;
+    if (!button && (o.t || tapped)) {
       o.phase = 'throw';
       o.t = -.2;
       o.strokes++;
       this.onChange();
-      this.view.show(o, 'Hole '+(o.hole+1)+'  ·  Throw '+o.strokes);
+      this.view.show(o, o.practice ? 'Practice  ·  Putt '+(o.practice.attempts+1) : 'Hole '+(o.hole+1)+'  ·  Throw '+o.strokes);
     } else if (o.t) this.view.charge(o.power);
     o.pressed = button;
     this.pose.aim(p,-.54+.34*Math.min(1,4*Math.max(0,o.t)));
@@ -153,18 +162,28 @@ export class DiscGolf {
     }
     if (!d.done) return;
     o.t = 0;
+    if (o.practice) {
+      const p = o.practice;
+      p.attempts++;
+      if (d.state === 'caught') p.made++;
+      this.view.show(o,(d.state === 'caught' ? 'In!' : 'Miss')+'  ·  '+p.made+' of '+p.attempts);
+      o.strokes = 0;
+      o.phase = 'rest';
+      o.next = p.tees[o.tee];
+      return;
+    }
     if (d.state === 'caught') {
       o.phase = 'score';
       o.card.push(o.strokes);
       o.score += o.strokes-par;
       this.view.show(o,'Hole '+(o.hole+1)+'  ·  '+(result[o.strokes] || o.strokes+' throws')+'  ·  '+relative(o.score));
       this.keep();
-      if (o.card.length === BANDEMER.length) this.finish();
+      if (o.card.length === o.course.holes.length) this.finish();
     } else {
       o.phase = 'rest';
       o.next = this.nextLie(d,o);
       this.view.show(o,o.next ? (d.hitTree ? 'Tree  ·  ' : d.hitCage ? 'Off the rim  ·  ' : '') +
-        feet(distance(o.next,BANDEMER[o.hole].pin))+' ft left' : 'Out of bounds  ·  +1  ·  Throw again');
+        feet(distance(o.next,o.course.holes[o.hole].pin))+' ft left' : 'Out of bounds  ·  +1  ·  Throw again');
       this.keep();
     }
   }
@@ -173,8 +192,8 @@ export class DiscGolf {
     // Keep a missed throw inside the park. Allow a sideways step around
     // a tree if the disc stops hard against its trunk.
     let x = d.x, z = d.z;
-    const [a,b] = BANDEMER[o.hole].pin;
-    if (!onCourse(x,z) || Math.hypot(a-x,b-z) > 126) return null;
+    const [a,b] = o.course.holes[o.hole].pin;
+    if (!onCourse(o.course,x,z) || Math.hypot(a-x,b-z) > 126) return null;
     for (const k of this.trees) {
       const len = Math.hypot(x-k.x,z-k.z), r = (k.trunk || .18)+.72;
       if (k.down || len >= r) continue;
@@ -184,14 +203,14 @@ export class DiscGolf {
       x = k.x + nx*side;
       z = k.z + nz*side;
     }
-    return onCourse(x,z) ? [x,z] : null;
+    return onCourse(o.course,x,z) ? [x,z] : null;
   }
 
   finish() {
-    const o = this.on, best = load(record) || {};
-    const score = total(o.card), name = TEES[o.tee].name;
+    const o = this.on, best = load(o.course.record) || {};
+    const score = total(o.card), name = o.course.tees[o.tee].name;
     const improved = !best[name] || score < best[name];
-    if (improved) { best[name] = score; save(record,best); }
+    if (improved) { best[name] = score; save(o.course.record,best); }
     this.view.show(o,name+' tees  ·  '+score+' throws ('+relative(o.score)+')  ·  '+(improved ? 'Personal best!' : 'Best '+best[name]));
     // Put the scores in hole order even if the player started at a later tee.
     const n = o.hole+1;
@@ -221,11 +240,11 @@ export class DiscGolf {
       this.pose.aim(p,o.t);
       this.fly(dt);
     }
-    if (o.phase === 'score' && o.t >= (o.card.length === BANDEMER.length ? 6 : 1.85)) {
-      if (o.card.length === BANDEMER.length) return this.quit();
-      o.hole = (o.hole+1)%BANDEMER.length;
+    if (o.phase === 'score' && o.t >= (o.card.length === o.course.holes.length ? 6 : 1.85)) {
+      if (o.card.length === o.course.holes.length) return this.quit();
+      o.hole = (o.hole+1)%o.course.holes.length;
       o.strokes = 0;
-      this.address(BANDEMER[o.hole].tees[o.tee]);
+      this.address(o.course.holes[o.hole].tees[o.tee]);
     } else if (o.phase === 'rest' && o.t >= (o.next ? 1.08 : 1.85)) {
       if (!o.next) o.strokes++;
       this.address(o.next || [o.lie.x,o.lie.z]);
@@ -236,27 +255,30 @@ export class DiscGolf {
   // transition. Reopening during flight replays that throw only.
   snapshot() {
     const o = this.on;
-    if (!o || o.card.length === BANDEMER.length) return null;
+    if (!o || o.practice || o.card.length === o.course.holes.length) return null;
     let hole = o.hole, strokes = o.strokes, lie = [o.lie.x,o.lie.z];
     if (o.phase === 'throw' || o.phase === 'fly') strokes--;
     if (o.phase === 'score') {
-      hole = (hole+1)%BANDEMER.length;
-      lie = BANDEMER[hole].tees[o.tee];
+      hole = (hole+1)%o.course.holes.length;
+      lie = o.course.holes[hole].tees[o.tee];
       strokes = 0;
     }
     if (o.phase === 'rest') {
       if (o.next) lie = o.next;
       else strokes++;
     }
-    return { hole,tee:o.tee,strokes,card:o.card.slice(),lie };
+    return { course:o.course.id,hole,tee:o.tee,strokes,card:o.card.slice(),lie };
   }
   keep() { save(round,this.snapshot()); }
 
   resume(s = load(round)) {
-    if (this.on || !s || this.cm.activeMode !== 'person' || !Number.isInteger(s.hole) || !BANDEMER[s.hole] ||
-        !Number.isInteger(s.tee) || !TEES[s.tee] || !Number.isInteger(s.strokes) || s.strokes < 0 ||
-        !Array.isArray(s.card) || s.card.length >= BANDEMER.length || !s.card.every(n => Number.isInteger(n) && n>0) ||
-        !Array.isArray(s.lie) || s.lie.length !== 2 || !s.lie.every(Number.isFinite) || !onCourse(...s.lie)) return;
+    if (this.on || !s || s.practice || this.cm.activeMode !== 'person') return;
+    // Saves written before the second course belong to Bandemer.
+    const course = courses.find(c => c.id === (s.course ?? bandemer.id));
+    if (!course || !Number.isInteger(s.hole) || !course.holes[s.hole] ||
+        !Number.isInteger(s.tee) || !course.tees[s.tee] || !Number.isInteger(s.strokes) || s.strokes < 0 ||
+        !Array.isArray(s.card) || s.card.length >= course.holes.length || !s.card.every(n => Number.isInteger(n) && n>0) ||
+        !Array.isArray(s.lie) || s.lie.length !== 2 || !s.lie.every(Number.isFinite) || !onCourse(course,...s.lie)) return;
     this.cm.teleportActiveTo(...s.lie,0);
     this.start(s);
   }

@@ -7,6 +7,8 @@ import { buildCampusLandmarks, builder, landmarkGlass } from './campus-landmarks
 import { buildMoreLandmarks } from './more-landmarks.js';
 import { buildGraffitiAlley } from './graffiti-alley.js';
 import { bandemerPark } from './bandemer-park.js';
+import { doyle } from './disc-golf-courses.js';
+import { buildDiscCourse } from './disc-golf-model.js';
 import { buhrPark } from './buhr-park.js';
 import { burnsPark } from './burns-park.js';
 import { gallupLivery } from './gallup-boathouse.js';
@@ -525,6 +527,7 @@ function buildLandmarks(scene) {
   // Park meshes are already batched by site and use the same frames as their seats and walls.
   const burns = burnsPark(group,colliders,seats);
   const bandemer = bandemerPark(group,colliders);
+  buildDiscCourse(group,colliders,doyle);
   const buhr = buhrPark(group,colliders,seats);
   gallupLivery(group,colliders);
   scene.add(group);

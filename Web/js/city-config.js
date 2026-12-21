@@ -427,6 +427,7 @@ const LANDMARKS = [
 // A pin at a recognizable entrance or building. The aerial tour looks into the park
 // from above the treetops (centre x/z, height and span in metres).
 for (const [id, name, x, z, overview] of [
+  ['doyle', 'Mary Beth Doyle Park', 3134.1, 4420.1, [3092, 4520, 134, 242]],
   ['bandemer', 'Bandemer Park', 300.3, -2374.2, [388, -2314, 95, 202]],
   ['allmendinger', 'Allmendinger Park', -672.2, 1294.5, [-622, 1334, 81, 161]],
   ['burnspark', 'Burns Park', 1596.1, 1436.9, [1664, 1512, 84, 174]],
@@ -437,12 +438,14 @@ LANDMARKS.push({ id: 'cobblestone', name: 'Cobblestone Farm', short: 'Cobbleston
   district: districtLabel(districtAt(3137,3790)), reach: 64, overview: [3133, 3794, 47, 106] });
 // A park and its school or neighbours may share one street block. Use the
 // surveyed rings beyond the pin as well, without claiming the whole block.
-const parkLots = GEO.parks.filter(p => LANDMARKS.some(l => l.overview && l.name === p.name)).flatMap(p =>
-  p.rings.map(ring => {
+const parkLots = GEO.parks.flatMap(p => {
+  const name = p.name === 'Mary Beth Doyle Park & Wetland Preserve' ? 'Mary Beth Doyle Park' : p.name;
+  if (!LANDMARKS.some(l => l.overview && l.name === name)) return [];
+  return p.rings.map(ring => {
     const poly = toPts(ring), xs = poly.map(p => p.x), zs = poly.map(p => p.z);
-    return { name: p.name, poly, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
-  })
-);
+    return { name, poly, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  });
+});
 // The Amtrak station on Depot St (by its real place: OpenStreetMap's name for it is just "Ann Arbor")
 LANDMARKS.push({ id: 'amtrak', name: 'Ann Arbor Amtrak Station', short: 'Amtrak', x: 432, z: -905, district: 'Lower Town' });
 // The Gandy Dancer, in the old Michigan Central depot on Depot St, and Graffiti Alley off Liberty beside the Michigan
@@ -588,6 +591,7 @@ const TELEPORT_LOCATIONS = {
   arborhills: view(4123, 2600, 4075, 2552, 1), // Arbor Hills' shops on Washtenaw
   allmendinger: { ...view(-672.2, 1294.5, -679, 1306), foot: true }, // on the path from Hutchins, facing the playground
   burnspark: { ...view(1596.1, 1436.9, 1603.8, 1445.95), foot: true }, // fork of the Wells walks
+  doyle: { ...view(3137.1, 4421.5, 3133.6, 4421.7), foot: true }, // short walk to the first tee above Mallets Creek
   bandemer: { ...view(298.1, -2376.45, 300.1, -2372.5), foot: true }, // disc golf board at the north lot
   buhr: { ...view(3087.1, 3547.5, 3064, 3544), foot: true }, // approach to the open-air arena
   cobblestone: { ...view(3165.4, 3796.37, 3152.43, 3771.52), foot: true },

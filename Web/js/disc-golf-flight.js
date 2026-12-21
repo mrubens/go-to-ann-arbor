@@ -1,7 +1,7 @@
 // Disc golf uses the same hand and disc as fetch, but the throw has no
 // receiver. Its launch line, bank, range and breeze determine where it
 // comes down. Hitting a trunk, the cage or the ground breaks the glide.
-import { BASKET } from './bandemer-site.js';
+import { BASKET } from './disc-golf-courses.js';
 import { DISC_RADIUS, DISC_REST } from './flying-disc.js';
 
 export const DISCS = [

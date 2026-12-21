@@ -5,7 +5,9 @@ const THREE = await import('three/webgpu');
 const { setup } = await import('./dog-fixture.mjs');
 const { loadTerrain, riverDepth } = await import('../../Web/js/terrain.js');
 const { bandemerPark } = await import('../../Web/js/bandemer-park.js');
-const { BANDEMER, TEES, jumpBike, southBandemer, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/bandemer-site.js');
+const { jumpBike, southBandemer } = await import('../../Web/js/bandemer-site.js');
+const { bandemer, doyle, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/disc-golf-courses.js');
+const { holes:BANDEMER, tees:TEES } = bandemer;
 const { GolfDisc, DISCS, powerAt } = await import('../../Web/js/disc-golf-flight.js');
 const { DiscGolf } = await import('../../Web/js/disc-golf.js');
 const { grade } = await import('../../Web/js/park-model.js');
@@ -24,14 +26,14 @@ for (const c of boathouses) {
   assert(Math.abs(c.maxY-grade(b.cx,b.cz)-b.height)<.01);
 }
 const start = TELEPORT_LOCATIONS.bandemer;
-assert.deepEqual(discTeeAt(start.x,start.z),{hole:0,tee:0});
+assert.deepEqual(discTeeAt(start.x,start.z),{course:'bandemer',hole:0,tee:0});
 assert.equal(discTeeAt(0,0),null);
 assert.equal(BANDEMER.length,9);
 assert.deepEqual(TEES.map((_,i) => feet(BANDEMER.reduce((sum,h) => sum+distance(h.tees[i],h.pin),0))),[1760,2220,2530]);
 for (const [hole,h] of BANDEMER.entries()) {
   assert.equal(h.tees.length,3);
   for (const [tee,t] of h.tees.entries()) {
-    assert.deepEqual(discTeeAt(...t),{hole,tee});
+    assert.deepEqual(discTeeAt(...t),{course:'bandemer',hole,tee});
     assert(!walls.some(c=>c.minX<t[0] && c.maxX>t[0] && c.minZ<t[1] && c.maxZ>t[1]));
     if (tee) assert(distance(t,h.pin) > distance(h.tees[tee-1],h.pin));
     for (let s=0;s<=20;s++) {
@@ -45,6 +47,29 @@ for (const [hole,h] of BANDEMER.entries()) {
 for (const m of site.children) {
   assert(Array.from(m.geometry.attributes.position.array).every(Number.isFinite));
   assert(m.userData.cullDistance);
+}
+
+const { buildDiscCourse } = await import('../../Web/js/disc-golf-model.js');
+const doyleWalls = [];
+buildDiscCourse(site,doyleWalls,doyle);
+const atDoyle = TELEPORT_LOCATIONS.doyle;
+assert.deepEqual(discTeeAt(atDoyle.x,atDoyle.z),{course:'doyle',hole:0,tee:0});
+assert.equal(doyle.holes.length,18);
+assert.equal(doyle.holes.flatMap(h=>h.pads).length,29);
+assert(site.getObjectByName('Mary Beth Doyle Park practice basket'));
+for (const [hole,h] of doyle.holes.entries()) {
+  assert(site.getObjectByName('Mary Beth Doyle Park disc golf '+h.number));
+  assert.equal(h.pads.length,h.shared ? 1 : 2);
+  if (!h.shared) assert(distance(h.tees[1],h.pin)>distance(h.tees[0],h.pin));
+  for (const [tee,t] of h.tees.entries()) {
+    assert.deepEqual(discTeeAt(...t),{course:'doyle',hole,tee:h.shared ? 0 : tee});
+    assert(!doyleWalls.some(c=>c.minX<t[0] && c.maxX>t[0] && c.minZ<t[1] && c.maxZ>t[1]));
+    for (let i=0;i<=20;i++) {
+      const at = t.map((v,j)=>v+(h.pin[j]-v)*i/20);
+      assert(doyle.contains(...at));
+      assert(riverDepth(...at)<.08);
+    }
+  }
 }
 
 // Take the orange BMX straight down the long line from rest. The
@@ -168,20 +193,74 @@ assert(!game.active);
 const [px,pz]=BANDEMER[0].pin;
 game.resume({...saved,strokes:2,lie:[px,pz+2.1]});
 assert.equal(game.hints,'discPutt');
-k.up=1; step(); k.up=0; step();
+// Both events between frames, as on a fast phone tap.
+cm._touchKeys={}; cm._keyboardKeys={}; cm._gamepadKeys={};
+cm.setTouchInput('up',true);
+cm.setTouchInput('up',false);
+step();
+assert.equal(game.on.strokes,3);
 for(let i=0;i<40;i++) step();
 assert.equal(game.on.phase,'score');
 assert.deepEqual(game.snapshot(),{...saved,hole:1,lie:BANDEMER[1].tees[saved.tee],card:[3]});
 game.quit();
-for (let tee=0;tee<3;tee++) {
-  const first = 2*tee;
-  game.start({hole:first,tee});
+// A legacy save is a Bandemer round. Reject cross-park coordinates.
+const {course:oldCourse,...legacy} = saved;
+game.resume(legacy);
+assert.equal(game.on.course,bandemer);
+game.quit();
+game.resume({...saved,course:'doyle'});
+assert(!game.active);
+game.resume({...saved,course:'missing'});
+assert(!game.active);
+assert.notEqual(doyle.record,bandemer.record);
+game.start(discTeeAt(...doyle.practice.pin));
+assert.equal(game.snapshot(),null);
+for (const tee of [1,2,0]) {
+  k.forward=1;step();k.forward=0;step();
+  assert.equal(game.on.tee,tee);
+  assert.equal(game.on.distance,Math.abs(doyle.practice.pin[0]-doyle.practice.tees[tee][0]));
+}
+const putts = game.on.practice;
+for (const n of [12,1]) {
+  k.up=1;
+  for (let i=0;i<n;i++) step();
+  k.up=0;step();
+  for (let i=0;i<130 && game.on.phase!=='aim';i++) step();
+  assert.equal(game.on.phase,'aim');
+  assert.equal(game.on.card.length,0);
+  assert.equal(game.snapshot(),null);
+  assert.equal(game.on.strokes,0);
+}
+assert.equal(putts.made,1);
+assert.equal(putts.attempts,2);
+game.quit();
+game.start(discTeeAt(...doyle.board));
+k.forward=1;step();k.forward=0;step();
+assert.equal(game.on.tee,1);
+const white = game.snapshot();
+assert.equal(white.course,'doyle');
+game.quit();
+game.resume({...white,tee:2});
+assert(!game.active);
+game.resume(white);
+assert.deepEqual(game.snapshot(),white);
+game.quit();
+// A combined pad is only one concrete slab, but the tee selection
+// on hole one must still carry over to the split on four.
+for (const course of [bandemer,doyle]) for (const [tee,color] of course.tees.entries()) {
+  const count = course.holes.length;
+  const first = course === doyle ? (tee ? 13 : 0) : 2*tee;
+  game.start({course:course.id,hole:first,tee});
   const seen=[];
   while (game.active) {
     const o = game.on;
-    assert(o.phase==='aim' && o.strokes<7,'stuck at hole '+(o.hole+1)+' on '+TEES[tee].name);
+    assert(o.phase==='aim' && o.strokes<7,'stuck at hole '+(o.hole+1)+' on '+course.name+' '+color.name);
     assert.deepEqual([p.prevX,p.prevZ],[o.lie.x,o.lie.z]);
-    if (!o.strokes) seen.push(o.hole);
+    if (!o.strokes) {
+      seen.push(o.hole);
+      assert.deepEqual([o.lie.x,o.lie.z],course.holes[o.hole].tees[tee]);
+      assert(game.view.words.textContent.startsWith('Hole '+(o.hole+1)+'/'+count));
+    }
     step();
     // Aiming at the chains alone leaves a little work to do after
     // longer drives. Let the meter round to the nearest input frame.
@@ -191,15 +270,15 @@ for (let tee=0;tee<3;tee++) {
     k.up=0;
     step();
     for (let j=0;j<540 && game.active && o.phase!=='aim';j++) step();
-    if (o.card.length===9) {
+    if (o.card.length===count) {
       assert.equal(o.score,o.card.reduce((s,k)=>s+k-3,0));
-      const scoreOrder = [...game.view.card.innerHTML.matchAll(/<small>(\d)<\/small>(\d+)/g)];
-      assert.deepEqual(scoreOrder.map(m=>+m[2]),BANDEMER.map((_,i)=>o.card[(i+9-first)%9]));
+      const scoreOrder = [...game.view.card.innerHTML.matchAll(/<small>(\d+)<\/small>(\d+)/g)];
+      assert.deepEqual(scoreOrder.map(m=>+m[2]),course.holes.map((_,i)=>o.card[(i+count-first)%count]));
     }
   }
-  assert.deepEqual(seen,BANDEMER.map((_,i)=>(i+first)%9));
+  assert.deepEqual(seen,course.holes.map((_,i)=>(i+first)%count));
   assert.equal(game.snapshot(),null);
   assert(!game.view.mesh.visible && !p.golf && !cameraSystem.override);
 }
 game.dispose();
-console.log('Bandemer: boathouses, BMX, 27 pads, distances, flight, impacts, saves and scoring OK');
+console.log('Bandemer & Mary Beth Doyle: 5 layouts, 27 holes, tee changes, scoring, flight, legacy saves, BMX and rowing OK');

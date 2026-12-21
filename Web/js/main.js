@@ -58,7 +58,8 @@ const NO_ANIMALS = XBOX || TIER.name === 'phone';
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { DiscGolf } from './disc-golf.js';
-import { discTeeAt, jumpBike, southBandemer } from './bandemer-site.js';
+import { jumpBike, southBandemer } from './bandemer-site.js';
+import { discTeeAt } from './disc-golf-courses.js';
 import { FishingPlay } from './fishing-play.js';
 import { HookGame } from './hook-game.js';
 import { Sledding } from './sledding.js';
@@ -496,7 +497,8 @@ async function initApp() {
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
-      'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js', 'js/bandemer-signs.js',
+      'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
+      'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
       'js/buhr-park.js', 'js/buhr-site.js', 'js/buhr-arena.js', 'js/buhr-bath.js', 'js/buhr-play.js', 'js/buhr-farm.js', 'js/park-play-tools.js',
       'js/park-model.js', 'js/park-fence.js', 'js/burns-park.js', 'js/burns-buildings.js', 'js/burns-play.js', 'js/burns-site.js', 'js/gallup-boathouse.js', 'js/gallup-site.js', 'js/timber.js', 'js/ball-diamonds.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
@@ -560,7 +562,7 @@ async function initApp() {
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
-    'js/bandemer-site.js', 'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
+    'js/bandemer-site.js', 'js/disc-golf-courses.js', 'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
   markInit('streetDetails');
@@ -1949,14 +1951,14 @@ async function initApp() {
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
-  controlHints.discFlight = [{ keys: ['KeyF'], pad: [BUTTON.X], does: 'End round' }];
+  controlHints.discFlight = [{ keys: ['KeyF'], pad: [BUTTON.X], get does() { return discGolf.on?.practice ? 'End practice' : 'End round'; } }];
   controlHints.discPutt = [
     { keys: ['Space'], pad: [BUTTON.A], does: 'Tap to putt' },
     ...controlHints.discFlight
   ];
   controlHints.discGolf = [
     { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
-    { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.choosing ? 'Tees' : 'Disc'; } },
+    { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.on?.practice ? 'Distance' : discGolf.choosing ? 'Tees' : 'Disc'; } },
     { keys: ['Space'], pad: [BUTTON.A], does: 'Hold · release at stripe' },
     ...controlHints.discFlight
   ];
@@ -2072,7 +2074,7 @@ async function initApp() {
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return 'Get off';
     if (sledding.active) return 'Get off sled';
-    if (discGolf.active) return 'End round';
+    if (discGolf.active) return discGolf.on.practice ? 'End practice' : 'End round';
     if (golf.active) return 'Stop golfing';
     if (fishing.active) return 'Stop fishing';
     if (hookGame.active) return 'Stop playing';
@@ -2084,7 +2086,8 @@ async function initApp() {
     const play = dog.playCue;
     if (play) return play;
     if (sledding.launchAt(p.position)) return sledding.hill ? 'Sled again' : 'Sled';
-    if (discTeeAt(p.position.x, p.position.z)) return 'Play disc golf';
+    const disc = discTeeAt(p.position.x,p.position.z);
+    if (disc) return disc.practice ? 'Practice putting' : 'Play disc golf';
     if (teeToPlay(p) >= 0) return 'Play golf';
     if (spotToFish(p) >= 0) return 'Fish';
     if (hookGameNear(p)) return 'Play Hook Game';

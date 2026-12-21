@@ -12,7 +12,8 @@ import { buhrTennis, buhrBeds } from './buhr-site.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
 import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
-import { bandemerBin, bandemerEdges, onFairway } from './bandemer-site.js';
+import { bandemerBin, bandemerEdges } from './bandemer-site.js';
+import { doyle, doyleEdges, onFairway } from './disc-golf-courses.js';
 import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
 import { fieldSeat } from './allmendinger-fields.js';
 import { anchorFrame, settleParkSeats } from './park-ground.js';
@@ -1518,11 +1519,11 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     (x, z) => blockAt(x, z) && isClearOfPoles(x, z, 1.5));
   keptTrees.push(...campus);
   keptTrees.push(...champions);
-  const edge = keptTrees.filter(t => t.x > 280 && t.x < 360 && t.z > -2375 && t.z < -2075);
-  for (const [x,z] of bandemerEdges) {
+  const edge = keptTrees.filter(t => (t.x>280 && t.x<360 && t.z>-2375 && t.z<-2075) || doyle.near(t.x,t.z));
+  for (const [x,z] of [...bandemerEdges, ...doyleEdges]) {
     if (onFairway(x,z) || edge.some(t => (t.x-x)**2 + (t.z-z)**2 < 12)) continue;
-    keptTrees.push({ x, z, y: CP_LAWN_Y, scale: 1.1 + hashPos(x,3,z)*.43, species: x%3 ? 3 : 4,
-      likeStreet: true, wild: true, woods: true });
+    const scale = (doyle.near(x,z) ? .63 : 1.1) + hashPos(x,3,z)*.43;
+    keptTrees.push({ x, z, y: CP_LAWN_Y, scale, species: x%3 ? 3 : 4, likeStreet: true, wild: true, woods: true });
   }
   // Lamp: none on the Border to Border Trail (b2b-route.js): a tree whose trunk stands within its half width and 0.6 m
   // of its line is taken off it: a real one (surveyed, a champion, an Open Facades yard tree) stepped just clear of its
@@ -1592,6 +1593,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
           color: new THREE.Color(greens[Math.floor(r * 50 + k) % greens.length]) });
       }
     };
+    for (const [x,z] of doyleEdges) brush(x,z,hashPos(x,17,z),true);
     for (let i = 0; i < W.length; i += 3) {
       if (W[i + 2] !== 0) continue;
       const x0 = W[i], z0 = W[i + 1];

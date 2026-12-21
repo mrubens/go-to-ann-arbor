@@ -6,7 +6,7 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
-  'Play disc golf': 'i-disc', 'End round': 'i-get-out',
+  'Play disc golf': 'i-disc', 'End round': 'i-get-out', 'Practice putting': 'i-disc', 'End practice': 'i-get-out',
   Sled: 'i-sled', 'Sled again': 'i-sled', 'Get off sled': 'i-get-out', 'Back to top': 'i-reset',
   Jump: 'i-jump', Hop: 'i-jump', Wheelie: 'i-wheelie', Handbrake: 'i-handbrake', 'Emergency brake': 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
   'Ride bike': 'i-bike', 'Ride BMX': 'i-bike', 'Ride e-scooter': 'i-bike', 'Ride hoverboard': 'i-bike',

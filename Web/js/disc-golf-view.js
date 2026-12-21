@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { discGeometry, orientDisc } from './flying-disc.js';
 import { grade } from './park-model.js';
-import { feet, TEES } from './bandemer-site.js';
+import { feet } from './disc-golf-courses.js';
 import { DISCS, tapIn } from './disc-golf-flight.js';
 
 export const relative = n => n === 0 ? 'Even' : n > 0 ? '+'+n : '−'+(-n);
@@ -49,17 +49,18 @@ export class DiscView {
   show(o, message = '') {
     this.mesh.visible = true;
     this.hud.classList.add('show');
-    const tee = TEES[o.tee];
     const shot = DISCS[o.disc];
     const aiming = o.phase === 'aim';
     const close = o.distance <= tapIn;
-    const words = message || ['Hole '+(o.hole+1)+'/9',tee.name,'Throw '+(o.strokes+1),relative(o.score)].join('  ·  ');
+    const words = message || (o.practice ?
+      ['Practice',feet(o.distance)+' ft',o.practice.attempts && (o.practice.made+' of '+o.practice.attempts)].filter(Boolean) :
+      ['Hole '+(o.hole+1)+'/'+o.course.holes.length,o.course.tees[o.tee].name,'Throw '+(o.strokes+1),relative(o.score)]).join('  ·  ');
     if (this.words.textContent !== words) this.words.textContent = words;
     this.card.hidden = true;
     this.gauge.hidden = !aiming;
     this.hud.classList.toggle('putt',close);
     if (!aiming) return;
-    const choose = !o.card.length && !o.strokes ? 'tees' : 'disc';
+    const choose = o.practice ? 'distance' : !o.card.length && !o.strokes ? 'tees' : 'disc';
     this.help.textContent = '↕ Change '+choose+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Release at stripe');
     const label = close ? 'Tap to putt' : shot.name+(o.distance > shot.range ? ' · Max '+feet(shot.range)+' ft' : '');
     if (this.choice.textContent !== label) this.choice.textContent = label;
