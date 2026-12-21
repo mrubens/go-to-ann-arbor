@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { discGeometry, orientDisc } from './flying-disc.js';
 import { grade } from './park-model.js';
 import { feet } from './disc-golf-courses.js';
-import { DISCS, tapIn } from './disc-golf-flight.js';
+import { DISCS, SWING, tapIn } from './disc-golf-flight.js';
 
 export const relative = n => n === 0 ? 'Even' : n > 0 ? '+'+n : '−'+(-n);
 const range = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -17,6 +17,8 @@ export class DiscView {
     this.fill = this.gauge.querySelector('i');
     this.stripe = this.gauge.querySelector('b');
     this.choice = this.gauge.querySelector('span');
+    this.sweep = this.gauge.querySelector('.disc-swing');
+    this.needle = this.sweep.querySelector('b');
     this.tag = document.getElementById('disc-target');
     this.aim = document.getElementById('disc-aim');
     this.point = new THREE.Vector3();
@@ -50,7 +52,8 @@ export class DiscView {
     this.mesh.visible = true;
     this.hud.classList.add('show');
     const shot = DISCS[o.disc];
-    const aiming = o.phase === 'aim';
+    const lining = o.phase === 'line';
+    const aiming = o.phase === 'aim' || lining;
     const close = o.distance <= tapIn;
     const words = message || (o.practice ?
       ['Practice',feet(o.distance)+' ft',o.practice.attempts && (o.practice.made+' of '+o.practice.attempts)].filter(Boolean) :
@@ -61,12 +64,22 @@ export class DiscView {
     this.hud.classList.toggle('putt',close);
     if (!aiming) return;
     const choose = o.practice ? 'distance' : !o.card.length && !o.strokes ? 'tees' : 'disc';
-    this.help.textContent = '↕ Change '+choose+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Release at stripe');
-    const label = close ? 'Tap to putt' : shot.name+(o.distance > shot.range ? ' · Max '+feet(shot.range)+' ft' : '');
+    this.sweep.hidden = !lining;
+    this.hud.classList.toggle('lining',lining);
+    this.help.textContent = lining ? 'Tap again when the needle is in the middle' :
+      '↕ Change '+choose+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
+    if (lining) this.swing(o.off);
+    const label = close ? 'Tap to putt' : shot.name+' · Max '+feet(shot.range)+' ft';
     if (this.choice.textContent !== label) this.choice.textContent = label;
-    this.stripe.style.left = Math.min(100,100*o.distance/shot.range)+'%';
-    this.stripe.hidden = o.distance > shot.range;
+    // No stripe at the basket's distance: judge the power from the
+    // distance tag and the disc's full range on the label.
+    this.stripe.hidden = true;
     this.charge(o.power);
+  }
+
+  // Left on screen is left of the line: a larger aim angle.
+  swing(off) {
+    this.needle.style.left = (50-50*off)+'%';
   }
 
   scorecard(scores,par) {
@@ -91,14 +104,15 @@ export class DiscView {
   // The number follows the actual chains. Show the line the player
   // picked at that distance, independent of the trailing camera.
   mark(o,camera) {
-    if (o.phase !== 'aim') {
+    if (o.phase !== 'aim' && o.phase !== 'line') {
       this.aim.hidden = this.tag.hidden = true;
       return;
     }
+    const line = o.aim + (o.phase === 'line' ? o.off*SWING[o.disc].spread : 0);
     const b = o.target;
     this.project(this.tag,camera,b.x,b.y+1.72,b.z);
     if (o.distance <= tapIn) this.aim.hidden = true;
-    else this.project(this.aim,camera,o.lie.x+Math.sin(o.aim)*o.distance,b.y+1.08,o.lie.z+Math.cos(o.aim)*o.distance);
+    else this.project(this.aim,camera,o.lie.x+Math.sin(line)*o.distance,b.y+1.08,o.lie.z+Math.cos(line)*o.distance);
     const text = feet(o.distance)+' ft';
     if (this.tag.textContent !== text) this.tag.textContent = text;
   }

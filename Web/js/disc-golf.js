@@ -5,7 +5,7 @@ import { bandemer, courses, distance, feet } from './disc-golf-courses.js';
 import { grade } from './park-model.js';
 import { riverDepth } from './terrain.js';
 import { DiscThrow } from './flying-disc.js';
-import { GolfDisc, DISCS, chooseDisc, powerAt, tapIn } from './disc-golf-flight.js';
+import { GolfDisc, DISCS, SWING, chooseDisc, powerAt, swingAt, tapIn } from './disc-golf-flight.js';
 import { DiscView, relative } from './disc-golf-view.js';
 import { discSound } from './disc-golf-cues.js';
 
@@ -33,6 +33,7 @@ export class DiscGolf {
 
   get active() { return !!this.on; }
   get hints() {
+    if (this.on.phase === 'line') return 'discLine';
     if (this.on.phase !== 'aim') return 'discFlight';
     return this.on.distance <= tapIn ? 'discPutt' : 'discGolf';
   }
@@ -66,7 +67,7 @@ export class DiscGolf {
     }
     o.lie = { x,y:floor(x,z),z };
     o.disc = chooseDisc(o.distance);
-    o.t = o.power = 0;
+    o.t = o.power = o.off = 0;
     o.cut = true;
     p.pullPressed = false;
     o.pressed = !!this.cm.keys.up;
@@ -110,16 +111,43 @@ export class DiscGolf {
     }
     // A tap can start and end between frames. Read the same input
     // edge the movement controller consumes just after this update.
-    const tapped = o.distance <= tapIn && !o.pressed && p.pullPressed;
+    const close = o.distance <= tapIn;
+    const tapped = close && !o.pressed && p.pullPressed;
     if (!button && (o.t || tapped)) {
-      o.phase = 'throw';
-      o.t = -.2;
-      o.strokes++;
-      this.onChange();
-      this.view.show(o, o.practice ? 'Practice  ·  Putt '+(o.practice.attempts+1) : 'Hole '+(o.hole+1)+'  ·  Throw '+o.strokes);
+      if (close) this.release();
+      else {
+        // Power is set. Now time the line.
+        o.phase = 'line';
+        o.s = 0;
+        o.off = swingAt(0,o.disc);
+        this.view.show(o);
+        this.onChange();
+      }
     } else if (o.t) this.view.charge(o.power);
     o.pressed = button;
     this.pose.aim(p,-.54+.34*Math.min(1,4*Math.max(0,o.t)));
+  }
+
+  // The needle sweeps until a fresh press, or two full swings, stops it
+  // wherever it is. Read the between-frames tap edge as for a putt.
+  line(dt,p,k) {
+    const o = this.on, button = !!k.up;
+    o.s += dt;
+    o.off = swingAt(o.s,o.disc);
+    p.heading = o.aim;
+    this.view.swing(o.off);
+    if ((button && !o.pressed) || p.pullPressed || o.s >= 2*SWING[o.disc].period) this.release();
+    o.pressed = button;
+    this.pose.aim(p,-.2);
+  }
+
+  release() {
+    const o = this.on;
+    o.phase = 'throw';
+    o.t = -.2;
+    o.strokes++;
+    this.onChange();
+    this.view.show(o, o.practice ? 'Practice  ·  Putt '+(o.practice.attempts+1) : 'Hole '+(o.hole+1)+'  ·  Throw '+o.strokes);
   }
 
   // Use the posed hand on the exact frame of release, after the
@@ -131,7 +159,8 @@ export class DiscGolf {
     if (o.phase !== 'throw' || o.t < 0) return;
     const disc = DISCS[o.disc];
     const m = o.distance <= tapIn ? o.distance : Math.max(1.4,o.power*disc.range);
-    o.flight = new GolfDisc(this.view.mesh.position,o.lie,o.aim,disc,m,o.target,this.cm.golfWind,floor);
+    const line = o.aim + o.off*SWING[o.disc].spread;
+    o.flight = new GolfDisc(this.view.mesh.position,o.lie,line,disc,m,o.target,this.cm.golfWind,floor);
     o.phase = 'fly';
     o.t = 0;
     this.cue('throw',.35+.55*o.power);
@@ -224,16 +253,18 @@ export class DiscGolf {
     if (cm.activeMode !== 'person' || p.fallen || p.chute || p.onBus || !p.golf?.disc ||
         Math.hypot(p.position.x-o.lie.x,p.position.z-o.lie.z) > 5) return this.quit();
     if (cm.keysSuspended) {
-      if (o.phase === 'aim' && o.t) {
+      if ((o.phase === 'aim' && o.t) || o.phase === 'line') {
         o.pressed = true;
-        o.t = o.power = 0;
-        this.view.charge(0);
+        o.t = o.power = o.off = 0;
+        o.phase = 'aim';
+        this.view.show(o);
       }
       return;
     }
     p.position.copy(o.lie);
     p.speed = p.verticalVel = 0;
     if (o.phase === 'aim') return this.aim(dt,p,k);
+    if (o.phase === 'line') return this.line(dt,p,k);
     o.t += dt;
     if (o.phase === 'throw') this.pose.aim(p,Math.min(0,o.t));
     if (o.phase === 'fly') {

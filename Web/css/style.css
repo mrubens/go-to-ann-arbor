@@ -1892,14 +1892,21 @@ body.touch-enabled .pop-item { min-height: 44px; }
 .golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
-/* Bandemer. The stripe stays at basket distance as the throw builds. */
+/* Bandemer. The fill is the share of the disc's full range. */
 #disc-golf { bottom: 107px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .disc-power:not([hidden]) { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 22px; font-size: 14px; }
 .disc-power .icon { width: 20px; height: 20px; color: var(--taxi); }
 .disc-power .golf-meter { position: relative; order: 0; height: 8px; opacity: 1; width: min(32vw, 226px); }
 .disc-power .golf-meter i { background: var(--taxi); }
+.disc-power .golf-meter b[hidden] { display: none; }
 .disc-power .golf-meter b { position: absolute; bottom: 0; top: 0; width: 3px; margin-left: -2px; background: white; box-shadow: 0 0 0 1px #0008; }
 #disc-golf.putt .golf-meter { display: none; }
+/* After the power release: stop the swinging needle on the centre notch. */
+.disc-swing:not([hidden]) { position: relative; width: min(20vw, 120px); height: 14px; border-radius: 7px;
+  background: linear-gradient(90deg, #e0523a99, #ffffff33 38%, #ffffff33 62%, #e0523a99); }
+.disc-swing::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--taxi); }
+.disc-swing b { position: absolute; top: 1px; bottom: 1px; width: 4px; margin-left: -2px; border-radius: 2px; background: white; box-shadow: 0 0 0 1px #000a; }
+#disc-golf.lining .golf-meter { opacity: .55; }
 #disc-target { position: fixed; z-index: 5; transform: translate(-50%, calc(-100% - 11px)); pointer-events: none;
   color: white; font: 700 13px/1.4 system-ui, sans-serif; text-shadow: 0 1px 4px black;
   background: var(--glass); border-radius: 12px; padding: 3px 9px; }

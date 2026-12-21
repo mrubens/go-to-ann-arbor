@@ -8,7 +8,7 @@ const { bandemerPark } = await import('../../Web/js/bandemer-park.js');
 const { jumpBike, southBandemer } = await import('../../Web/js/bandemer-site.js');
 const { bandemer, doyle, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/disc-golf-courses.js');
 const { holes:BANDEMER, tees:TEES } = bandemer;
-const { GolfDisc, DISCS, powerAt } = await import('../../Web/js/disc-golf-flight.js');
+const { GolfDisc, DISCS, SWING, powerAt, swingAt } = await import('../../Web/js/disc-golf-flight.js');
 const { DiscGolf } = await import('../../Web/js/disc-golf.js');
 const { grade } = await import('../../Web/js/park-model.js');
 const { TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
@@ -121,6 +121,10 @@ function throwAt(d,range,trees=[],dt=.05,disc=0,wind=null) {
 assert.equal(powerAt(0),0);
 assert.equal(powerAt(1.28),1);
 assert.equal(powerAt(2.56),0);
+for (const [i,{period}] of SWING.entries()) {
+  assert.equal(swingAt(0,i),-1);
+  assert(Math.abs(swingAt(period/4,i))<1e-9 && Math.abs(swingAt(period/2,i)-1)<1e-9);
+}
 const trunk = {x:0,z:6,trunk:.15,height:9};
 for (const dt of [1/120,1/60,1/30,.05]) {
   for (const m of [1.55,2.6,4,8,13,17]) assert.equal(throwAt(m,m,[],dt).state,'caught');
@@ -156,6 +160,16 @@ function step(dt=1/30) {
     if (game.on.phase==='aim') assert(p.rig.handAt(1,a).distanceTo(game.view.mesh.position)<.1);
   }
 }
+// The needle starts at an edge and crosses the middle a quarter swing
+// later. Press on the input frame nearest that crossing.
+function center() {
+  const o = game.on;
+  assert.equal(o.phase,'line');
+  const n = Math.max(1,Math.round(SWING[o.disc].period/4*30));
+  for (let j=1;j<n;j++) step();
+  k.up=1; step(); k.up=0;
+  assert(o.phase!=='line' && Math.abs(o.off)<.12,'needle stopped at '+o.off);
+}
 game.start({hole:0,tee:0});
 k.forward=1; step(); step();
 assert.equal(game.on.tee,1);
@@ -170,6 +184,13 @@ assert.equal(game.hints,'discGolf');
 // A closure during flight can't add a stroke. Going out of bounds
 // counts both the throw and the penalty, then returns to the old lie.
 k.up=1; step(); k.up=0; step();
+assert.equal(game.hints,'discLine');
+assert.deepEqual(game.snapshot(),saved);
+// Opening the map mid-swing gives the throw back without a stroke.
+cm.keysSuspended=true; step(); cm.keysSuspended=false; step();
+assert(game.on.phase==='aim' && game.on.strokes===saved.strokes);
+k.up=1; step(); k.up=0; step();
+center();
 assert.equal(game.hints,'discFlight');
 assert.deepEqual(game.snapshot(),saved);
 for (let i=0;i<9;i++) step();
@@ -225,6 +246,7 @@ for (const n of [12,1]) {
   k.up=1;
   for (let i=0;i<n;i++) step();
   k.up=0;step();
+  center();
   for (let i=0;i<130 && game.on.phase!=='aim';i++) step();
   assert.equal(game.on.phase,'aim');
   assert.equal(game.on.card.length,0);
@@ -269,6 +291,7 @@ for (const course of [bandemer,doyle]) for (const [tee,color] of course.tees.ent
     for (let j=0;j<n;j++) step();
     k.up=0;
     step();
+    if (o.distance > 2.6) center();
     for (let j=0;j<540 && game.active && o.phase!=='aim';j++) step();
     if (o.card.length===count) {
       assert.equal(o.score,o.card.reduce((s,k)=>s+k-3,0));
@@ -280,5 +303,13 @@ for (const course of [bandemer,doyle]) for (const [tee,color] of course.tees.ent
   assert.equal(game.snapshot(),null);
   assert(!game.view.mesh.visible && !p.golf && !cameraSystem.override);
 }
+// Letting the needle run out stops it at the edge, off the line.
+game.start({course:doyle.id,hole:0,tee:0});
+k.up=1; for (let j=0;j<10;j++) step(); k.up=0; step();
+for (let j=0;j<200 && game.on.phase==='line';j++) step();
+assert(game.on.phase!=='line' && Math.abs(game.on.off)>.9);
+for (let j=0;j<10 && !game.on.flight;j++) step();
+assert(Math.abs(game.on.flight.yaw-game.on.aim)>.05);
+game.quit();
 game.dispose();
 console.log('Bandemer & Mary Beth Doyle: 5 layouts, 27 holes, tee changes, scoring, flight, legacy saves, BMX and rowing OK');

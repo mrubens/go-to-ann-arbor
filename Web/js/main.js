@@ -1976,10 +1976,14 @@ async function initApp() {
     { keys: ['Space'], pad: [BUTTON.A], does: 'Tap to putt' },
     ...controlHints.discFlight
   ];
+  controlHints.discLine = [
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Stop needle in the middle' },
+    ...controlHints.discFlight
+  ];
   controlHints.discGolf = [
     { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
     { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.on?.practice ? 'Distance' : discGolf.choosing ? 'Tees' : 'Disc'; } },
-    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold · release at stripe' },
+    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' },
     ...controlHints.discFlight
   ];
   // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and

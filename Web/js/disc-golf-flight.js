@@ -21,6 +21,17 @@ export function powerAt(seconds) {
   return 1 - Math.abs(1 - seconds / 1.28 % 2);
 }
 
+// After the power release a needle swings across the line, starting at
+// one edge. Press again to stop it: the middle throws straight down the
+// aim, and the edge pulls the launch line off by the disc's spread.
+// Longer discs swing faster and wider, so drives take the cleanest timing.
+export const SWING = [
+  { period: 1.15, spread: .1 },
+  { period: .95, spread: .13 },
+  { period: .8, spread: .16 }
+];
+export const swingAt = (seconds, disc) => -Math.cos(2*Math.PI*seconds/SWING[disc].period);
+
 export class GolfDisc {
   constructor(from, lie, aim, disc, range, target, wind, floor) {
     this.floor = floor;
