@@ -110,13 +110,17 @@ import { SHOP, SHOP_TYPES, SHOP_CUISINES, SHOP_LOOK_TABLES, shopBayMap, SHOP_BAY
 
 // Shared live uniforms controlled by lighting / time-of-day presets. Lamp: kept while main.js runs again for a change
 // (lamp-game.js, "Running the game's code again"), since the parts of the city it keeps hold materials made with them.
+// Same low dry value at startup and in every clear sky. At or below
+// this threshold roadWetMasks adds no damp stains, puddles or film.
+export const DRY_PAVEMENT = 0.08;
+
 const cityUniforms = hot(import.meta).keep('cityUniforms', () => ({
   uSunColor: uniform(new THREE.Color(0xffca92)),
   uSkyTopColor: uniform(new THREE.Color(0x2c568c)),
   uSkyHorizonColor: uniform(new THREE.Color(0xebd1b5)),
   uSkySunDir: uniform(new THREE.Vector3(-0.66, 0.34, -0.67).normalize()),
   uInteriorGlow: uniform(0.78),
-  uRoadWetness: uniform(0.38),
+  uRoadWetness: uniform(DRY_PAVEMENT),
   uCanyonBounce: uniform(0.52)
 }));
 // Lamp: how much of the ground lies under snow, 0 to 1 (snow-cover.js); added after the others, so a city kept from

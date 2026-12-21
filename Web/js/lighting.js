@@ -29,7 +29,7 @@ const UNDER_TINT = new THREE.Color(.036, .173, .155);
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { installShadowCadence } from './shadow-cadence.js';
-import { cityUniforms } from './tsl-materials.js';
+import { cityUniforms, DRY_PAVEMENT } from './tsl-materials.js';
 import { groundHeight } from './terrain.js';
 import { hot } from '../lamp-game.js';
 import { TIER } from './device-tier.js';
@@ -154,7 +154,6 @@ const TIME_PRESETS = {
     fogColor: 0xdcc5ae,
     fogDensity: 0.00024,
     interiorGlow: 0.48,
-    roadWetness: 0.28,
     envIntensity: 0.54,
     canyonBounce: 0.52,
     turbidity: 6.8,
@@ -183,7 +182,6 @@ const TIME_PRESETS = {
     fogColor: 0xcfdbe6,
     fogDensity: 0.00026,
     interiorGlow: 0.24,
-    roadWetness: 0.08,
     envIntensity: 0.45,
     canyonBounce: 0.58,
     turbidity: 3.8,
@@ -213,7 +211,6 @@ const TIME_PRESETS = {
     fogColor: 0x353c58,
     fogDensity: 0.00032,
     interiorGlow: 1.25,
-    roadWetness: 0.1, // dry unless it has rained (weather.js wets the roads under "Now")
     envIntensity: 0.3,
     canyonBounce: 0.32,
     turbidity: 9.5,
@@ -238,7 +235,6 @@ const TIME_PRESETS = {
     fogColor: 0x0c1424,
     fogDensity: 0.00036,
     interiorGlow: 1.55,
-    roadWetness: 0.62,
     envIntensity: 0.45,
     canyonBounce: 0.18,
     turbidity: 4.0,
@@ -537,9 +533,12 @@ class LightingSystem {
   applyPreset(presetId, force = false, seconds = 0) {
     // (Burton Tower's clock and bells keep the time shown: game-clock.js)
     setClockPreset(presetId === 'now' ? 'now' : TIME_PRESETS[presetId] ? presetId : 'golden');
-    // Lamp: "Now" is Ann Arbor's real sky, with its weather (weather.js) on it
-    const p = presetId === 'now' ? weatherPreset(presetForSun(sunPosition(Date.now())), this.weather)
-      : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
+    // A change of light alone never wets the street. Keep wetness on
+    // the resolved look so transitions to and from rain still blend.
+    const liveSky = presetId === 'now';
+    const sky = liveSky ? presetForSun(sunPosition(Date.now())) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
+    const dry = { ...sky, roadWetness: DRY_PAVEMENT };
+    const p = liveSky ? weatherPreset(dry, this.weather) : dry;
     if (!force && this.activePresetId === p.id && this.envRenderTarget !== null) {
       return;
     }
