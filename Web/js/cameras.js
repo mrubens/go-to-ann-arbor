@@ -524,10 +524,11 @@ class CameraSystem {
   // A slow circling flyover around a point (a champion tree, main.js): `height` is how tall it is and `spread` how wide,
   // so the circle is wide enough to see all of it, a little above its middle, looking at it. Swoops in from where the
   // camera is; endFlyover() glides back to the view in use.
-  startFlyover(x, z, height, spread) {
+  // For a park, rise well above the trees while keeping the paths and fields in view.
+  startFlyover(x, z, height, spread, lookHeight = height * 0.5) {
     const g = groundHeight(x, z);
     this.flyover = {
-      x, z, g, height,
+      x, z, g, height, lookHeight,
       radius: Math.max(16, spread * 0.85, height * 0.95),
       angle: Math.atan2(this.currentPos.x - x, this.currentPos.z - z),
       t: 0
@@ -564,7 +565,7 @@ class CameraSystem {
     const r = f.radius * (1 + 0.08 * Math.sin(f.t * 0.17));
     const px = f.x + Math.sin(f.angle) * r, pz = f.z + Math.cos(f.angle) * r;
     this._desiredPos.set(px, Math.max(alt, groundHeight(px, pz) + 3), pz);
-    this._desiredLook.set(f.x, f.g + f.height * 0.5, f.z);
+    this._desiredLook.set(f.x, f.g + f.lookHeight, f.z);
     const k = 1 - Math.exp(-dt * (f.t < 2.5 ? 1.6 : 6));
     this.currentPos.lerp(this._desiredPos, k);
     this.currentLookAt.lerp(this._desiredLook, k);

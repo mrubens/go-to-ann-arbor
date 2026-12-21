@@ -402,8 +402,6 @@ for (const b of BLOCKS) b.district = districtAt(b.cx, b.cz);
 // Landmarks (real footprints from OpenStreetMap: centre, width x depth, height)
 // ---------------------------------------------------------------------------------------------------------------------
 const LANDMARK_SITES = GEO.landmarks;
-const site = (name, fallback) => LANDMARK_SITES[name] || fallback;
-const POINT_AT = { gallup: { x: 3962, z: 316 } };
 const LANDMARKS = [
   ['stadium', 'Michigan Stadium (The Big House)', 'The Big House', 'Michigan Stadium'],
   ['burton', 'Burton Memorial Tower', 'Burton Tower', 'Burton Memorial Tower'],
@@ -419,17 +417,29 @@ const LANDMARKS = [
   ['market', 'Ann Arbor Farmers Market', 'Farmers Market', 'Ann Arbor Farmers Market'],
   ['library', 'Ann Arbor District Library', 'Library', 'Ann Arbor District Library'],
   ['towerplaza', 'Tower Plaza', 'Tower Plaza', 'Tower Plaza'],
-  ['gallup', 'Gallup Park', 'Gallup Park', 'Gallup Park'],
   ['westpark', 'West Park', 'West Park', 'West Park'],
-  ['fuller', 'Fuller Park', 'Fuller Park', 'Fuller Park'],
-  ['burnspark', 'Burns Park', 'Burns Park', 'Burns Park']
+  ['fuller', 'Fuller Park', 'Fuller Park', 'Fuller Park']
 ].flatMap(([id, name, short, osm]) => {
-  const s = site(osm, null);
-  if (!s) return [];
-  // Gallup Park's point is its canoe livery, by the docks (gallup-livery.js), not the middle of the park
-  const at = POINT_AT[id] || s;
+  const at = LANDMARK_SITES[osm];
+  if (!at) return [];
   return [{ id, name, short, x: at.x, z: at.z, district: districtLabel(districtAt(at.x, at.z)) }];
 });
+// A pin at a recognizable entrance or building. The aerial tour looks into the park
+// from above the treetops (centre x/z, height and span in metres).
+for (const [id, name, x, z, overview] of [
+  ['allmendinger', 'Allmendinger Park', -672.2, 1294.5, [-622, 1334, 81, 161]],
+  ['burnspark', 'Burns Park', 1596.1, 1436.9, [1664, 1512, 84, 174]],
+  ['gallup', 'Gallup Park', 3962, 316, [3945, 347, 65, 156]],
+  ['buhr', 'Buhr Park', 3066, 3542, [3050, 3556, 76, 160]]
+]) LANDMARKS.push({ id, name, short: name, x, z, overview, district: districtLabel(districtAt(x, z)) });
+// A park and its school or neighbours may share one street block. Use the
+// surveyed rings beyond the pin as well, without claiming the whole block.
+const parkLots = GEO.parks.filter(p => LANDMARKS.some(l => l.overview && l.name === p.name)).flatMap(p =>
+  p.rings.map(ring => {
+    const poly = toPts(ring), xs = poly.map(p => p.x), zs = poly.map(p => p.z);
+    return { name: p.name, poly, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+  })
+);
 // The Amtrak station on Depot St (by its real place: OpenStreetMap's name for it is just "Ann Arbor")
 LANDMARKS.push({ id: 'amtrak', name: 'Ann Arbor Amtrak Station', short: 'Amtrak', x: 432, z: -905, district: 'Lower Town' });
 // The Gandy Dancer, in the old Michigan Central depot on Depot St, and Graffiti Alley off Liberty beside the Michigan
@@ -573,6 +583,7 @@ const TELEPORT_LOCATIONS = {
   pioneer: view(-686, 2059, -583, 2132, 2), // Pioneer High from its lot on Seventh St
   arborhills: view(4123, 2600, 4075, 2552, 1), // Arbor Hills' shops on Washtenaw
   allmendinger: { ...view(-672.2, 1294.5, -679, 1306), foot: true }, // on the path from Hutchins, facing the playground
+  burnspark: { ...view(1596.1, 1436.9, 1603.8, 1445.95), foot: true }, // fork of the Wells walks
   buhr: view(3103, 3539, 3103, 3423, 0), // Buhr Park from its lot
   countyfarm: view(3560, 2780, 3545, 2638, 0), // County Farm Park's meadows
   leslie: view(1629, -3149, 1841, -3307, 0), // Leslie Park
@@ -671,6 +682,9 @@ function placeLabel(x, z, prefer = null) {
   if (building) {
     const near = nearestRoads(x, z, 120);
     return `${building}${near.length ? ` · ${near[0].road.name}` : ''}`;
+  }
+  for (const p of parkLots) {
+    if (x >= p.minX && x <= p.maxX && z >= p.minZ && z <= p.maxZ && inRingXZ(p.poly, x, z)) return p.name;
   }
   const b = blockAt(x, z);
   if (b && b.park > 0.6 && b.parkName) return b.parkName;

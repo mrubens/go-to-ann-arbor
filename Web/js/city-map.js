@@ -280,6 +280,11 @@ function mapLayers() {
   L.blocks = new TiledLayer();
   L.parkBlocks = new TiledLayer();
   for (const b of BLOCKS) (b.park > 0.6 && !b.median ? L.parkBlocks : L.blocks).ring(b.poly);
+  // These parks share a block with a school. Its pavement would otherwise
+  // cover the entire park, including the lawns under the landmark pins.
+  for (const p of GEO.parks) {
+    if (p.name === 'Buhr Park' || p.name === 'Burns Park') for (const ring of p.rings) L.parkBlocks.ring(ring);
+  }
 
   // Street network at low zoom (the wide streets, once the gaps between blocks are under a pixel) and the freeways
   // (I-94, US-23, M-14)
@@ -1225,17 +1230,17 @@ class CityMapSystem {
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
     let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
-    // Resolve overlapping pins by distance. Hikes and sled rides have
-    // special arrival actions, shared with their Teleport menu buttons.
+    // Resolve overlapping pins by distance. Parks, hikes and sled rides
+    // share the arrival point and mode of their Teleport menu buttons.
     const mxW = this.viewCenterX + (mx - w * .5) / this.viewZoom, mzW = this.viewCenterZ + (my - h * .5) / this.viewZoom;
     let spot = null, best = 12 / this.viewZoom;
     for (const l of LANDMARKS) {
-      if (l.art !== 'fish' && l.art !== 'hook' && l.art !== 'hike' && l.art !== 'sled' && l.art !== 'dogpark') continue;
+      if (!l.overview && l.art !== 'fish' && l.art !== 'hook' && l.art !== 'hike' && l.art !== 'sled' && l.art !== 'dogpark') continue;
       const d = Math.hypot(l.x - mxW, l.z - mzW);
       if (d < best) { best = d; spot = l; }
     }
     if (spot) wPos = { x: spot.x, z: spot.z };
-    const launch = (spot?.art === 'hike' || spot?.art === 'sled' || spot?.art === 'dogpark') && document.querySelector(`[data-teleport="${spot.id}"]`);
+    const launch = (spot?.overview || spot?.art === 'hike' || spot?.art === 'sled' || spot?.art === 'dogpark') && document.querySelector(`[data-teleport="${spot.id}"]`);
     if (launch) {
       this.waypoint = null;
       launch.click();

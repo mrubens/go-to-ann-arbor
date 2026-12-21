@@ -3218,8 +3218,8 @@ async function initApp() {
     drawChampionAction();
   }
   // how tall and wide each landmark is, for the flyover's circle (a mural or sculpture is small; the rest a building)
-  const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], gallup: [20, 160], westpark: [20, 140], fuller: [20, 160],
-    burnspark: [20, 130], burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], huron: [25, 160], cascades: [10, 120] };
+  const VIEW_SIZE = { stadium: [45, 260], arb: [30, 220], westpark: [20, 140], fuller: [20, 160],
+    burton: [65, 40], diag: [30, 120], crisler: [30, 120], yost: [25, 90], huron: [25, 160], cascades: [10, 120] };
   function startChampionFlyover() {
     if (championFlying) return;
     const t = championShown;
@@ -3229,7 +3229,8 @@ async function initApp() {
       signH = elChampion.offsetHeight;
     } else if (viewLandmark) {
       const l = viewLandmark, [h, w] = VIEW_SIZE[l.id] || (l.art === 'golf' ? [15, 120] : l.art ? [6, 18] : [30, 80]);
-      cameraSystem.startFlyover(l.x, l.z, h, w);
+      if (l.overview) cameraSystem.startFlyover(...l.overview, 2);
+      else cameraSystem.startFlyover(l.x, l.z, h, w);
     } else return;
     championFlying = true;
     drawChampionAction();
