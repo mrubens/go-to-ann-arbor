@@ -168,7 +168,8 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   const headlamps = createHeadlamps(LEAN ? 6 : 24);
   // (20 at once: enough for the hikes' woods, where about half the walkers have one)
   const MAX_DOGS = XBOX ? 0 : LEAN ? 4 : 20;
-  // A single park can be in range. Reserve six visitors and one player.
+  // A single park can be in range. Reserve six visitors (or the smaller
+  // group playing fetch at Allmendinger) and one player.
   const dogs = createDogs(MAX_DOGS, LEAN || XBOX, 7);
   const SIT_CAP = Math.min(LEAN ? 40 : 90, Math.round(NUM_PEDS * 0.3));
   const handPos = new THREE.Vector3(), leashHand = new THREE.Vector3();
@@ -1825,7 +1826,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       renderPed(p, dt);
     }
     outing?.wait(dt,pedCrowd,x,z);
-    dogs.play?.games?.update(dt,x,z,pedCrowd);
+    dogs.play?.games?.update(dt,x,z,pedCrowd,dogs);
     pedCrowd.end();
     umbrellas.end();
     headlamps.end();

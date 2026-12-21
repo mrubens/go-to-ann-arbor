@@ -8,6 +8,16 @@ import { createContactShadowMaterial } from './tsl-materials.js';
 
 const GRAVITY = 9.81;
 export const BALL_RADIUS = .042;
+const muzzleTip = b => b.curly ? .564 : b.pointed ? .59 : .574;
+
+// Player and park dogs grip the same tennis ball. Match the shortening
+// of the lips in dog-walking and keep the ball's world radius fixed.
+export function ballAtMouth(d,out) {
+  const {short,scale} = d.breed, tip = muzzleTip(d.breed);
+  const extra = BALL_RADIUS*(1/scale-1);
+  return out.set(0,.604+.016*short-.2*extra,tip-.003-(tip-.453)*short+.34*extra).applyMatrix4(d.head);
+}
+
 // Keep the same size in a hand, a jaw or on the turf. At distance give
 // the silhouette a modest boost without changing reach or trajectories.
 export function ballScale(distance) {
@@ -176,11 +186,8 @@ export class Fetch {
 
   jaw() {
     const d = this.game.rig;
-    const tip = d.breed.curly ? .564 : d.breed.pointed ? .59 : .574;
-    // Match the snout shortening in dog-walking. A shorter jaw also
-    // swings less far down, so the ball rests slightly higher.
-    const short = d.breed.short;
     if (this.disc) {
+      const tip = muzzleTip(d.breed), short = d.breed.short;
       // Take the near edge between the teeth. The free edge hangs down
       // with the muzzle, even as the dog turns or looks up.
       const axis = this.test.set(0,-.32,1).transformDirection(d.head);
@@ -189,7 +196,7 @@ export class Fetch {
       return this.mouth.set(0,.621+.009*short,tip-.016-(tip-.453)*short)
         .applyMatrix4(d.head).addScaledVector(axis,DISC_RADIUS-.023);
     }
-    return this.mouth.set(0,.604+.016*short,tip - .003 - (tip-.453)*short).applyMatrix4(d.head);
+    return ballAtMouth(d,this.mouth);
   }
 
   // Sweep the live ball across the dog's reach, so even a pitch at a low
@@ -426,9 +433,26 @@ export class Fetch {
     }
   }
 
+  holdAt(mouth) {
+    if (this.snatch && this.t<.09) this.pos.lerpVectors(this.start,mouth,this.t/.09);
+    else this.pos.copy(mouth);
+  }
+
+  // Traffic can move the dog again after the fetch simulation. Sample the
+  // final head pose without stepping a flight or starting another handoff.
+  syncCarry() {
+    if (!this.carrying) return;
+    this.holdAt(this.jaw());
+    this.placeToy();
+  }
+
   update(dt) {
+    if (this.busy) this.advance(dt);
+    this.placeToy();
+  }
+
+  placeToy() {
     if (this.busy) {
-      this.advance(dt);
       const g = this.game, toy = this.toy;
       const viewer = g.following ? g.owner.position : g.position;
       let scale = (this.shadow.visible || this.floating) && !this.disc ? ballScale(this.pos.distanceTo(viewer)) : 1;
@@ -497,8 +521,7 @@ export class Fetch {
       return;
     }
     if (this.state === CARRY) {
-      if (this.snatch && this.t<.09) p.lerpVectors(this.start,mouth,this.t/.09);
-      else p.copy(mouth);
+      this.holdAt(mouth);
       if (this.snow) {
         if (this.t > 3.2) {
           g.games?.kit.burst(p,g.ground(p.x,p.z));

@@ -168,6 +168,15 @@ export class ParkPlayer {
     blend(l,release,-.37,.99,.16); blend(r,release,.24,1.49,.55);
     blend(l,follow,-.35,.87,-.12); blend(r,follow,-.08,1.04,.49);
     blend(l,rest,-.12,1.09,.35); blend(r,rest,.075,1.11,.35);
+    // Watching the dogs run downfield. Drop the catching stance, with
+    // one hand at the hip or both arms loose by the sides.
+    if (this.watching) {
+      this.drop *= 1-this.watching;
+      this.lean *= 1-this.watching;
+      blend(l,this.watching,-.275,.82,.075);
+      if (this.slot) blend(r,this.watching,.259,.98,.08);
+      else blend(r,this.watching,.29,.815,.09);
+    }
   }
 
   pose(dt,focus,t,caught,low,snow,reaction,lowThrow) {

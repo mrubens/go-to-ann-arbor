@@ -1,5 +1,5 @@
-// Small neighbourhood games share the pedestrian draw. At most one
-// nearby court, one diamond and one lawn are playing at the same time.
+// Small neighbourhood games share the pedestrian draw. The budget covers
+// one nearby court, one diamond, one lawn and the south field fetch group.
 import * as THREE from 'three/webgpu';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
@@ -12,8 +12,9 @@ import { DiscFlight, orientDisc, DISC_REST } from './flying-disc.js';
 import { ParkKit } from './park-equipment.js';
 import { ParkPlayer } from './park-players.js';
 import { diamondAt } from './allmendinger-fields.js';
+import { LawnFetch } from './allmendinger-fetch.js';
 
-export const GAME_PLAYERS = 2+3+2;
+export const GAME_PLAYERS = 2+3+2+2;
 const smooth = THREE.MathUtils.smoothstep;
 const dist2 = (a,x,z) => (a.x-x)**2+(a.z-z)**2;
 
@@ -30,7 +31,7 @@ class Field {
 
   contains(x,z,pad=0) {
     const a = this.mound;
-    return (x-this.x-a*this.fx)**2+(z-this.z-a*this.fz)**2 <= ((a ? a+3.5 : 10)+pad)**2;
+    return (x-this.x-a*this.fx)**2+(z-this.z-a*this.fz)**2 <= ((a ? a+3.5 : this.radius ?? 10)+pad)**2;
   }
 
   canThrow(from,x,z) { return this.contains(x,z); }
@@ -122,7 +123,7 @@ class Game {
     this.snow = sport==='snow';
     if (!this.players.length) {
       const roles = tennis ? ['racket','racket'] : baseball ? ['mitt','bat','mitt'] : [null,null];
-      const slot = tennis ? 0 : baseball ? 2 : 5;
+      const slot = tennis || sport==='fetch' ? 0 : baseball ? 2 : 5;
       for (let i=0; i<roles.length; i++) {
         this.players.push(new ParkPlayer(slot+i,roles[i] ? kit.gear(roles[i]) : null));
       }
@@ -132,7 +133,10 @@ class Game {
     this.ball = this.balls[sport] ??= kit.ball(sport);
     const [first,second,third] = this.players;
     const h = Math.atan2(field.fx,field.fz);
-    if (baseball) {
+    if (sport==='fetch') {
+      this.pack ??= new LawnFetch(this);
+      this.pack.arrive();
+    } else if (baseball) {
       first.stand(field,field.mound,0,h+Math.PI);
       second.stand(field,0,-.88,h);
       third.stand(field,field.base*1.11,-field.base*.35,h+Math.PI+.4);
@@ -170,6 +174,7 @@ class Game {
     }
     this.pos.copy(this.players[who].base);
     this.pos.y += 1.14;
+    this.pack?.ready();
   }
 
   // Hit through the pitch, field the ball and throw it back to the
@@ -330,11 +335,22 @@ class Game {
     b.updateMatrixWorld();
   }
 
-  update(dt,crowd) {
+  update(dt,crowd,dogs) {
     const g = this.games, f = g.dog.fetch;
     if (this.reaction) {
       this.reaction += dt;
       this.recover(dt,f);
+    }
+    if (this.pack) {
+      if (!this.reaction) {
+        this.pack.play(dt,crowd,dogs);
+        this.draw(dt);
+        this.pos.active = this.flying;
+        return;
+      }
+      // A visiting dog intercepted the ball. The people use the same
+      // pursuit and handoff as the other games. The pack follows along.
+      this.pack.run(dt,dogs);
     }
     this.time = Math.min(this.duration,this.time+dt);
     const t = this.time, u = t/this.duration;
@@ -389,7 +405,7 @@ class Game {
     if (!b.visible) return;
     const dist = Math.sqrt(dist2(p,this.games.x,this.games.z));
     const disc = this.field.disc;
-    const size = disc ? 1 : ballScale(dist);
+    const size = disc || (this.pack && !this.flying) ? 1 : ballScale(dist);
     b.scale.setScalar(size);
     b.position.copy(p);
     if (disc) {
@@ -416,16 +432,21 @@ export class ParkGames {
     this.kit = new ParkKit(scene,dog.fetch);
     this.people = new Array(GAME_PLAYERS);
     this.peopleCount = 0;
+    // Neighbours throw upfield from Potter on the open lawn. Keep the
+    // park's normal walking and leash controls for the player.
+    const south = new Field(-621,1404,Math.PI);
+    south.radius = 20;
     this.matches = [
       new Game(this,courts,'tennis'),
       new Game(this,infield(diamonds),'baseball'),
-      new Game(this,lawns.map(([x,z,h,game])=>new Field(x,z,h,0,0,game==='disc')),'catch')
+      new Game(this,lawns.map(([x,z,h,game])=>new Field(x,z,h,0,0,game==='disc')),'catch'),
+      new Game(this,[south],'fetch')
     ];
     this.next = 0;
     this.scent = null;
   }
 
-  update(dt,x,z,crowd) {
+  update(dt,x,z,crowd,dogs) {
     this.x = x; this.z = z;
     const day = LIFE.hour >= 8 && LIFE.hour < 20.5 && cityUniforms.uInteriorGlow.value<.95 && !LIFE.rain;
     const snow = LIFE.snow || cityUniforms.uSnow.value>.08;
@@ -439,6 +460,7 @@ export class ParkGames {
       this.matches[0].select(x,z,summer && 'tennis');
       this.matches[1].select(x,z,summer && 'baseball');
       this.matches[2].select(x,z,day && (snow ? 'snow' : 'catch'));
+      this.matches[3].select(x,z,day && 'fetch');
     }
     this.peopleCount = 0;
     this.scent = null;
@@ -447,7 +469,7 @@ export class ParkGames {
     for (let i=0; i<this.matches.length; i++) {
       const m = this.matches[i];
       if (!m.field) continue;
-      m.update(dt,crowd);
+      m.update(dt,crowd,dogs);
       if (!m.pos.active) continue;
       const d = dist2(m.pos,p.x,p.z);
       if (d<best) { best = d; this.scent = m.pos; }

@@ -334,6 +334,38 @@ for (const name of [null,'Dolly','Abby']) {
     assert.ok(Math.hypot(f.coastX,f.coastZ)>6,'carry launch momentum');
   }
 }
+// Traffic turns and advances after the dog's fetch update. The ball
+// must match the jaw in the pose submitted for this frame, even at 20 Hz.
+for (const [name,dt] of [['Pickles',1/20],['Abby',1/30],['Dolly',1/60]]) {
+  const {cm,e:dog,tick,jump} = player(name,-1.72,1.57,Math.PI/2,dt);
+  const car = {edge:{},bodyType:'wagon',x:0,z:0,_gy:0,speed:1.6,half:2.8,halfWidth:.96,yaw:0};
+  cm.traffic.vehicles.push(car);
+  cm.poseCharacters = () => {};
+  const toy = dog.fetch;
+  dog.owner.change('loose',true);
+  toy.collect(dog.position,toy.walk);
+  for (let i=0;i<.32/dt;i++) { tick(); dog.afterPose(dt); }
+  assert.ok(toy.carrying);
+  jump();
+  for (let i=0;i<2.4/dt;i++) {
+    tick();
+    dog.afterPose(dt);
+    car.yaw += dt*.42;
+    car.speed = Math.min(car.speed+dt*7,12);
+    car.x += dt*Math.sin(car.yaw)*car.speed;
+    car.z += dt*Math.cos(car.yaw)*car.speed;
+    car._gy += dt*.04;
+    const t = toy.t;
+    if (dog.footing.riding) dog.footing.afterTraffic(dt);
+    assert.ok(toy.carrying);
+    assert.equal(toy.t,t,'traffic must not advance the throw a second time');
+    const mouth = toy.jaw();
+    close(toy.pos.distanceTo(mouth),0);
+    close(v().setFromMatrixPosition(toy.ball.matrixWorld).distanceTo(mouth),0);
+  }
+  assert.equal(dog.footing.support,car);
+}
+
 // The player keeps the lead hand on a hood or in an empty pickup bed,
 // including the reverse case where the human is the one to jump first.
 for (const s of [BODY_SPECS.suv, BODY_SPECS.pickup]) for (const human of [false,true]) {

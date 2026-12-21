@@ -579,6 +579,7 @@ export class PlayerDog {
     d.play.base = p.y;
     this.mesh.position.set(p.x,p.y+.016,p.z);
     stepDog(d,0,0,0,0,1,this.ground,true,1,true);
+    this.fetch.syncCarry();
   }
 
   // Right-hand targets are ready after poseCharacters. Submit together

@@ -405,9 +405,9 @@ function pose(d, dt, s, move) {
   d.snap.copy(snap).applyMatrix4(d.torso).lerp(a.copy(snap).applyMatrix4(d.head),snapWeight);
   a.copy(hinge).applyMatrix4(d.head);
   let open = (.198 + .143 * move + (.051 + .019*move) * Math.sin(t * 8.77 + seed)) * (1 - sniff);
-  // Hold the same ball steady between the teeth. A smaller jaw needs
-  // to open farther, and panting would push the tongue through the felt.
-  if (r?.grab) open = r.grab*(.30 + .4*(1-d.breed.scale));
+  // Short muzzles need more rotation at the hinge to open the same
+  // distance at the teeth. Keep panting off while holding the toy.
+  if (r?.grab) open = r.grab*(.30 + .4*(1-d.breed.scale) + .25*d.breed.short);
   else if (r) open += r.bark * .45 + r.wind * (.247 + .071 * Math.sin(t*15));
   else if (d.reply) open += d.reply * .42;
   const jaw = delta.setFromAxisAngle(X, open).premultiply(q);
