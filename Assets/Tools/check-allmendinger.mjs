@@ -2,10 +2,14 @@
 // checks tie walking surfaces and clear routes to the surveyed features.
 import './offline-scene.mjs';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const THREE = await import('three/webgpu');
 const { GEO } = await import('../../Web/js/city-geodata.js');
-const { PARKING_LOTS } = await import('../../Web/js/city-config.js');
+const { PARKING_LOTS, LANDMARKS, TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
+const { rankSearch, searchPlaces } = await import('../../Web/js/map-search.js');
+const { TRAILS } = await import('../../Web/js/hiking-trails.js');
+const { trailGrid } = await import('../../Web/js/trail-grid.js');
 const { buildPlaygrounds } = await import('../../Web/js/playgrounds.js');
 const { buildRestrooms } = await import('../../Web/js/restrooms.js');
 const { hollowLog, besideLog, paulineLoop, paulineBays, groveTree, parkSeat } = await import('../../Web/js/allmendinger-site.js');
@@ -29,11 +33,49 @@ for (const root of [sites,yards]) root.traverse(m => {
   for (const a of Object.values(attributes)) assert.ok(a.array.every(Number.isFinite),m.name);
   if (index) assert.ok(index.array.every(i=>i<attributes.position.count),m.name);
 });
+// Both entry points should put a visitor on the walk outside the play equipment.
+const menu = [...readFileSync(new URL('../../Web/index.html', import.meta.url), 'utf8')
+  .matchAll(/data-teleport="([^"]+)".*?class="pop-name">([^<]+)/g)].map(([, key, name]) => ({ key, name }));
+const places = searchPlaces(LANDMARKS, menu, TELEPORT_LOCATIONS);
+assert.equal(rankSearch('Allmendinger Park', places, []).place?.key, 'allmendinger');
+const arrival = TELEPORT_LOCATIONS.allmendinger;
+const walks = trailGrid(TRAILS);
+assert.ok(arrival.foot && walks.clearance(arrival.x,arrival.z)<-.8);
+assert.ok(Math.hypot(arrival.x+679,arrival.z-1306)<16 && Math.cos(arrival.heading)>.8);
+for (const offset of [-.65,0,.65]) assert.ok(!coverage(arrival.x+offset,arrival.z,.7));
+
 assert.ok(sites.getObjectByName('Allmendinger mosaic columns'));
 const porch=r.colliders.filter(c=>c.thin && Math.abs(c.obb.cx+596)<10 && Math.abs(c.obb.cz-1311)<9);
 assert.equal(porch.length,12);
 assert.equal(new Set(porch.map(({obb:b})=>[b.cx,b.cz].join())).size,12);
 assert.ok(porch.every(c=>c.underCanopy && c.maxY>2.5));
+
+// Wide north room, narrower south room, clear passage on both sides.
+// u runs south from the centre of the roof, v west.
+const walls = r.colliders.filter(c=>!c.thin && Math.abs(c.obb.cx+596)<6 && Math.abs(c.obb.cz-1311)<6);
+assert.equal(walls.length,2);
+function insideCore(u,v) {
+  const px=-596.22+.0509*u-.9987*v, pz=1310.87+.9987*u+.0509*v;
+  return walls.some(({obb:b})=>{
+    const dx=px-b.cx,dz=pz-b.cz;
+    return Math.abs(dx*b.cs-dz*b.sn)<b.hx && Math.abs(dx*b.sn+dz*b.cs)<b.hz;
+  });
+}
+assert.ok(insideCore(-2.9,0) && insideCore(4.6,0) && !insideCore(5.1,0));
+for (const side of [-1,1]) {
+  assert.ok(insideCore(-2.9,side*3.6) && !insideCore(-2.9,side*4.15));
+  assert.ok(insideCore(1.8,side*2.4) && !insideCore(1.8,side*2.9));
+}
+// New bins, fountain pad and the three nearby trunks stay off the full path.
+for (const [x,z] of [[-691.7,1281.4],[-601.1,1318.6],[-595.8,1320.1],[-590.8,1318.5],[-560.9,1339.7]]) {
+  const [,,px,pz]=parkSeat(x,z);
+  assert.ok(walks.clearance(px,pz)>.5, 'fixture near '+x+', '+z);
+}
+assert.ok(walks.clearance(-655,1305.5)>1 && walks.clearance(-624.5,1310.5)>.85 && walks.clearance(-629.5,1311)>.45);
+const apron=sites.getObjectByName('Allmendinger concrete apron');
+const [,,fx,fz]=parkSeat(-595.8,1320.1);
+const down=new THREE.Raycaster(new THREE.Vector3(fx,10,fz),new THREE.Vector3(0,-1,0));
+assert.ok(down.intersectObject(apron).length, 'fountain must be on the apron');
 assert.equal(PARKING_LOTS.filter(rings=>paulineLoop(rings[0])).length,1);
 for (const b of paulineBays) assert.ok(!coverage(b.x,b.z,1));
 assert.ok(parkSeat(-689.7,1310.6));

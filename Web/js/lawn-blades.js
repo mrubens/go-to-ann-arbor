@@ -14,6 +14,7 @@ import { GEO } from './city-geodata.js';
 import { ACCESS_LANES } from './airport-district-data.js';
 import { TRAILS } from './hiking-trails.js';
 import { PATCH, lawnExclusions, plantPatch } from './lawn-patches.js';
+import { parkSurfaces } from './allmendinger-site.js';
 
 // Four different sprays of fine fescue between the larger modelled
 // blades. Store coverage in green and its weighted brightness in red,
@@ -144,7 +145,7 @@ export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
   const full = TIER.name === 'full';
   if (!full && TIER.name !== 'light') return null;
   const reach = full ? 15 : 11, rows = full ? 37 : 28;
-  const exclusions = lawnExclusions({ ...GEO, trails: TRAILS, parking: GEO.parking.concat(ACCESS_LANES) }, GEO.golf && layOutHoles(GEO.golf), courts, pavilions);
+  const exclusions = lawnExclusions({ ...GEO, trails: TRAILS, parking: GEO.parking.concat(ACCESS_LANES), parkSurfaces }, GEO.golf && layOutHoles(GEO.golf), courts, pavilions);
   const blades = tuft(), mat = grassMaterial(reach);
   const group = new THREE.Group();
   group.name = 'NearGrass';

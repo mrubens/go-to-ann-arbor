@@ -572,6 +572,7 @@ const TELEPORT_LOCATIONS = {
   briarwood: view(97, 4508, 140, 4365, 2), // Briarwood Mall from its south lot
   pioneer: view(-686, 2059, -583, 2132, 2), // Pioneer High from its lot on Seventh St
   arborhills: view(4123, 2600, 4075, 2552, 1), // Arbor Hills' shops on Washtenaw
+  allmendinger: { ...view(-672.2, 1294.5, -679, 1306), foot: true }, // on the path from Hutchins, facing the playground
   buhr: view(3103, 3539, 3103, 3423, 0), // Buhr Park from its lot
   countyfarm: view(3560, 2780, 3545, 2638, 0), // County Farm Park's meadows
   leslie: view(1629, -3149, 1841, -3307, 0), // Leslie Park

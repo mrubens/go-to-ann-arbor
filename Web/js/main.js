@@ -426,7 +426,7 @@ async function initApp() {
     await Promise.all([setOnTerrain(g.getObjectByName('CityGrid')), streamNear(made.yardLayers)]);
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/gallup-docks.js', 'js/cascades.js', 'js/argo-dam.js', 'js/river.js', 'js/water-reads.js', 'js/river-bed.js', 'js/river-finish.js', 'js/surface-tile.js', 'js/bridge-finishes.js', 'js/bridge-structure.js', 'js/timber.js', 'js/tsl-materials.js', 'js/playgrounds.js',
-    'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/ball-diamonds.js', 'js/metalwork.js',
+    'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/allmendinger-fields.js', 'js/hiking-trails.js', 'js/ball-diamonds.js', 'js/metalwork.js',
     'js/yards.js', 'js/campus-grounds.js', 'js/diag-m.js', 'js/airport-district-data.js', 'js/transit-shelter.js', 'js/shelter-locations.js', 'data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'js/packed-data.js',
     'js/gas-stations.js', 'data/gas-stations.json'] });
   const cityGrid = grid.made;
@@ -448,14 +448,14 @@ async function initApp() {
   // the tables and chairs out on the patios and the sidewalks in front of the cafes, restaurants and bars (outdoor-seating.js)
   const seatingPart = await live.keep('outdoorSeating', () => cityPart((g) => buildOutdoorSeating(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/outdoor-seating.js', 'data/outdoor-seating.json'] });
   // the baseball and softball diamonds in the parks and at the schools (ball-diamonds.js)
-  const diamondsPart = await live.keep('ballDiamonds', () => cityPart((g) => buildBallDiamonds(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/ball-diamonds.js', 'data/ball-diamonds.json'] });
+  const diamondsPart = await live.keep('ballDiamonds', () => cityPart((g) => buildBallDiamonds(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/ball-diamonds.js', 'js/allmendinger-fields.js', 'js/allmendinger-clay.js', 'js/surface-tile.js', 'data/ball-diamonds.json'] });
   const footballPart = await live.keep('footballFields', () => cityPart((g) => buildFootballFields(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/football-fields.js', 'js/sports-posts.js'] });
   // the bleachers by the fields and tracks (bleachers.js)
   // the freeways' guardrails, cable and concrete median barriers (freeway-barriers.js)
   const barriersPart = await live.keep('freewayBarriers', () => cityPart((g) => buildFreewayBarriers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/freeway-barriers.js', 'js/street-guardrails.js', 'js/street-rails.js', 'js/overpass-data.js'] });
   // the roundabouts' central islands (roundabouts.js)
   const roundaboutsPart = await live.keep('roundabouts', () => cityPart((g) => buildRoundabouts(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/roundabouts.js', 'js/roundabout-data.js'] });
-  const bleachersPart = await live.keep('bleachers', () => cityPart((g) => buildBleachers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/bleachers.js', 'data/bleachers.json'] });
+  const bleachersPart = await live.keep('bleachers', () => cityPart((g) => buildBleachers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/bleachers.js', 'js/allmendinger-fields.js', 'js/allmendinger-stands.js', 'js/metalwork.js', 'data/bleachers.json'] });
   // the docks and boat launches on the river and its ponds, with boats tied up (boat-docks.js)
   const docksPart = await live.keep('boatDocks', () => cityPart((g) => buildBoatDocks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/boat-docks.js', 'js/dock-fit.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js', 'data/boat-docks.json'] });
   // the Ann Arbor Skatepark in Veterans Memorial Park (skate-park.js)

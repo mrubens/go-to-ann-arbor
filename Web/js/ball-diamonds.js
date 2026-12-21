@@ -5,6 +5,8 @@ import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { setOnTerrain, groundHeight, drawOver } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
+import { diamondAt } from './allmendinger-fields.js';
+import { infields } from './allmendinger-clay.js';
 
 // Lamp: the town's baseball and softball diamonds (data/ball-diamonds.json, Assets/Tools/build-ball-diamonds.py, from
 // OpenStreetMap's pitches): each laid out from its home plate toward second base. A full-size field (90 ft bases) has
@@ -32,6 +34,14 @@ function frameGeometry(w, h) {
     new THREE.CylinderGeometry(0.032, 0.032, h + 0.05, 8).translate(-w / 2, (h + 0.05) / 2, 0),
     new THREE.CylinderGeometry(0.022, 0.022, w, 6).rotateZ(Math.PI / 2).translate(0, h, 0)
   ].map(flat));
+}
+// One straight section of the three-sided backstops at Allmendinger.
+// Each falls as a unit, with its mesh, uprights and rails together.
+function screenFrame() {
+  const pieces = [];
+  for (const x of [-2.36, 0, 2.36]) pieces.push(new THREE.CylinderGeometry(.041,.041,3.76,8).translate(x,1.77,0));
+  for (const y of [.12,1.85,3.6]) pieces.push(new THREE.CylinderGeometry(.026,.026,4.8,6).rotateZ(Math.PI/2).translate(0,y,0));
+  return mergeGeometries(pieces.map(flat));
 }
 // a team bench, 4.5 m long along local x: aluminium planks on steel legs, facing +z
 function benchGeometry() {
@@ -62,7 +72,8 @@ export function chainLinkMaterial() {
 
 function createBallDiamonds(group, data) {
   group.name = 'BallDiamonds';
-  const D = data?.diamonds || [];
+  const D = data?.diamonds?.slice() || [];
+  const clay = [];
   const pos = [], col = [];
   const tmp = new THREE.Color();
   let hx = 0, hz = 0, fx = 0, fz = 1, rx = -1, rz = 0;
@@ -94,13 +105,38 @@ function createBallDiamonds(group, data) {
 
   const Y = LIFT.lawn;
   const C45 = Math.SQRT1_2;
-  const placed = { bases: [], plates: [], rubbers: [], tall: [], low: [], benches: [] };
+  const placed = { bases: [], plates: [], rubbers: [], tall: [], screens: [], low: [], benches: [] };
   const seats = [];
   for (let i = 0; i + 5 < D.length; i += 6) {
-    const [x, z, h, depth, base] = D.slice(i, i + 6);
+    const field = diamondAt(D, i);
+    const { plate: [x,z,h], depth, base, pitch: mound } = field;
     hx = x; hz = z; fx = Math.sin(h); fz = Math.cos(h); rx = -Math.cos(h); rz = Math.sin(h);
     const s = base / 27.43, full = base > 20;
-    const mound = full ? 18.44 : 14.02, arcR = full ? 29 : 15.5;
+    const arcR = full ? 29 : 15.5;
+    // bases, home plate and the rubber
+    for (const [a, b] of [[base * C45, base * C45], [base * Math.SQRT2, 0], [base * C45, -base * C45]]) {
+      const [bx, bz] = W(a, b);
+      placed.bases.push([bx, bz, h + Math.PI / 4]);
+    }
+    // In this mesh the middle of the pentagon is .432 m along +z.
+    // Center it on the measured plate with its point toward the catcher.
+    placed.plates.push(field.screen ? [...W(.432,0), h+Math.PI] : [hx, hz, h]);
+    const [mx, mz] = W(mound, 0);
+    placed.rubbers.push([mx, mz, h]);
+
+    if (field.screen) {
+      D.splice(i, 3, x, z, h);
+      D[i + 4] = base;
+      clay.push(field);
+      for (let j=1; j<field.screen.length; j++) {
+        const [a,b] = field.screen[j-1], [c,d] = field.screen[j];
+        placed.screens.push([(a+c)/2, (b+d)/2, Math.atan2(b-d,c-a), Math.hypot(c-a,d-b)/4.8]);
+      }
+      const [bx,bz,by,len] = field.bench;
+      placed.benches.push([bx,bz,by,len/4.5]);
+      for (const u of [-1,0,1]) seats.push({ x:bx+Math.cos(by)*u, z:bz-Math.sin(by)*u, y:Y+.45, yaw:by, kind:'bench', ground:true });
+      continue;
+    }
     // the outfield, mowed in stripes across it
     const ring = 4, seg = 18;
     for (let r = 0; r < depth; r += ring) {
@@ -143,15 +179,6 @@ function createBallDiamonds(group, data) {
     rect(-bl / 2, bl / 2, 0.45, 0.45 + bw, Y + 0.023);
     rect(-bl / 2, bl / 2, -0.45 - bw, -0.45, Y + 0.023);
     rect(-bl / 2 - 2.4, -bl / 2, -0.55, 0.55, Y + 0.023);
-    // bases, home plate and the rubber
-    for (const [a, b] of [[base * C45, base * C45], [base * Math.SQRT2, 0], [base * C45, -base * C45]]) {
-      const [bx, bz] = W(a, b);
-      placed.bases.push([bx, bz, h + Math.PI / 4]);
-    }
-    placed.plates.push([hx, hz, h]);
-    const [mx, mz] = W(mound, 0);
-    placed.rubbers.push([mx, mz, h]);
-
     // the backstop: a tall arc of chain link behind home
     const back = Math.max(5.5, 7.5 * s), span = 1.25, n = Math.ceil((back * span * 2) / 2.4);
     for (let k = 0; k < n; k++) {
@@ -191,6 +218,7 @@ function createBallDiamonds(group, data) {
     }
   }
 
+  infields(group,clay);
   if (pos.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -209,11 +237,11 @@ function createBallDiamonds(group, data) {
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0x8c9196, metalness: 0.7, roughness: 0.4 });
   const white = new THREE.MeshStandardNodeMaterial({ color: 0xf2f1ec, roughness: 0.7 });
   const alum = new THREE.MeshStandardNodeMaterial({ color: 0xb9bec2, metalness: 0.75, roughness: 0.35 });
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
   const inst = (geo, mat, list, y, cull, shadow = true) => {
     if (!list.length) return null;
     const m = new THREE.InstancedMesh(geo, mat, list.length);
-    list.forEach(([x, z, yaw], k) => { q.setFromAxisAngle(up, yaw); m.setMatrixAt(k, m4.compose(v.set(x, y, z), q, one)); });
+    list.forEach(([x, z, yaw, sx = 1], k) => { q.setFromAxisAngle(up, yaw); m.setMatrixAt(k, m4.compose(v.set(x, y, z), q, scale.set(sx, 1, 1))); });
     m.castShadow = shadow; m.receiveShadow = true;
     m.userData.cullDistance = cull;
     m.instanceMatrix.needsUpdate = true;
@@ -229,6 +257,8 @@ function createBallDiamonds(group, data) {
   inst(new THREE.BoxGeometry(0.61, 0.04, 0.15).translate(0, 0.02, 0), white, placed.rubbers, Y + 0.02, 160, false);
   const tallLink = inst(panelGeometry(2.4, 3.6), linkMat, placed.tall, Y, 260, false);
   const tallFrame = inst(frameGeometry(2.4, 3.6), steel, placed.tall, Y, 260);
+  const screenLink = inst(panelGeometry(4.8, 3.6), linkMat, placed.screens, Y, 260, false);
+  const screenSteel = inst(screenFrame(), steel, placed.screens, Y, 260);
   const lowLink = inst(panelGeometry(2.4, 1.2), linkMat, placed.low, Y, 200, false);
   const lowFrame = inst(frameGeometry(2.4, 1.2), steel, placed.low, Y, 200);
   inst(benchGeometry(), alum, placed.benches, Y, 200);
@@ -237,8 +267,9 @@ function createBallDiamonds(group, data) {
   // passes over them), and one round each bench. A car hitting a fence panel hard enough knocks that panel flat, chain
   // link and frame together, tipping about its foot the way the car went (knockdowns.js: a backstop panel takes more)
   const colliders = [];
-  const solid = (list, hx, hz, h, thin, knock = null) => {
-    list.forEach(([x, z, yaw], i) => {
+  const solid = (list, halfWidth, hz, h, thin, knock = null) => {
+    list.forEach(([x, z, yaw, sx = 1], i) => {
+      const hx = halfWidth * sx;
       const c = Math.cos(yaw), s = Math.sin(yaw), g = groundHeight(x, z);
       const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
       const parts = knock ? knock.meshes.flatMap((m) => (m ? [m, i] : [])) : null;
@@ -248,11 +279,12 @@ function createBallDiamonds(group, data) {
     });
   };
   solid(placed.tall, 1.2, 0.08, 3.6, true, { kind: 'backstop', meshes: [tallLink, tallFrame] });
+  solid(placed.screens, 2.4, 0.08, 3.6, true, { kind: 'backstop', meshes: [screenLink, screenSteel] });
   solid(placed.low, 1.2, 0.08, 1.2, true, { kind: 'fence', meshes: [lowLink, lowFrame] });
   solid(placed.benches, 2.25, 0.3, 0.9, false);
 
   const lifted = setOnTerrain(group);
-  log(`[ball diamonds] ${D.length / 6} diamonds, ${placed.tall.length + placed.low.length} fence panels, ${placed.benches.length} benches, ${pos.length / 9} ground triangles`);
+  log(`[ball diamonds] ${D.length / 6} diamonds, ${placed.tall.length + placed.screens.length + placed.low.length} fence panels, ${placed.benches.length} benches, ${pos.length / 9} ground triangles`);
   return Promise.resolve(lifted).then(() => ({ seats, colliders, diamonds: D, count: D.length / 6 }));
 }
 

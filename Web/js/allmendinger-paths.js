@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { vec3 } from 'three/tsl';
 import { chainLinkMaterial } from './ball-diamonds.js';
 import { print } from './metalwork.js';
+import { bleacherPads } from './allmendinger-fields.js';
 
 const grit = {kind:3,rough:.96,metal:0}, stamp = {kind:4,rough:.82,metal:0};
 const enamel = {rough:.6,metal:.18}, green = 0x24483e;
@@ -30,8 +31,7 @@ export function approaches(kit,ground,group,art) {
   const path = { ...kit, b:ground };
   // Turnouts at both sets of bleachers. The west route joins at the
   // east end of the stand. The east one comes up its west side.
-  slab(path,-632.67,1317.27,-623.58,1317.03,4.13);
-  slab(path,-560.77,1336.34,-551.51,1336.09,4.06);
+  for (const pad of bleacherPads) slab(path,...pad);
   // Accessible grill and table above the path, and short aprons across
   // the asphalt walk into the playground. No curb across a route.
   slab(path,-672.55,1294.6,-669.13,1288.45,1.68,asphalt,.032,false);
@@ -42,7 +42,8 @@ export function approaches(kit,ground,group,art) {
   slab(path,-667.12,1297.3,-669.17,1301.07,1.78,asphalt,.032,false);
   slab(path,-667.96,1300.78,-663.88,1303.45,3.24,concrete,.035);
   slab(path,-694.98,1277.25,-698.41,1281.06,1.88,asphalt,.028,false);
-  slab(path,-596.18,1316.86,-595.62,1320.31,3.5);
+  // Paved infill at the junction of the porch, asphalt walk and concrete walk.
+  slab(path,-604.88,1317.75,-601.5,1317.27,1.92,0x948e85,.02,false);
   accessibleBays(kit,ground,art);
   courtFence(group,kit);
 }

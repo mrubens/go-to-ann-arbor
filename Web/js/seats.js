@@ -21,7 +21,8 @@ export function createSeats({ benches = [], seats = [], bleachers = [], boxOf = 
   // (`busy`: someone of the town's is sat there now, a customer in a shop walked into, more-landmarks.js)
   for (const s of seats) list.push({ x: s.x, z: s.z, y: s.y, baseY: s.baseY, yaw: s.yaw, kind: s.kind,
     covered: s.covered, approach: s.approach, tableView: s.tableView, box: boxOf(s), busy: s.busy });
-  for (const s of bleachers) list.push({ x: s.x, z: s.z, y: s.y, yaw: s.yaw, kind: 'bleacher', box: null });
+  for (const s of bleachers) list.push({ x: s.x, z: s.z, y: s.y, yaw: s.yaw, baseY: s.baseY,
+    beside: s.beside, kind: 'bleacher', box: null });
 
   const cells = new Map();
   const key = (cx, cz) => cx * 100003 + cz;
@@ -75,6 +76,9 @@ export function createSeats({ benches = [], seats = [], bleachers = [], boxOf = 
 // Limit the reach of a leg where the bench overlooks a drop.
 export function seatFooting(seat, height, floor, scale = 1) {
   if (seat.baseY == null) return null;
+  // The toe slips underneath the next row. Probing straight down
+  // would put it on top of the seat instead of on the footboard.
+  if (seat.kind === 'bleacher') return [.08 * (scale - 1), .08 * (scale - 1)];
   const c = Math.cos(seat.yaw), s = Math.sin(seat.yaw);
   const ankle = Math.min(.5, .2 + height * .62) - .03;
   const sole = (x, z) => floor(seat.x + c * x + s * z, seat.z - s * x + c * z);

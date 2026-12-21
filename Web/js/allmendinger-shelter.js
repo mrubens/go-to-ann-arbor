@@ -3,6 +3,8 @@
 // the cylinders, including wandering seed pods, little leaves and mementos.
 // https://www.a2gov.org/parks-and-recreation/parks-and-places/allmendinger-park/
 import * as THREE from 'three/webgpu';
+import { color, positionGeometry, texture } from 'three/tsl';
+import { gravel } from './surface-tile.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -96,21 +98,36 @@ function ceramic() {
   return map;
 }
 
+// The city plan shows a wider room across the north end. These are
+// measured relative to the existing eaves on sheet 7 of the path project.
+// Local u runs south. Use the same two rectangles for walls and contact.
+export const shelterCore = [
+  { u: 1.8, length: 6, width: 5.1 },
+  { u: -2.95, length: 3.5, width: 7.74 },
+];
+
 // The survey's rectangle encloses the eaves. The smaller restroom core
 // leaves the whole perimeter open for walking between the round columns.
 export function mosaicColumns(group,{ x,z,ux,uz,length,width,ceiling },column) {
   // The north end of the slab is 35 cm lower. Follow that grade to
   // meet the path rather than levelling it to the high side.
-  const pad = new THREE.PlaneGeometry(length,width,28,24).rotateX(-Math.PI/2);
+  // Beyond the south columns, the apron extends another metre. Its
+  // rounded projection carries the fountain inside the curved path.
+  const pad = new THREE.PlaneGeometry(length+1.06,width,28,48).rotateX(-Math.PI/2);
   const p = pad.attributes.position;
   const at = (x,z) => groundHeight(x,z)+LIFT.lawn+.035;
   for (let i=0;i<p.count;i++) {
-    const u = p.getX(i), v = p.getZ(i);
+    const row = p.getX(i)+.53, v = p.getZ(i);
+    const lip = 1.95-1.36*(v*2/width)**2;
+    const u = row+lip*Math.max(0,1-(length/2+1.06-row)/2);
     const px = x+ux*u-uz*v, pz = z+uz*u+ux*v;
     p.setXYZ(i,px,at(px,pz),pz);
   }
   pad.computeVertexNormals();
-  const slab = new THREE.Mesh(pad,new THREE.MeshStandardNodeMaterial({color:0xafa99e,roughness:.97}));
+  const concrete = new THREE.MeshStandardNodeMaterial({roughness:.97});
+  const grain = texture(gravel(),positionGeometry.xz.mul(.9));
+  concrete.colorNode = color(0x958f85).mul(grain.b.add(grain.g).mul(.47).add(.52));
+  const slab = new THREE.Mesh(pad,concrete);
   slab.name = 'Allmendinger concrete apron';
   slab.receiveShadow = true;
   group.add(slab);

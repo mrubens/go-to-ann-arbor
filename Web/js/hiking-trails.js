@@ -2,6 +2,7 @@
 // the renderer, map, grass, trunks, pedestrian routes, foot and wheel support.
 // Keep the generated survey untouched. Distances are metres east and south.
 import { GEO } from './city-geodata.js';
+import { allmendingerWalk } from './allmendinger-site.js';
 
 // The anti-duplication buffer in build-annarbor.py cuts the city's paths
 // 7 m short of an OSM junction. Use the continuous stretches of the city's
@@ -117,5 +118,5 @@ function add(t, extra) {
   if (park) HIKING_PATHS.push(t);
   TRAILS.push(t);
 }
-for (const t of GEO.trails) add(t, false);
+for (const t of GEO.trails) add(allmendingerWalk(t), false);
 for (const t of links) add(t, true);

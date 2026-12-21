@@ -42,7 +42,33 @@ assert.equal(HIKING_PATHS.filter(t => t[0] === 3 && t[2] < -1400 && t[3] > 400 &
 for (const [x, z] of [[-952, 2123], [-1076, -2787.3], [1235.2, -4267.5], [2024, 264.6]]) {
   assert.ok(walks.clearance(x, z) < 0, 'city survey connection ' + x + ', ' + z);
 }
-for (const t of GEO.trails) if (t[0] !== 1) assert.ok(TRAILS.includes(t));
+// Four surveyed lines change at Allmendinger. Each must keep its original
+// junction and be replaced once, without also drawing the original path.
+const revised = new Map([
+  ['-617.5,1315.4,-624,1317.2', [0, 1.54, -623.17, 1319.56]],
+  ['-572.8,1324.2,-560.1,1336.2', [0, 1.54, -558.27, 1334.78]],
+  ['-705.3,1258.7,-601.7,1316.3', [2, 2, -602, 1316.14]],
+  ['-608.3,1318,-553.4,1296', [0, 1.8, -553.4, 1296]],
+]);
+const shared = new Set(TRAILS);
+for (const t of GEO.trails) {
+  if (t[0] === 1) continue;
+  const key = [t[2], t[3], t.at(-2), t.at(-1)].join(',');
+  const spec = revised.get(key);
+  if (!spec) {
+    assert.ok(shared.has(t), key);
+    continue;
+  }
+  const fromJunction = TRAILS.filter(p => p[2] === t[2] && p[3] === t[3]);
+  const [surface, width, x, z] = spec;
+  assert.ok(!shared.has(t), key);
+  assert.equal(fromJunction.filter(p => p[0] === surface && p[1] === width &&
+    p.at(-2) === x && p.at(-1) === z).length, 1, key);
+  if (x !== t.at(-2) || z !== t.at(-1))
+    assert.ok(!fromJunction.some(p => p.at(-2) === t.at(-2) && p.at(-1) === t.at(-1)), key);
+  revised.delete(key);
+}
+assert.equal(revised.size, 0);
 
 // Check placement against the actual game ribbons, including intersections.
 const keep = pathTreeFilter(all.clearance, walks.clearance, TREE_SPECIES, () => true);

@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
+import { accessibleStands } from './allmendinger-stands.js';
+import { standAt } from './allmendinger-fields.js';
 
 // Lamp: the town's bleachers (data/bleachers.json, Assets/Tools/build-bleachers.py): the ones mapped by the fields and
 // tracks (OpenStreetMap), and a little three-row set by each ball diamond that has none. Aluminium seat and foot planks
@@ -57,9 +59,23 @@ function createBleachers(group, data) {
   group.name = 'Bleachers';
   const B = data?.bleachers || [];
   const seatsL = [], footsL = [], framesL = [], railsL = [];
-  const colliders = [], seats = [], stands = [], grid = new Map();
+  const colliders = [], seats = [], grid = new Map();
   const CELL = 64, cellKey = (i, j) => i * 65536 + j;
+  const accessible = accessibleStands(group,seats,colliders);
+  function register(stand) {
+    const { cx, cz, length, depth } = stand;
+    const R = Math.hypot(length, depth) / 2;
+    for (let i = Math.floor((cx - R) / CELL); i <= Math.floor((cx + R) / CELL); i++) {
+      for (let j = Math.floor((cz - R) / CELL); j <= Math.floor((cz + R) / CELL); j++) {
+        const k = cellKey(i, j);
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k).push(stand);
+      }
+    }
+  }
   for (let i = 0; i + 4 < B.length; i += 5) {
+    const site = standAt(B[i], B[i + 1]);
+    if (site) { register(accessible(site)); continue; }
     const [cx, cz, h, length, depth] = B.slice(i, i + 5);
     const fx = Math.sin(h), fz = Math.cos(h), ax = Math.cos(h), az = -Math.sin(h);
     const rows = Math.max(2, Math.min(depth >= 9 ? 16 : 10, Math.round(depth / 0.62)));
@@ -90,15 +106,7 @@ function createBleachers(group, data) {
       railsL.push([px, g + H, pz, h, length]);
     }
     const stand = { cx, cz, fx, fz, ax, az, length, depth, rows, step, g, H };
-    stands.push(stand);
-    const R = Math.hypot(length, depth) / 2;
-    for (let i = Math.floor((cx - R) / CELL); i <= Math.floor((cx + R) / CELL); i++) {
-      for (let j = Math.floor((cz - R) / CELL); j <= Math.floor((cz + R) / CELL); j++) {
-        const k = cellKey(i, j);
-        if (!grid.has(k)) grid.set(k, []);
-        grid.get(k).push(stand);
-      }
-    }
+    register(stand);
     // solid boxes along it, a stand's depth square each; one is walked or driven into only where the row (on foot) or
     // the slope (on wheels) there is within a step of the feet or wheels: from the front, along it once up on it, or,
     // as the stadium's rows are, jumped up onto from the side going fast enough (the step a car takes grows with speed)
@@ -141,6 +149,7 @@ function createBleachers(group, data) {
       u = Math.max(-S.length / 2, Math.min(S.length / 2, u));
       v = Math.max(-S.depth / 2, Math.min(S.depth / 2, v));
     } else if (Math.abs(u) > S.length / 2 || Math.abs(v) > S.depth / 2) return -Infinity;
+    if (S.surface) return S.surface(u, v);
     const f = (S.depth / 2 - v) / S.step, r = Math.min(S.rows - 1, Math.max(0, Math.floor(f)));
     return S.g + r * RISE + (f - r < 0.45 ? 0.095 : 0.46);
   }
@@ -150,6 +159,7 @@ function createBleachers(group, data) {
     let u = dx * S.ax + dz * S.az, v = dx * S.fx + dz * S.fz;
     if (near) v = Math.max(-S.depth / 2, Math.min(S.depth / 2, v));
     else if (Math.abs(u) > S.length / 2 || Math.abs(v) > S.depth / 2) return -Infinity;
+    if (S.surface) return S.surface(u, v, true);
     return S.g + 0.1 + (S.H - 0.1) * (S.depth / 2 - v) / S.depth;
   }
   function standRamp(x, z) {

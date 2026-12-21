@@ -31,6 +31,7 @@ export function lawnExclusions(geo, golf, courts = [], pavilions = []) {
   }
   const grid = trailGrid(geo.trails);
   for (const p of geo.parking) add(yardBounds(p));
+  for (const edge of geo.parkSurfaces || []) add(yardBounds([edge]));
   for (const p of pavilions) add(yardBounds([p.apron.flatMap(([u, v]) => p.world(u, v))]));
   for (const [p, bridge] of geo.rail?.tracks || []) {
     if (!bridge) for (let i = 0; i + 3 < p.length; i += 2) add(pathSegment(p, i, 3.6));

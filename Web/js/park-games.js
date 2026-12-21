@@ -11,6 +11,7 @@ import { BALL_RADIUS, ballScale } from './dog-fetch.js';
 import { DiscFlight, orientDisc, DISC_REST } from './flying-disc.js';
 import { ParkKit } from './park-equipment.js';
 import { ParkPlayer } from './park-players.js';
+import { diamondAt } from './allmendinger-fields.js';
 
 export const GAME_PLAYERS = 2+3+2;
 const smooth = THREE.MathUtils.smoothstep;
@@ -38,8 +39,8 @@ class Field {
 function infield(rows) {
   const fields = [];
   for (let i=0; i+5<rows.length; i+=6) {
-    const base = rows[i+4];
-    fields.push(new Field(rows[i],rows[i+1],rows[i+2],base>20 ? 18.44 : 14.02,base));
+    const {plate,pitch,base} = diamondAt(rows,i);
+    fields.push(new Field(...plate,pitch,base));
   }
   return fields;
 }

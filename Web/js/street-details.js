@@ -10,6 +10,7 @@ import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
 import { allmendingerGardens } from './allmendinger-gardens.js';
 import { greenCourt, parkSeat, groveTree } from './allmendinger-site.js';
+import { fieldSeat } from './allmendinger-fields.js';
 import { anchorFrame, settleParkSeats } from './park-ground.js';
 import { blockLift } from './wheel-support.js';
 import { b2bTop } from './b2b-trail.js';
@@ -1038,6 +1039,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const AM = settleParkSeats(streetFurniture?.amenities || [], groundHeight, riverDepth, waterLevel,
     blockAt, trailGrid(TRAILS).clearance, orient);
   for (let i = 0; i < AM.length; i += 4) {
+    if (AM[i + 2] === 0 && fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1])) continue;
     const moved = parkSeat(AM[i], AM[i + 1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
     if (!kind || dogParkFixture(x, z) || !blockAt(x, z)) continue; // a point in a street is a slip of the map
