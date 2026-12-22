@@ -33,6 +33,7 @@ import {
   streetZ,
   SIGNAL_TIMING,
   blockAt,
+  librarySites,
   fromOldFrame,
   BIG_PARK_BOUNDS as CPB,
   BLOCKS,
@@ -1062,10 +1063,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     for (const [x, z, yaw] of site.benches) putFurniture('bench', x, z, yaw, 1.9, .6);
   }
 
-  const LIB = streetFurniture?.libraries || [];
-  for (let i = 0; i < LIB.length; i += 2) {
-    const x = LIB[i], z = LIB[i + 1];
-    if (!blockAt(x, z)) continue;
+  for (const {x,z} of librarySites(streetFurniture?.libraries)) {
     putFurniture('library', x, z, Math.PI / 2 - towardStreet(x, z), .6, .6);
   }
   // Each surveyed roof has a different span. Keep the pad static

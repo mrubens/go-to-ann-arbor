@@ -6,6 +6,7 @@ const { setup } = await import('./dog-fixture.mjs');
 const { loadTerrain, riverDepth } = await import('../../Web/js/terrain.js');
 const { bandemerPark } = await import('../../Web/js/bandemer-park.js');
 const { jumpBike, southBandemer } = await import('../../Web/js/bandemer-site.js');
+const { PassportJumps } = await import('../../Web/js/passport-jumps.js');
 const { bandemer, doyle, discTeeAt, feet, distance, onFairway } = await import('../../Web/js/disc-golf-courses.js');
 const { holes:BANDEMER, tees:TEES } = bandemer;
 const { GolfDisc, DISCS, SWING, powerAt, swingAt, chooseDisc } = await import('../../Web/js/disc-golf-flight.js');
@@ -95,9 +96,12 @@ for (const hz of [24,30,60,120]) {
   b.airborne=false;
   ride.keys.forward=1;
   const flights=[];
+  const marks=new Set();
+  const jumps=new PassportJumps({marks,stamp:id=>marks.add(id)},{activity:noop});
   for(let i=0;i<hz*13 && b.position.x<412;i++){
     const air=b.airborne;
     ride.updateCar(1/hz);
+    jumps.update(1/hz,ride);
     if(b.airborne&&!air) flights.push({start:b.position.x,height:0});
     if(b.airborne) {
       const f=flights.at(-1), p=b.position;
@@ -106,6 +110,7 @@ for (const hz of [24,30,60,120]) {
   }
   assert(!b.airborne && b.position.x>=412);
   assert.equal(flights.length,3);
+  assert.ok(marks.has('jump.bmx'),'BMX landing at '+hz+' Hz');
   for(const [j,f] of flights.entries()) {
     assert(Math.abs(f.start-[361,378,396][j])<1);
     assert(f.height>.3 && f.height<2.5);
@@ -225,6 +230,8 @@ game.resume({...saved,lie:[NaN,-2300]});
 assert(!game.active);
 game.resume({...saved,lie:[500,-2160]});
 assert(!game.active);
+const scored = [];
+game.onHole = (course,hole,strokes)=>scored.push([course.id,hole,strokes]);
 const [px,pz]=BANDEMER[0].pin;
 game.resume({...saved,strokes:2,lie:[px,pz+2.1]});
 assert.equal(game.hints,'discPutt');
@@ -237,6 +244,7 @@ assert.equal(game.on.strokes,3);
 for(let i=0;i<40;i++) step();
 assert.equal(game.on.phase,'score');
 assert.deepEqual(game.snapshot(),{...saved,hole:1,lie:BANDEMER[1].tees[saved.tee],card:[3]});
+assert.deepEqual(scored,[['bandemer',0,3]]);
 game.quit();
 // A legacy save is a Bandemer round. Reject cross-park coordinates.
 const {course:oldCourse,...legacy} = saved;
@@ -269,6 +277,7 @@ for (const n of [12,1]) {
 }
 assert.equal(putts.made,1);
 assert.equal(putts.attempts,2);
+assert.equal(scored.length,1,'Practice putts cannot earn a Passport stamp');
 game.quit();
 game.start(discTeeAt(...doyle.board));
 k.forward=1;step();k.forward=0;step();

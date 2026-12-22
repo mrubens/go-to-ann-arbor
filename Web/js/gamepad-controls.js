@@ -283,7 +283,8 @@ class GamepadControls {
         return;
       }
       const zoom = buttonValue(pad, 7) - buttonValue(pad, 6) + Number(pressed[12]) - Number(pressed[13]);
-      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu }, dt);
+      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu,
+        page: cycleMode, dx: radio, dy: Number(menuEdges[13]) - Number(menuEdges[12]) }, dt);
       return;
     }
     if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);

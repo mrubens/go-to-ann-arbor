@@ -24,6 +24,18 @@ const change = k => {
 const total = card => card.reduce((a,b) => a+b,0);
 const onCourse = (course,x,z) => course.contains(x,z,14) && riverDepth(x,z) < .08;
 
+// The Passport can recognise a saved scorecard without starting the
+// round, changing modes or placing the player back on the fairway.
+export function validDiscRound(s) {
+  if (!s || s.practice) return false;
+  // Saves written before the second course belong to Bandemer.
+  const course = courses.find(c => c.id === (s.course ?? bandemer.id));
+  return !!(course && Number.isInteger(s.hole) && course.holes[s.hole] &&
+    Number.isInteger(s.tee) && course.tees[s.tee] && Number.isInteger(s.strokes) && s.strokes >= 0 &&
+    Array.isArray(s.card) && s.card.length < course.holes.length && s.card.every(n => Number.isInteger(n) && n>0) &&
+    Array.isArray(s.lie) && s.lie.length === 2 && s.lie.every(Number.isFinite) && onCourse(course,...s.lie));
+}
+
 export class DiscGolf {
   constructor({scene,cm,cameraSystem,onChange,soundOn}) {
     this.cm = cm;
@@ -227,6 +239,7 @@ export class DiscGolf {
     if (d.state === 'caught') {
       o.phase = 'score';
       o.card.push(o.strokes);
+      this.onHole?.(o.course,o.hole,o.strokes);
       o.score += o.strokes-par;
       this.view.show(o,'Hole '+(o.hole+1)+'  ·  '+(result[o.strokes] || o.strokes+' throws')+'  ·  '+relative(o.score));
       this.keep();
@@ -326,13 +339,7 @@ export class DiscGolf {
   keep() { save(round,this.snapshot()); }
 
   resume(s = load(round)) {
-    if (this.on || !s || s.practice || this.cm.activeMode !== 'person') return;
-    // Saves written before the second course belong to Bandemer.
-    const course = courses.find(c => c.id === (s.course ?? bandemer.id));
-    if (!course || !Number.isInteger(s.hole) || !course.holes[s.hole] ||
-        !Number.isInteger(s.tee) || !course.tees[s.tee] || !Number.isInteger(s.strokes) || s.strokes < 0 ||
-        !Array.isArray(s.card) || s.card.length >= course.holes.length || !s.card.every(n => Number.isInteger(n) && n>0) ||
-        !Array.isArray(s.lie) || s.lie.length !== 2 || !s.lie.every(Number.isFinite) || !onCourse(course,...s.lie)) return;
+    if (this.on || this.cm.activeMode !== 'person' || !validDiscRound(s)) return;
     this.cm.teleportActiveTo(...s.lie,0);
     this.start(s);
   }

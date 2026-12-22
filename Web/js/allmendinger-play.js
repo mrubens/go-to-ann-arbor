@@ -178,9 +178,13 @@ function roundabout(group,base,support,solid) {
   return (dt,focus) => {
     const u = focus.x-x, v = focus.z-z, d = Math.hypot(u,v);
     const dx = u-lastX, dz = v-lastZ;
-    if (d<1.52 && Math.abs(focus.y-y)<1.2 && dx*dx+dz*dz<.8) {
+    let driven = 0;
+    if (dt>0 && d<1.52 && Math.abs(focus.y-y)<1.2 && dx*dx+dz*dz<.8) {
       const spin = (v*dx-u*dz)/(Math.max(.45,d*d)*dt);
       speed += (Math.max(-3.5,Math.min(3.5,spin))-speed)*(1-Math.exp(-4*dt));
+      // The part of the turn the walker actually drove. Coasting at
+      // rest and a passing stride by a stationary wheel don't count.
+      if (spin*speed>.25 && Math.abs(speed)>.45) driven = speed*dt;
     }
     lastX = u; lastZ = v;
     speed *= Math.exp(-.78*dt);
@@ -188,6 +192,7 @@ function roundabout(group,base,support,solid) {
       wheel.rotation.y += speed*dt;
       wheel.updateMatrixWorld(); // the rest of the city has frozen transforms
     }
+    return driven;
   };
 }
 

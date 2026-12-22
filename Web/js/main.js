@@ -98,6 +98,8 @@ import { CityAudioSystem } from './audio-system.js';
 import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
 import { calendarTime, setCalendarTime } from './game-clock.js';
+import { Passport } from './passport.js';
+import { roostEvening } from './bird-flight.js';
 import { createCalendar, describeCalendar } from './calendar.js';
 import { setRoadWeather } from './road-feel.js';
 import { createFallingLeaves } from './falling-leaves.js';
@@ -1885,8 +1887,10 @@ async function initApp() {
     onCycleCamera: cycleCamera,
     onGetInOut: getInOrOut,
     onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
-    onCloseMap: () => mapSystem.toggleFullMap(false),
-    onMapInput: (input, dt) => mapSystem.gamepad(input, dt),
+    onCloseMap: () => passport.view.root.open ? passport.view.back() : mapSystem.toggleFullMap(false),
+    onMapInput: (input, dt) => {
+      if (!passport.view.gamepad(input)) mapSystem.gamepad(input, dt);
+    },
     onRadio: (dir) => carRadio.tune(dir),
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
     onHorn: honk,
@@ -3546,6 +3550,7 @@ async function initApp() {
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
+      if (!open) passport.view.close();
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
       controllerManager.keysSuspended = open;
@@ -3561,6 +3566,12 @@ async function initApp() {
       if (stop) return visit(x,z,stop.heading);
       return toFishingSpot(x,z) || teleportTo(x,z);
     }
+  });
+  const passport = new Passport(controllerManager, mapSystem, {
+    scene,dog,discGolf,fishing,streetFurniture,wildlife:!NO_ANIMALS,
+    // Date shortcuts are deterministic offline. The calendar still offers
+    // historical weather when choosing a date manually.
+    replay:ms=>chooseDate(ms,null,FAIR)
   });
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
@@ -4273,11 +4284,14 @@ async function initApp() {
     hookGame.update(dt, cameraSystem.camera);
     if (!mapSystem.isFullMapOpen) sledding.update(dt);
     // the playground swings: those ridden or still swinging, and the empty ones near a player swaying in the wind
+    let spin = 0;
     if (controllerManager.swings) {
       const walker = controllerManager.activeMode === 'dog' ? controllerManager.getActiveEntity() : controllerManager.entities.person;
-      controllerManager.swings.update(dt, walker.position, swingCreak);
+      spin = controllerManager.swings.update(dt, walker.position, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
+    const roost = NO_ANIMALS ? roostEvening(animalCtx) : animalsPart.made.cityBirds?.roostCount>0;
+    passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost);
     if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
@@ -4860,6 +4874,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() {
+      passport.dispose();
       dog.scents.dispose();
       dog.fetch.strays?.dispose();
       dog.games.dispose();

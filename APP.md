@@ -197,6 +197,13 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   The player's machine is built by `createMachineEntity` (six truck wheels, the front pair steering; the excavator
   slides on its tracks) with CAR_HANDLING's `dumptruck`/`excavator`, a bigger collision box (`MACHINE_BOX` → `playerBox`,
   also read by traffic and train contact) and the bus engine sound.
+- **Ann Arbor Passport**. Explore a park, play fetch, land a fish or ride the painted part of the B2B.
+  Your first visit leaves a dated stamp by the place name. Open Map → Passport (M then P, or RB on the map)
+  for clues and collections. Pick an empty stamp for a hint, reveal its name or show it on the map.
+  That last button keeps your position and GPS route. After teleporting, move around or finish the activity
+  to count the visit. Quiet stamps turns off the little notices. Each completed collection has a postcard.
+  The December hunt and the three seasonal outings have shortcuts to fair-weather dates on the game clock.
+  Return to now restores live time. On Xbox, where the birds are off, catch the winter sunset on the Diag.
 - **Date and time**. Open the calendar beside Now, choose an Ann Arbor day and local time, then use Set time.
   The selected instant stays fixed until you choose another one or return to Live now. A row under the date
   suggests a time to see the activity. Quick lighting presets keep the chosen date and their dry weather.
@@ -430,6 +437,15 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   The import map in `Web/index.html` keeps the renderer and TSL modules shared across live edits. See
   `Web/three-fork/README.md` before changing the map. Tree and sign materials keep alpha-test nodes
   (`alphaTestNode`/`maskShadowNode`) to avoid rechecking shadow shaders every frame on this release.
+
+### Adding to the Passport
+
+`Web/js/passport.js` connects the active player and activity results to the book.
+`passport-book.js` keeps one versioned `passport` save across avatars. Discovery order follows play even
+if the calendar goes backwards. Only recorded catches and scored disc golf holes can earn earlier credit.
+Use a permanent ID for each stamp, retain it when the source survey changes and put new sites on a new page
+so a finished collection stays finished. Add ink drawings in `passport-art.js`, then check the set with
+`node Assets/Tools/check-passport.mjs`. The in-world December parcels are in `passport-gifts.js`.
 
 ## How the world is made, and growing or moving it
 

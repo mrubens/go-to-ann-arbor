@@ -1016,6 +1016,8 @@ class ThirdPersonControllerManager {
   }
 
   teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+    // End continuous visits and runs even when a teleport only moves a few feet.
+    this.visitSerial = (this.visitSerial || 0) + 1;
     this.entities.person.footing?.reset();
     this.entities.person.stepOff = null;
     this.dog?.footing?.reset();
@@ -1170,6 +1172,10 @@ class ThirdPersonControllerManager {
         if (Math.hypot(dx + sinH * back, dz + cosH * back) < other.radius + Math.max(body[entity.type][0], 0.5) + 0.1) return false;
       }
       for (const c of this.nearColliders(p.x, p.z, reach)) {
+        // The stadium outline encloses a driveable bowl. Use the same
+        // ground as updateCar when choosing a run-up on the field.
+        // Goal posts, board supports and the other solids still block.
+        if (this.activeMode==='car' && c.stadium && carSurface(p.x,p.z)!==null) continue;
         if (buildingContact(c, p.x, baseY, p.z, shape)) return false;
       }
       if (onPaws) {

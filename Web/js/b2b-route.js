@@ -8,6 +8,9 @@ const OWN = 1, BOARDWALK = 2, BRIDGE = 4;
 // the trail is ten feet of asphalt; OSM's narrower widths are rough guesses
 const TREAD = 3.05;
 
+// Both the mesh and a ride over the mural follow the same curved path.
+export const paintedTrail = t=>b2bNearest(4469.84+53.9*t,678.87+27.08*t,3,true);
+
 // Each way: its flags, width and points, with the distance along it at each point
 const WAYS = B2B_WAYS.map((w, i) => {
   const pts = [];

@@ -145,6 +145,7 @@ export class Fetch {
     return '';
   }
   clear(returned = false) {
+    this.thrown = false;
     this.floating = this.byWater = false;
     this.toy.visible = this.shadow.visible = false;
     this.toy.scale.setScalar(1);
@@ -176,6 +177,7 @@ export class Fetch {
 
   // The same pick-up, carry and handoff as an ordinary loose ball.
   collect(at,field) {
+    this.thrown = false;
     this.useField(field);
     this.pos.set(at.x,at.y,at.z);
     this.state = TAKE;
@@ -351,6 +353,7 @@ export class Fetch {
   windUp() {
     this.t = this.idle = this.bounces = 0;
     this.state = WINDUP;
+    this.thrown = true;
     this.toy.visible = true;
     this.toy.scale.setScalar(1);
     this.shadow.visible = false;
@@ -516,6 +519,7 @@ export class Fetch {
       r.grab = (this.disc ? .4 : 1)*(1-take);
       if (this.t > .84) {
         this.returns++;
+        if (this.thrown) this.onReturned?.(this.disc);
         this.clear(true);
       }
       return;

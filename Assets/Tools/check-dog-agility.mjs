@@ -8,6 +8,7 @@ const {buildDogParks}=await import('../../Web/js/dog-parks.js');
 const {dogParkAt,dogParkFixture,DOG_PARKS}=await import('../../Web/js/dog-park-sites.js');
 globalThis.__menorahWatch?.unref();
 const site=DOG_PARKS[1], a=site.agility, x=a.back;
+const { PassportJumps } = await import('../../Web/js/passport-jumps.js');
 const {cm,dog,p}=setup(), obstacles=[];
 const park=buildDogParks(cm.scene,obstacles);
 const {top}=park;
@@ -52,12 +53,16 @@ for(let j=0;j<breeds.length;j++) {
   for (const dir of [-1,1]) {
     const angle=dir===1?0:Math.PI, name=dog.rig.breed.name;
     start(x,a.tire.z-dir*2.35,angle);
-    for(let i=0;i<27;i++) step();
+    const marks=new Set();
+    const jumps=new PassportJumps({marks,stamp:id=>marks.add(id)});
+    for(let i=0;i<27;i++) { step(); jumps.update(.04,cm); }
+    assert.equal(marks.size,0);
     assert.ok((a.tire.z-dog.position.z)*dir>.22,name+' cannot run through the lower rim');
     cm.keys.up=1;
     let seen=false;
     for(let i=0;i<32;i++) {
       step();
+      jumps.update(.04,cm);
       cm.keys.up=0;
       if(Math.abs(a.tire.z-dog.position.z)<.2) {
         seen=true;
@@ -68,6 +73,8 @@ for(let j=0;j<breeds.length;j++) {
       if ((dog.position.z-a.tire.z)*dir>2 && !dog.airborne) break;
     }
     assert.ok(seen && (dog.position.z-a.tire.z)*dir>1,name+' clears the ring');
+    for(let i=0;i<6;i++) { step(); jumps.update(.04,cm); }
+    assert.ok(marks.has('jump.hoop'),name+' lands after a jump through the ring');
     start(x,a.walk.z-dir*6.8,angle);
     cm.keys.boost=dir===1;
     let peak=0;

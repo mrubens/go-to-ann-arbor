@@ -391,6 +391,17 @@ function blockAt(x, z) {
   return null;
 }
 
+// Both the street furniture and the Passport use only boxes with a place
+// to stand on land. OSM also contains a point outside the built city.
+function librarySites(libraries = []) {
+  const placed = [];
+  for (let i=0; i<libraries.length; i+=2) {
+    const x=libraries[i], z=libraries[i+1];
+    if (blockAt(x,z)) placed.push({x,z});
+  }
+  return placed;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Neighbourhoods (for building styles, labels & the maps)
 // ---------------------------------------------------------------------------------------------------------------------
@@ -457,13 +468,23 @@ LANDMARKS.push({ id: 'cobblestone', name: 'Cobblestone Farm', short: 'Cobbleston
 // A park and its school or neighbours may share one street block. Use the
 // surveyed rings beyond the pin as well, without claiming the whole block.
 const parkLots = GEO.parks.flatMap(p => {
-  const name = p.name === 'Mary Beth Doyle Park & Wetland Preserve' ? 'Mary Beth Doyle Park' : p.name;
-  if (!LANDMARKS.some(l => l.overview && l.name === name)) return [];
+  const name = p.name === 'Mary Beth Doyle Park & Wetland Preserve' ? 'Mary Beth Doyle Park'
+    : p.name === 'Bandemer Park Disc Golf' ? 'Bandemer Park' : p.name;
+  const landmark = LANDMARKS.find(l => l.overview && l.name === name);
+  if (!landmark) return [];
   return p.rings.map(ring => {
     const poly = toPts(ring), xs = poly.map(p => p.x), zs = poly.map(p => p.z);
-    return { name, poly, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
+    return { landmark, poly, minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) };
   });
 });
+// Actual park ground, including the far ends of long river parks. The
+// location label also accepts a nearby pin or a preferred arrival.
+export function parkLandmarkAt(x, z) {
+  for (const p of parkLots) {
+    if (x >= p.minX && x <= p.maxX && z >= p.minZ && z <= p.maxZ && inRingXZ(p.poly, x, z)) return p.landmark;
+  }
+  return null;
+}
 // The Amtrak station on Depot St (by its real place: OpenStreetMap's name for it is just "Ann Arbor")
 LANDMARKS.push({ id: 'amtrak', name: 'Ann Arbor Amtrak Station', short: 'Amtrak', x: 432, z: -905, district: 'Lower Town' });
 // The Gandy Dancer, in the old Michigan Central depot on Depot St, and Graffiti Alley off Liberty beside the Michigan
@@ -715,9 +736,8 @@ function placeLabel(x, z, prefer = null) {
     const near = nearestRoads(x, z, 120);
     return `${building}${near.length ? ` · ${near[0].road.name}` : ''}`;
   }
-  for (const p of parkLots) {
-    if (x >= p.minX && x <= p.maxX && z >= p.minZ && z <= p.maxZ && inRingXZ(p.poly, x, z)) return p.name;
-  }
+  const park = parkLandmarkAt(x, z);
+  if (park) return park.name;
   const b = blockAt(x, z);
   if (b && b.park > 0.6 && b.parkName) return b.parkName;
   const near = nearestRoads(x, z, 160);
@@ -865,6 +885,7 @@ export {
   avenueX,
   districtAt,
   blockAt,
+  librarySites,
   nearestRoads,
   getBlockBounds,
   getLocationLabel,

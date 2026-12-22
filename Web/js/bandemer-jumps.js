@@ -2,6 +2,7 @@
 // runs east from the roll-in. The two inner lines have smaller rollers.
 // Heights and the shape between the crests are gameplay estimates.
 import { stone, timber, ink } from './park-model.js';
+import { northLine } from './bandemer-site.js';
 
 const clay=0x8e6041, track=0xb48a61;
 const large = [[-3.8,0],[-3.1,.07],[-2.4,.24],[-1.5,.68],[-.81,1.12],[-.35,1.46],[0,1.51],
@@ -50,7 +51,7 @@ export function dirtJumps(site) {
       mound(site,at,z+(at-x)*s,Math.atan(s)+(back ? Math.PI : 0),scale,width,profile);
     }
   };
-  line(347,-1975.65,.056,[[361,.48],[378,.565],[396,.615]],1.65,large);
+  line(northLine.x,northLine.z,northLine.slope,northLine.crests,northLine.width,large);
   line(360,-1971.1,.037,[[359,.61],[368,.78],[378,.9],[387,1],[398,1],[406,.89]],1.11,roller,true);
   line(357,-1969.1,.035,[[363,.53],[373,.65],[386,.86],[396,.82],[408,.61]],.97,roller);
   line(351,-1966.6,.084,[[361,.39],[378,.46],[397,.48]],1.33,large,true);

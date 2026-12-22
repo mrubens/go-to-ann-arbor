@@ -1,0 +1,213 @@
+/* Inside the existing Street Atlas. Leave room for the search field on a phone. */
+#open-passport { flex:none; border-radius:var(--panel-radius,14px); padding:0 14px; height:auto; }
+#open-passport span { display:inline; }
+@media(max-width:740px) {
+  .fullmap-header { gap:6px; }
+  .fullmap-header .fullmap-title, .fullmap-header .fullmap-close span { display:none; }
+  .fullmap-header .fullmap-search-wrap { min-width:0; padding:0 10px; }
+  .fullmap-header .fullmap-search { min-width:0; }
+  #open-passport { padding:0 9px; font-size:13px; }
+}
+
+.pp-defs { position:absolute; width:0; height:0; pointer-events:none; }
+#passport-imprint, #a2-passport {
+  --cover:#213c3b;--coverface:#fff5d2;
+  --stitch:#ceb57b;--paper:#fcf6e8;--edge:#e1d3b6;
+  --ink:#173b3d;--graphite:#4e605c;--sketch:#496b67;
+  --faded:#b1ad96;--line:#c4b89a;--sun:#eec473;
+  --water:#79aaa4;--air:#b9d9ce;--maize:#ffcf17;
+  --red:#a64029;--pine:#14624e;--blueink:#275991;
+  --lake:#006574;--plum:#75516a;--ochre:#965417;
+  --paperShadow:#3419002b;--inside:#76400514;--shadow:#15180829;
+  font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+#passport-imprint {
+  pointer-events:none;
+  margin-top:12px; width:max-content; max-width:min(83vw,420px);
+  color:var(--paper); font-size:14px; text-shadow:0 1px 3px #000b;
+}
+#passport-imprint:empty { display:none; }
+#passport-imprint .pp-receipt {
+  display:flex; align-items:center; gap:10px; padding:4px 12px 4px 4px;
+  border-radius:8px; background:rgba(12,30,32,.71);
+}
+@media (min-width:821px) and (max-width:1320px) {
+  /* A single place name leaves less room than the toolbar needs. */
+  #hud-location:has(+ #passport-imprint:not(:empty)) { min-height:54px; }
+}
+#passport-imprint .pp-mini {
+  width:53px; padding:3px; border-radius:5px; transform:rotate(-4deg);
+  flex:none; box-shadow:0 2px 5px #071d2275; background:var(--paper); text-shadow:none;
+}
+#passport-imprint small { display:block; font-weight:600; letter-spacing:.5px; }
+#passport-imprint strong { text-wrap:balance; }
+#passport-imprint strong span { white-space:nowrap; }
+@media(prefers-reduced-motion:no-preference) {
+  @keyframes pp-press {
+    0% { opacity:0; transform:scale(1.15); }
+    6%,84% { opacity:1; transform:scale(1); }
+    100% { opacity:0; }
+  }
+  #passport-imprint .pp-receipt { animation:pp-press 2.4s both; transform-origin:left center; }
+}
+#a2-passport {
+  color-scheme:light; color:var(--ink); background:transparent; container-type:inline-size;
+  margin:auto; padding:0; width:min(692px,96vw); max-width:calc(100vw - 12px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  border:none; border-radius:14px; max-height:calc(98dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overscroll-behavior:contain; touch-action:pan-y; overflow-x:hidden; overflow-y:auto;
+  box-shadow:0 18px 100px #04191f55;
+}
+#a2-passport::backdrop { background:#061621b0; }
+#a2-passport *{box-sizing:border-box}
+#a2-passport [hidden]{display:none!important}
+#a2-passport button{appearance:none;color:inherit;background:none;border:0;font:inherit;letter-spacing:inherit;padding:0;touch-action:manipulation}
+#a2-passport .pp-book{position:relative;isolation:isolate;z-index:1;border-radius:10px 18px 18px 4px;background:var(--cover);
+  padding:8px 9px 11px 23px;box-shadow:0 5px 15px var(--shadow),0 2px 0 var(--ink)}
+#a2-passport .pp-book:before{position:absolute;content:"";top:13px;bottom:13px;left:11px;border-right:1px dashed var(--stitch);opacity:.85}
+#a2-passport .pp-sheet,#a2-passport .pp-card{
+  background:linear-gradient(90deg,var(--paperShadow),transparent 1.7%,var(--inside) 3.2%,transparent 7%),
+    repeating-linear-gradient(90deg,transparent 0 1.3px,color-mix(in srgb,var(--inside) 40%, transparent) 1.6px,transparent 2px),var(--paper);
+  padding:clamp(15px,3.4cqw,23px) clamp(14px,4.3cqw,30px) 12px;
+  box-shadow:0 1px var(--faded),1px 3px var(--paper),1px 4px var(--edge);border-radius:2px 12px 12px 2px}
+#a2-passport .pp-heading{position:relative;padding:0 0 12px 0;isolation:isolate;border-bottom:1px solid var(--ink)}
+#a2-passport .pp-titleline,#a2-passport .pp-edition,#a2-passport .pp-label{display:flex;align-items:center;font-size:11px;font-weight:750;letter-spacing:1.85px;line-height:1.1;text-transform:uppercase;gap:8px}
+#a2-passport .pp-heading h2{margin:4px 0 5px;font:600 clamp(32px,6.2cqw,42px)/1.01 Georgia,"Times New Roman",serif;letter-spacing:-1.5px;color:var(--ink)}
+#a2-passport .pp-tally{font:600 13px/1.2 ui-monospace,"SFMono-Regular",Consolas,monospace;color:var(--graphite)}
+#a2-passport .pp-sky{position:absolute;right:0;bottom:3px;width:44%;max-height:104px;color:var(--sketch);z-index:-1}
+#a2-passport #pp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));justify-items:center;row-gap:5px;padding:12px 0 11px}
+#a2-passport button.pp-stamp{position:relative;display:grid;place-items:center;width:100%;min-height:44px;border-radius:10px;isolation:isolate}
+#a2-passport button.pp-stamp:before{content:"";position:absolute;inset:3px 6%;border-radius:9px;z-index:-1;opacity:0;background:var(--inside)}
+#a2-passport button.pp-stamp[aria-pressed=true]:before{opacity:1;
+  --cap:linear-gradient(var(--graphite) 0 0);
+  background:var(--cap) top left/10px 1.5px,var(--cap) top left/1.5px 10px,var(--cap) top right/10px 1.5px,var(--cap) top right/1.5px 10px,
+    var(--cap) bottom right/10px 1.5px,var(--cap) bottom right/1.5px 10px,var(--cap) bottom left/10px 1.5px,var(--cap) bottom left/1.5px 10px;
+  background-repeat:no-repeat;border-radius:1px}
+:is(#a2-passport,#passport-imprint) .pp-print{width:100%;max-width:min(155px,20dvh);height:auto;display:block;color:var(--sketch);transform:rotate(var(--turn,0deg));overflow:visible}
+:is(#a2-passport,#passport-imprint) .pp-earned .pp-print{color:var(--place)}
+:is(#a2-passport,#passport-imprint) .pp-earned .pp-ink{filter:url(#pp-print)}
+:is(#a2-passport,#passport-imprint) .pp-ghost{opacity:.52}
+:is(#a2-passport,#passport-imprint) .pp-letter{font-family:-apple-system,"Helvetica Neue",Arial,sans-serif;font-weight:800;letter-spacing:1.2px;fill:currentColor}
+:is(#a2-passport,#passport-imprint) .pp-number{font:600 12px/1.3 "Courier New",monospace;letter-spacing:1.3px;fill:var(--graphite)}
+:is(#a2-passport,#passport-imprint) .pp-date{font:700 12.5px/1.3 "Courier New",monospace;letter-spacing:.2px;fill:currentColor}
+#a2-passport .pp-meta{display:flex;align-items:center;gap:8px 12px;justify-content:space-between;border-top:1px solid var(--line);min-height:105px;padding:9px 0 1px}
+#a2-passport .pp-description{flex:1;line-height:1.4}
+#a2-passport #pp-name{display:block;font:700 19px/1.22 Georgia,"Times New Roman",serif;letter-spacing:-.35px}
+#a2-passport #pp-detail{margin-top:3px;font-size:13px;color:var(--graphite);text-wrap:pretty}
+#a2-passport button.pp-inline{flex:none;font-weight:650;font-size:13px;border:1px solid var(--line);border-radius:9px;min-height:40px;padding:4px 12px;display:flex;align-items:center;justify-content:center;gap:6px}
+#a2-passport .pp-foot{position:relative;display:flex;align-items:center;justify-content:space-between;background:var(--cover);color:var(--coverface);
+  border-radius:0 0 13px 13px;padding:22px 15px 12px 26px;margin-top:-12px;gap:8px}
+#a2-passport .pp-label{font-size:10px;letter-spacing:1.55px;line-height:1.45}
+#a2-passport button.pp-go{display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:650;background:var(--maize);color:var(--cover);min-height:40px;gap:12px;padding:6px 15px;border-radius:11px}
+#a2-passport .pp-card{padding:clamp(12px,3.6cqw,27px)}
+#a2-passport .pp-art{position:relative;background:var(--air);overflow:hidden;border:1px solid var(--ink)}
+#a2-passport .pp-art svg{width:100%;display:block}
+#a2-passport .pp-hello{position:absolute;top:5%;left:13%;transform:rotate(-5deg);font:italic 600 clamp(11px,2.55cqw,18px)/1.05 Georgia,serif}
+#a2-passport .pp-hello b{display:inline-block;text-transform:uppercase;font:900 clamp(15px,4.75cqw,33px)/1.12 "Arial Black","Helvetica Neue",sans-serif;letter-spacing:-.7px;color:var(--red);text-shadow:2px 2px var(--paper)}
+#a2-passport .pp-verse{display:flex;flex-direction:column;align-items:center;text-align:center;padding:25px 0 20px;gap:6px}
+#a2-passport #pp-line{font:italic 700 clamp(19px,3.8cqw,28px)/1.1 Georgia,serif;text-wrap:balance}
+#a2-passport #pp-memory{font-size:14px;text-wrap:balance}
+#a2-passport #pp-seals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14%,85px),1fr));gap:5px;border-top:1px dashed var(--line);padding-top:15px}
+#a2-passport #pp-seals .pp-print{max-width:112px;margin:auto}
+@media (hover:hover){
+  #a2-passport button.pp-stamp:not([aria-pressed=true]):hover:before{opacity:.77}
+  #a2-passport button.pp-inline:hover{background:var(--inside)}
+  #a2-passport button.pp-go:hover{filter:brightness(1.08)}
+}
+#a2-passport .pp-nav {
+  position:sticky; top:0; z-index:3; display:flex; align-items:center;
+  padding:4px 14px 0; background:var(--cover); color:var(--coverface);
+}
+#a2-passport .pp-book { border-radius:0; box-shadow:none; }
+#a2-passport .pp-nav button, #a2-passport #pp-quiet {
+  min-height:42px; display:flex; align-items:center; justify-content:center; gap:7px;
+  font-size:14px; font-weight:600; padding:0 10px; border-radius:8px;
+}
+#a2-passport #pp-prev svg:first-of-type { transform:rotate(180deg); }
+#a2-passport .pp-nav kbd:empty { display:none; }
+#a2-passport #pp-prev, #a2-passport #pp-next { min-width:42px; }
+#a2-passport #pp-exit { margin-left:auto; }
+#a2-passport #pp-quiet { font-size:13px; padding:0 3px; }
+#a2-passport #pp-quiet span { border:1px solid var(--stitch); width:16px; height:16px; border-radius:4px; line-height:14px; color:transparent; }
+#a2-passport #pp-quiet[aria-pressed=true] span { background:var(--maize); border-color:var(--maize); color:var(--cover); }
+#a2-passport .pp-nav button:hover, #a2-passport .pp-nav button[aria-pressed=true] { background:#fff1; }
+#a2-passport #pp-contents { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:18px; padding:10px 0; }
+#a2-passport button.pp-list-item { display:flex; gap:8px; align-items:center; text-align:left; min-height:52px; border-bottom:1px dotted var(--line); }
+#a2-passport button.pp-list-item span, #a2-passport button.pp-list-item small { color:var(--graphite); font:600 12px ui-monospace,monospace; }
+#a2-passport button.pp-list-item strong { font:700 18px/1.15 Georgia,serif; }
+#a2-passport button.pp-list-item small { margin-left:auto; }
+#a2-passport button.pp-list-item:hover, #a2-passport button.pp-list-item[aria-current=page] { color:var(--red); background:var(--inside); }
+#a2-passport .pp-tools { display:flex; gap:6px; align-items:stretch; flex-direction:column; }
+#a2-passport #pp-fact { color:var(--graphite); font-size:12px; margin-top:3px; }
+#a2-passport #pp-fact:empty { display:none; }
+#a2-passport #pp-source { color:var(--graphite); font-size:11px; font-style:italic; }
+#a2-passport button#pp-replay { color:var(--pine); font-size:12px; font-weight:700; min-height:38px; margin-top:3px; border:1px solid var(--line); padding:4px 9px; border-radius:8px; }
+#a2-passport #pp-failure { font-size:12px; }
+#a2-passport .pp-foot { padding:17px 18px 6px 25px; flex-wrap:wrap; }
+#a2-passport .pp-heading h2 { max-width:68%; text-wrap:balance; }
+#a2-passport .pp-sky { width:36%; }
+#a2-passport .pp-sheet button:focus-visible, body[data-input="controller"] #a2-passport .pp-sheet button:focus { outline:2px solid var(--pine); outline-offset:0; }
+#a2-passport button:focus-visible, body[data-input="controller"] #a2-passport button:focus { outline:2px solid var(--maize); outline-offset:-1px; }
+#a2-passport button.pp-go:focus-visible, body[data-input="controller"] #a2-passport button.pp-go:focus { outline-color:var(--coverface); outline-offset:2px; }
+#a2-passport button { scroll-margin-top:50px; scroll-margin-bottom:6px; }
+#a2-passport #pp-seals { grid-template-columns:repeat(6,minmax(0,1fr)); }
+@media(max-width:540px) and (min-height:501px) {
+  #a2-passport #pp-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #a2-passport #pp-grid .pp-print { max-width:clamp(73px,calc((100dvh - 382px)/3),142px); }
+  #a2-passport #pp-grid .pp-stamp:last-child:nth-child(odd) { grid-column:1/-1; width:50%; }
+  #a2-passport #pp-contents { grid-template-columns:1fr; }
+  #a2-passport button.pp-list-item { min-height:45px; }
+  #a2-passport .pp-heading h2 { max-width:100%; font-size:28px; letter-spacing:-.9px; }
+  #a2-passport .pp-sky { width:auto; max-height:19px; bottom:auto; top:-9px; }
+  #a2-passport .pp-description { line-height:1.23; }
+  #a2-passport .pp-meta { min-height:116px; }
+  #a2-passport .pp-card { min-height:285px; }
+  #a2-passport #pp-seals { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+@media(max-width:540px), (max-height:740px) {
+  #a2-passport .pp-nav { padding:3px 5px 0; }
+  #a2-passport .pp-nav button, #a2-passport button.pp-go, #a2-passport button.pp-inline { font-size:12px; padding:3px 8px; }
+  #a2-passport .pp-foot { padding:15px 10px 4px; gap:5px; }
+  #a2-passport .pp-foot .pp-label { font-size:9px; letter-spacing:.5px; }
+  #a2-passport #pp-quiet { font-size:12px; }
+  #a2-passport .pp-book { padding:4px 7px 9px 14px; }
+  #a2-passport .pp-book:before { left:6px; }
+  #a2-passport .pp-sheet { padding:12px 13px 6px; }
+  #a2-passport .pp-heading { padding:0 0 7px; }
+  #a2-passport #pp-grid { row-gap:2px; padding:6px 0; }
+  #a2-passport #pp-name { font-size:17px; }
+  #a2-passport .pp-tally, #a2-passport #pp-detail { font-size:12px; }
+  #a2-passport .pp-titleline { font-size:10px; }
+}
+@media(max-height:600px) and (min-width:541px) {
+  #a2-passport { width:min(810px,96vw); }
+  #a2-passport .pp-sheet { display:grid; grid-template-columns:1.65fr 1fr; column-gap:14px; }
+  #a2-passport .pp-heading { grid-column:1/-1; }
+  #a2-passport .pp-heading h2 { font-size:26px; margin:0; display:inline; letter-spacing:-.6px; }
+  #a2-passport .pp-titleline { display:none; }
+  #a2-passport .pp-tally { margin-left:12px; display:inline; }
+  #a2-passport .pp-sky { max-height:38px; width:auto; }
+  #a2-passport #pp-grid .pp-print { max-width:min(125px,calc((98dvh - 169px)/2)); }
+  #a2-passport .pp-meta { flex-direction:column; align-items:stretch; justify-content:center; border-top:0; border-left:1px solid var(--line); padding:4px 0 4px 12px; }
+  #a2-passport .pp-description { flex:none; line-height:1.2; }
+  #a2-passport .pp-tools { flex-direction:row; flex-wrap:wrap; }
+  #a2-passport #pp-contents { grid-column:1/-1; padding:0; }
+  #a2-passport button.pp-list-item { min-height:41px; }
+  #a2-passport .pp-card { display:grid; grid-template-columns:1fr 1fr; padding:12px; }
+  #a2-passport #pp-seals { grid-column:1/-1; grid-template-columns:repeat(9,minmax(0,1fr)); }
+  #a2-passport .pp-verse { padding:6px; justify-content:center; }
+}
+@media(max-width:400px), (max-height:500px) {
+  #passport-imprint { margin-top:5px; font-size:12px; max-width:min(82vw,330px); }
+  #passport-imprint .pp-mini { width:39px; }
+  #a2-passport #pp-prev, #a2-passport #pp-next { padding:0; }
+  #a2-passport #pp-exit kbd { display:none; }
+}
+@media(max-width:540px) and (max-height:670px) {
+  #a2-passport #pp-grid .pp-print { max-width:clamp(60px,calc((100dvh - 391px)/3),104px); }
+  #a2-passport #pp-grid { padding:3px 0; }
+  #a2-passport button#pp-replay { min-height:36px; }
+  #a2-passport .pp-heading h2 { font-size:24px; }
+  #a2-passport .pp-tools { flex-direction:row; flex-wrap:wrap; }
+  #a2-passport .pp-meta { flex-wrap:wrap; gap:4px; }
+  #a2-passport .pp-description { flex:1 0 100%; }
+}

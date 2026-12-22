@@ -1,5 +1,6 @@
 // Secondary arrivals on foot. Keep the main landmark at the board.
 export const jumpBike = { kind:'bmx', hex:0xea6127, x:347, z:-1975.65, yaw:Math.atan2(1,.056), y:0 };
+export const northLine = {x:jumpBike.x,z:jumpBike.z,slope:.056,width:1.65,crests:[[361,.48],[378,.565],[396,.615]]};
 export const southBandemer = [
   { names:['Bandemer Dirt Jumps','Dirt Jumps','Bandemer BMX','BMX Jumps'], x:345.9, z:-1974.8, heading:jumpBike.yaw },
   { names:['Beal Community Boathouse','Ann Arbor Rowing Club','Bandemer Boathouse','Boathouse'],

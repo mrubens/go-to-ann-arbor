@@ -21,6 +21,14 @@ const SEGS = [];
   }
 }
 const LENGTH = SEGS.at(-1).s + SEGS.at(-1).len;
+export const CASCADE_LENGTH = LENGTH;
+
+// Metres down the actual channel. Do not expose locate's reused scratch object.
+export function cascadeProgress(x,z) {
+  if (!inBox(x,z)) return null;
+  const h = locate(x,z);
+  return h.dist <= HALF + .6 ? h.s : null;
+}
 const hit = { s: 0, d: 0, tx: 0, tz: 0, dist: Infinity }; // what locate() found last
 const POND = 7.21, OUTLET = 4.35; // the water's level at the top and the bottom
 const HALF = 12.5; // half the channel's width

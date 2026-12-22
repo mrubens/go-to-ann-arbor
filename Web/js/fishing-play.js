@@ -997,6 +997,7 @@ export class FishingPlay {
     const best = this.best[sp.id];
     const pb = !best || f.grams > best.g;
     if (pb) { this.best[sp.id] = { g: Math.round(f.grams), in: Math.round(inch * 4) / 4, at: this.spots[o.spot].name, when: Date.now() }; save('fishingBest', this.best); }
+    this.onLanded?.(sp,Math.round(inch*4)/4,this.spots[o.spot]);
     // the catch in the words under the view, kept clear of the fish held up in the middle; every one goes back
     this.text.textContent = `${sp.name} · ${inches(f.cm)} · ${lb(f.grams)}${pb && best ? ' · Your biggest' : ''} · Tap to throw it back`;
     this.box.classList.remove('swinging');

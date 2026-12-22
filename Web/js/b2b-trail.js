@@ -10,7 +10,7 @@ import { LIFT } from './ground-lifts.js';
 import { trailBed } from './trail-bed.js';
 import { TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 import { print } from './metalwork.js';
-import { B2B_ROUTE, b2bNearest, b2bPlaces, b2bMiles, placesFrom } from './b2b-route.js';
+import { B2B_ROUTE, b2bNearest, b2bPlaces, b2bMiles, placesFrom, paintedTrail } from './b2b-route.js';
 
 // Lamp: the Border to Border Trail's own look (b2b-route.js, OpenStreetMap's route relation 38467), over the paths
 // GEO.trails already lays (golf.js buildTrails) and the footbridges river.js builds: its ten feet of asphalt laid fresh
@@ -303,7 +303,7 @@ function gallupMural(group,weather) {
   const pos=[],coords=[],index=[];
   for(let i=0;i<=96;i++) {
     const t=i/96;
-    const p=b2bNearest(4469.84+53.9*t,678.87+27.08*t,3,true);
+    const p=paintedTrail(t);
     if (!p) return;
     for(const s of [-1,1]) {
       const side=1.47*s*Math.sign(p.tx);

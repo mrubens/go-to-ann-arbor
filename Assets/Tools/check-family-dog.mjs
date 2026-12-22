@@ -232,6 +232,8 @@ for(const breed of breeds) {
   assert.equal(g.exitMode,'person');
   assert.equal(g.stamina.left,.48);
   assert(g.position.equals(dogAt) && p.position.equals(personAt));
+  const deliveries = [];
+  f.onReturned = disc=>deliveries.push(!!disc);
   for(const other of [false,true]) {
     const returns = f.returns;
     assert.equal(g.action,'Throw ball');
@@ -254,6 +256,7 @@ for(const breed of breeds) {
     assert(headedOut && carried && !f.busy,
       JSON.stringify({name:g.label,other,state:f.state,distance:g.owner.distance,aim:f.aim,p:g.position,ball:f.pos}));
     assert.equal(f.returns,returns+1);
+    assert.deepEqual(deliveries,other ? [false,true] : [false]);
     assert(given && !g.owner.pose.target,breed.dogName+' handoff');
     step(30);
     assert(g.owner.led && g.owner.clip && !f.ball.visible && !f.shadow.visible && !f.disc);

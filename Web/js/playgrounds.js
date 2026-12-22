@@ -206,8 +206,9 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   const gallup = areas.size ? gallupPlay(group,colliders,areas,CHAIN,PIVOT_Y) : null;
   if (gallup) seats.push(...gallup.swings);
   const move = (dt,p) => {
-    grove?.spin(dt,p);
+    const driven = grove?.spin(dt,p);
     gallup?.update?.(dt,p);
+    return driven;
   };
   // The deck's and the slide's height above the ground at (x, z), or -Infinity off them (in the tower's frame: the
   // geometry's +x is `angle` in the world, the deck from x -2.25 to 0.05, the slide on from there)
@@ -318,7 +319,7 @@ function swingSeats(mesh, seats, spin) {
     update(dt, focus, creak = null) {
       if (!(dt > 0)) return;
       dt = Math.min(dt, 0.1);
-      if (focus) spin?.(dt, focus);
+      const driven = focus && spin?.(dt, focus);
       for (const seat of seats) {
         const near = Boolean(focus) && (focus.x - seat.x) ** 2 + (focus.z - seat.z) ** 2 < WIND_NEAR * WIND_NEAR;
         const moving = Math.abs(seat.theta) > 0.002 || Math.abs(seat.omega) > 0.002;
@@ -335,6 +336,7 @@ function swingSeats(mesh, seats, spin) {
         write(seat);
       }
       time += dt;
+      return driven;
     }
   };
 }

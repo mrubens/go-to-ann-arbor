@@ -1115,6 +1115,7 @@ class CityMapSystem {
    * matching landmark)
    */
   search(text) {
+    this.passportTarget = null;
     const q = String(text || '').trim().toLowerCase();
     this.searchHighlight = q;
     this.searchPath = null;
@@ -1377,9 +1378,28 @@ class CityMapSystem {
     if (id !== null && this.fullCanvas && this.fullCanvas.hasPointerCapture(id)) this.fullCanvas.releasePointerCapture(id);
   }
 
+  // Frame a clue without taking a trip, clearing a route or replacing
+  // the player's search. The guide mark only lives on this map.
+  showPassportPlace({x, z, name, place}) {
+    this.passportTarget = {x,z,name:place || name};
+    this.viewCenterX = x;
+    this.viewCenterZ = z;
+    this.viewZoom = Math.max(this.viewZoom, 1.6);
+    if (this.cursor.on) {
+      const {w,h} = this.fullSize();
+      this.cursor.x = w/2;
+      this.cursor.y = h/2;
+      if (this.elCursor) this.elCursor.style.transform = `translate(${w/2}px, ${h/2}px)`;
+      this.cursorPlace = getLocationLabel(x,z);
+      this.drawCursorHint(true);
+    }
+    this.renderFullMap();
+  }
+
   toggleFullMap(open) {
     this.isFullMapOpen = Boolean(open);
     if (!this.isFullMapOpen) {
+      this.passportTarget = null;
       this.cancelPan();
       // the search field gives the keys and the controller back to the game (an engine may keep a hidden field focused)
       this.elSearchInput?.blur();
@@ -2017,6 +2037,22 @@ class CityMapSystem {
       drawWaypoint(ctx, wx, wy, 7);
     }
 
+    if (this.passportTarget) {
+      const target = this.passportTarget;
+      ctx.save();
+      ctx.translate(toX(target.x),toY(target.z));
+      ctx.beginPath();
+      ctx.arc(0,0,16,0,2*Math.PI);
+      ctx.strokeStyle = '#173b3d'; ctx.lineWidth = 5; ctx.stroke();
+      ctx.strokeStyle = '#fff2bd'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fff2bd';
+      ctx.strokeStyle = '#173b3d'; ctx.lineJoin = 'round'; ctx.lineWidth = 5;
+      ctx.strokeText(target.name,0,-24,250);
+      ctx.fillText(target.name,0,-24,250);
+      ctx.restore();
+    }
 
     // Road work: an orange diamond at each closed block
     for (const site of this.workSites || []) {

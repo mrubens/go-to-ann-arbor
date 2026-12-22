@@ -77,6 +77,11 @@ export function flightMesh(group, capacity) {
   return { add, finish, dispose() { mesh.removeFromParent(); geometry.dispose(); material.dispose(); } };
 }
 
+export function roostEvening(ctx) {
+  return (ctx.month<=2 || ctx.month>=11) && ctx.evening && !ctx.rain &&
+    (ctx.look==='golden' || ctx.look==='twilight');
+}
+
 // Ann Arbor's winter roost. Loose groups join the same circuit over Central
 // Campus before dark. Their paths are fixed in town, independent of the camera.
 // https://lsa.umich.edu/eeb/news-events/all-news/search-news/what-the-flock---why-crows-congregate-on-the-umich-campus.html
@@ -87,8 +92,7 @@ export function winterRoost(flight, size) {
   let level, callAt = 0;
   function update(ctx, now) {
     const cp = ctx.camera.position;
-    if (ctx.month > 2 && ctx.month < 11 || !ctx.evening || ctx.rain ||
-        ctx.look !== 'golden' && ctx.look !== 'twilight' || Math.hypot(cp.x - cx, cp.z - cz) > 520) return 0;
+    if (!roostEvening(ctx) || Math.hypot(cp.x - cx, cp.z - cz) > 520) return 0;
     level ??= groundHeight(cx, cz);
     let d2 = Infinity;
     for (let i = 0; i < size; i++) {
