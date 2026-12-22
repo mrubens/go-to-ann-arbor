@@ -1,3 +1,4 @@
+import { cameraViewMatrix, color, mix, normalViewGeometry, normalize, smoothstep, vec3 } from 'three/tsl';
 import { surfaceGrain, surfaceTile } from './surface-tile.js';
 
 // One seamless tile for all the trees. R is plate brightness, G/B store
@@ -48,4 +49,23 @@ export function barkTexture() {
   }
   tile = surfaceTile('BarkRelief', data, N);
   return tile;
+}
+
+// Shared by the trees and the perches grown onto them, so a bough has
+// the furrows and lichen of its trunk. t is a sample of the tile.
+export function furrowedBark(t) {
+  const plate = mix(color(0x31261e), color(0x94836e), t.r.mul(t.r).mul(1.3).clamp());
+  const lichen = smoothstep(0.62, 0.73, t.a).mul(smoothstep(0.2, 0.48, t.r));
+  return mix(plate, color(0x88886b), lichen.mul(0.72));
+}
+export const flakingBark = (n) => mix(mix(color(0x645e4b), color(0x948c73), smoothstep(0.56, 0.66, n)),
+  color(0x4a3f31), smoothstep(0.3, 0.22, n)).mul(1.2);
+
+// The wood grain runs up the trunk. The slope falls away on horizontal
+// branches and with distance (gain).
+export function barkNormal(t, gain) {
+  const n = normalViewGeometry;
+  const tangent = vec3(0, 1, 0).transformDirection(cameraViewMatrix).cross(n);
+  const slope = t.gb.sub(0.5).mul(gain);
+  return normalize(n.add(tangent.mul(slope.x)).add(n.cross(tangent).mul(slope.y)));
 }

@@ -94,7 +94,7 @@ import { hot } from '../lamp-game.js';
 import { onSeason } from './seasons.js';
 import { TIER, richLights } from './device-tier.js';
 import { markWetPaving } from './wet-reflections.js';
-import { barkTexture } from './bark.js';
+import { barkNormal, barkTexture, flakingBark, furrowedBark } from './bark.js';
 import { rootZonesAt } from './root-zones.js';
 import { paintMulch } from './mulch.js';
 import { laneWearAt } from './lane-wear.js';
@@ -2307,15 +2307,13 @@ function createTreeMaterial(leafAtlas, { merged = false } = {}) {
     const n2 = barkMap ? barkMap.a : noise2D(bu.mul(vec2(3.2, 1.9)).add(rnd.mul(31.0)));
     let surface;
     if (barkMap) {
-      const plate = mix(color(0x31261e), color(0x94836e), barkMap.r.mul(barkMap.r).mul(1.3).clamp());
-      const lichen = smoothstep(0.62, 0.73, n2).mul(smoothstep(0.2, 0.48, barkMap.r));
-      surface = mix(plate, color(0x88886b), lichen.mul(0.72)).mul(mix(0.97, 1.28, rnd));
+      surface = furrowedBark(barkMap).mul(mix(0.97, 1.28, rnd));
     } else {
       const n1 = noise2D(vec2(bu.x.mul(5.0), bu.y.mul(1.1)).add(rnd.mul(17.0)));
       const ridge = float(1.0).sub(abs(n1.sub(0.5).mul(2.0)));
       surface = mix(color(0x30291f), color(0x706152), smoothstep(0.28, 0.94, ridge)).mul(1.28);
     }
-    const planeBark = mix(mix(color(0x645e4b), color(0x948c73), smoothstep(0.56, 0.66, n2)), color(0x4a3f31), smoothstep(0.3, 0.22, n2)).mul(1.2);
+    const planeBark = flakingBark(n2);
     const foot = smoothstep(0.0, 0.82, positionGeometry.y).oneMinus().mul(n2.mul(0.32).add(0.22));
     const damp = barkMap ? foot.mul(0.57).add(cityUniforms.uRoadWetness.mul(0.18)) : foot;
     const bark = mix(surface, planeBark, step(species, 0.5)).mul(crownAO.mul(0.37).add(0.63)).mul(damp.oneMinus());
@@ -2348,15 +2346,11 @@ function createTreeMaterial(leafAtlas, { merged = false } = {}) {
   const blade = float(.72).sub(leaf.r.mul(.1));
   mat.roughnessNode = detailed ? mix(dry, blade.add(fir.mul(.13)), isLeaf.mul(kept)) : mix(dry, blade, isLeaf);
 
-  // The wood grain runs up the trunk. The slope falls away on horizontal
-  // branches and with distance. Keep the crown normals on both card faces.
+  // Keep the crown normals on both card faces.
   mat.normalNode = normalViewGeometry;
   if (barkMap) {
-    const n = normalViewGeometry;
-    const tangent = vec3(0, 1, 0).transformDirection(cameraViewMatrix).cross(n);
     const gain = isLeaf.oneMinus().mul(smoothstep(27, 9, dist)).mul(mix(0.58, 1.37, step(0.5, species)));
-    const slope = barkMap.gb.sub(0.5).mul(gain);
-    mat.normalNode = normalize(n.add(tangent.mul(slope.x)).add(n.cross(tangent).mul(slope.y)));
+    mat.normalNode = barkNormal(barkMap, gain);
   }
 
   // Sky light: street-canyon occlusion, deep inside the crown far less
@@ -5111,6 +5105,7 @@ export {
   createFacadeBoxes,
   createChryslerCrownMaterial,
   createCarPaintMaterial,
+  canyonSkyAONode,
   createTreeMaterial,
   createParkPavingMaterial,
   createParkWallMaterial,

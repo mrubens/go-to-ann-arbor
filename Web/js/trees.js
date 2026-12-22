@@ -2294,7 +2294,11 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   // A planted tree's trunk radius and height (m) and species, or null
   function info(site) {
     const i = indexOf.get(site);
-    return i === undefined ? null : { r: trunkR[i], h: treeH[i], sp: Math.floor(data[i * 4 + 3]) };
+    if (i === undefined) return null;
+    const bark = data[i * 4 + 3], sp = Math.floor(bark);
+    const variant = hashPos(site.x, 5.9, site.z) < .5 ? 0 : 1;
+    // (where its lowest limb leaves the trunk, and its bark: species + the fraction its shade and grain are read by)
+    return { r: trunkR[i], h: treeH[i], sp, bark, limb: SPECIES[sp].limbs.y[0] * treeH[i] / heightOf[sp][variant] };
   }
   // Expand the shared model's trunk into world coordinates only
   // when this particular tree falls. The tyre samples follow its bend.
@@ -2402,7 +2406,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     for (const t of field.list) {
       const size = field.info(t);
       // a champion tree (champion-trees.js) is solid but never knocked over
-      if (size) out.push({ x: t.x, z: t.z, r: 0.22, kind: 'tree', trunk: size.r, height: size.h, evergreen: size.sp === 6, fixed: !!t.champion,
+      if (size) out.push({ x: t.x, z: t.z, r: 0.22, kind: 'tree', trunk: size.r, height: size.h, evergreen: size.sp === 6, bark: size.bark, limb: size.limb, fixed: !!t.champion,
         stem: () => field.stem(t), pose: (turn, tree) => field.pose(t, turn, tree) });
     }
     return out;

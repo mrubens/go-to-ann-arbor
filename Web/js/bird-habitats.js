@@ -1,4 +1,8 @@
 import * as THREE from 'three/webgpu';
+import { attribute, cameraPosition, color, float, mix, positionWorld, smoothstep, step, texture, uv, vec2, vertexColor } from 'three/tsl';
+import { barkNormal, barkTexture, flakingBark, furrowedBark } from './bark.js';
+import { canyonSkyAONode, cityUniforms } from './tsl-materials.js';
+import { TIER } from './device-tier.js';
 import { groundHeight, waterLevel, riverDepth } from './terrain.js';
 import { birdMonths } from './bird-months.js';
 
@@ -52,14 +56,40 @@ function trunk(tree, y) {
   return null;
 }
 
+// Every perch shares this. `bark` is 1 on a bough grown from a furrowed
+// trunk, 2 from a plane tree's, and 0 on leaves, reeds and deadfall,
+// which keep their own vertex colours. The simpler trees have no relief
+// map, so match their average tone there without painting one.
+export function perchMaterial() {
+  const mat=new THREE.MeshStandardNodeMaterial({roughness:1});
+  const tint=vertexColor().rgb, bark=attribute('bark','float');
+  const grown=step(.5,bark), damp=cityUniforms.uRoadWetness;
+  if (TIER.name==='full' || TIER.name==='light') {
+    const t=texture(barkTexture(),uv().mul(vec2(1,.58)));
+    const wood=mix(furrowedBark(t),flakingBark(t.a),step(1.5,bark)).mul(damp.mul(-.18).add(1));
+    const near=smoothstep(27,9,cameraPosition.distance(positionWorld));
+    mat.colorNode=tint.mul(mix(color(0xffffff),wood,grown));
+    mat.normalNode=barkNormal(t,near.mul(grown).mul(mix(1.37,.58,step(1.5,bark))));
+    mat.roughnessNode=mix(float(1),damp.mul(-.24).add(.93),grown);
+  } else mat.colorNode=tint.mul(mix(color(0xffffff),color(0x574c40),grown));
+  mat.aoNode=mix(float(1),canyonSkyAONode().mul(.82),grown);
+  return mat;
+}
+
 export function makeBranch(group, material, site, tree, month) {
   const [kind,x,z,a,type]=site;
   const sy=Math.sin(a), cy=Math.cos(a), reeds=type==='reeds', snag=type==='snag';
   const g=groundHeight(x,z), level=riverDepth(x,z)>0 ? waterLevel(x,z) : g;
-  const h=reeds?1.25:snag?1.8:Math.min(2.6,Math.max(1.58,(tree?.height||6)*.29));
-  const base=trunk(tree,g+h-.38);
+  // A bough leaves the trunk just under the tree's own lowest limbs, so
+  // none of them crosses in front of the bird, but
+  // no higher than binoculars can pick a bird out from the path. RISE
+  // is how far it climbs from there to the bird.
+  const RISE=.58, stem=kind==='downy' ? null : tree?.stem?.();
+  const fork=stem?.length ? Math.max(.95,Math.min(3.1,(tree.limb ?? tree.height*.25)-.12,stem.at(-1).y-g-.1)) : 0;
+  const h=reeds?1.25:snag?1.8:fork ? fork+RISE : Math.min(2.6,Math.max(1.58,(tree?.height||6)*.29));
+  const base=trunk(tree,g+(fork || h-.38));
   const anchor=base || {x,z,r:kind==='downy'?.11:.048};
-  const positions=[],colors=[],index=[];
+  const positions=[],colors=[],index=[],barks=[],uvs=[],seams=[];
   const v=(out,y,across=0)=>new THREE.Vector3(anchor.x+sy*out+cy*across,level+y,anchor.z+cy*out-sy*across);
   const wood=0x574737, light=0x79644c;
   // Six-sided, tapering stems, all twigs and leaves in one small mesh.
@@ -73,11 +103,44 @@ export function makeBranch(group, material, site, tree, month) {
       for (const point of [p.clone().addScaledVector(bend,r),q.clone().addScaledVector(bend,s)]) {
         positions.push(point.x,point.y,point.z);
         colors.push(tint.r*shade,tint.g*shade,tint.b*shade);
+        barks.push(0);
+        uvs.push(0,0);
       }
       const l=start+2*i, next=start+(2*i+2)%12;
       index.push(l,next,l+1,l+1,next,next+1);
     }
     for (let i=1;i<5;i++) index.push(start+1,start+1+2*i,start+3+2*i);
+  }
+  // A bough in the bark of its tree: a smooth, bending taper through
+  // `through` ([point, radius]), textured in metres like the trunk is.
+  const plane=Math.floor(tree?.bark ?? 1)===0, grain=(tree?.bark ?? .5)%1;
+  function bough(through, sides, shade=1) {
+    const curve=new THREE.CatmullRomCurve3(through.map(p=>p[0]),false,'centripetal');
+    const rings=(through.length-1)*3, start=positions.length/3, up=new THREE.Vector3(0,1,0);
+    const tone=shade*(plane ? .95 : .92*(.97+.31*grain));
+    let along=0, last=null;
+    for (let i=0;i<=rings;i++) {
+      const t=i/3, k=Math.min(through.length-2,Math.floor(t)), f=t-k;
+      const p=curve.getPoint(i/rings), d=curve.getTangent(i/rings);
+      const size=through[k][1]+f*(through[k+1][1]-through[k][1]);
+      if (last) along+=p.distanceTo(last);
+      last=p;
+      // Begin each ring at the top, so the seam faces the sky.
+      const n=up.clone().addScaledVector(d,-d.y).normalize(), w=d.clone().cross(n);
+      for (let j=0;j<=sides;j++) {
+        const a=j/sides*Math.PI*2, knob=1+.07*Math.sin(j%sides*2.4+i*1.7+x);
+        const q=p.clone().addScaledVector(n,Math.cos(a)*size*knob).addScaledVector(w,Math.sin(a)*size*knob);
+        positions.push(q.x,q.y,q.z);
+        colors.push(tone,tone,tone);
+        barks.push(plane ? 2 : 1);
+        uvs.push(a*through[0][1]+7.7*grain,along+14.9*grain/.58);
+        if (i && j) {
+          const v=start+i*(sides+1)+j, u=v-sides-1;
+          index.push(u-1,u,v, u-1,v,v-1);
+        }
+      }
+      seams.push([start+i*(sides+1),start+i*(sides+1)+sides]);
+    }
   }
   const r=anchor.r;
   if (reeds) {
@@ -101,8 +164,31 @@ export function makeBranch(group, material, site, tree, month) {
     const bark=trunk(tree,g+h) || anchor;
     perch=new THREE.Vector3(bark.x+sy*(bark.r+.018),g+h,bark.z+cy*(bark.r+.018));
   } else {
-    const len=reeds ? .12 : snag ? .92 : 1.24+r;
-    if (!reeds) {
+    const len=reeds ? .12 : snag ? .92 : base ? .86+r : 1.24+r;
+    if (base) {
+      // Swell out of the trunk, climb, then level off under the bird and
+      // lift again at the tip, as the limbs above it do. The collar
+      // begins inside the bark, so no edge of it shows on a leaning stem.
+      const thick=THREE.MathUtils.clamp(r*.21,.032,.062), k=Math.sin(x+z)<0?-1:1;
+      const foot=h-RISE, at=(out,y,side)=>v(r+out,foot+y,k*side);
+      const seat=at(.86,RISE,.03), crook=at(.31,.31,.075), knee=at(.57,.49,.02);
+      bough([[v(r*.35,foot-.09),thick*1.75],[at(.015,.035,.012),thick*1.42],[crook,thick*.92],
+        [knee,thick*.68],[seat,.0145],[at(1.07,RISE+.055,-.045),.0095],[at(1.29,RISE+.19,-.03),.003]],8);
+      const spray=at(.71,.83,.36);
+      bough([[crook,thick*.5],[at(.45,.54,.2),.0125],[spray,.008],[at(.98,1.02,.44),.0025]],5,.9);
+      bough([[knee,thick*.42],[at(.73,.6,-.17),.009],[at(.99,.68,-.35),.0025]],5,.9);
+      bough([[seat,.008],[at(1.01,.565,.12),.005],[at(1.19,.63,.19),.002]],5,.9);
+      if (month>=5 && month<=10) {
+        for (let i=0;i<9;i++) {
+          const j=i/8, start=spray.clone().lerp(at(.98,1.02,.44),j);
+          const tip=start.clone().add(new THREE.Vector3(.1*Math.sin(i*2.4+x),.035-.05*(i%3),.1*Math.cos(i*2.4+x)));
+          const mid=start.clone().lerp(tip,.52);
+          const green=month===10?0xa8742a:i%2?0x4d662b:0x3c5426;
+          twig(start,mid,.003,.028,green);
+          twig(mid,tip,.028,.001,green);
+        }
+      }
+    } else if (!reeds) {
       // A bent fork, level just under the feet. Carry it out past the
       // bird into a fine split tip rather than ending in a cut-off rod.
       const bend=.074*Math.sin(x+z);
@@ -134,17 +220,28 @@ export function makeBranch(group, material, site, tree, month) {
         }
       }
     } else twig(v(-.05,h),v(len+.13,h),.024,.009,light);
-    perch=v(len,h+(reeds ? .013 : .009));
+    perch=v(len,h+(reeds || base ? .013 : .009),base ? .03*(Math.sin(x+z)<0?-1:1) : 0);
   }
   let mesh;
   if (index.length) {
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    geo.setAttribute('bark',new THREE.Float32BufferAttribute(barks,1));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     geo.setIndex(index);
     geo.computeVertexNormals();
+    const n=geo.attributes.normal, a=new THREE.Vector3(), b=new THREE.Vector3();
+    for (const [i,j] of seams) {
+      a.fromBufferAttribute(n,i).add(b.fromBufferAttribute(n,j)).normalize();
+      n.setXYZ(i,a.x,a.y,a.z);
+      n.setXYZ(j,a.x,a.y,a.z);
+    }
     mesh=new THREE.Mesh(geo,material);
     mesh.name='Bird habitat · '+kind;
+    // In the shade of its own crown, like the trunk it grows from.
+    mesh.receiveShadow=true;
+    mesh.castShadow=!!base;
     group.add(mesh);
     mesh.updateMatrixWorld(true);
   }

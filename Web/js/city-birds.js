@@ -26,7 +26,7 @@ import { LIFT } from './ground-lifts.js';
 import { flightMesh, winterRoost } from './bird-flight.js';
 import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './animal-birds.js';
 import { hopDistance, stepBird, stepDistance } from './bird-steps.js';
-import { birdWalks, frequency, inSeason, makeBranch } from './bird-habitats.js';
+import { birdWalks, frequency, inSeason, makeBranch, perchMaterial } from './bird-habitats.js';
 import { voiceFor } from './bird-calls.js';
 import { TIER, XBOX } from './device-tier.js';
 import { log } from '../lamp-game.js';
@@ -92,7 +92,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
   }
   for (const kind of ['pigeon','sparrow','cardinal','crow','robin']) kitFor(kind);
   const NEAR = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, FULL ? v.near[0] : v.near[1]]));
-  const branchMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
+  const branchMaterial=perchMaterial();
   const flight = flightMesh(group, MAX + ROOST + birdWalks.length);
   const roost = winterRoost(flight, ROOST);
   let roostCount = 0, month, rain, paved;

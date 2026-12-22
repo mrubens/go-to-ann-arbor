@@ -5,7 +5,7 @@ const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { buildAnimals } = await import('../../Web/js/animals.js');
 const { seasonTips } = await import('../../Web/js/ann-arbor-events.js');
 const { birdMonths } = await import('../../Web/js/bird-months.js');
-const { frequency, birdWalks } = await import('../../Web/js/bird-habitats.js');
+const { frequency, birdWalks, makeBranch, perchMaterial } = await import('../../Web/js/bird-habitats.js');
 const { fieldCalls, fieldCall, voiceFor } = await import('../../Web/js/bird-calls.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
@@ -32,6 +32,49 @@ for (const kind of fieldCalls) {
 }
 assert(seasonTips('2026-05-15',0).some(t=>t.place.startsWith('Gallup') && t.type==='birds'));
 assert(seasonTips('2026-09-08',0).some(t=>t.place.startsWith('Mary Beth') && t.type==='birds'));
+
+// A bough grows out of its own trunk in that tree's bark. Reeds and
+// deadfall keep their own colours, and a lone snag its old outline.
+{
+  const group=new THREE.Group(), material=perchMaterial(), up=groundHeight(857,297);
+  const host=(limb,top,r,bark)=>({kind:'tree',x:856.8,z:296.9,height:limb*4,limb,bark,
+    stem:()=>[{x:856.8,z:296.9,y:up-.2,r:r*1.1},{x:856.8,z:296.9,y:up+top,r}]});
+  const make=(tree,type)=>{
+    const made=makeBranch(group,material,['jay',856.8,296.9,-1.75,type],tree,5);
+    return {made,geo:group.children.at(-1).geometry,mesh:group.children.at(-1)};
+  };
+  for (const [limb,top,r,bark] of [[1.35,3,.23,4.6],[6.2,8,.57,2.3],[1,1.12,.09,5.1],[3,7,.4,0.4]]) {
+    const {made,geo,mesh}=make(host(limb,top,r,bark));
+    const {position:p,bark:grown,normal,uv}=geo.attributes, reach=[];
+    let sunk=0, bough=0;
+    for (let i=0;i<p.count;i++) {
+      assert(Number.isFinite(p.getX(i)+p.getY(i)+p.getZ(i)+normal.getX(i)+uv.getX(i)+uv.getY(i)));
+      if (!grown.getX(i)) continue;
+      assert.equal(grown.getX(i),bark<1?2:1);
+      const out=Math.hypot(p.getX(i)-856.8,p.getZ(i)-296.9);
+      reach.push(out);
+      bough++;
+      if (out<r*.9) sunk++;
+    }
+    assert(bough>100 && sunk>=9,'The collar sits inside the trunk');
+    assert(Math.max(...reach)<r+1.45,'A bough stays short');
+    const h=made.perch.y-groundHeight(856.8,296.9);
+    assert(h>1.5 && h<3.75,'In reach of binoculars from the ground');
+    assert(mesh.receiveShadow && mesh.castShadow);
+    // The bird's feet rest on the wood, not above or inside it.
+    let gap=Infinity;
+    for (let i=0;i<p.count;i++) gap=Math.min(gap,Math.hypot(p.getX(i)-made.perch.x,p.getY(i)-made.perch.y,p.getZ(i)-made.perch.z));
+    assert(gap<.03,'Feet '+gap.toFixed(3)+' m off the bough');
+    made.remove();
+  }
+  for (const type of ['reeds','snag']) {
+    const {made,geo}=make(null,type);
+    assert(geo.attributes.bark.array.every(v=>v===0));
+    made.remove();
+  }
+  assert.equal(group.children.length,0);
+  material.dispose();
+}
 
 const g=new THREE.Group(), animals=buildAnimals(g), {cityBirds:city,riverBirds:river}=animals;
 const list=[],ctx={ camera:new THREE.PerspectiveCamera(), month:5, look:'midday', colliders:list, near:()=>list };
