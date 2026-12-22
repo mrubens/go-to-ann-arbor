@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, texture, uv, mix, vec3, float, step, normalMap, normalView, normalize } from 'three/tsl';
+import { Fn, attribute, texture, uv, mix, vec3, float, step, normalMap, normalView, normalize, positionLocal } from 'three/tsl';
 import { Body, paintFeathers } from './animal-models.js';
 import { fieldPlumages } from './bird-plumage.js';
+import { walks } from './bird-steps.js';
 
 // The birds of the river and the sky (animals.js): mallards (drakes and hens), Canada geese, the great blue heron and
 // the red-tailed hawk; and the town's (city-birds.js): rock pigeons, American crows, robins, northern cardinals and house sparrows. One skeleton for every bird (a body, a neck of three, a head, a tail, two wings of three and two
@@ -604,13 +605,43 @@ function featherMaterial(tex, plumage = 'A') {
 // ============================================================================
 // 5. POSES: swimming, standing, walking, grazing, dabbling, flying, soaring
 // ============================================================================
+const ankle = new THREE.Vector3(), inverse = new THREE.Quaternion();
+const toeAngle = new THREE.Euler(0, 0, 0, 'YXZ');
+function weightShift(S, p, v) {
+  const phase = p.step * Math.PI * 2;
+  const sway = Math.sin(phase) * p.walk;
+  const dip = Math.cos(phase) ** 2 * p.walk;
+  v.set(S.legs.x * .21 * sway, -S.legs.hip[0] * .076 * dip * (1-p.graze), 0);
+  return sway;
+}
+// Aim the two leg segments at the foot's target, compensating for the
+// body's waddle. The feathered upper leg can sink into the belly at full
+// reach. Keep the bare shank the same length and the planted toes flat.
+function standOn(S, body, thigh, shin, foot, side, f) {
+  const L = S.legs;
+  const a = shin.position.length(), b = foot.position.length();
+  ankle.set(side*L.x + f.x, L.ankle + f.y, L.knee[1] - .01 + f.z)
+    .sub(body.position).applyQuaternion(inverse.copy(body.quaternion).invert()).sub(thigh.position);
+  const down = Math.hypot(ankle.x, ankle.y);
+  const tilt = Math.atan2(ankle.x, -ankle.y), direction = Math.atan2(-ankle.z, down);
+  const reach = ankle.length();
+  const d = Math.max(Math.abs(a-b)+1e-6, Math.min(reach, a+b));
+  if (d !== reach) thigh.position.addScaledVector(ankle, 1-d/reach);
+  const upper = direction - Math.acos(Math.min(1, (d*d+a*a-b*b)/(2*d*a)));
+  const lower = direction + Math.acos(Math.min(1, (d*d+b*b-a*a)/(2*d*b)));
+  thigh.rotation.set(upper - Math.atan2(-shin.position.z, -shin.position.y), 0, tilt, 'ZXY');
+  shin.rotation.x = lower - Math.atan2(-foot.position.z, -foot.position.y) - thigh.rotation.x;
+  inverse.copy(body.quaternion).multiply(thigh.quaternion).multiply(shin.quaternion).invert();
+  foot.quaternion.setFromEuler(toeAngle.set(f.pitch, f.yaw, 0)).premultiply(inverse);
+}
+
 /**
  * p: { fold (1 folded – 0 spread), flap (phase 0–1), beat (how hard), glide (wings held up a little), walk, step
  * (phase), paddle, graze (neck down to the grass), dabble (tipped up, tail in the air), alert (neck up), hiss (neck out
  * low), tuck (head drawn in, asleep), legsUp (tucked in flight), trail (a heron's legs out behind), yaw (the head),
  * time, seed, zfold }
  */
-function poseBird(bones, map, p) {
+function poseBird(bones, map, p, S) {
   const r = (n) => bones[map[n]].rotation;
   for (const b of bones) b.rotation.set(0, 0, 0);
   const t = p.time, f = p.fold, unf = 1 - f;
@@ -618,11 +649,14 @@ function poseBird(bones, map, p) {
 
   // the body tips up to dabble and rolls with a waddle
   r('body').x = 1.75 * p.dabble + 0.05 * Math.sin(t * 1.3 + p.seed) * (1 - p.walk) * 0.3;
-  r('body').z = 0.08 * Math.sin(p.step * Math.PI * 2) * p.walk;
-  r('body').y = 0.05 * Math.sin(p.step * Math.PI * 2) * p.walk;
+  const body = bones[map.body], L = S.legs;
+  const sway = weightShift(S, p, body.position);
+  body.position.y += S.cy;
+  r('body').z = -.055 * sway;
+  r('body').y = .047 * sway;
 
   // the neck
-  const bob = 0.06 * Math.sin(p.step * Math.PI * 4) * p.walk;
+  const bob = (S === SPECIES.pigeon ? .22 : .058) * Math.sin(p.step * Math.PI * 4) * p.walk;
   if (map.jaw != null) {
     // A warning lunge extends the neck toward the dog. Keep the
     // bill level even as the bird reaches over the water in flight.
@@ -644,6 +678,7 @@ function poseBird(bones, map, p) {
   r('neck1').y = p.yaw * 0.35;
   r('neck2').y = p.yaw * 0.3;
   r('head').y = p.yaw * 0.45;
+  r('head').x -= bob;
 
   // the tail: cocked and wagged
   r('tail').x = -0.15 * p.dabble - 0.1 * (1 - f) + 0.04 * Math.sin(t * 2.1 + p.seed);
@@ -675,11 +710,19 @@ function poseBird(bones, map, p) {
       ha.y = k * (unf * (0.55 * up * p.beat + 0.08 * p.glide) + f * 0.1 * (1 - z));
     }
 
-    // the legs: alternating to walk, kicking under water, tucked up or trailing to fly
-    const ph = p.step * Math.PI * 2 + (k > 0 ? 0 : Math.PI), kick = p.paddle * Math.sin(t * 7 + (k > 0 ? 0 : Math.PI));
-    r('thigh' + side).x = -0.5 * Math.sin(ph) * p.walk + 0.6 * kick + 1.35 * p.legsUp + 1.45 * p.trail;
-    r('shin' + side).x = 0.55 * Math.max(0, Math.cos(ph)) * p.walk + 0.3 * Math.max(0, kick) - 1.9 * p.legsUp - 0.05 * p.trail;
-    r('foot' + side).x = -0.35 * Math.max(0, -Math.sin(ph)) * p.walk + 1.2 * p.legsUp + 0.7 * p.trail;
+    // The same skeleton may be handed to a different bird next frame.
+    const thigh = bones[map['thigh'+side]];
+    thigh.position.set(k*L.x, L.hip[0] - S.cy, L.hip[1]);
+    if (p.feet) {
+      standOn(S, body, thigh, bones[map['shin'+side]], bones[map['foot'+side]], k, p.feet[side]);
+      continue;
+    }
+    // Pull both feet up together in a hop. Paddling and flying use the
+    // original kick and tuck, independent of the last step on land.
+    const kick = p.paddle * Math.sin(t * 7 + (k > 0 ? 0 : Math.PI));
+    thigh.rotation.x = -.43*p.hop + 0.6 * kick + 1.35 * p.legsUp + 1.45 * p.trail;
+    r('shin' + side).x = .95*p.hop + 0.3 * Math.max(0, kick) - 1.9 * p.legsUp - 0.05 * p.trail;
+    r('foot' + side).x = -.29*p.hop + 1.2 * p.legsUp + 0.7 * p.trail;
     // Canada geese carry their feet flat against the underside of the tail.
     if (map.jaw != null) {
       r('thigh' + side).x -= .1 * p.graze;
@@ -692,7 +735,7 @@ function poseBird(bones, map, p) {
 // ============================================================================
 // 6. A SPECIES' KIT: the near body (skinned, posed per bird), a far stand-in baked in its usual pose, the materials
 // ============================================================================
-const FOLDED = { fold: 1, flap: 0, beat: 0, glide: 0, walk: 0, step: 0, paddle: 0, graze: 0, dabble: 0, alert: 0, hiss: 0, tuck: 0, retract: 0, legsUp: 0, trail: 0, yaw: 0, time: 0, seed: 0, zfold: 1 };
+const FOLDED = { fold: 1, flap: 0, beat: 0, glide: 0, walk: 0, step: 0, feet: null, hop: 0, paddle: 0, graze: 0, dabble: 0, alert: 0, hiss: 0, tuck: 0, retract: 0, legsUp: 0, trail: 0, yaw: 0, time: 0, seed: 0, zfold: 1 };
 
 function makeSkeleton(defs) {
   const index = Object.fromEntries(defs.map((d, i) => [d.name, i]));
@@ -706,6 +749,52 @@ function makeSkeleton(defs) {
 }
 
 let sharedFeathers = null, featherUsers = 0;
+
+// A flock can exhaust the small pool of skeletons even at arm's length.
+// Weight each lower leg once, then move both feet per instance without
+// another draw call, skeleton or animation texture for each moving bird.
+function legWeights(geo, skin, defs, L) {
+  const positions = geo.attributes.position;
+  const weights = new THREE.BufferAttribute(new Float32Array(positions.count), 1);
+  for (let i = 0; i < positions.count; i++) {
+    const name = defs[skin.getX(i)].name;
+    if (!/^(thigh|shin|foot)/.test(name)) continue;
+    const weight = name.startsWith('foot') ? 1 : 1-sm(L.ankle, L.hip[0], positions.getY(i));
+    weights.setX(i, name.endsWith('L') ? weight : -weight);
+  }
+  return weights;
+}
+
+const shift = new THREE.Vector3(), offset = new THREE.Vector3(), instance = new THREE.Matrix4();
+function writeFoot(attribute, i, f, b) {
+  if (!f) { attribute.setXYZ(i, 0, 0, 0); return; }
+  offset.set(f.x, f.y, f.z).sub(shift).applyQuaternion(b.q).multiplyScalar(b.scale);
+  attribute.setXYZ(i, offset.x, offset.y, offset.z);
+}
+
+export function drawFarBird(b, far) {
+  const i = far.count;
+  if (i >= far.instanceMatrix.count) return;
+  const { leftStep, rightStep } = far.geometry.attributes;
+  shift.set(0, 0, 0);
+  if (leftStep) {
+    if (b.p.feet) weightShift(b.spec, b.p, shift);
+    writeFoot(leftStep, i, b.p.feet?.L, b);
+    writeFoot(rightStep, i, b.p.feet?.R, b);
+    shift.applyQuaternion(b.q).multiplyScalar(b.scale);
+  }
+  shift.x += b.x; shift.y += b.y; shift.z += b.z;
+  instance.compose(shift, b.q, offset.setScalar(b.scale));
+  far.setMatrixAt(far.count++, instance);
+}
+
+export function finishBirdBatch(far) {
+  far.visible = far.count > 0;
+  if (!far.visible) return;
+  far.instanceMatrix.needsUpdate = true;
+  const { leftStep, rightStep } = far.geometry.attributes;
+  if (leftStep) leftStep.needsUpdate = rightStep.needsUpdate = true;
+}
 
 function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   const S = SPECIES[kind];
@@ -730,7 +819,7 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   bake.bind(new THREE.Skeleton(sk.bones, inverses), new THREE.Matrix4());
   const far = {};
   function standIn(pose) {
-    poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, foldLength, ...pose });
+    poseBird(sk.bones, sk.index, { ...FOLDED, zfold: S.zfold, foldLength, ...pose }, S);
     bake.updateMatrixWorld(true);
     bake.skeleton.update();
     const geo = new THREE.BufferGeometry();
@@ -752,7 +841,24 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
     far[k] = inst;
   }
   const farGeo = standIn(farPose);
-  for (const [k, m] of Object.entries(mats)) batch(k, farGeo, m);
+  const weights = walks(kind) && legWeights(farGeo, farSkinned.attributes.skinIndex, defs, S.legs);
+  for (const [k, m] of Object.entries(mats)) {
+    if (!weights) { batch(k, farGeo, m); continue; }
+    // Share the baked vertices. Different plumages have independent slots.
+    const geo = new THREE.BufferGeometry();
+    geo.setIndex(farGeo.index);
+    for (const [name, attr] of Object.entries(farGeo.attributes)) geo.setAttribute(name, attr);
+    geo.setAttribute('legWeight', weights);
+    for (const attr of ['leftStep','rightStep']) {
+      geo.setAttribute(attr, new THREE.InstancedBufferAttribute(new Float32Array(farCount*3), 3).setUsage(THREE.DynamicDrawUsage));
+    }
+    const material = featherMaterial(tex, k);
+    const w = attribute('legWeight','float');
+    material.positionNode = positionLocal
+      .add(attribute('leftStep','vec3').mul(w.max(0)))
+      .add(attribute('rightStep','vec3').mul(w.negate().max(0)));
+    batch(k, geo, material);
+  }
   // The first few birds can leave the limited pool of animated bodies
   // while still in plain sight. Keep their flight silhouette over the pond.
   if (kind === 'goose' || kind === 'mallard' || kind === 'woodduck' || kind === 'heron') {
@@ -774,9 +880,13 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   }
   const bytes = (g) => Object.values(g.attributes).reduce((s, a) => s + a.array.byteLength, 0) + (g.index?.array.byteLength || 0);
   return {
-    kind, spec: S, make, far, materials: mats, pose: (body, p) => { p.zfold = S.zfold; p.foldLength = foldLength; poseBird(body.bones, body.index, p); },
+    kind, spec: S, make, far, materials: mats, pose: (body, p) => { p.zfold = S.zfold; p.foldLength = foldLength; poseBird(body.bones, body.index, p, S); },
     stats: { triangles: nearGeo.index.count / 3, farTriangles: farGeo.index.count / 3, bytes: bytes(nearGeo) + bytes(farGeo) + (far.flight ? bytes(far.flight.geometry) : 0), textureBytes: featherUsers === 1 ? tex.bytes : 0 },
     dispose() {
+      if (weights) for (const m of [far.A, far.B]) {
+        m.geometry.dispose();
+        m.material.dispose();
+      }
       nearGeo.dispose(); farGeo.dispose(); far.flight?.geometry.dispose();
       for (const m of Object.values(mats)) m.dispose();
       if (--featherUsers === 0) { tex.color.dispose(); tex.normal.dispose(); sharedFeathers = null; }

@@ -21,8 +21,11 @@ import * as THREE from 'three/webgpu';
 import { groundHeight, riverDepth } from './terrain.js';
 import { blockAt } from './city-config.js';
 import { blockLift } from './wheel-support.js';
+import { campusPaverAt, PAVER_RISE } from './campus-grounds.js';
+import { LIFT } from './ground-lifts.js';
 import { flightMesh, winterRoost } from './bird-flight.js';
-import { createBirdKit, BIRD_FOLDED } from './animal-birds.js';
+import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './animal-birds.js';
+import { hopDistance, stepBird, stepDistance } from './bird-steps.js';
 import { birdWalks, frequency, inSeason, makeBranch } from './bird-habitats.js';
 import { voiceFor } from './bird-calls.js';
 import { TIER, XBOX } from './device-tier.js';
@@ -93,7 +96,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
   const flight = flightMesh(group, MAX + ROOST + birdWalks.length);
   const roost = winterRoost(flight, ROOST);
   let roostCount = 0, month, rain, paved;
-  const floor = (x, z) => groundHeight(x, z) + blockLift(x, z, paved);
+  const floor = (x, z) => groundHeight(x, z) + (campusPaverAt(x,z)
+    ? LIFT.paving + PAVER_RISE + LIFT.over : blockLift(x, z, paved));
   const pools = {};
   const inUse = Object.fromEntries(Object.keys(KIND).map(k => [k, 0]));
   let cue = null, look = 'midday';
@@ -683,11 +687,13 @@ function createCityBirds(group, { parkAt, treesNear }) {
 
   // --- moving -----------------------------------------------------------------------------------------------------
   const _m = new THREE.Matrix4(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _x = new THREE.Vector3();
-  const _tq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+  const _tq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _s = new THREE.Vector3();
   const _a = { x: 0, y: 0, z: 0 }, scratch = [];
   function move(b, dt, now) {
     if (b.mode === 'gone' || b.mode === 'tree') return;
     const w = b.want, p = b.p;
+    const onFoot = b.mode === 'ground' && !b.K.hops && b.ground !== 'perch' && !b.branch;
+    let walked = 0;
     const ease = (v, to, k) => v + (to - v) * Math.min(1, dt * k);
     if (b.mode === 'air') {
       const f = b.flight;
@@ -725,14 +731,17 @@ function createCityBirds(group, { parkAt, treesNear }) {
     } else {
       w.fold = 1; w.beat = 0; w.glide = 0; w.legsUp = 0;
       b.hop = 0;
-      if (b.speed > 0) {
-        // sparrows (and robins at a run) go in hops; the rest walk
-        let sp = b.speed;
-        if (b.K.hops) { const ph = (now * 3.2 + b.seed) % 1; sp *= ph < 0.45 ? 2.2 : 0; b.hop = ph < 0.45 ? Math.sin(ph / 0.45 * Math.PI) * 0.025 : 0; }
-        const nx = b.x + Math.sin(b.heading) * sp * dt, nz = b.z + Math.cos(b.heading) * sp * dt;
+      const travel = onFoot ? stepDistance(b, dt) : b.K.hops ? hopDistance(b, dt) : 0;
+      if (travel > 0) {
+        const h = onFoot ? b.bearing : b.heading;
+        const nx = b.x + Math.sin(h) * travel, nz = b.z + Math.cos(h) * travel;
         // keep to their ground: turn back where the next step leaves it
         const ok = clear(nx, nz, 0.3) && (b.ground === 'lawn' || blockAt(nx, nz)) && Math.abs(groundHeight(nx, nz) - groundHeight(b.x, b.z)) < 0.12;
-        if (ok) { b.x = nx; b.z = nz; } else { b.heading = wrap(b.heading + Math.PI * (0.6 + b.r() * 0.6)); b.tx = b.flock.x; b.tz = b.flock.z; b.speed = 0; }
+        if (ok) { b.x = nx; b.z = nz; walked = travel; }
+        else {
+          b.heading = wrap(b.heading + Math.PI * (0.6 + b.r() * 0.6));
+          b.tx = b.flock.x; b.tz = b.flock.z; b.speed = b.hopSpeed = b.hop = b.hopTime = p.hop = 0;
+        }
         b.gy = floor(b.x, b.z);
       }
       b.y = b.gy + b.hop;
@@ -743,13 +752,11 @@ function createCityBirds(group, { parkAt, treesNear }) {
     p.fold = ease(p.fold, w.fold, b.mode === 'air' ? 10 : 4);
     p.beat = ease(p.beat, w.beat, 8); p.glide = ease(p.glide, w.glide, 4);
     p.flap = (p.flap + dt * b.K.flap * (p.beat > 0.02 ? 1 : 0)) % 1;
-    const walking = b.mode === 'ground' && !b.K.hops ? Math.min(1, b.speed / Math.max(0.1, b.K.walk)) : 0;
-    p.walk = ease(p.walk, walking, 8);
-    // a pigeon's nodding walk is quick short steps; a robin's run quicker still
-    p.step = (p.step + dt * b.speed * (b.kind === 'pigeon' ? 7 : b.kind === 'robin' ? 9 : 4.5)) % 1;
     p.time = now;
     p.yaw = ease(p.yaw, b.state === 'stop' ? 0.9 * (b.cock || 1) : b.state === 'look' || b.state === 'coo' ? Math.sin(now * (b.K.hops ? 3 : 0.9) + b.seed) * (b.kind==='downy'?.21:.8) : 0, b.K.hops ? 12 : 5);
 
+    if (onFoot) { stepBird(b, dt, walked, floor); return; }
+    if (b.mode !== 'ground') stepBird(b, dt, 0, null);
     _f.set(Math.sin(b.heading) * Math.cos(b.pitch), Math.sin(b.pitch), Math.cos(b.heading) * Math.cos(b.pitch));
     _u.set(0, 1, 0);
     _x.crossVectors(_u, _f).normalize();
@@ -782,11 +789,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
         return;
       }
       const far = kit.far[b.plumage];
-      if (far.count >= far.instanceMatrix.count) return;
-      _p.set(b.x, b.y, b.z);
-      _s.setScalar(b.scale);
-      _m.compose(_p, b.q, _s);
-      far.setMatrixAt(far.count++, _m);
+      drawFarBird(b, far);
     }
   }
 
@@ -873,10 +876,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
     for (const b of order) draw(b, b.near);
     roostCount = roost.update(ctx, now);
     flight.finish();
-    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) {
-      m.visible = m.count > 0;
-      if (m.visible) m.instanceMatrix.needsUpdate = true;
-    }
+    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) finishBirdBatch(m);
 
     if (!reported) {
       reported = true;

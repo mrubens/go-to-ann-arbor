@@ -2,6 +2,7 @@
 // The city's 2023 impervious-surface survey supplies the walk edges and planting beds.
 // Brick fields and joints are approximations from public NAIP aerials and campus photos.
 // All are finishes on the existing terrain. They never enter the road or collision indexes.
+import { yardBounds } from './lawn-patches.js';
 
 // Ingalls is on a solid sidewalk block. Restore the islands in that concrete,
 // leaving the X to Rackham, the cross walk at the tower and the two long walks.
@@ -70,6 +71,26 @@ export const DIAG_BRICK = [
   828,338.9, 827.7,328.25, 825.9,328.3
 ];
 export const EAST_WALK = [93,1481, 117,1480.5, 118,1555, 86,1556];
+
+// The hand-laid brick stands just above the city's surveyed paving.
+// Use its actual outlines, including the openings around planting beds.
+export const PAVER_RISE = .009;
+const finishes = [...MALL_BRICK, [DIAG_BRICK], [EAST_WALK],
+  ...STADIUM_GATES.map(g => [g.outline.flatMap(p => [p.x, p.z])])].map(yardBounds);
+export function campusPaverAt(x, z) {
+  for (const p of finishes) {
+    if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1) continue;
+    let inside = false;
+    for (const r of p.rings) {
+      for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+        const a = r[i+1], b = r[j+1];
+        if ((a > z) !== (b > z) && x < r[i] + (r[j]-r[i])*(z-a)/(b-a)) inside = !inside;
+      }
+    }
+    if (inside) return true;
+  }
+  return false;
+}
 
 // Only the two broad webs which connect the corner gates, never the
 // bowl, playing field, or a lot up the street. Check a point on each end.

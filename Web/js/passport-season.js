@@ -20,7 +20,7 @@ const roostDate=replay(winter,seasonTips(winter,sunset).find(e=>e.type==='birds'
 const gameDate=replay(football,invitation(tailgateGame(football)).time);
 const giftDate=replay(winter,'14:00');
 
-// Public land only. These packages carry a bow and a stamped tag. Other
+// Public land only. These parcels have kraft paper and a postmark. Other
 // holiday decorations, including gifts behind windows, stay where they are.
 const parcels=[
   ['west','West Park',-728,-514,'Look out over the audience lawn in front of the West Park bandshell.'],
@@ -36,7 +36,7 @@ export class PassportSeasons {
   constructor(wildlife=true) {
     this.gifts={
       id:'december',name:'December delivery',many:'parcels',
-      guide:'In December, walk or trot right up to the ribboned parcel.',
+      guide:'In December, walk or trot up to a brown-paper parcel tied with ribbon.',
       entries:parcels.map(([id,label,x,z,hint],i)=>({
         id:'gift.'+id, name:label+' parcel',label,icon:['gift','tag','bow'][i%3],x,z,radius:2.5,hint,replay:giftDate,
         available:(mode,p)=>this.december && (mode==='dog'||mode==='person') &&

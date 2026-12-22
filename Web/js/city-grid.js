@@ -78,7 +78,7 @@ import { LIFT } from './ground-lifts.js';
 import { CURB_DEPTH, flareWidth } from './driveway-cuts.js';
 import { landings, WALK_Y } from './transit-shelter.js';
 import { DIAG_M, buildDiagM } from './diag-m.js';
-import { MALL_LAWNS, MALL_BRICK, STADIUM_GATES, DIAG_BRICK, EAST_WALK, stadiumApproach } from './campus-grounds.js';
+import { MALL_LAWNS, MALL_BRICK, STADIUM_GATES, DIAG_BRICK, EAST_WALK, PAVER_RISE, stadiumApproach } from './campus-grounds.js';
 import { nearFootballField } from './football-fields.js';
 import { nearLiveryDeck } from './gallup-docks.js';
 import { onB2B } from './b2b-route.js';
@@ -2358,7 +2358,7 @@ async function buildCityGrid(scene, yards = null) {
   for (const flat of MALL_LAWNS) grass.push(flatGeo([toRing(flat)], LAWN_Y));
   mergeInto(grass, cpLawnMat);
   const campusPavers = [];
-  const pave = (rings, style, angle = -.026) => campusPavers.push(setPavingStyle(flatGeo(rings, LIFT.paving + .009), style, angle));
+  const pave = (rings, style, angle = -.026) => campusPavers.push(setPavingStyle(flatGeo(rings, LIFT.paving + PAVER_RISE), style, angle));
   for (const rings of MALL_BRICK) pave(rings.map(toRing), 4);
   pave([toRing(DIAG_BRICK)], 3);
   pave([toRing(EAST_WALK)], 4);

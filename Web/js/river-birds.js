@@ -11,7 +11,8 @@ import * as THREE from 'three/webgpu';
 import { groundHeight, groundUnderStreets, waterLevel, riverDepth, nearestWater } from './terrain.js';
 import { blockLift } from './wheel-support.js';
 import { CASCADE_FOOT } from './cascades.js';
-import { createBirdKit, BIRD_FOLDED } from './animal-birds.js';
+import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './animal-birds.js';
+import { stepBird, stepDistance } from './bird-steps.js';
 import { inSeason, frequency } from './bird-habitats.js';
 import { TIER } from './device-tier.js';
 import { log } from '../lamp-game.js';
@@ -96,12 +97,12 @@ function stream(seed) {
   };
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-// on the grass, or up on the Border to Border Trail's surface where a goose wanders onto it (b2b-trail.js)
-const landY = (x, z) => Math.max(groundUnderStreets(x, z) + blockLift(x, z), b2bTop(x, z));
 const deep = (x, z, d = 0.6) => riverDepth(x, z) > d && waterLevel(x, z) != null;
 
 function createRiverBirds(group, { parkAt }) {
-  let sites = null;
+  let sites = null, paved;
+  // The lawn, mapped walkways or the raised surface of the Border to Border Trail.
+  const landY = (x, z) => Math.max(groundUnderStreets(x, z) + blockLift(x, z, paved), b2bTop(x, z));
   const kits = {
     mallard: createBirdKit('mallard', { farCount: 60 }),
     woodduck: createBirdKit('woodduck', { farCount: coves.length*3 }),
@@ -619,12 +620,14 @@ function createRiverBirds(group, { parkAt }) {
 
   // --- moving -----------------------------------------------------------------------------------------------------
   const _m = new THREE.Matrix4(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _x = new THREE.Vector3();
-  const _tq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
+  const _tq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _s = new THREE.Vector3();
   function move(b, dt, now) {
     if (b.mode === 'gone') return;
     const S = b.spec, w = b.want, p = b.p;
     const ease = (v, to, k) => v + (to - v) * Math.min(1, dt * k);
     let vy = 0;
+    const onFoot = b.mode === 'land' || b.mode === 'wade';
+    let walked = 0;
     if (b.mode === 'air') {
       const f = b.flight;
       f.t += dt;
@@ -665,11 +668,14 @@ function createRiverBirds(group, { parkAt }) {
       w.beat = rushing ? .66 : showing ? .44 : 0;
       w.glide = rushing || showing ? 1 : 0;
       w.legsUp = w.trail = 0;
-      if (b.speed > 0) {
-        const nx = b.x + Math.sin(b.heading) * b.speed * dt, nz = b.z + Math.cos(b.heading) * b.speed * dt;
+      const travel = onFoot ? stepDistance(b, dt) : b.speed * dt;
+      if (travel > 0) {
+        const h = onFoot ? b.bearing : b.heading;
+        const nx = b.x + Math.sin(h) * travel, nz = b.z + Math.cos(h) * travel;
         // keep to the water, or the lawn, or the shallows: turn back when the next step leaves it
         const ok = b.mode === 'water' ? deep(nx, nz, 0.5) : b.mode === 'land' ? !(riverDepth(nx, nz) > 0.05) : riverDepth(nx, nz) > 0.05 && riverDepth(nx, nz) < 0.55;
-        if (ok) { b.x = nx; b.z = nz; } else { b.heading = wrap(b.heading + Math.PI * (0.6 + b.r() * 0.6)); b.speed *= 0.3; }
+        if (ok) { b.x = nx; b.z = nz; walked = travel; }
+        else { b.heading = wrap(b.heading + Math.PI * (0.6 + b.r() * 0.6)); b.speed *= 0.3; }
       }
       if (b.mode === 'water') b.y = (waterLevel(b.x, b.z) ?? groundHeight(b.x, b.z)) - S.float * b.scale + 0.004 * Math.sin(now * 2 + b.seed);
       else if (b.mode === 'wade') b.y = wadeY(b.x, b.z);
@@ -685,14 +691,13 @@ function createRiverBirds(group, { parkAt }) {
     if ((b.state === 'display' || b.state === 'rush' || (b.flight?.chased && b.flight.t < 1.7)) &&
         p.fold < .5 && p.flap < .39 && phase >= .39) chorus('flap', b, now, .46 + .54*p.beat);
     p.flap = phase % 1;
-    const walking = b.mode === 'land' || b.mode === 'wade' ? Math.min(1, b.speed / Math.max(0.1, b.K.walk)) : 0;
-    p.walk = ease(p.walk, walking, 6);
-    p.step = (p.step + dt * Math.min(4.5, b.speed * (b.kind === 'heron' ? 1.1 : 2.6) / Math.max(0.3, b.scale))) % 1;
     p.paddle = ease(p.paddle, b.mode === 'water' ? Math.min(1, b.speed / 0.4) : 0, 4);
     p.time = now;
     p.yaw = ease(p.yaw, b.state === 'look' || b.state === 'stand' ? Math.sin(now * 0.6 + b.seed) * 0.7 : 0, 3);
 
     // its frame in the world
+    if (onFoot) { stepBird(b, dt, walked, b.mode === 'land' ? landY : wadeY); return; }
+    stepBird(b, dt, 0, null);
     _f.set(Math.sin(b.heading) * Math.cos(b.pitch), Math.sin(b.pitch), Math.cos(b.heading) * Math.cos(b.pitch));
     _u.set(0, 1, 0);
     _x.crossVectors(_u, _f).normalize();
@@ -725,17 +730,14 @@ function createRiverBirds(group, { parkAt }) {
     } else {
       dropBody(b);
       const far = b.mode === 'air' && kit.far.flight ? kit.far.flight : kit.far[b.plumage];
-      if (far.count >= far.instanceMatrix.count) return;
-      _p.set(b.x, b.y, b.z);
-      _s.setScalar(b.scale);
-      _m.compose(_p, b.q, _s);
-      far.setMatrixAt(far.count++, _m);
+      drawFarBird(b, far);
     }
   }
 
   const order = [], given = { ...inUse };
   let lastLog = 0, reported = false, checkedAt = -10, lastLook, lastMonth;
   function update(dt, now, ctx, threats) {
+    paved = ctx.paved;
     cue = ctx.cue || null;
     look = ctx.look || 'midday';
     const cp = ctx.camera.position;
@@ -783,10 +785,7 @@ function createRiverBirds(group, { parkAt }) {
       else dropBody(b); // give bodies back before handing them on
     }
     for (const b of order) draw(b, b.near);
-    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) {
-      m.visible = m.count > 0;
-      if (m.visible) m.instanceMatrix.needsUpdate = true;
-    }
+    for (const k of Object.values(kits)) for (const m of Object.values(k.far)) finishBirdBatch(m);
 
     if (!reported) {
       reported = true;

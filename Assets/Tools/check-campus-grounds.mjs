@@ -5,7 +5,11 @@ globalThis.Path2D = class extends Path2D { roundRect() {} arc() {} closePath() {
 const THREE = await import('three/webgpu');
 const { buildCityGrid } = await import('../../Web/js/city-grid.js');
 const { loadYardData, squareYards } = await import('../../Web/js/yards.js');
-const { MALL_LAWNS, STADIUM_GATES, EAST_WALK, DIAG_BRICK } = await import('../../Web/js/campus-grounds.js');
+const { MALL_LAWNS, STADIUM_GATES, EAST_WALK, DIAG_BRICK, campusPaverAt } = await import('../../Web/js/campus-grounds.js');
+assert(campusPaverAt(843.58,295.43),'brick beneath the Diag pigeons');
+assert(!campusPaverAt(855.5,293.35),'grass at the edge of the Diag');
+assert(campusPaverAt(827,36) && !campusPaverAt(835,36),'Ingalls brick, with the courtyard opening');
+assert(campusPaverAt(58,1344) && campusPaverAt(100,1515),'the gate courts and east walk');
 globalThis.__menorahWatch?.unref();
 
 // Load the actual survey tiles spanning the gates, the Diag and Ingalls.

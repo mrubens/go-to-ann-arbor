@@ -351,6 +351,12 @@ assert.equal(scene.children.length,6);
 for (let i=0;i<6;i++) {
   const item=scene.children[i];
   assert.ok(item.isMesh && item.visible);
+  item.geometry.computeBoundingBox();
+  const {min,max}=item.geometry.boundingBox;
+  assert.ok(min.y<=0 && max.y<.34 && max.x-min.x>.48,'low parcel rests on the ground');
+  assert.equal(item.material.map,scene.children[0].material.map,'one paper atlas for the six parcels');
+  assert.ok(item.material.map?.isTexture && item.geometry.attributes.uv.array.every(Number.isFinite));
+  assert.equal(item.matrixWorld.elements[13],gifts[i].ground);
   assert.equal(item.matrixWorld.elements[12],gifts[i].x);
   assert.equal(item.matrixWorld.elements[14],gifts[i].z);
 }
