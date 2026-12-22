@@ -6,6 +6,7 @@ const { loadTerrain } = await import('../../Web/js/terrain.js');
 const { TIER } = await import('../../Web/js/device-tier.js');
 const { buildParkedCars } = await import('../../Web/js/parked-cars.js');
 const { createTailgates } = await import('../../Web/js/tailgates.js');
+const { grade } = await import('../../Web/js/park-model.js');
 const { tailgateLayout, tailgateParking, tailgatePlaces } = await import('../../Web/js/tailgate-site.js');
 const { setCalendarTime, detroitInstant } = await import('../../Web/js/game-clock.js');
 const { onThisDay } = await import('../../Web/js/ann-arbor-events.js');
@@ -25,7 +26,10 @@ const camera = new THREE.PerspectiveCamera();
 const walls = [], scene = new THREE.Scene();
 if (process.argv.includes('--all')) TIER.stream = 0;
 const parked = buildParkedCars(new THREE.Group(),null,stalls,()=>true);
-const party = createTailgates(scene,walls,parked);
+const playerBody = {active:false,mode:'car',x:-200,z:1835,fx:0,fz:-1,halfW:1,halfL:2.3,
+  vx:0,vz:-26.8,entity:{position:{y:0}}};
+let contacts = 0;
+const party = createTailgates(scene,walls,parked,{playerBody,walkerHit:()=>contacts++});
 const root = scene.getObjectByName('Football tailgates');
 const solid = () => walls.filter(w=>w.maxY>w.minY);
 const cars = () => parked.colliders.filter(w=>w.parked?.spot?.occasion && w.maxY>w.minY);
@@ -46,6 +50,15 @@ assert(cars().every(w=>w.parked.spot.occasion.lot===0));
 visit('2026-09-12','10:30');
 const friends = count();
 assert(cars().length>58 && friends>45);
+assert.equal(contacts,0);
+playerBody.active=true;
+for (let i=0; i<80; i++) {
+  playerBody.z += .03*playerBody.vz;
+  playerBody.entity.position.y = grade(playerBody.x,playerBody.z);
+  party.update(.03,camera.position);
+}
+assert(contacts>0);
+playerBody.active=false;
 assert.equal(names().length,3);
 assert.equal(rankSearch('tailgate',names(),[]).place.x,-198);
 assert.equal(rankSearch('U-M golf course tailgates',names(),[]).place.x,383);

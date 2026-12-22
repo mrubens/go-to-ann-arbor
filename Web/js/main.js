@@ -786,7 +786,7 @@ async function initApp() {
   allColliders.push(...specials.colliders);
   allColliders.push(...airportPart.made.colliders);
   allColliders.push(...bleachersPart.made.colliders);
-  const tailgates = createTailgates(scene, allColliders, parkedCars);
+  const tailgates = createTailgates(scene, allColliders, parkedCars, trafficSystem);
   allColliders.push(...barriersPart.made.colliders);
   allColliders.push(...roundaboutsPart.made.colliders);
   // the big pools' fences (pools.js)
@@ -1276,7 +1276,7 @@ async function initApp() {
   parkedCars.near = (x, z, r) => controllerManager.nearColliders(x, z, r);
   // the parked cars driven off by someone who walks up and gets in, and traffic pulling in to park (parked-life.js): their
   // paths kept off the buildings, and the posts and trees round them
-  const gameDays = createGameDays(scene, seatSpots);
+  const gameDays = createGameDays(scene, seatSpots, trafficSystem);
   const parkedLifeGroup = new THREE.Group();
   parkedLifeGroup.name = 'ParkedLife';
   scene.add(parkedLifeGroup);
@@ -4368,8 +4368,6 @@ async function initApp() {
       }
     }
     cameraSystem.update(dt, elapsed);
-    gameDays.update(dt, cameraSystem.camera);
-    tailgates.update(dt, cameraSystem.camera.position);
     showThrowAim();
     if (discGolf.active) discGolf.view.mark(discGolf.on,cameraSystem.camera);
     const lensDepth = submergedDepth(cameraSystem.camera.position);
@@ -4404,6 +4402,8 @@ async function initApp() {
       cameraSystem.camera,
       controllerManager.viewInside
     );
+    gameDays.update(dt, cameraSystem.camera);
+    tailgates.update(dt, cameraSystem.camera.position);
     mirrorPaint?.(controllerManager);
     controllerManager.entities.car.cockpit?.mirrors.update(controllerManager, trafficSystem);
     if (cameraSystem.busFrame) cameraSystem.followBus();

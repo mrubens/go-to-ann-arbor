@@ -6,14 +6,13 @@ import { LIFE, onStreetLife } from './street-life.js';
 import { grade } from './park-model.js';
 import { lots, tailgateLayout, attends, tailgateSession } from './tailgate-site.js';
 import { tailgateProps } from './tailgate-props.js';
-import { supporter } from './game-days.js';
+import { supporter, fanDistance, routeFan } from './game-days.js';
 import { approach, followLane, mixSeed } from './game-day-paths.js';
 import { PersonCrowd } from './pedestrians.js';
 import { poseOf } from './shop-interiors.js';
 
 const small = TIER.name === 'phone' || XBOX;
 const back = Math.PI;
-const ground = (_,x,z)=>grade(x,z);
 function camp(site,colliders) {
   const { angle, id, canopy, boards } = site, c = Math.cos(angle), s = Math.sin(angle);
   const parts = [], guests = [], walls = [];
@@ -79,13 +78,13 @@ function camp(site,colliders) {
   return { ...site,parts,guests,walls };
 }
 
-export function createTailgates(scene,colliders,parked) {
+export function createTailgates(scene,colliders,parked,traffic) {
   const root = new THREE.Group(), lawn = new THREE.Group(), anchor = new THREE.Object3D();
   const start = new THREE.Vector3();
   const camps = tailgateLayout().map(site=>camp(site,colliders));
   const walks = lots.map(({aisles},i)=>approach({paths:aisles,groups:[]},94000+i*500,small).lanes);
   const at = {};
-  let session, open = [], props, crowd, bags, clock = 0, oldX = Infinity, oldZ = Infinity;
+  let session, open = [], props, crowd, bags, clock = 0, frame = 0, oldX = Infinity, oldZ = Infinity;
   root.name = 'Football tailgates';
   root.visible = false;
   root.add(lawn);
@@ -104,8 +103,14 @@ export function createTailgates(scene,colliders,parked) {
     root.visible = false;
   });
 
-  function pose(p,near) {
+  function pose(p,near,dt) {
     const rig = p.rig || (p.rig = supporter(p.seed));
+    // Seated guests are already protected by the chair collider.
+    if (p.spot.pose !== 'sit' && routeFan(p,p.x,p.z,p.yaw,dt,frame,traffic)) {
+      p.from = null;
+      crowd.add(rig,near);
+      return;
+    }
     const body = poseOf(p,clock);
     if (p.spot.pose==='talk') {
       const phase = clock*(.81+.1*p.phase)+p.phase*24;
@@ -142,6 +147,7 @@ export function createTailgates(scene,colliders,parked) {
   }
 
   function update(dt,eye) {
+    frame++;
     if (!open.length) return;
     clock += dt;
     if (Math.hypot(eye.x-oldX,eye.z-oldZ)>11) {
@@ -170,7 +176,7 @@ export function createTailgates(scene,colliders,parked) {
       if (near>(small?52:96)) continue;
       for (const p of site.guests) {
         if (p.target ? session.busy<.4 : p.phase>session.busy) continue;
-        pose(p,near);
+        pose(p,near,dt);
       }
     }
     for (const [i,lanes] of walks.entries()) {
@@ -182,10 +188,10 @@ export function createTailgates(scene,colliders,parked) {
         const offset = 3*(mixSeed(p.id+217)-.5) + .19*Math.sin(clock*.36+p.id);
         at.x += lane.dz*offset;
         at.z -= lane.dx*offset;
-        const near = Math.hypot(at.x-eye.x,at.z-eye.z);
+        const near = fanDistance(p,frame,eye,at.x,at.z);
         if (near>(small?48:85)) continue;
         const rig = p.rig || (p.rig = supporter(p.id));
-        rig.update(dt,at.x,at.z,at.yaw,ground);
+        routeFan(p,at.x,at.z,at.yaw,dt,frame,traffic);
         crowd.add(rig,near);
       }
     }

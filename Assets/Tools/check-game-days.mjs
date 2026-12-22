@@ -8,7 +8,9 @@ const { homeGames, gameCrowds } = await import('../../Web/js/home-games.js');
 const { onThisDay } = await import('../../Web/js/ann-arbor-events.js');
 const { MICHIGAN_HOME } = await import('../../Web/js/michigan-schedule.js');
 const { ENTRANCES, approach, followLane } = await import('../../Web/js/game-day-paths.js');
-const { createGameDays } = await import('../../Web/js/game-days.js');
+const { createGameDays, supporter } = await import('../../Web/js/game-days.js');
+const { moveSupporter } = await import('../../Web/js/game-day-contact.js');
+const { grade } = await import('../../Web/js/park-model.js');
 const { loadTerrain, stadiumGround } = await import('../../Web/js/terrain.js');
 const { stadiumTread, STADIUM, N, AISLE_EVERY } = await import('../../Web/js/stadium-shape.js');
 const { buildBleachers } = await import('../../Web/js/bleachers.js');
@@ -17,7 +19,11 @@ globalThis.__menorahWatch?.unref();
 await loadTerrain();
 const { seats:bleachers } = await buildBleachers(new THREE.Group());
 const seats = createSeats({bleachers}), scene = new THREE.Scene();
-const visitors = createGameDays(scene,seats), camera = new THREE.PerspectiveCamera();
+const playerBody = { active:false, mode:'car', x:220,z:1693, fx:-1,fz:0, halfW:.97,halfL:2.335,
+  vx:-26.8,vz:0, entity:{position:{y:grade(220,1693)}} };
+const hits = [];
+const visitors = createGameDays(scene,seats,{playerBody,walkerHit:(...hit)=>hits.push(hit)});
+const camera = new THREE.PerspectiveCamera();
 const root = scene.getObjectByName('MichiganHomeGames');
 function visit(date,time,x,z) {
   setCalendarTime(detroitInstant(date,time));
@@ -86,6 +92,17 @@ visit('2026-09-12','16:19',-30,1380);
 assert(!root.visible);
 assert.deepEqual(visit('2026-12-21','11:50',142,1684),['women']);
 assert(people()>40 && !bowl.visible);
+// Drive a police SUV west through the approach on E Stadium.
+assert.equal(hits.length,0);
+playerBody.active = true;
+for (let i=0; i<42; i++) {
+  playerBody.x += .03*playerBody.vx;
+  playerBody.entity.position.y = grade(playerBody.x,playerBody.z);
+  camera.position.set(playerBody.x+6,playerBody.entity.position.y+2,playerBody.z);
+  visitors.update(.03,camera);
+}
+playerBody.active = false;
+assert(hits.length > 0 && hits.every(([x,z,speed])=>Math.abs(z-1693)<1.5 && speed===26.8));
 assert.deepEqual(visit('2026-12-21','14:45',142,1684),[]);
 assert(!root.visible);
 assert.deepEqual(visit('2026-12-21','15:54',142,1684),['men']);
@@ -105,4 +122,37 @@ visit('2026-03-22','02:00',523,1290);
 assert(!root.visible);
 assert.equal(diamonds[0][0].taken,player);
 assert.equal(diamonds.flat().filter(s=>s.taken).length,1);
-console.log(starts.size,'starts, six sports, gate walks, seating, quiet dates and simultaneous games checked');
+// A fan must clear the actual vehicle, then return to the same path.
+const ground = ()=>0, dt = 1/60;
+const car = {active:true,mode:'car',x:0,z:0,fx:0,fz:1,vx:0,vz:0,halfW:1,halfL:2.25,entity:{position:{y:0}}};
+const p = {id:17, rig:supporter(17)}, rig = p.rig;
+let blows = 0;
+const hit = ()=>blows++;
+for (const yaw of [0,.67,Math.PI/2]) {
+  rig.reset(-7*Math.sin(yaw),-7*Math.cos(yaw),yaw,ground);
+  for (let i=0; i<700; i++) {
+    const x=(i/50-7)*Math.sin(yaw), z=(i/50-7)*Math.cos(yaw);
+    if (!moveSupporter(p,x,z,yaw,dt,ground,car,hit)) rig.update(dt,x,z,yaw,ground);
+    assert(Math.abs(rig.x)>=1.2499 || Math.abs(rig.z)>=2.4999);
+  }
+  assert(!p.detour);
+}
+assert.equal(blows,0);
+for (const avoid of [
+  {...car,mode:'person',vz:4}, {...car,mode:'dog',vz:8},
+  {...car,vz:20,entity:{position:{y:5}}}, {...car,vz:20,entity:{position:{y:0},dogRider:true}}
+]) {
+  rig.reset(0,0,0,ground);
+  moveSupporter(p,0,0,0,dt,ground,avoid,hit);
+  assert(!rig.ragdolling && !blows);
+}
+// A bike crosses the whole contact area between two samples.
+const bike = {...car,mode:'cyclist',halfW:.35,halfL:.85,z:1.3,vz:52};
+rig.reset(0,0,0,ground);
+assert(moveSupporter(p,0,0,0,.05,ground,bike,hit));
+assert(rig.ragdolling && blows===1);
+for (let i=0; i<3000; i++) {
+  if (!moveSupporter(p,0,0,0,dt,ground,null,hit)) break;
+}
+assert(!rig.ragdolling && !p.rise && !p.detour && blows===1);
+console.log(starts.size,'starts, six sports, gate walks, crowd contact, recovery, seating and calendar checked');

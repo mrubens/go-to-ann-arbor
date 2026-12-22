@@ -8,6 +8,7 @@ import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { poseOf } from './shop-interiors.js';
 import { gameCrowds } from './home-games.js';
 import { ENTRANCES, approach, followLane, mixSeed } from './game-day-paths.js';
+import { moveSupporter } from './game-day-contact.js';
 import { fillBowl } from './stadium-fans.js';
 
 const ground = (_,x,z) => grade(x,z);
@@ -24,7 +25,29 @@ export function supporter(id) {
   return rig;
 }
 
-export function createGameDays(scene, seats) {
+// Only use a displaced fan's position while we have a continuous
+// view. A calendar change or a return to the venue starts on the route.
+export function fanDistance(p,frame,eye,x,z) {
+  return p.last === frame-1 && p.detour
+    ? Math.hypot(eye.x-p.rig.x,eye.z-p.rig.z)
+    : Math.hypot(eye.x-x,eye.z-z);
+}
+
+export function routeFan(p,x,z,yaw,dt,frame,traffic) {
+  const rig = p.rig;
+  if (p.last !== frame-1) {
+    p.detour = rig.ragdolling = false;
+    p.rise = 0;
+    rig.reset(x,z,yaw,ground,p);
+  }
+  p.last = frame;
+  if (moveSupporter(p,x,z,yaw,dt,ground,traffic?.playerBody,traffic?.walkerHit)) return true;
+  if (p.spot) return false; // resume a conversation or a throw
+  rig.update(dt,x,z,yaw,ground);
+  return true;
+}
+
+export function createGameDays(scene, seats, traffic) {
   const root = new THREE.Group(), anchor = new THREE.Object3D();
   root.name = 'MichiganHomeGames';
   scene.add(root);
@@ -63,18 +86,14 @@ export function createGameDays(scene, seats) {
   }
 
   function draw(p, x,z,yaw, observer) {
-    const distance = Math.hypot(observer.x-x,observer.z-z);
+    const distance = fanDistance(p,frame,observer,x,z);
     if (distance > (small ? 51 : 93)) return;
     const rig = p.rig || (p.rig = supporter(p.id));
-    if (p.spot) {
+    if (p.seat || !routeFan(p,x,z,yaw,step,frame,traffic)) {
       anchor.position.set(x,p.seat ? p.seat.y-.46 : grade(x,z),z);
       anchor.rotation.set(0,yaw,0);
       rig.perch(anchor,poseOf(p,clock));
       rig.showSmile(.54);
-    } else {
-      if (p.last !== frame-1) rig.placed = false;
-      rig.update(step,x,z,yaw,ground);
-      p.last = frame;
     }
     crowd.add(rig,distance);
   }
@@ -83,6 +102,7 @@ export function createGameDays(scene, seats) {
   function update(dt, camera) {
     if (version !== LIFE.version) refresh();
     root.visible = false;
+    frame++;
     if (!matches.length) {
       if (bowl) bowl.clear();
       return;
@@ -90,7 +110,6 @@ export function createGameDays(scene, seats) {
     const observer = camera.position;
     clock += dt;
     step = dt;
-    frame++;
     if (bowl) bowl.mesh.visible = false;
     let outdoors = false, atStands = false;
     for (const { game, site, outside, filled, leaving } of matches) {
