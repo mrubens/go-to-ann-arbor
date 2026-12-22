@@ -268,6 +268,7 @@ function buildSnowBanks(group) {
 
   return {
     group, heaps,
+    toPrepare: () => lots.children,
     // (snow-cover.js's share of the town white: the heaps out once the plows have been)
     show(cover) {
       lots.visible = (cover || 0) >= SHOW_AT;

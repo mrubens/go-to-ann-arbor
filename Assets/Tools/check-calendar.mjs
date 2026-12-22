@@ -94,29 +94,23 @@ try {
   setCalendarTime(null);
   lighting.release();
 }
-// The first mid-session snow change spreads new shader work across
-// frames. Shared materials enter once and excluded materials stay dry.
-const { dressForSnow, prepareSnow, spreadSnowWork } = await import('../../Web/js/snow-cover.js');
+// The normal warm-up includes the snow path, even at zero depth. A
+// change of depth must leave the materials and their shader versions alone.
+const { dressForSnow, groundCover } = await import('../../Web/js/snow-cover.js');
+const { cityUniforms } = await import('../../Web/js/tsl-materials.js');
 globalThis.__menorahWatch?.unref();
 const mats = Array.from({ length: 4 }, () => new THREE.MeshStandardNodeMaterial());
+mats[1].userData.plowed = true;
+mats[2].userData.snowSurface = 'grass';
 mats[3].userData.snow = 0;
-const group = new THREE.Group(), queue = new Set();
+const group = new THREE.Group();
 for (const m of [...mats, mats[0]]) group.add(new THREE.Mesh(new THREE.BoxGeometry(), m));
-dressForSnow(group, null, queue);
-assert.equal(queue.size, 3);
-assert.equal(prepareSnow(queue, 1), false);
-assert.ok(mats[0].userData.snowDressed && !mats[1].userData.snowDressed);
-assert.equal(prepareSnow(queue, 2), true);
+assert.equal(dressForSnow(group), 3);
 assert.ok(!mats[3].userData.snowDressed);
-assert.equal(dressForSnow(group), 0);
-// Keep nearby materials in different batches even if the last column
-// is short. Returning to the same queue after a thaw must lose no work.
-const blocks = Array.from({ length: 409 }, () => new THREE.MeshStandardNodeMaterial());
-const pending = new Set(blocks);
-spreadSnowWork(pending);
-assert.equal(pending.size, blocks.length);
-assert.equal(prepareSnow(pending), false);
-assert.equal(blocks.slice(0, 30).filter(m => m.userData.snowDressed).length, 1);
-while (pending.size) prepareSnow(pending);
-assert.ok(blocks.every(m => m.userData.snowDressed));
+const versions = mats.map(m=>m.version);
+for (const depth of [.095, .01, 0, .12, 0]) {
+  cityUniforms.uSnow.value = groundCover(depth);
+  assert.equal(dressForSnow(group), 0);
+  assert.deepEqual(mats.map(m=>m.version), versions);
+}
 console.log('Ann Arbor clock, DST, seasonal changes, street life, weather estimates and offline behavior passed.');

@@ -1,11 +1,11 @@
-import { abs, attribute, cameraViewMatrix, float, floor, fract, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry, normalize, positionGeometry, positionWorld,
+import { Fn, If, abs, attribute, cameraViewMatrix, float, floor, fract, mix, modelWorldMatrix, normalViewGeometry, normalWorldGeometry, normalize, positionGeometry, positionWorld,
   smoothstep, texture, varying, vec2, vec3, vec4 } from 'three/tsl';
 import { printsAt } from './snow-prints.js';
 import { surfaceGrain, surfaceTile } from './surface-tile.js';
 import { rootZonesAt } from './root-zones.js';
 import { bumpNormal } from './tsl-materials.js';
 
-// Built only on a snowy day. R holds long wind-driven ridges, G
+// One shared tile. R holds long wind-driven ridges, G
 // broken crust, B fine pits and A individual ice crystals. The broad
 // and fine reads turn against one another so patches span whole yards.
 let powder, slopes;
@@ -128,7 +128,14 @@ export function settleSnow(mat, base, cover) {
     const stain = smoothstep(.025, .78, mark.z).mul(wet);
     surface = surface.mul(mix(vec3(1), vec3(1.12, .72, .034), stain));
   }
-  mat.colorNode = surface;
+  // The same material works all year. Branch on the town's uniform
+  // cover so dry walks skip the powder, footprint and relief samples.
+  const withSnow = (dry, snowy) => Fn(() => {
+    const result = dry.toVar();
+    If(cover.greaterThan(0), () => { result.assign(snowy); });
+    return result;
+  })();
+  mat.colorNode = withSnow(base, surface);
 
   const wind = texture(slopes, broad).rg.mul(255).sub(128).div(480);
   const grit = texture(slopes, fine).ba.mul(255).sub(128).div(480);
@@ -139,6 +146,7 @@ export function settleSnow(mat, base, cover) {
   if (trail) relief = relief.sub(scrub.mul(.096));
   const old = mat.normalNode || normalViewGeometry;
   const face = bumpNormal(relief).sub(slope.mul(packed.mul(-.49).add(1)));
-  mat.normalNode = normalize(mix(old, face, mask));
-  mat.roughnessNode = mix(mat.roughnessNode || float(mat.roughness), float(0.91).sub(hard).sub(packed.mul(.26)), mask);
+  mat.normalNode = withSnow(old, normalize(mix(old, face, mask)));
+  const roughness = mat.roughnessNode || float(mat.roughness);
+  mat.roughnessNode = withSnow(roughness, mix(roughness, float(0.91).sub(hard).sub(packed.mul(.26)), mask));
 }

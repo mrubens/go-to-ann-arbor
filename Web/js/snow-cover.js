@@ -34,12 +34,16 @@ const vnoise = Fn(([p]) => {
 
 // How white this point is: faces up, and inside the patches the cover reaches
 const snowAt = Fn(([share]) => {
-  const cover = cityUniforms.uSnow.mul(share);
-  const up = smoothstep(0.55, 0.85, normalWorldGeometry.y);
-  const wp = positionWorld.xz;
-  const patch = vnoise(wp.mul(0.12)).mul(0.6).add(vnoise(wp.mul(0.9)).mul(0.4));
-  const edge = float(1).sub(cover);
-  return smoothstep(edge.sub(0.12), edge.add(0.04), patch).mul(up).mul(smoothstep(0.0, 0.05, cover));
+  const mask = float(0).toVar();
+  If(cityUniforms.uSnow.greaterThan(0), () => {
+    const cover = cityUniforms.uSnow.mul(share);
+    const up = smoothstep(0.55, 0.85, normalWorldGeometry.y);
+    const wp = positionWorld.xz;
+    const patch = vnoise(wp.mul(0.12)).mul(0.6).add(vnoise(wp.mul(0.9)).mul(0.4));
+    const edge = float(1).sub(cover);
+    mask.assign(smoothstep(edge.sub(0.12), edge.add(0.04), patch).mul(up).mul(smoothstep(0.0, 0.05, cover)));
+  });
+  return mask;
 });
 
 // The feed measures snow on the ground. The last two centimetres on
@@ -153,7 +157,7 @@ function plowedSlush(frame, street) {
 // three.js multiplies in after it). A vertex-colored material (house and survey roofs, the river banks)
 // takes its vertex color into the mix itself and stops three.js multiplying it in again after, so its roofs whiten
 // too; a mesh without the colors reads them as white
-function dressForSnow(root, streamed, queue) {
+function dressForSnow(root, streamed) {
   let n = 0;
   root.traverse((o) => {
     if (o.instanceColor) return;
@@ -163,8 +167,7 @@ function dressForSnow(root, streamed, queue) {
       if (!mat?.isMeshStandardNodeMaterial || (mat.transparent && !mat.userData.plowed) || mat.alphaTest > 0 || mat.alphaTestNode || mat.userData.snowDressed) continue;
       const share = mat.userData.snow ?? 1;
       if (typeof share === 'number' && share <= 0) continue;
-      if (queue) queue.add(mat);
-      else dressMaterial(mat, share);
+      dressMaterial(mat, share);
       n++;
     }
   });
@@ -180,7 +183,13 @@ function dressMaterial(mat, share) {
   }
   if (mat.userData.plowed) {
     const slush = plowedSlush(mat.userData.roadFrame || null, mat.userData.streetSurvey);
-    mat.colorNode = mix(base, slush.color, slush.mask);
+    mat.colorNode = Fn(() => {
+      const color = vec3(base).toVar();
+      If(cityUniforms.uSnow.greaterThan(0), () => {
+        color.assign(mix(color, slush.color, slush.mask));
+      });
+      return color;
+    })();
   } else if (mat.userData.carSnow) {
     // Use the same body-space pattern before and after getting in.
     // Only the driver's shell has an interior face and a uniform paint.
@@ -191,30 +200,6 @@ function dressMaterial(mat, share) {
     settleSnow(mat, base, cityUniforms.uSnow.mul(share));
   } else mat.colorNode = mix(base, SNOW, snowAt(snowShare(share)));
   mat.needsUpdate = true;
-}
-
-// The traversal puts expensive materials together (whole blocks of
-// facades, then rows of parked cars). Deal them across frames so a
-// downtown view never has to recompile that whole row at once.
-const BATCH = 7;
-export function spreadSnowWork(queue) {
-  if (queue.size <= BATCH) return;
-  const all = [...queue], frames = Math.ceil(all.length / BATCH);
-  queue.clear();
-  for (let i = 0; i < frames; i++) {
-    for (let j = i; j < all.length; j += frames) queue.add(all[j]);
-  }
-}
-
-// Compile under dry cover, then reveal the snow together. Loading on
-// an already snowy day uses normal startup.
-export function prepareSnow(queue, limit = BATCH) {
-  for (const mat of queue) {
-    queue.delete(mat);
-    if (!mat.userData.snowDressed) dressMaterial(mat, mat.userData.snow ?? 1);
-    if (--limit === 0) break;
-  }
-  return !queue.size;
 }
 
 const day = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Detroit' });

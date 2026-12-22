@@ -138,7 +138,7 @@ import { buildB2BTrail } from './b2b-trail.js';
 import { buildBrickStreets } from './brick-streets.js';
 import { buildUtilityPoles } from './utility-poles.js';
 import { B2B_NAME, onB2B } from './b2b-route.js';
-import { dressForSnow, loadSnowCover, groundCover, prepareSnow, spreadSnowWork } from './snow-cover.js';
+import { dressForSnow, loadSnowCover, groundCover } from './snow-cover.js';
 import { buildSnowBanks } from './snow-banks.js';
 import { createMoon } from './moon.js';
 import { createStars } from './sky-stars.js';
@@ -1168,29 +1168,21 @@ async function initApp() {
   for (const made of yardFences.built.values()) addColliders(made.colliders);
   // Lamp: snow lies where it really lies today (snow-cover.js), on what stands still: moving traffic, people, the
   // river and the sky stay as they are
-  // (only once there is snow: on a bare day the materials keep their shaders as they are)
+  // Include the snow path in the normal shader warm-up. Replacing even a
+  // handful of visible materials at play time can block a frame for a second.
   // (a pool's coping, deck and chairs too, but not what's under its water or floats on it: the water's left open, as
   // nothing says which pools are covered)
   // During a thaw, follow the feed's hourly depth even in a long drive.
-  // Each material only needs the snow shader once.
-  let snowCover = 0, refreshSledding, snowDressed = false;
-  let liveSnow = 0, pendingSnow = 0, snowQueue;
-  function applyCover(cover) {
+  let snowCover = 0, refreshSledding, liveSnow = 0;
+  function showSnow(cover) {
     cityUniforms.uSnow.value = snowCover = cover;
     snowBanks.show(cover);
     refreshSledding?.();
   }
-  function showSnow(cover) {
-    if (cover > 0 && !snowDressed) prepareSurfaces();
-    pendingSnow = snowQueue?.size ? cover : 0;
-    if (!pendingSnow) applyCover(cover);
-  }
-  function prepareSurfaces() {
-    snowDressed = true;
+  {
     poolsPart.group.traverse((o) => { if (o.isMesh && /^(Pool floor|Pool walls|Lane ropes)/.test(o.name)) for (const m of [o.material].flat()) m.userData.snow = 0; });
     const ground = streamedMaterials();
-    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, potholesPart, scootersPart, racksPart, metersPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group, ground, snowQueue);
-    if (snowQueue) spreadSnowWork(snowQueue);
+    for (const part of [grid, bandShellPart, restroomsPart, outskirtsPart, landmarks, blocks, details, controlsPart, pedSignalsPart, signsPart, railPart, parkedPart, roadWorkPart, potholesPart, scootersPart, racksPart, metersPart, seatingPart, poolsPart, diamondsPart, footballPart, bleachersPart, docksPart, skatePart, mtbPart, b2bPart, brickPart, parkingPart, airportPart]) dressForSnow(part.group, ground);
   }
   const coverWithSnow = () => loadSnowCover(false).then(cover => {
     if (cover == null) return;
@@ -4258,8 +4250,6 @@ async function initApp() {
     const rawDt = frameAt ? (profAt - frameAt) / 1000 : f.dt;
     frameAt = profAt;
     const frameDt = Math.min(Math.max(f.dt, 0.001), 0.05);
-    if (warmedUp && !snowQueue && !snowDressed && QUALITY.shadows) snowQueue = new Set();
-    if (pendingSnow && prepareSnow(snowQueue)) { applyCover(pendingSnow); pendingSnow = 0; }
     const dt = controllerManager.crashStep(frameDt, rawDt);
     // The studio occupies the same renderer and freezes the city in place, even mid-jump.
     if (warmedUp && avatarCreator.open) {
@@ -4703,6 +4693,8 @@ async function initApp() {
         // The phone skips hidden and zero-count meshes at startup and
         // omits their first draws while linking. Prepare the short-lived
         // splash effects in the background before the first river entry.
+        // A dry start skips the hidden flake and snowbank meshes.
+        compileLater([[precipitation.mesh, ...snowBanks.toPrepare()]], { reveal: true, what: 'weather' });
         if (mobile) compileLater([waterSplash.group.children], { reveal: true, what: 'river spray' });
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         // (not on a phone, where each is compiled when the player first gets into one)
