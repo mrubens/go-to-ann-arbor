@@ -2,15 +2,16 @@ import * as THREE from 'three/webgpu';
 import { groundHeight } from './terrain.js';
 import { random } from '../lamp-game.js';
 import { float, vec3, uv, time, sin, positionLocal, normalView, positionViewDirection, dot, abs, smoothstep, clamp, uniform } from 'three/tsl';
-import { createPuffMaterial } from './tsl-materials.js';
+import { cityUniforms, createPuffMaterial } from './tsl-materials.js';
 
 // Water from a hydrant knocked off its main (knockdowns.js): a column of water roaring out of the broken riser, rising
 // some 8 to 10 m before it breaks up, the drops drifting with the wind and falling back as rain around it, splashing
 // where they land, a haze of spray hanging around its top, and the pavement darkening wet in a spreading patch. It runs
 // at full pressure for half a minute, then the crew shuts the valve and it sinks away. A few may run at once.
 
-const MAX_DROPS = 2600, MAX_MIST = 260, MAX_GEYSERS = 4;
+const MAX_DROPS = 2600, MAX_MIST = 260;
 const FULL = 30, SHUTOFF = 6; // seconds at full pressure, then how long it takes to die down
+const DRYING = 20;
 // the breeze at the street (m/s, toward x east and z south) leans the column and carries the spray: a light one
 // offline, the airport's observed wind once weather.js has it (outdoors.js calls setWind)
 let WIND_X = 0.9, WIND_Z = 0.35;
@@ -66,38 +67,28 @@ function createHydrantSpray(scene) {
   const M = Array.from({ length: MAX_MIST }, () => ({ life: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, age: 0 }));
   let dropCursor = 0, mistCursor = 0;
   const geysers = [];
-  const wetMat = new THREE.MeshStandardNodeMaterial({ color: 0x0f1418, roughness: 0.04, metalness: 0.1, transparent: true,
-    opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-  const wetGeo = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2);
-  // a jet and a wet patch never shown, there from the start so their shaders are made ahead of the player (main.js
-  // warmAhead) and not on the frame a hydrant first breaks
-  for (const [geo, mat] of [[jetGeo, jetMat], [wetGeo, wetMat]]) {
-    const ahead = new THREE.Mesh(geo, mat);
-    ahead.visible = false;
-    ahead.frustumCulled = false;
-    group.add(ahead);
-  }
+  const patches = cityUniforms.uHydrantPatches.array, levels = cityUniforms.uHydrantLevels.value;
+  levels.set(0,0,0,0);
+  // Include the jet in warmAhead before a hydrant first breaks.
+  const ahead = new THREE.Mesh(jetGeo, jetMat);
+  ahead.visible = false;
+  ahead.frustumCulled = false;
+  group.add(ahead);
 
   const nextDrop = () => { const d = D[dropCursor]; dropCursor = (dropCursor + 1) % MAX_DROPS; return d; };
 
   function start(x, z) {
-    if (geysers.length >= MAX_GEYSERS) stop(geysers[0]);
+    if (geysers.length >= patches.length) stop(geysers[0]);
     const g = groundHeight(x, z);
-    const wet = new THREE.Mesh(wetGeo, wetMat.clone());
-    wet.position.set(x + WIND_X * 1.2, g + 0.05, z + WIND_Z * 1.2);
-    wet.scale.setScalar(0.01);
-    wet.renderOrder = 2;
-    group.add(wet);
     const jet = new THREE.Mesh(jetGeo, jetMat);
     jet.position.set(x, g + 0.25, z);
     jet.frustumCulled = false;
     jet.renderOrder = 3;
     group.add(jet);
-    geysers.push({ x, z, g, age: 0, carry: 0, mistCarry: 0, wet, jet });
+    geysers.push({ x, z, g, age: 0, carry: 0, mistCarry: 0, windX:0, windZ:0, jet });
   }
   function stop(gy) {
-    group.remove(gy.wet, gy.jet);
-    gy.wet.material.dispose();
+    group.remove(gy.jet);
     geysers.splice(geysers.indexOf(gy), 1);
   }
   // how hard it's running: a burst as it breaks, full pressure, then shut off
@@ -110,17 +101,25 @@ function createHydrantSpray(scene) {
   function update(dt, camera) {
     if (!geysers.length && !live) return;
     dt = Math.min(dt, 0.05);
+    // Fill from the newest jet down, even as older patches dry out.
+    levels.set(0,0,0,0);
+    let slot = 0;
     for (let n = geysers.length - 1; n >= 0; n--) {
       const gy = geysers[n];
       gy.age += dt;
       const pr = pressure(gy.age);
-      // the wet patch spreads to about 7 m across and dries slowly after
-      const spread = Math.min(1, gy.age / 18);
-      gy.wet.scale.setScalar(0.6 + 3.2 * Math.sqrt(spread));
-      gy.wet.material.opacity = 0.42 * Math.min(1, gy.age / 2) * (gy.age > FULL + SHUTOFF ? Math.max(0, 1 - (gy.age - FULL - SHUTOFF) / 20) : 1);
-      if (gy.age > FULL + SHUTOFF + 20) { stop(gy); continue; }
+      const left = Math.min(1, (FULL + SHUTOFF + DRYING - gy.age) / DRYING);
+      if (left <= 0) { stop(gy); continue; }
+      // Wet the base first, then the downwind stretch where the drops
+      // land. Don't slide the puddle with the wind after shutoff.
+      const radius = .65 + 4.25 * Math.sqrt(Math.min(1, gy.age / 18));
+      gy.windX += (WIND_X-gy.windX)*pr*dt*.48;
+      gy.windZ += (WIND_Z-gy.windZ)*pr*dt*.48;
+      patches[slot].set(gy.x+gy.windX*radius*.14,gy.g,gy.z+gy.windZ*radius*.14,1/(radius*radius));
+      levels.setComponent(slot++,Math.min(1,gy.age/.65)*left);
       gy.jet.visible = pr > 0.02;
       gy.jet.scale.set(1, 9 * pr * (1 + 0.03 * Math.sin(gy.age * 23)), 1);
+      if (gy.jet.visible) gy.jet.updateMatrixWorld(true);
       if (pr <= 0) continue;
       // the column: drops leave the riser fast, a few wild ones off to the side
       gy.carry += dt * 650 * pr;

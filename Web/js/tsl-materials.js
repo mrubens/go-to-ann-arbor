@@ -126,6 +126,10 @@ const cityUniforms = hot(import.meta).keep('cityUniforms', () => ({
 // Lamp: how much of the ground lies under snow, 0 to 1 (snow-cover.js); added after the others, so a city kept from
 // before it gets it too
 cityUniforms.uSnow ??= uniform(0);
+// Up to four broken hydrants. Each row stores the centre at street
+// grade and 1/r². Keep their water separate from city-wide weather.
+cityUniforms.uHydrantPatches ??= uniformArray(Array.from({length:4}, () => new THREE.Vector4()), 'vec4');
+cityUniforms.uHydrantLevels ??= uniform(new THREE.Vector4(0,0,0,0));
 // Falling precipitation, wipe cycle and horizontal blade travel.
 cityUniforms.uWindscreen ??= uniform(new THREE.Vector3(0, 0, -.47));
 // Lamp: how far from the camera a named shopfront with a room behind it (shop-interiors.js) leaves its glass out, so
@@ -2690,7 +2694,7 @@ function createTreeGrateMaterial() {
     .mul(smoothstep(.155, .23, positionGeometry.y).mul(.37).add(.63));
   const metal = mix(color(0x181612), color(0x716e67), cast.r.mul(cast.r))
     .mul(bed.b.mul(.34).add(.86));
-  const wet = cityUniforms.uRoadWetness;
+  const wet = cityUniforms.uRoadWetness.max(hydrantWater());
   mat.colorNode = mix(mix(chips, metal, iron), rim, stone).mul(wet.mul(-.24).add(1));
   mat.roughnessNode = mix(.92, .55, iron).sub(wet.mul(.24));
   mat.metalnessNode = cast.r.mul(iron).mul(.54);
@@ -2710,14 +2714,39 @@ function roadPuddleField(wx, wz) {
   return nMacro.mul(0.52).add(nMid.mul(0.34)).add(nDetail.mul(0.14));
 }
 
+// Shade the actual surface across a slope or curb. Only evaluate the
+// footprints during a spill, and break up the edge in street coordinates.
+function hydrantWater() {
+  const { uHydrantPatches: patches, uHydrantLevels: levels } = cityUniforms;
+  return Fn(() => {
+    const water = float(0).toVar();
+    If(levels.x.greaterThan(0), () => {
+      for (let i=0; i<patches.array.length; i++) {
+        const patch = patches.element(i);
+        const d = positionWorld.sub(patch.xyz);
+        // Water reaches a little farther down the grade.
+        const r2 = dot(d,d).mul(patch.w).add(d.y.mul(.6).clamp(-.16,.16));
+        const amount = smoothstep(.08,1,r2).oneMinus().mul(levels['xyzw'[i]]);
+        water.assign(max(water,amount));
+      }
+      If(water.greaterThan(0), () => {
+        const edge = noise2D(positionWorld.xz.mul(1.25)).mul(.36)
+          .add(noise2D(positionWorld.xz.mul(5.6)).mul(.18));
+        water.assign(smoothstep(edge,edge.add(.45),water));
+      });
+    });
+    return water;
+  })();
+}
+
 /**
  * Wetness masks over a puddle field, driven by cityUniforms.uRoadWetness (0 = bone dry … 1 = right after a downpour):
  * x = damp stains (darker, satin), y = standing water (mirror-smooth; none on a dry day), z = wet film over everything.
  * Water collects in the field's highest (lowest-lying) spots first, so pools appear, grow & merge as wetness rises;
  * `drainage` raises the water line for better-drained surfaces such as the crowned sidewalk flags.
  */
-function roadWetMasks(field, drainage = 0.0) {
-  const w = cityUniforms.uRoadWetness;
+function roadWetMasks(field, drainage = 0.0, spray = hydrantWater()) {
+  const w = cityUniforms.uRoadWetness.max(spray);
   // (Lamp: damp spreads with soft edges until in steady rain the whole road is wet, not a camouflage of dark islands;
   // standing water stays in the field's few highest spots, pools a stride or two across, never sheets over a lane)
   const level = mix(float(0.86), float(0.32), clamp(w.sub(0.1).div(0.6), 0.0, 1.0)).add(drainage);
@@ -2725,7 +2754,7 @@ function roadWetMasks(field, drainage = 0.0) {
   const pool = mix(float(0.97), float(0.76), clamp(w.sub(0.25).div(0.6), 0.0, 1.0)).add(drainage);
   const puddle = smoothstep(pool, pool.add(0.035), field).mul(smoothstep(0.1, 0.22, w));
   const film = smoothstep(0.2, 0.8, w);
-  return vec3(damp, puddle, film);
+  return vec3(max(damp,spray), max(puddle,spray.mul(field.mul(.56).add(.18))), film);
 }
 
 /**
@@ -3232,15 +3261,17 @@ function createRoadPaintMaterial(weatherEdges) {
   let coverage = min(dashes.mul(varying(float(1.0).div(widen))).mul(smoothstep(0.1, 0.6, wear).mul(0.28).add(0.3).add(patchy.mul(0.26)))
     .mul(mix(float(1.0), float(1.45), attribute('roadFrame', 'vec4').w)), 1.0).mul(distFade);
 
-  // Standing-water puddle mask is zero when uRoadWetness <= 0.1 (e.g. midday); evaluate once and share across channels
+  // Keep the stripes in the same wet patch as the pavement beneath.
+  const spray = hydrantWater();
+  const wetness = cityUniforms.uRoadWetness.max(spray);
   const puddle = Fn(() => {
     const p = float(0.0).toVar();
-    If(cityUniforms.uRoadWetness.greaterThan(0.1), () => {
-      p.assign(roadWetMasks(roadPuddleField(positionWorld.x, positionWorld.z)).y);
+    If(wetness.greaterThan(0.1), () => {
+      p.assign(roadWetMasks(roadPuddleField(positionWorld.x, positionWorld.z),0,spray).y);
     });
     return p;
   })();
-  const film = smoothstep(0.2, 0.8, cityUniforms.uRoadWetness);
+  const film = smoothstep(0.2, 0.8, wetness);
   // Lamp: where the strip lies on a concrete street (brick-streets.js frameAt: x across the street, y its half width,
   // z how far its slush follows the street's lanes, w 1 on concrete), whiter and fuller, as fresh thermoplastic stands
   // out on pale cement; on the dark asphalt and the brick as before
@@ -4682,7 +4713,8 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
         ground = mix(ground, mulch, turf).mul(contact.oneMinus());
       }
     }
-    const grass = lean ? ground : mix(ground, leafCol, litter.mul(smoothstep(0.0, 0.72, cover)));
+    const turf = lean ? ground : mix(ground, leafCol, litter.mul(smoothstep(0.0, 0.72, cover)));
+    const grass = bank ? turf : turf.mul(hydrantWater().mul(-.36).add(1));
     if (bank) {
       // At the Cascades, follow the pool level, including the steps at each weir.
       // A broken edge of dark wet gravel, olive sedges and drier tussocks uphill.

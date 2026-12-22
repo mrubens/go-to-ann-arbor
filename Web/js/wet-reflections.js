@@ -21,7 +21,7 @@ function markWetPaving(mat, wet, field, snow, scale = 1) {
 // Camera parameters here are those of the street, not the post-process quad.
 // The shallow reflection angle makes projections sensitive to a road's grade.
 // Estimate it across two scene texels and reject discontinuities at the curb.
-function wetStreetReflection(scene, depth, camera, wetness) {
+function wetStreetReflection(scene, depth, camera, wetness, hydrants) {
   const view = uniform(camera.matrixWorldInverse), world = uniform(camera.matrixWorld);
   const proj = uniform(camera.projectionMatrix), inv = uniform(camera.projectionMatrixInverse);
   const near = reference('near', 'float', camera), far = reference('far', 'float', camera);
@@ -29,7 +29,7 @@ function wetStreetReflection(scene, depth, camera, wetness) {
   return Fn(() => {
     const reflection = vec4(0).toVar();
     const amount = scene.sample(screenUV).level(0).a.oneMinus().div(RANGE).clamp().toVar();
-    If(wetness.greaterThan(0.2).and(amount.greaterThan(0.055)), () => {
+    If(wetness.greaterThan(0.2).or(hydrants.x.greaterThan(0)).and(amount.greaterThan(0.055)), () => {
       const p = point(screenUV).toVar();
       If(p.z.greaterThan(-85), () => {
         const texel = vec2(1).div(vec2(textureSize(depth, 0))).toVar();

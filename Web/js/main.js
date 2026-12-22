@@ -1753,7 +1753,8 @@ async function initApp() {
       aoPass.scale.value = 2.5;
     }
     const city = scenePass.getTextureNode('output');
-    const wetStreet = richLights() ? wetStreetReflection(city, scenePass.getTextureNode('depth'), cameraSystem.camera, cityUniforms.uRoadWetness) : null;
+    const wetStreet = richLights() ? wetStreetReflection(city, scenePass.getTextureNode('depth'), cameraSystem.camera,
+      cityUniforms.uRoadWetness, cityUniforms.uHydrantLevels) : null;
     const sunlight = richLights() && QUALITY.shadows
       ? citySunlight(cameraSystem.camera, scenePass.getTextureNode('depth'), lightingSystem, RENDER_SCALE) : null;
     colorGrade = createPostProcessing(renderer, upscaled(city), vec3(0), {
