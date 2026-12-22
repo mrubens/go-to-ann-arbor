@@ -1641,6 +1641,7 @@ class PersonRig {
     this.landVel = 0;
     this.landRoll = 0; // forefoot-to-heel cushion roll on standing/walking landings
     this.headTurn = 0; // the head leads into turns
+    this.gaze = null;
     this.crossingLook = 0;
     this.dogChat = null;
     this.bank = 0; // lean into the turn (rad, + to the right)
@@ -1759,6 +1760,7 @@ class PersonRig {
     this.landImpact = this.landDrop = this.landVel = this.landRoll = 0;
     this.jumpLead = 1;
     this.pelvisYaw = this.pelvisRoll = this.spreadF = this.thighSplit = this.arm = this.headTurn = this.bank = this.lean = 0;
+    this.gaze = null;
     this.pelvisTilt = 0.025;
     this.diving = false;
     this.phase = this.stepLength = this.stairGrade = 0;
@@ -2428,6 +2430,29 @@ class PersonRig {
     return out.copy(j[child]).sub(j[parent]).multiplyScalar(this.s).applyQuaternion(q).add(parentPos);
   }
 
+  // A glance follows the lens without turning the feet. Let the head
+  // lead the shoulders, then relax as the camera orbits in front.
+  lookAround(dt, yaw=0, pitch=0) {
+    if (!this.gaze && !yaw && !pitch) return;
+    const g = this.gaze ??= {yaw:0,pitch:0,shoulder:0};
+    const turn = wrap(yaw);
+    const follow = 1-smooth(1.9,Math.PI,Math.abs(turn));
+    const head = clampAbs(turn,1.36)*follow;
+    const shoulder = Math.sign(head)*Math.max(0,Math.abs(head)-.38)*.32;
+    g.yaw += (head-g.yaw)*ease(dt,.095);
+    g.pitch += (Math.max(-.58,Math.min(.5,pitch))*follow-g.pitch)*ease(dt,.11);
+    g.shoulder += (shoulder-g.shoulder)*ease(dt,.19);
+    if (Math.abs(g.yaw)+Math.abs(g.pitch)+Math.abs(g.shoulder)<.001) this.gaze = null;
+  }
+
+  // Leave the shoulder joint, grips, handlebars and paddle stroke in
+  // their authored poses. The helmet uses the same head transform.
+  seatedGlance(head) {
+    if (!this.gaze) return;
+    head.multiply(qY(_q,clampAbs(this.gaze.yaw,1.03)))
+      .multiply(qX(_q,clampAbs(this.gaze.pitch,.4)));
+  }
+
   // Lamp: where the head is now, whatever pose it's in (walking, riding, limp): its position and turn, from the pose
   // the last update wrote (for a helmet to stay on it: controllers.js)
   headTransform(outPos, outQuat) {
@@ -3038,15 +3063,18 @@ class PersonRig {
     }
     const chestLean = 0.012 + (0.018 * g + (0.065 + 0.035 * sprint) * run) * fwdLean
       + 0.2 * prepSquat * (1 - 0.5 * run) - 0.07 * airB * clamp01(vyNorm) + 1.15 * landNorm;
+    const gaze = pet || sport || chat || this.smile || this.portraitPose ? null : this.gaze;
     _qChest.copy(_qPelvis)
-      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0) + .37*glance))
+      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0) + .37*glance + (gaze?.shoulder || 0)))
       .multiply(qX(_q, chestLean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
       .multiply(qZ(_q, -0.8 * this.pelvisRoll));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = this.portraitPose ? 0 : (Math.sin(this.time * 0.37 + this.seed) * 0.22 + this.crossingLook) * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
-    qY(_qa, yaw + this.headTurn + look + this.smile*this.glanceYaw + glance)
-      .multiply(qX(_q, headPitch + answer + this.smile*.24 + (pet ? .22 + .17*pet.brace + (pet.target ? .31*pet.pat : 0) : 0)));
+    const turn = gaze ? clampAbs(gaze.yaw + this.headTurn + look*(1-smooth(0,.32,Math.abs(gaze.yaw)+Math.abs(gaze.pitch))),1.36)
+      : this.headTurn + look + this.smile*this.glanceYaw + glance;
+    qY(_qa, yaw + turn)
+      .multiply(qX(_q, headPitch + (gaze?.pitch || 0) + answer + this.smile*.24 + (pet ? .22 + .17*pet.brace + (pet.target ? .31*pet.pat : 0) : 0)));
     if (sport) qY(_qa,yaw+sport.look).multiply(qX(_q,sport.pitch));
     this.writeBone(BONE.HEAD, _qa, this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v));
 
@@ -3203,6 +3231,7 @@ class PersonRig {
     if (!mount) this.fitReach(toWorld(_hand0.set(gripHalf, bars.y, bars.z)), toWorld(_hand1.set(-gripHalf, bars.y, bars.z)), _qPelvis, _qChest, .1);
     _qa.copy(body).multiply(qX(_q, mount ? lerp(.13, -.12, mount.seated) : -.12));
     if (counterLean) _qa.multiply(qZ(_q, counterLean));
+    if (!mount || mount.seated >= .99) this.seatedGlance(_qa);
     this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v);
     this.writeBone(BONE.HEAD, _qa, _v);
     this.headPosition = (this.headPosition || new THREE.Vector3()).copy(_v);
@@ -3269,6 +3298,7 @@ class PersonRig {
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     this.fitReach(toWorld(_hand0.copy(hands[0])), toWorld(_hand1.copy(hands[1])), _qPelvis, _qChest, .16);
     _qa.copy(_qRoot).multiply(qY(_q, twist * 0.4));
+    this.seatedGlance(_qa);
     this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v);
     this.writeBone(BONE.HEAD, _qa, _v);
     this.headPosition = (this.headPosition || new THREE.Vector3()).copy(_v);
@@ -3346,6 +3376,7 @@ class PersonRig {
     // (Lamp: `head` [turn, nod] looks somewhere of its own: the people in the shops, shop-interiors.js)
     if (p.head) _qa.copy(_qRoot).multiply(qY(_q, p.head[0])).multiply(qX(_q, p.head[1]));
     if (mount) _qa.slerp(_q.copy(body).multiply(qX(_q2, .27)), 1 - mount.seated);
+    if (!mount || mount.seated >= .99) this.seatedGlance(_qa);
     this.jointFrom(BONE.CHEST, BONE.HEAD, _qChest, _chest, _v);
     // Measure in cabin up, including on banked roads and during rolls.
     if (Number.isFinite(p.ceiling)) this.headroom = p.ceiling - _v2.subVectors(_v, _rootPos).dot(_dir.set(0, 1, 0).applyQuaternion(_qRoot));

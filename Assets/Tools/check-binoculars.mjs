@@ -5,6 +5,7 @@ const THREE=await import('three/webgpu');
 const { CameraSystem }=await import('../../Web/js/cameras.js');
 const { ThirdPersonControllerManager }=await import('../../Web/js/controllers.js');
 const { Binoculars }=await import('../../Web/js/binoculars.js');
+const { PersonRig }=await import('../../Web/js/pedestrians.js');
 globalThis.__menorahWatch?.unref();
 
 const v=(...args)=>new THREE.Vector3(...args);
@@ -188,6 +189,46 @@ near(glass.focus.seconds,watched+1/60);
 crow.visible=false;
 for(let i=0;i<60;i++) { crow.x+=.22; tick(1/60); }
 assert.notEqual(glass.tracked,crow);
+glass.lower();
+birds.length=0;
+cs.resetForTeleport();
+cs.setCameraPreset('chase',true);
+person.speed=person.heading=0;
+const rig=person.rig=new PersonRig(), ground=()=>120;
+rig.reset(0,0,0,ground);
+function face(frames) {
+  for (let i=0;i<frames;i++) {
+    tick(1/60);
+    rig.update(1/60,0,0,person.heading,ground);
+  }
+  const q=new THREE.Quaternion();
+  rig.headTransform(v(),q);
+  const head=v(0,0,1).applyQuaternion(q);
+  rig.chestTransform(v(),q);
+  const chest=v(0,0,1).applyQuaternion(q);
+  near(person.heading,0);
+  return {head,chest};
+}
+cs.orbitYawOffset=.35;
+const small=face(48);
+assert(small.head.x>.31 && Math.abs(small.chest.x)<.01);
+cs.orbitYawOffset=1.5;
+cs.orbitPitchOffset=-.65;
+const wide=face(60);
+assert(wide.head.x>.77 && wide.head.y>.48 && wide.head.z>0);
+assert(wide.chest.x>.24 && wide.chest.x<.34);
+assert(glass.start('key'));
+glass.pan(glass.yaw+.85,glass.pitch+.38);
+const focused=face(60);
+assert(focused.head.x<-.62 && focused.head.y<-.3 && focused.chest.x<-.1);
+glass.lower();
+assert(face(20).head.angleTo(focused.head)<.01);
+cs.orbitYawOffset=Math.PI;
+const back=face(60);
+assert(back.head.z>.96 && Math.abs(back.chest.x)<.02);
+person.speed=2;
+face(140);
+assert.equal(rig.gaze,null);
 glass.dispose();
 cs.release();
 console.log('Passed binocular acquisition, fine adjustment, returning to a sightline and walking at 20–120 Hz');

@@ -443,5 +443,34 @@ assert(lens.position.distanceTo(person.position) < 9);
   sys.release();
 }
 
+// A glance changes the rider's head and helmet without moving their
+// grip, including when switching between independently posed riders.
+{
+  const { PersonRig } = await import('../../Web/js/pedestrians.js');
+  const { motoRiderPose } = await import('../../Web/js/motorcycles.js');
+  globalThis.__menorahWatch?.unref();
+  const root = new THREE.Group(), v = (...args)=>new THREE.Vector3(...args);
+  const rider = new PersonRig(), paddler = new PersonRig(), driver = new PersonRig();
+  cm.entities = {person:{rig:driver}};
+  const bike = {type:'cyclist',riderRig:rider}, boat = {type:'kayak',paddlerRig:paddler};
+  let previous;
+  for (const [entity,rig,pose] of [
+    [car,driver,()=>driver.perch(root,motoRiderPose('scooter'))],
+    [bike,rider,()=>rider.ride(root,0,{seat:v(0,.91,-.2),bars:v(0,1.04,.48),bracket:v(0,.32,0)})],
+    [boat,paddler,()=>paddler.paddle(root,v(0,.14,0),[v(.34,.72,.39),v(-.34,.72,.39)],.12)]
+  ]) {
+    pose();
+    const hands=[rig.handAt(0,v()),rig.handAt(1,v())], facing=rig.headQuaternion.clone();
+    for (let i=0;i<60;i++) cs.directGaze(1/60,entity,1.6,-.58);
+    pose();
+    if (previous) assert.equal(previous.gaze,null);
+    previous=rig;
+    const angle = facing.angleTo(rig.headQuaternion);
+    assert(angle>.9 && angle<1.2);
+    for (const i of [0,1]) assert(hands[i].distanceTo(rig.handAt(i,v()))<1e-6);
+  }
+  cs.resetForTeleport();
+  assert.equal(paddler.gaze,null);
+}
 cs.release();
 console.log('Passed camera controls, jumps, landings, dog skydiving, BMX tricks, walking lens clearance and crash framing');

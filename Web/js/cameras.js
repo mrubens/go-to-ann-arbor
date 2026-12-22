@@ -71,7 +71,7 @@ class CameraSystem {
   }
 
   // Lamp: the game's code ran again and this system goes with that run; the camera it drove is kept (main.js).
-  release() { systems.delete(this); }
+  release() { this.directGaze(0,null); systems.delete(this); }
 
   constructor(domElement, controllerManager, camera = CameraSystem.makeCamera()) {
     systems.add(this);
@@ -215,6 +215,7 @@ class CameraSystem {
 
   resetForTeleport() {
     this.binoculars?.stop();
+    this.directGaze(0,null);
     this._pickup = null;
     // Arrive with a fresh chase view, without carrying a previous drive or gesture into the destination.
     this._clearPointers();
@@ -973,12 +974,26 @@ class CameraSystem {
     at.y += dy + at.distanceTo(eye) * THREE.MathUtils.clamp(incline, -.032, .032) * strength * .88;
   }
 
+  // Only the actively controlled human follows the lens. A bike or
+  // boat can remain in the world with its rider after changing modes.
+  directGaze(dt, entity, yaw, pitch) {
+    const rig = entity?.type === 'cyclist' ? entity.riderRig :
+      entity?.type === 'kayak' ? entity.paddlerRig :
+      entity?.type === 'car' ? this.controllerManager.entities?.person?.rig :
+      entity?.type === 'person' ? entity.rig : null;
+    if (this.gazeRig && this.gazeRig !== rig) this.gazeRig.gaze = null;
+    this.gazeRig = rig;
+    if (rig?.lookAround) rig.lookAround(dt,entity.boat === 'rowboat' ? yaw-Math.PI : yaw,pitch);
+  }
+
   update(dt, elapsed) {
     this.busFrame = null;
     this.camera.userData.sightLine = null;
     if (this.binoculars?.active) {
       this.wasWalking = false;
       this.binoculars.view(dt);
+      const { player, yaw, pitch } = this.binoculars;
+      if (player) this.directGaze(dt,player,yaw-player.heading,-pitch);
       return;
     }
     const active = this.controllerManager.getActiveEntity();
@@ -1066,6 +1081,15 @@ class CameraSystem {
     // Clear the driver's head while keeping the headliner and side
     // glass inside the frustum. Restore the street lens on exit.
     const transfer = this.controllerManager.doorMove;
+    // Keep the camera independent of the animated head. Leave scripted
+    // poses (sports, transfers, crashes) and cinematic shots alone.
+    const riding = entity.type === 'car' || entity.type === 'kayak' || entity.type === 'cyclist';
+    const seated = entity.type === 'person' && (entity.sitting || entity.swing || entity.sled);
+    if (FOLLOW_CAMERAS.includes(this.activePresetId) && (onFoot || riding || seated) &&
+        !entity.fall && !cut && !transfer && !back && !this.flyover) {
+      const pitch = this.binoculars?.framing?.weight === 1 ? -this.binoculars.pitch : this.orbitPitchOffset-.09;
+      this.directGaze(dt,entity,this.orbitYawOffset,pitch);
+    } else this.directGaze(dt,null);
     const helmet = entity.bike && (!entity.quiet || entity.bmx) && entity.riderMesh?.visible;
     // Keep the eye and the corners of its near plane inside the 48 cm
     // walking radius. Otherwise walking up to a facade can see through it.
