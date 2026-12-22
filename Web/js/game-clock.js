@@ -1,22 +1,24 @@
 // Lamp: the time the game shows, for things that tell it (Burton Tower's clock faces and its bells, burton-bells.js).
 // Under "Now" it is Ann Arbor's real time (America/Detroit); under a time preset it stands still at an hour that suits
 // the look (the Night button says 23:00). lighting.js applyPreset says which is on.
+import { hot } from '../lamp-game.js';
 
 // seconds after local midnight each preset's clock shows
 const PRESET_TIME = { midday: 12 * 3600, golden: 19 * 3600 + 30 * 60, twilight: 20 * 3600 + 40 * 60, midnight: 23 * 3600 };
 
 // Only the simulated world reads this clock. Cooldowns, physics, network
 // refreshes, saves and the real "Now" observation still use the system clock.
-let pinned = null;
-export const worldNow = () => pinned ?? Date.now();
-export const calendarTime = () => pinned;
+// A live code change can keep the old sky, moon and tower while making
+// a new picker. Both generations must read the same simulated clock.
+const clock = hot(import.meta).keep('worldClock', () => ({ pinned: null, preset: 'now' }));
+export const worldNow = () => clock.pinned ?? Date.now();
+export const calendarTime = () => clock.pinned;
 export function setCalendarTime(ms) {
   if (ms !== null && !Number.isFinite(ms)) throw new RangeError('Invalid calendar time');
-  pinned = ms;
+  clock.pinned = ms;
 }
 
-let preset = 'now';
-function setClockPreset(id) { preset = id || 'now'; }
+function setClockPreset(id) { clock.preset = id || 'now'; }
 
 // Detroit's offset from UTC (s), worked out again each minute (it changes twice a year)
 let offset = 0, offsetAt = -Infinity;
@@ -57,6 +59,7 @@ function detroitOffset(ms) {
 
 // { sec: seconds after local midnight (with fractions), live: true under "Now" }
 function gameTime(ms = worldNow()) {
+  const { preset, pinned } = clock;
   if (preset !== 'now' && PRESET_TIME[preset] != null) return { sec: PRESET_TIME[preset], live: false };
   const local = ms / 1000 + detroitOffset(ms);
   return { sec: ((local % 86400) + 86400) % 86400, live: pinned == null };
@@ -65,6 +68,7 @@ function gameTime(ms = worldNow()) {
 // the moment the game shows, as a Date's milliseconds: now under "Now", and under a preset today at its hour (for the
 // stars, sky-stars.js)
 function gameMoment(ms = worldNow()) {
+  const { preset } = clock;
   if (preset === 'now' || PRESET_TIME[preset] == null) return ms;
   const local = ((ms / 1000 + detroitOffset(ms)) % 86400 + 86400) % 86400;
   return ms + (PRESET_TIME[preset] - local) * 1000;

@@ -97,7 +97,8 @@ import { createSeats, picnicPlanks } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
-import { calendarTime, setCalendarTime } from './game-clock.js';
+import { calendarTime, setCalendarTime, worldNow } from './game-clock.js';
+import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
 import { Binoculars } from './binoculars.js';
 import { roostEvening } from './bird-flight.js';
@@ -3142,21 +3143,21 @@ async function initApp() {
 
   // The selected instant drives the "now" sky and shops. Real weather
   // and snow refresh independently behind it, ready for Live now.
-  let liveWeather = lightingSystem.weather || FAIR, dateRequest = 0, pendingWeather = false;
+  let liveWeather = calendarTime() == null && lightingSystem.weather || FAIR, dateRequest = 0, pendingWeather = false;
   function refreshWorldDate() {
     moonPart.made.setPhase?.();
     poolsPart.made.setSeason?.();
     landmarks.made.buhr.rink.setSeason();
     if (!refreshSeason()) lookAtNight();
   }
-  function chooseDate(ms, lookup, preview) {
+  function chooseDate(ms, lookup, preview, seconds = 1.1) {
     const request = ++dateRequest;
     setCalendarTime(ms);
     pendingWeather = ms != null && preview === undefined;
     lightingSystem.weather = ms == null ? liveWeather : preview || FAIR;
     showSnow(ms == null ? liveSnow : groundCover(preview?.depth || 0));
     refreshWorldDate();
-    selectTime('now', 1.1);
+    selectTime('now', seconds);
     if (pendingWeather) lookup.then(w => {
       if (request !== dateRequest) return;
       pendingWeather = false;
@@ -3170,7 +3171,7 @@ async function initApp() {
   // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
   function selectTime(timeId, seconds = 0) {
     shownTimeId = timeId;
-    lightingSystem.applyPreset(timeId, timeId === 'now', seconds);
+    lightingSystem.applyPreset(timeId, timeId === 'now', seconds, worldNow());
     setStreetLife(timeId, lightingSystem.weather); // the hour, date and weather the people go by (street-life.js)
     setShopHour(townTime(timeId).hour); // which kinds of business are open (shop-types.js)
     trafficSystem.setCrowdBusy?.(...crowdBusy(timeId));
@@ -4834,6 +4835,7 @@ async function initApp() {
     return { version: 2, activeMode: savedMode(entities), entities, camera: cameraSystem.activePresetId,
              guestAvatar: avatars.guest?.guestId,
              zoom: cameraSystem.zoomMultiplier, time: lightingSystem.activePresetId,
+             calendar: calendarTime() == null ? null : { ms: calendarTime(), weather: pendingWeather ? null : lightingSystem.weather },
              map: mapSystem.isFullMapOpen, hudHidden: document.body.classList.contains('hud-minimized'),
              golf: golf.snapshot(), discGolf: discGolf.snapshot(), fishing: fishing.snapshot(),
              // (a train the player has: where on its line, and how fast it's going)
@@ -4854,7 +4856,13 @@ async function initApp() {
       if (Number.isFinite(p.speed)) controllerManager.entities[mode].speed = p.speed;
     }
     controllerManager.resumeMode(Object.hasOwn(controllerManager.entities, state.activeMode) ? state.activeMode : controllerManager.activeMode, selectMode);
-    if (state.time) selectTime(state.time);
+    // 'now' is also the sky used for every calendar selection. Retain
+    // its actual instant and snow depth when Lamp resumes the scene.
+    if (Number.isFinite(state.calendar?.ms)) {
+      const { ms, weather } = state.calendar;
+      chooseDate(ms, weather ? null : calendarWeather(ms), weather ?? undefined, 0);
+    }
+    if (state.time && (state.time !== 'now' || !state.calendar)) selectTime(state.time);
     if (state.camera) selectCamera(state.camera, true);
     if (Number.isFinite(state.zoom)) cameraSystem.zoomMultiplier = state.zoom;
     if (typeof state.hudHidden === 'boolean') hudChosen = true;
@@ -4906,6 +4914,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() {
+      ++dateRequest;
       birding?.dispose();
       passport.dispose();
       dog.scents.dispose();

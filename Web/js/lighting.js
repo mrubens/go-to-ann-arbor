@@ -530,13 +530,13 @@ class LightingSystem {
   }
 
   // `seconds`: a change of time of day the player made, blended from what is shown over that long (update())
-  applyPreset(presetId, force = false, seconds = 0) {
+  applyPreset(presetId, force = false, seconds = 0, instant = worldNow()) {
     // (Burton Tower's clock and bells keep the time shown: game-clock.js)
     setClockPreset(presetId === 'now' ? 'now' : TIME_PRESETS[presetId] ? presetId : 'golden');
     // A change of light alone never wets the street. Keep wetness on
     // the resolved look so transitions to and from rain still blend.
     const liveSky = presetId === 'now';
-    const sky = liveSky ? presetForSun(sunPosition(worldNow())) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
+    const sky = liveSky ? presetForSun(sunPosition(instant)) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
     const dry = { ...sky, roadWetness: DRY_PAVEMENT };
     const p = liveSky ? weatherPreset(dry, this.weather) : dry;
     if (!force && this.activePresetId === p.id && this.envRenderTarget !== null) {

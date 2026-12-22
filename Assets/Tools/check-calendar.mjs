@@ -68,9 +68,34 @@ try {
   globalThis.fetch = async () => { throw new Error('offline'); };
   assert.equal(await calendarWeather(ms - 24 * H), null);
 } finally { globalThis.fetch = saved; }
+const THREE = await import('three/webgpu');
+const { LightingSystem } = await import('../../Web/js/lighting.js');
+// Simulate a retained light reading an earlier clock during a live
+// update. The picker supplies the instant even when both skies are 'now'.
+const lighting = new LightingSystem(new THREE.Scene());
+try {
+  const noon = detroitInstant('2026-12-14','12:00');
+  const midnight = detroitInstant('2026-12-14','00:00');
+  setCalendarTime(midnight);
+  lighting.weather = { kind: 'snow' };
+  lighting.applyPreset('now', true);
+  assert.equal(lighting.lookId, 'midnight');
+  assert.ok(lighting.uNightFactor.value > .8);
+  lighting.applyPreset('now', true, 0, noon);
+  assert.equal(lighting.lookId, 'midday');
+  assert.equal(lighting.uNightFactor.value, 0);
+  assert.ok(lighting.shown.skySunDir.y > .35);
+  lighting.weather = { kind: 'cloudy' };
+  lighting.applyPreset('now', true, 0, detroitInstant('2026-12-21','12:00'));
+  assert.equal(lighting.uNightFactor.value, 0);
+  lighting.applyPreset('now', true, 0, midnight);
+  assert.ok(lighting.uNightFactor.value > .8);
+} finally {
+  setCalendarTime(null);
+  lighting.release();
+}
 // The first mid-session snow change spreads new shader work across
 // frames. Shared materials enter once and excluded materials stay dry.
-const THREE = await import('three/webgpu');
 const { dressForSnow, prepareSnow, spreadSnowWork } = await import('../../Web/js/snow-cover.js');
 globalThis.__menorahWatch?.unref();
 const mats = Array.from({ length: 4 }, () => new THREE.MeshStandardNodeMaterial());
