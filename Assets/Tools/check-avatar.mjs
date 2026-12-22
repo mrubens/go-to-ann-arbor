@@ -203,7 +203,10 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     const family = new L.AvatarProfiles(store);
     assert.ok(family.save(-1, 'Alex', draft));
     assert.ok(family.save(-1, 'Sam', look));
-    assert.deepEqual(new L.AvatarProfiles(store).profiles, [{ name: 'Alex', look: draft }, { name: 'Sam', look: original }]);
+    const reopened = new L.AvatarProfiles(store);
+    assert.deepEqual(reopened.profiles.map(({name,look})=>({name,look})), [{ name: 'Alex', look: draft }, { name: 'Sam', look: original }]);
+    assert.deepEqual(reopened.profiles, family.profiles);
+    assert.notEqual(reopened.profiles[0].id,reopened.profiles[1].id);
     storage.clear();
   }
 
@@ -218,7 +221,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     assert.deepEqual(family.playLook, L.normalizeLook(old));
     assert.equal(storage.get(L.AVATAR_KEY), original, 'opening the editor preserves the original save');
     assert.equal(family.active, 0);
-    assert.deepEqual(family.profiles[0], { name: 'Player 1', look: L.normalizeLook(old) });
+    assert.deepEqual(family.profiles[0], { id:'old-0', name: 'Player 1', look: L.normalizeLook(old) });
     const draft = { ...looks[0] };
     assert.ok(family.save(-1, '  Alex   J. ', draft));
     draft.hairStyle = 'different';

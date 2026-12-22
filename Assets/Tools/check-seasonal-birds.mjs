@@ -3,6 +3,7 @@ import './offline-scene.mjs';
 const THREE = await import('three/webgpu');
 const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { buildAnimals } = await import('../../Web/js/animals.js');
+const { animalCenter } = await import('../../Web/js/wildlife-focus.js');
 const { CASCADE_FOOT } = await import('../../Web/js/cascades.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
@@ -33,6 +34,10 @@ assert(city.roostCount > 40 && calls.includes('caw'));
 assert(flight.visible && flight.geometry.drawRange.count >= city.roostCount * 72);
 const shape = flight.geometry.attributes.position.array.slice();
 assert.equal(flight.geometry.drawRange.count, city.roostCount * 72);
+// Vertices 1 and 3 straddle the centre of the breast of the first
+// roost crow. The point the lenses sample needs to be inside it.
+const breast = new THREE.Vector3().fromArray(shape,3).lerp(new THREE.Vector3().fromArray(shape,9),.5);
+assert(animalCenter(city.roostBirds[0],new THREE.Vector3()).distanceTo(breast)<.04);
 assert(flight.geometry.drawRange.count <= flight.geometry.index.count);
 assert(shape.every(Number.isFinite));
 step();

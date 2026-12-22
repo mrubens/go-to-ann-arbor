@@ -32,6 +32,9 @@ export function seasonTips(date, sunset) {
     list.push({ type: 'birds', title: 'Winter crow roost', place: 'Central Campus', time: afterSunset(-15) });
     if (list.length < 2) list.push({ type: 'ice', title: 'Outdoor ice rink', place: 'Buhr Park', time: '14:00' });
   } else if (doy >= 105 && doy <= 290) {
+    // Suggested times to look for birds, not scheduled group walks.
+    if (day.startsWith('05-')) list.push({ type:'birds', title:'Oriole walk', place:'Gallup Park · Canoe livery', time:'09:00' });
+    if (day.startsWith('09-')) list.push({ type:'birds', title:'Warbler walk', place:'Mary Beth Doyle Park', time:'09:00' });
     list.push({ type: 'river', title: 'Canoe livery', place: 'Gallup Park', time: '13:00' });
     if (doy >= 159 && doy <= 204) list.push({ type: 'lights', title: 'Fireflies on warm nights', place: 'City parks', time: afterSunset(40) });
   } else if (day < '05-01') {

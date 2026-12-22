@@ -6,6 +6,7 @@ import { playRailHorn, createBellVoice } from './rail-sounds.js';
 import { createRideVoice, ringBell } from './audio-ride.js';
 import { playCarHorn } from './car-horn.js';
 import { TIER, XBOX } from './device-tier.js';
+import { fieldCalls, voiceFor } from './bird-calls.js';
 import { groundHeight } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
 import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
@@ -82,6 +83,7 @@ const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], slam
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
 const OWN_REACH = { pop: [3, 60] };
 const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28], song: [4, 52] };
+for (const kind of fieldCalls) ANIMAL_REACH[kind] = [3, 48];
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.
@@ -291,7 +293,18 @@ class CityAudioSystem {
     }).catch(() => {});
   }
 
+  previewBird(kind) {
+    this.birdSample?.dispose();
+    this.birdSample = null;
+    if (!kind || !this.ready || !this.enabled || document.hidden) return;
+    this.unlock();
+    if (!this.context || !this.resources || !this.mix) return;
+    this.birdSample = playEvent(this.context, this.resources, voiceFor(kind), this.mix, { seed: 17, intensity: .85 });
+    return this.birdSample;
+  }
+
   reset() {
+    this.previewBird(null);
     this.driverHorn?.stop();
     this.driverHorn = null;
     for (const pool of [this.motors, this.sirens]) {

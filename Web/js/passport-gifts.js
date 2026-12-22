@@ -56,7 +56,8 @@ export class Delivery {
   }
   update(december) {
     const count=this.book.marks.size;
-    if (december===this.active && count===this.count) return;
+    if (december===this.active && count===this.count && this.marks===this.book.marks) return;
+    this.marks=this.book.marks;
     this.active=december;
     this.count=count;
     if (!december) { this.dispose(); return; }

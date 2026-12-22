@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, texture, uv, mix, vec3, float, step, normalMap, normalView, normalize } from 'three/tsl';
 import { Body, paintFeathers } from './animal-models.js';
+import { fieldPlumages } from './bird-plumage.js';
 
 // The birds of the river and the sky (animals.js): mallards (drakes and hens), Canada geese, the great blue heron and
 // the red-tailed hawk; and the town's (city-birds.js): rock pigeons, American crows, robins, northern cardinals and house sparrows. One skeleton for every bird (a body, a neck of three, a head, a tail, two wings of three and two
@@ -21,6 +22,7 @@ const sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
 // Each part's colour comes from `paint(part, p, n, u)`: [the A plumage, the B plumage] (a mallard's drake and hen);
 // u is how far along the part (0 at its root). `mat` gives aMat: (bare skin or bill, eye, pale feather edges, gloss).
 const SPECIES = {
+  ...fieldPlumages(C,mixC,sm),
   mallard: {
     len: 0.40, w: 0.085, h: 0.072, d: 0.078, cy: 0.155, rise: 0.02, float: 0.138, zfold: 0.55,
     neck: [[0, 0.178, 0.165], [0, 0.205, 0.198], [0, 0.228, 0.218], [0, 0.248, 0.228]], neckR: [0.042, 0.026],
@@ -418,7 +420,18 @@ function birdBody(S, detail) {
     hk.push({ c: [0, hc[1]-.21*hr, hc[2]+.95*hl*hr], rx:.001, ry:.001, down:.001 });
   }
   b.loft(hk, { segs, steps, bones: goose ? ['head'] : ['head', 'neck2'], scale: 40, vScale: 40, ...part('head') });
-  if (S === SPECIES.cardinal) {
+  if (S.crest) {
+    const [height, sweep, tufts=1]=S.crest;
+    for (let i=0; i<tufts; i++) {
+      const side = (i-(tufts-1)/2)*.32;
+      const size = tufts===1 ? 1 : .41;
+      b.loft([
+        { c:[hr*side*.64,hc[1]+hr*.42,hc[2]+hr*.12], rx:hr*.75*size, ry:hr*.52 },
+        { c:[hr*side*.83,hc[1]+hr*height*.68,hc[2]-hr*sweep*.5], rx:hr*.58*size, ry:hr*.4 },
+        { c:[hr*side,hc[1]+hr*height*(1-side*side*.62),hc[2]-hr*sweep], rx:hr*.035, ry:hr*.03 }
+      ], {segs:hi?10:5, steps:2, bones:['head'], scale:32, ...part('crest')});
+    }
+  } else if (S === SPECIES.cardinal) {
     b.loft([
       { c: [0,hc[1]+.005,hc[2]+.002], rx: .017, ry: .011 },
       { c: [0,hc[1]+.019,hc[2]-.007], rx: .012, ry: .009 },
@@ -742,7 +755,7 @@ function createBirdKit(kind, { farCount = 12, farPose = FOLDED } = {}) {
   for (const [k, m] of Object.entries(mats)) batch(k, farGeo, m);
   // The first few birds can leave the limited pool of animated bodies
   // while still in plain sight. Keep their flight silhouette over the pond.
-  if (kind === 'goose' || kind === 'mallard' || kind === 'heron') {
+  if (kind === 'goose' || kind === 'mallard' || kind === 'woodduck' || kind === 'heron') {
     const pose = kind === 'heron' ? { retract: 1, trail: 1 } : { legsUp: 1 };
     batch('flight', standIn({ fold: 0, glide: 1, ...pose }), mats.A);
   }

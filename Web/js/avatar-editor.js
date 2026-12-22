@@ -347,7 +347,7 @@ export function createAvatarEditor({ renderer, phoneTarget, controllerManager, o
     }
     el('question').textContent = remove ? 'Delete ' + profile.name + '?' : 'Save changes to ' + label + '?';
     el('explain').textContent = remove
-      ? (profile.dog ? 'This also deletes the saved look for ' + profile.dog.name + '. ' : '') + 'You can’t undo this.'
+      ? 'This also deletes their Passport' + (profile.dog ? ' and the saved look for ' + profile.dog.name : '') + '. You can’t undo this.'
       : 'Save before choosing another avatar, or discard these edits.';
     el('discard').hidden = remove;
     el('accept').textContent = remove ? 'Delete avatar' : 'Save and continue';

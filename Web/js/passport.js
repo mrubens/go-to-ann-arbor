@@ -1,7 +1,7 @@
 import { load, save } from '../lamp-game.js';
 import { calendarTime, detroitParts, gameMoment, isoDay } from './game-clock.js';
 import { LIFE } from './street-life.js';
-import { PassportBook } from './passport-book.js';
+import { AvatarPassports } from './passport-book.js';
 import { parks, ParkVisits } from './passport-parks.js';
 import { PassportView } from './passport-view.js';
 import { makeFirsts, importFirsts, Outings } from './passport-firsts.js';
@@ -11,9 +11,10 @@ import { makeFishGuide, recordFish, importFish } from './passport-fish.js';
 import { townPages } from './passport-town.js';
 import { PassportSeasons } from './passport-season.js';
 import { Delivery } from './passport-gifts.js';
+import { birdPage } from './passport-birds.js';
 
 export class Passport {
-  constructor(cm, map, {scene,dog,discGolf,fishing,streetFurniture,wildlife,replay}) {
+  constructor(cm, map, {scene,dog,discGolf,fishing,streetFurniture,wildlife,replay,audioSystem,avatars}) {
     this.cm = cm;
     this.discGolf = discGolf;
     this.fishing = fishing;
@@ -22,12 +23,15 @@ export class Passport {
     const firsts = makeFirsts(spots), fish = makeFishGuide(spots);
     const walks = [makeBoxes(streetFurniture?.libraries || []),treeTown];
     const seasons = this.seasons = new PassportSeasons(wildlife);
-    const book = this.book = new PassportBook([parks,firsts,jumps,...walks,fish,...townPages,...seasons.pages], {
+    const pages=[parks,firsts,jumps,...walks,fish,...townPages,...seasons.pages];
+    if (wildlife) pages.push(birdPage);
+    this.library = new AvatarPassports(pages,avatars,{
       load, save, today:()=>isoDay(detroitParts(gameMoment()))
+    }, book=>{
+      importFirsts(book,firsts,load);
+      importFish(book,fish,load);
     });
-    importFirsts(book,firsts,load);
-    importFish(book,fish,load);
-    book.flush();
+    const book = this.book = this.library.book;
     this.parks = new ParkVisits(book);
     this.jumps = new PassportJumps(book,this.parks);
     this.walks = new FieldVisits(book,[...walks,...townPages,...seasons.pages]);
@@ -45,10 +49,19 @@ export class Passport {
       outings.finish('fish','person',spot,sp.name+' · '+inches+' in · '+spot.name);
       recordFish(book,sp.id,inches,spot.name);
     };
-    this.view = new PassportView(book,map,replay);
+    this.view = new PassportView(book,map,replay,audioSystem);
+    this.view.holder(avatars);
   }
 
-  update(dt, playing, spin, roost) {
+  selectAvatar() {
+    const changed = this.library.select();
+    this.view.holder(this.library.avatars,changed);
+    if (!changed) return;
+    // Restart visits, walks and jumps on the next update.
+    this.player = null;
+  }
+
+  update(dt, playing, spin, roost, observing) {
     const cm = this.cm, p = cm.getActiveEntity();
     const date=calendarTime();
     this.seasons.refresh(LIFE,roost);
@@ -72,7 +85,7 @@ export class Passport {
     this.book.flush();
     // Save on the scoring frame. Give the hole result and the catch
     // photo their own moment before showing the little stamped receipt.
-    if (this.view.receipt && playing && this.discGolf.on?.phase!=='score' &&
+    if (this.view.receipt && playing && !observing && this.discGolf.on?.phase!=='score' &&
         this.fishing.on?.phase!=='landed' && this.fishing.on?.phase!=='release') this.view.showReceipt();
   }
 

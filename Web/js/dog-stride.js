@@ -17,6 +17,13 @@ const ease = t => t * t * (3 - 2 * t);
 const unit = v => v - Math.floor(v);
 const side = i => i & 1 ? -1 : 1;
 
+// Follow the animated torso through bounding, sitting and swimming.
+// On a ride the pose is relative to the seat rather than the street.
+export function dogCenter(d, out) {
+  out.copy(centre).applyMatrix4(d.torso);
+  return d.play?.ride ? out.applyMatrix4(d.play.ride.matrix) : out;
+}
+
 // Interpolate the neck rings for the sloped collar and its leash clip.
 export function neckWeight(y) {
   if (y < .618) return clamp(.12 + 2*(y - .618),0,.12);

@@ -207,6 +207,7 @@ class GamepadControls {
     const connected = Boolean(pad);
     const changedPad = pad ? pad.index !== this.padIndex || pad.id !== this.padId : this.connected;
     if (changedPad) {
+      if (this.camera.binoculars?.padDown!=null) this.camera.binoculars.stop();
       this.cancelThrow();
       this.controller.clearGamepadInput();
       this.padIndex = pad ? pad.index : null;
@@ -243,6 +244,7 @@ class GamepadControls {
     // Lamp's pad is only what reached this page (its preview has no focus to lose).
     const away = this.supplied === undefined && (!this.focused || document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
     if (away || typing) {
+      if (this.camera.binoculars?.padDown!=null) this.camera.binoculars.stop();
       this.cancelThrow();
       this.suppressedButtons = pressed.slice();
       this.controller.clearGamepadInput();
@@ -260,6 +262,7 @@ class GamepadControls {
     // in the toolbar or one of its lists (View): the pad works the toolbar until it's left. Only by the pad's own way
     // in: a toolbar button clicked with the mouse keeps the focus, and the pad still drives
     if (this.enabled && !toggleMap && ((this._padFocus && inMenu(target)) || menu)) {
+      this.camera.binoculars?.stop();
       this.controller.clearGamepadInput();
       if (menu) this.toggleMenu();
       else this.menuInput(pad, (i) => menuEdges[i], pressed);
@@ -287,6 +290,12 @@ class GamepadControls {
         page: cycleMode, dx: radio, dy: Number(menuEdges[13]) - Number(menuEdges[12]) }, dt);
       return;
     }
+    const scope=this.camera.binoculars;
+    if (scope && (scope.active || recenter || scope.padDown!=null) &&
+        scope.pad(held(11),recenter,closeMap,stick(pad,2),dt)) {
+      this.controller.clearGamepadInput();
+      return;
+    }
     if (cycleMode) this.callbacks.onCycleMode?.(cycleMode);
     if (revision !== this.revision) return;
     if (getInOut) this.callbacks.onGetInOut?.();
@@ -296,7 +305,7 @@ class GamepadControls {
     // Right stick click powers a bicycle sprint, NOS or a BMX trick.
     const car = this.controller.activeMode === 'car' && this.controller.entities?.car;
     const rightAction = this.controller.pedalBike || (car && (car.nos || car.bmx));
-    if (recenter && !rightAction) this.camera.resetOrbit();
+    if (recenter && !rightAction && scope?.padDown==null) this.camera.resetOrbit();
     this.hornHeld = held(1);
     if (horn) this.callbacks.onHorn?.();
     if (siren && !this.controller.dog?.following) this.callbacks.onSiren?.();

@@ -14,13 +14,13 @@ const bookHTML = `
     <button id="pp-prev" aria-label="Previous page" title="Previous page [PgUp]"><kbd data-pad="LB"></kbd>${arrow}</button>
     <button id="pp-index">${bookIcon} Contents</button>
     <button id="pp-next" aria-label="Next page" title="Next page [PgDn]">${arrow}<kbd data-pad="RB"></kbd></button>
-    <button id="pp-exit">Back to map <kbd data-key="Escape" data-pad="B">Esc</kbd></button>
+    <button id="pp-exit"><span>Back to map</span> <kbd data-key="Escape" data-pad="B">Esc</kbd></button>
   </div>
   <div class="pp-book">
     <section class="pp-sheet">
       <div class="pp-heading">
         ${skyline}
-        <div class="pp-titleline">Ann Arbor Passport</div>
+        <div class="pp-titleline">Ann Arbor Passport <span id="pp-holder"></span></div>
         <h2 id="pp-title"></h2>
         <div class="pp-tally" aria-live="polite" aria-atomic="true"></div>
       </div>
@@ -35,6 +35,11 @@ const bookHTML = `
           <button id="pp-replay" type="button" hidden></button>
         </div>
         <div class="pp-tools">
+          <button class="pp-inline" id="pp-call" type="button" hidden>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 8h3l5-4v12l-5-4H2ZM13 7q3 3 0 6m2.5-8.5q5.5 5.5 0 11"/>
+            </svg><span>Listen</span>
+          </button>
           <button class="pp-inline" id="pp-reveal">Reveal name</button>
           <button class="pp-inline" id="pp-map">Show on map</button>
         </div>
@@ -43,7 +48,6 @@ const bookHTML = `
     ${postcard}
   </div>
   <div class="pp-foot">
-    <button id="pp-quiet" aria-pressed="false"><span aria-hidden="true">✓</span> Quiet stamps</button>
     <div id="pp-failure" role="alert" hidden>Stamps saved for this session only</div>
     <div class="pp-label"></div>
     <button id="pp-gap" class="pp-go" hidden>Next clue</button>
@@ -61,11 +65,13 @@ function button(parent, cls, label, press) {
 }
 
 export class PassportView {
-  constructor(book, map, replay) {
+  constructor(book, map, replay, audioSystem) {
+    this.audio=audioSystem;
     this.book = book;
     this.map = map;
     this.known = new Set();
     this.nav = document.getElementById('open-passport');
+    this.mapBtn = document.getElementById('btn-open-map');
     this.imprint = document.getElementById('passport-imprint');
     this.defs = document.createElement('div');
     this.defs.className = 'pp-defs';
@@ -96,15 +102,18 @@ export class PassportView {
       if (next) this.choose(this.page,next);
     };
     q('#pp-card').onclick = ()=>this.flip(!this.card);
-    q('#pp-quiet').onclick = ()=>{
-      book.setQuiet(!book.quiet);
-      this.preferences();
-      if (book.quiet) this.dismiss();
-    };
     q('#pp-reveal').onclick = ()=>{
       this.known.add(this.entry.id);
       this.draw();
       this.focus(q('#pp-map').hidden ? this.selected : q('#pp-map'));
+    };
+    q('#pp-call').onclick = ()=>{
+      const clip=this.audio?.previewBird(this.entry.kind);
+      if (!clip) return;
+      const label=q('#pp-call span');
+      label.textContent='Playing…';
+      clearTimeout(this.callTimer);
+      this.callTimer=setTimeout(()=>{ label.textContent='Listen'; },1000*(clip.endTime-this.audio.context.currentTime));
     };
     q('#pp-replay').onclick = ()=>{
       const {ms}=this.entry.replay;
@@ -114,69 +123,97 @@ export class PassportView {
     q('#pp-map').onclick = ()=>{
       const target = this.entry;
       this.known.add(target.id);
-      this.close();
+      this.close(true);
       this.map.showPassportPlace(target);
     };
     book.receipt = (batch,first)=>{
+      this.showUnread();
       if (this.receipt) this.receipt.batch.push(...batch);
       else this.receipt = {batch,first};
     };
+    this.showUnread();
+  }
+
+  holder(avatars,changed=false) {
+    const owner=avatars.profiles[avatars.active]?.name || avatars.guest?.name;
+    this.q('#pp-holder').textContent=owner ? '· '+owner : '';
+    this.root.setAttribute('aria-label',owner ? 'Ann Arbor Passport, '+owner : 'Ann Arbor Passport');
+    if (!changed) return;
+    this.close();
+    this.hideImprint();
+    this.receipt=this.page=this.entry=this.lastStamp=null;
+    this.known.clear();
+    this.showUnread();
   }
 
   dispose() {
     this.abort.abort();
-    this.dismiss();
-    this.close();
+    this.hideImprint();
+    this.close(true);
     this.root.remove();
     this.defs.remove();
     this.book.receipt = null;
   }
 
-  dismiss() {
-    this.receipt = null;
+  showUnread() {
+    for (const btn of [this.mapBtn,this.nav]) {
+      btn.classList.toggle('pp-unread',this.book.unread);
+      if (this.book.unread) btn.setAttribute('aria-description','New Passport stamp');
+      else btn.removeAttribute('aria-description');
+    }
+  }
+
+  hideImprint() {
     clearTimeout(this.expire);
     this.imprint.replaceChildren();
   }
 
   showReceipt() {
     const {batch,first} = this.receipt;
-    this.dismiss();
-    if (this.book.quiet || document.body.classList.contains('hud-minimized') || this.map.isFullMapOpen) return;
+    this.receipt = null;
+    this.hideImprint();
+    if (document.body.classList.contains('hud-minimized') || this.map.isFullMapOpen) return;
     const {page,entry} = batch[0], n = this.book.count(page), total = page.entries.length;
     const el = this.imprint;
-    const icon = document.createElement('div');
+    const icon = document.createElement('span');
     icon.className = 'pp-mini';
     printStamp(icon,entry,page.entries.indexOf(entry),this.book.marks.get(entry.id),true,'imprint');
-    const description = document.createElement('div');
+    const description = document.createElement('span');
+    const heading = document.createElement('small');
+    heading.textContent = (first ? 'First stamp' : 'New stamp')+' · '+n+' of '+total+' '+page.many;
     const label = document.createElement('strong');
-    label.textContent = entry.name+' · ';
-    const count = document.createElement('span');
-    count.textContent = n+' of '+total+' '+page.many;
-    label.append(count);
-    description.append(label);
+    label.textContent = entry.name;
+    description.append(heading,label);
     const note = document.createElement('small');
     const extra = batch.length-1;
     const finished = batch.find(({page:p})=>this.book.count(p)===p.entries.length);
-    note.textContent = [finished ? 'Postcard · '+finished.page.name : '', extra ? '+'+extra+' more' : '',
-      first ? 'Map → Passport' : ''].filter(Boolean).join(' · ');
-    if (note.textContent) description.append(note);
+    note.textContent = [finished ? 'Postcard ready' : '', extra ? '+'+extra+' more' : '',
+      document.body.dataset.input==='controller' ? 'Map → Passport' : 'View Passport'].filter(Boolean).join(' · ');
+    const key = document.createElement('kbd');
+    key.textContent = 'P';
+    note.append(key);
+    description.append(note);
     // Put the animation on a fresh node. Two quick discoveries can
     // replace each other before a browser paints the empty status bar.
-    const receipt = document.createElement('div');
+    const receipt = document.createElement('button');
+    receipt.type = 'button';
+    receipt.setAttribute('aria-haspopup','dialog');
+    receipt.onclick = ()=>this.open();
     receipt.className = 'pp-receipt';
     receipt.append(icon,description);
     el.append(receipt);
-    this.expire = setTimeout(()=>this.dismiss(),2400);
-  }
-
-  preferences() {
-    this.q('#pp-quiet').setAttribute('aria-pressed',String(this.book.quiet));
-    this.q('#pp-failure').hidden = !this.book.failed;
+    const duration = 5500;
+    receipt.style.setProperty('--duration',duration+'ms');
+    this.expire = setTimeout(()=>this.hideImprint(),duration);
   }
 
   open() {
-    if (this.root.open || !this.map.isFullMapOpen) return;
-    this.dismiss();
+    if (this.root.open) return;
+    this.direct = !this.map.isFullMapOpen;
+    this.receipt = null;
+    this.hideImprint();
+    if (this.direct) this.map.toggleFullMap(true);
+    this.q('#pp-exit span').textContent = this.direct ? 'Close' : 'Back to map';
     this.map.cancelPan();
     this.prior = document.activeElement;
     if (!this.page || this.lastStamp!==this.book.recent) {
@@ -186,7 +223,9 @@ export class PassportView {
       this.lastStamp = this.book.recent;
     }
     this.card = this.index = false;
-    this.preferences();
+    this.book.opened();
+    this.showUnread();
+    this.q('#pp-failure').hidden = !this.book.failed;
     this.draw();
     this.root.showModal();
     this.focus(this.selected);
@@ -198,10 +237,13 @@ export class PassportView {
     node.scrollIntoView({block:'nearest',inline:'nearest'});
   }
 
-  close() {
+  close(keepMap = false) {
+    this.stopCall();
     if (!this.root.open) return;
     this.root.close();
-    if (this.map.isFullMapOpen) this.focus(this.prior===document.body ? this.nav : this.prior);
+    if (!this.map.isFullMapOpen) return;
+    if (this.direct && !keepMap) this.map.toggleFullMap(false);
+    else this.focus(this.direct || this.prior===document.body ? this.nav : this.prior);
   }
 
   back() {
@@ -238,6 +280,13 @@ export class PassportView {
     this.choose(page,page.entries[sheet*perSheet]);
   }
 
+  stopCall() {
+    clearTimeout(this.callTimer);
+    this.audio?.previewBird(null);
+    const label=this.q('#pp-call span');
+    if (label.textContent==='Playing…') label.textContent='Listen';
+  }
+
   draw() {
     const {book,page,entry,q,index} = this;
     const grid = q('#pp-grid'), list = q('#pp-contents');
@@ -259,6 +308,7 @@ export class PassportView {
       ? (start+1)+'–'+Math.min(total,start+perSheet)+' of '+total
       : 'Page '+number(book.pages.indexOf(page));
     if (index) {
+      this.stopCall();
       q('#pp-gap').hidden = true;
       q('.pp-tally').textContent = 'Choose a collection';
       for (const p of book.pages) {
@@ -291,14 +341,23 @@ export class PassportView {
   }
 
   describe() {
+    this.stopCall();
     const {q,book,entry,page} = this;
     const mark = book.marks.get(entry.id);
     const known = mark || this.known.has(entry.id);
     q('#pp-name').textContent = known ? entry.name : 'Clue '+number(page.entries.indexOf(entry));
-    q('#pp-detail').textContent = mark ? dated(mark) : entry.hint;
+    const bird=page.id==='birds';
+    const listen=q('#pp-call');
+    listen.hidden=!bird || !this.audio?.supported;
+    listen.disabled=!this.audio?.enabled;
+    listen.querySelector('span').textContent=listen.disabled ? 'Sound off' : 'Listen';
+    listen.title=listen.disabled ? 'Turn on game sound to hear the call' : 'Listen to a synthesized field call';
+    q('#pp-detail').textContent = mark ? (bird?'First sighting · ':'')+dated(mark) : entry.hint;
     const best = Number.isFinite(mark?.bestIn) ? 'Longest '+mark.bestIn+' in' : '';
     const caught = mark?.firstIn && mark.bestIn!==mark.firstIn ? 'First '+mark.firstIn+' in' : '';
-    q('#pp-fact').textContent = mark ? [mark.fact,entry.fact,caught,best].filter(Boolean).join(' · ') : page.guide;
+    const how=bird && document.body.dataset.input==='touch' ? 'On foot or afloat, tap the binoculars. Keep the bird centered for two seconds.' :
+      bird && document.body.dataset.input==='controller' ? 'On foot or afloat, hold the right stick in. Keep the bird centered for two seconds.' : page.guide;
+    q('#pp-fact').textContent = mark ? [mark.fact,entry.fact,caught,best].filter(Boolean).join(' · ') : how;
     q('#pp-source').textContent = mark && page.source ? page.source : '';
     const when = entry.replay;
     const shortcut = q('#pp-replay');
@@ -314,6 +373,7 @@ export class PassportView {
   }
 
   flip(on) {
+    this.stopCall();
     const {book,page,q} = this;
     this.card = on;
     q('.pp-card').hidden = !on;
@@ -329,6 +389,7 @@ export class PassportView {
     }
     this.leafLabel = q('.pp-label').textContent;
     q('.pp-label').textContent = 'Page '+number(book.pages.indexOf(page));
+    q('.pp-card').dataset.page=page.id;
     const visits = book.ordered(page);
     const a = visits[0], b = visits.at(-1);
     q('.pp-edition').textContent = page.name+' · All '+visits.length+' '+page.many;
@@ -389,7 +450,7 @@ export class PassportView {
     }
     let winner, best = Infinity;
     for (const b of this.root.querySelectorAll('button')) {
-      if (b===active || !b.getClientRects().length) continue;
+      if (b===active || b.disabled || !b.getClientRects().length) continue;
       const r = rect(b);
       const x = r.left+r.width/2-a.left-a.width/2, y = r.top+r.height/2-a.top-a.height/2;
       const forward = sign*(horizontal?x:y), side = Math.abs(horizontal?y:x);

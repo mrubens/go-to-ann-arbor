@@ -1,4 +1,4 @@
-// One souvenir per discovery across every avatar and travel mode. The
+// One souvenir per discovery across an avatar's travel modes. The
 // insertion order, unlike the calendar, only goes forward. Never renumber
 // old pages when adding an edition or refreshing a survey.
 const validDay = day => typeof day === 'string' && /^\d{4}-\d\d-\d\d$/.test(day) &&
@@ -17,10 +17,12 @@ export class PassportBook {
     }
     this.today = today;
     this.save = save;
-    const data = load('passport');
+    this.restore(load('passport'));
+  }
+
+  restore(data) {
     this.newer = data?.version > 1;
     this.imported = new Set(Array.isArray(data?.imported) ? data.imported.filter(s=>typeof s==='string') : []);
-    this.quiet = data?.quiet === true;
     this.marks = new Map();
     this.pending = [];
     this.dirty = false;
@@ -34,6 +36,7 @@ export class PassportBook {
     this.recent = this.index.has(data?.recent) && this.marks.has(data.recent) ? data.recent :
       known.find(id=>!this.marks.get(id).earlier) ?? known.at(-1);
     this.introduced = known.some(id=>!this.marks.get(id).earlier);
+    this.unread = this.introduced && data?.unread === this.recent;
   }
 
   importOnce(page, read) {
@@ -67,6 +70,10 @@ export class PassportBook {
   }
 
   memory(page, visits) {
+    if (page.id==='birds') {
+      const places=new Set(visits.map(e=>this.marks.get(e.id).fact).filter(Boolean));
+      return places.size ? visits.length+' species · '+places.size+(places.size===1?' location':' locations') : '';
+    }
     if (page.id==='fish') {
       let best = 0, species;
       for (const entry of visits) {
@@ -101,36 +108,101 @@ export class PassportBook {
     this.dirty = true;
     if (!earlier) {
       if (!this.pending.length) this.recent = id;
+      this.unread = true;
       this.pending.push(item);
     } else this.recent ??= id;
     return true;
   }
 
-  setQuiet(on) {
-    this.quiet = on;
+  opened() {
+    if (!this.unread) return;
+    this.unread = false;
     this.dirty = true;
     this.flush();
   }
 
   // Coalesce a visit, a scored activity and a field-guide entry on the same
   // frame. A storage failure leaves this session intact. Retry on the next
-  // award, preference change or page hide, without spinning on a full store.
+  // award, opening or page hide, without spinning on a full store.
   flush(retry = false) {
     if (!this.dirty && !(retry && this.failed)) return;
     this.dirty = false;
     let ok = false;
     if (!this.newer) {
       try {
-        ok = this.save('passport', {version:1, quiet:this.quiet, imported:[...this.imported], recent:this.recent,
+        ok = this.save('passport', {version:1, imported:[...this.imported], recent:this.recent, unread:this.unread ? this.recent : null,
           marks:Object.fromEntries(this.marks)}) !== false;
       } catch { /* Storage unavailable. */ }
     }
     this.failed = !ok;
     if (this.pending.length) {
       const batch = this.pending.splice(0);
-      if (!this.quiet) this.receipt?.(batch,!this.introduced);
+      this.receipt?.(batch,!this.introduced);
       this.introduced = true;
     }
+  }
+}
+
+// The rest of the game holds one live book. Swap its contents in place
+// so event handlers (including a catch or sighting) always use the current
+// owner. One write moves the old shared book to exactly one avatar.
+export class AvatarPassports {
+  constructor(pages, avatars, {load,save,today}, importEarlier) {
+    this.avatars = avatars;
+    this.save = save;
+    this.key = avatars.passportKey;
+    const data = load('passport');
+    this.newer = data?.version > 2;
+    const separate = data?.version === 2;
+    this.books = new Map(separate && object(data.books) ? Object.entries(data.books) : []);
+    if (!separate && data && !this.newer) this.books.set(this.key,data);
+    this.book = new PassportBook(pages, {
+      today, load:()=>this.books.get(this.key),
+      save:(_,state)=>{
+        this.books.set(this.key,state);
+        return this.persist();
+      }
+    });
+    if (!separate && !this.newer) {
+      // Old fishing and disc-golf records predate avatar ownership too.
+      importEarlier(this.book);
+      this.book.dirty = true;
+    }
+    this.select();
+  }
+
+  persist() {
+    this.unsaved = true;
+    if (!this.newer && this.avatars.saved) {
+      try {
+        this.unsaved = this.save('passport',{version:2,books:Object.fromEntries(this.books)}) === false;
+      } catch { /* Keep every avatar's book in this session. */ }
+    }
+    return !this.unsaved;
+  }
+
+  select() {
+    const {avatars,book} = this;
+    book.flush(true);
+    const changed = this.key!==avatars.passportKey;
+    if (changed) {
+      this.key = avatars.passportKey;
+      book.restore(this.books.get(this.key));
+    }
+    // Deleting another player may leave the active avatar unchanged.
+    // Do not discard a saved book if the roster write failed.
+    if (avatars.saved) {
+      const keep = new Set(avatars.profiles.map(p=>'avatar.'+p.id));
+      let removed = false;
+      // A roster that couldn't be read on startup is not a deletion.
+      for (const key of this.roster || []) {
+        if (!keep.has(key) && this.books.delete(key)) removed = true;
+      }
+      this.roster = keep;
+      if (removed) this.persist();
+    }
+    book.failed = !!(this.unsaved || this.newer || book.newer || !avatars.saved);
+    return changed;
   }
 }
 

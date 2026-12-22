@@ -5,6 +5,9 @@ import { BIRD_SPECIES } from './animal-birds.js';
 import { groundHeight } from './terrain.js';
 
 const colours = {
+  jay:new THREE.Color(0x4b76ad), chickadee:new THREE.Color(0x5d6266), downy:new THREE.Color(0x3e4145),
+  redwing:new THREE.Color(0x1c1922), oriole:new THREE.Color(0xbf6610), warbler:new THREE.Color(0xe5bc11),
+  goldfinch:new THREE.Color(0xe8c026), kingfisher:new THREE.Color(0x536b82),
   crow: new THREE.Color(0x191b23), pigeon: new THREE.Color(0x737888),
   cardinal: new THREE.Color(0xb52d24), sparrow: new THREE.Color(0x866949), robin: new THREE.Color(0x655546)
 };
@@ -86,6 +89,7 @@ export function roostEvening(ctx) {
 // Campus before dark. Their paths are fixed in town, independent of the camera.
 // https://lsa.umich.edu/eeb/news-events/all-news/search-news/what-the-flock---why-crows-congregate-on-the-umich-campus.html
 export function winterRoost(flight, size) {
+  const birds = Array.from({length:size},()=>({kind:'crow',mode:'air',spec:BIRD_SPECIES.crow,scale:1,x:0,y:0,z:0}));
   const cx = 842, cz = 293;
   const q = new THREE.Quaternion(), turn = new THREE.Euler(0,0,0,'YXZ');
   const at = new THREE.Vector3();
@@ -109,7 +113,9 @@ export function winterRoost(flight, size) {
       const phase = tau * (now * (3.2 + .32*Math.sin(seed)) + seed);
       const beat = .81 * THREE.MathUtils.smoothstep(Math.sin(t * 1.19), -.66, .15);
       q.setFromEuler(turn.set(.08*v - .14*Math.cos(t*.34), Math.atan2(-v, .86*u), .18 + .19*Math.sin(t*.6)));
-      flight.add('crow', x, level+h, z, q, .96 + .07*Math.cos(seed), phase, beat, 1-beat);
+      const b=birds[i];
+      b.x=x; b.y=level+h; b.z=z; b.scale=.96 + .07*Math.cos(seed);
+      flight.add('crow', x, b.y, z, q, b.scale, phase, beat, 1-beat);
       const d = (cp.x-x)**2 + (cp.z-z)**2;
       if (d < d2) { d2 = d; at.set(x, level+h, z); }
     }
@@ -119,5 +125,5 @@ export function winterRoost(flight, size) {
     }
     return size;
   }
-  return { update };
+  return { update, birds };
 }

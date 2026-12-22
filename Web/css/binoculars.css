@@ -1,0 +1,50 @@
+/* Keep all the optical cues in screen space. The city behind is still
+   the regular live 3D view, with a narrower lens. */
+.watching-birds :is(.hud,#touch-controls,.notice,#hud-fps) { visibility:hidden; }
+.walking-dog #raise-binoculars { grid-area:2 / 1; }
+#field-glass[hidden], #field-glass button[hidden] { display:none; }
+#field-glass {
+  position:fixed; inset:0; z-index:23;
+  touch-action:none; user-select:none; -webkit-user-select:none;
+  cursor:grab; color:#fffef5;
+  background:
+    linear-gradient(to top,rgba(1,6,9,.84),transparent 28%),
+    radial-gradient(ellipse 57% 64% at 50% 50%,transparent 48%,rgba(1,6,9,.14) 68%,rgba(1,6,9,.51) 83%,rgba(1,6,9,.95) 98%);
+}
+#field-glass:active { cursor:grabbing; }
+#field-glass svg { fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; }
+.field-ring {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  width:clamp(60px,11vmin,128px); filter:drop-shadow(0 1px 2px #040909bb); pointer-events:none;
+}
+.field-ring svg { display:block; width:100%; }
+.tracking .field-ring path { stroke:#ffcf21; }
+.field-ring .field-time { stroke:#ffcf21; stroke-width:2.8; }
+.paused .field-ring .field-time { opacity:.5; }
+.identified .field-ring { opacity:0; transition:opacity .35s ease-out .25s; }
+.field-caption {
+  position:absolute; left:5%; width:90%; text-align:center; pointer-events:none;
+  bottom:max(7%,calc(env(safe-area-inset-bottom) + 18px));
+  text-shadow:0 1px 6px #000b,0 2px 16px #000b;
+}
+.field-caption strong { display:block; font-weight:660; font-size:clamp(16px,2.3vmin,22px); letter-spacing:-.02em; }
+.identified .field-caption strong { font-size:clamp(22px,3.5vmin,36px); }
+.field-caption span { display:block; margin-top:5px; font-size:clamp(13px,1.7vmin,16px); font-weight:520; }
+.identified .field-caption span { color:#ffe596; }
+#field-glass .field-page {
+  pointer-events:auto; margin-top:8px; padding:6px 16px; min-height:42px; border-radius:24px;
+  color:white; background:#06161299; border:1px solid #fff6; font-size:14px; font-weight:600;
+}
+#field-glass .field-close {
+  position:absolute; display:grid; place-items:center; height:48px; width:48px;
+  top:max(16px,env(safe-area-inset-top)); right:max(16px,env(safe-area-inset-right));
+  background:#111b; color:white; border:1px solid #fff4; border-radius:50%;
+}
+@media (orientation:portrait) {
+  #field-glass { background:
+    linear-gradient(to top,rgba(1,6,9,.8),transparent 30%),
+    radial-gradient(ellipse 73% 57% at 50% 50%,transparent 50%,rgba(1,6,9,.39) 77%,rgba(1,6,9,.94) 98%); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .identified .field-ring { transition:none; }
+}

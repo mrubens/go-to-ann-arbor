@@ -273,7 +273,7 @@ function upload(a, count) {
 
 export function createDogs(walkers, lean = false, reserve = 0) {
   const max = walkers + reserve;
-  const free = [], lines = makeLeads(max);
+  const free = [], drawn = [], lines = makeLeads(max);
   for (let i = walkers - 1; i >= 0; i--) free.push(dogRig(i));
   const hair = lean ? null : paintHair({ size: 256, strands: 4500, len: [11, 27], seed: 3911, tips: .183 }).color;
   const families = ['hound', 'pointed', 'curly'];
@@ -291,6 +291,9 @@ export function createDogs(walkers, lean = false, reserve = 0) {
     if (b.mesh.count >= max) return;
     b.extras ||= d.breed.miniPoodle || d.breed.boots || d.breed.clips;
     b.attr.array.set(d.pose, b.mesh.count++ * DOG_ROWS * 4);
+    // The binoculars can see exactly these rigs, including the fetch
+    // group, park dogs and a pet travelling with the player.
+    drawn.push(d);
     if (hand) lines.add(d, hand);
   }
   return {
@@ -313,6 +316,7 @@ export function createDogs(walkers, lean = false, reserve = 0) {
     take(pick) { return free.length ? dress(free.pop(), pick) : null; },
     release(d) { if (d) { goodbye(d); free.push(d); } },
     begin() {
+      drawn.length = 0;
       lines.begin();
       for (let i = 0; i < batches.length; i++) {
         batches[i].mesh.count = 0;
@@ -328,7 +332,7 @@ export function createDogs(walkers, lean = false, reserve = 0) {
       stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close);
       if (draw) submit(d, hand, distance);
     },
-    submit, submitLead: lines.add, play: null,
+    drawn, submit, submitLead: lines.add, play: null,
     end() {
       this.play?.drawDogs(this);
       for (let i = 0; i < batches.length; i++) {

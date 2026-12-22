@@ -99,6 +99,7 @@ import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
 import { calendarTime, setCalendarTime } from './game-clock.js';
 import { Passport } from './passport.js';
+import { Binoculars } from './binoculars.js';
 import { roostEvening } from './bird-flight.js';
 import { createCalendar, describeCalendar } from './calendar.js';
 import { setRoadWeather } from './road-feel.js';
@@ -1026,7 +1027,7 @@ async function initApp() {
   }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
-  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/deer.js'] });
+  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/bird-plumage.js', 'js/bird-habitats.js', 'js/bird-months.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
@@ -1926,7 +1927,7 @@ async function initApp() {
   const controlHints = {
     person: [{ keys: ['KeyW', 'KeyS'], does: 'Walk' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
       { pad: [STICK.LEFT], does: 'Walk' }, { keys: ['ShiftLeft'], pad: [TRIGGER.RT], does: 'Run', run: true },
-      { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['Space'], pad: [BUTTON.A], does: 'Jump' }, orbit,
       { keys: ['KeyG'], pad: [BUTTON.UP], dog: true }, { keys: ['KeyQ'], pad: [TRIGGER.LT], otherToy: true }],
     car: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Drive' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Handbrake' },
@@ -1949,7 +1950,7 @@ async function initApp() {
     cyclist: [{ keys: ['KeyW', 'KeyS'], pad: [TRIGGER.RT, TRIGGER.LT], does: 'Pedal' },
       { keys: ['ShiftLeft'], pad: [BUTTON.RSTICK], does: 'Sprint' },
       { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Steer' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Brake' },
-      { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bell' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' },
+      { keys: ['KeyB'], pad: [BUTTON.B], does: 'Bell' }, orbit,
       { keys: ['KeyX'], pad: [BUTTON.LSTICK], does: 'Look back' }],
     helicopter: [{ keys: ['KeyW', 'KeyS'], does: 'Pitch' }, { keys: ['KeyA', 'KeyD'], does: 'Yaw' },
       { pad: [STICK.LEFT], does: 'Fly' }, { keys: ['Space', 'KeyE'], pad: [TRIGGER.RT], does: 'Ascend' },
@@ -1958,10 +1959,13 @@ async function initApp() {
       { pad: [STICK.LEFT], does: 'Fly' }, { keys: ['Space', 'KeyE'], pad: [TRIGGER.RT], does: 'Pull up' },
       { keys: ['KeyQ', 'KeyC'], pad: [TRIGGER.LT], does: 'Nose down' }],
     kayak: [{ keys: ['KeyW', 'KeyS'], does: 'Paddle' }, { keys: ['KeyA', 'KeyD'], does: 'Turn' },
-      { pad: [STICK.LEFT], does: 'Paddle' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }]
+      { pad: [STICK.LEFT], does: 'Paddle' }, orbit]
   };
   controlHints.motorboat = [{ keys: ['KeyW', 'KeyS'], does: 'Throttle' }, { keys: ['KeyA', 'KeyD'], does: 'Steer' },
-    { pad: [STICK.LEFT], does: 'Drive' }, orbit, { keys: ['KeyR'], pad: [BUTTON.RIGHT], does: 'Music' }];
+    { pad: [STICK.LEFT], does: 'Drive' }, orbit];
+  if (!NO_ANIMALS) for (const mode of ['person','kayak','motorboat']) {
+    controlHints[mode].push({keys:['KeyO'],pad:[BUTTON.RSTICK],does:'Binoculars',observe:true});
+  }
   for (const mode of ['kayak','motorboat','bmx','helicopter','plane']) controlHints[mode].push({ keys:['KeyB'], pad:[BUTTON.B], does:'Bark', passenger:true });
   // In a train's cab (controllers.js driveTrain): no steering, its line does that
   controlHints.train = [{ keys: ['KeyW'], pad: [TRIGGER.RT], does: 'Throttle' }, { keys: ['KeyS'], pad: [TRIGGER.LT], does: 'Brake · Back up' },
@@ -2209,6 +2213,8 @@ async function initApp() {
       const item = document.createElement('span');
       item.className = 'hint';
       if (hint.basic) item.classList.add('dog-basics');
+      if (hint===orbit) item.classList.add('optional-hint');
+      if (hint.observe) item.classList.add('observe-hint');
       for (const what of pad ? hint.pad : hint.keys) {
         if (pad) {
           const badge = glyph(what, on);
@@ -2234,7 +2240,7 @@ async function initApp() {
   // the key hints stay on one row: hidden where that row would reach the place signs and map or the speed panel
   function fitHints() {
     if (!elControlsHint) return;
-    elControlsHint.classList.remove('hints-off','dog-compact');
+    elControlsHint.classList.remove('hints-off','dog-compact','field-compact');
     let r = elControlsHint.getBoundingClientRect();
     if (!r.width) return;
     const hits = (sel) => {
@@ -2246,6 +2252,10 @@ async function initApp() {
     // entire row. Human / 1 is already present on the mode switcher.
     if (controllerManager.activeMode === 'dog' && crowded()) {
       elControlsHint.classList.add('dog-compact');
+      r = elControlsHint.getBoundingClientRect();
+    }
+    if (crowded() && elControlsHint.querySelector('.observe-hint')) {
+      elControlsHint.classList.add('field-compact');
       r = elControlsHint.getBoundingClientRect();
     }
     elControlsHint.classList.toggle('hints-off', crowded());
@@ -2414,7 +2424,10 @@ async function initApp() {
     }
     if (p.rig) p.rig.ragdolling = false;
     const guest = avatars.resetGuest();
-    if (guest) cm.applyAvatar(guest.look);
+    if (guest) {
+      cm.applyAvatar(guest.look);
+      passport.selectAvatar();
+    }
     p.riding = null;
     cm.setMode('person');
     if (GROUND_KINDS.has(cm.entities.car.machine)) { const c = cm.entities.car; airportPart.made.leaveGround(c.position.x, c.position.z, c.heading, cartYaws(c)); }
@@ -3550,7 +3563,9 @@ async function initApp() {
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
       mapOpenedAt = open ? performance.now() : null;
-      if (!open) passport.view.close();
+      if (open) birding?.stop();
+      if (open) passport.view.hideImprint();
+      else passport.view.close();
       controllerManager.resetInput();
       // the arrows and Space are the map's while it's open (controllers.js onKey)
       controllerManager.keysSuspended = open;
@@ -3568,11 +3583,14 @@ async function initApp() {
     }
   });
   const passport = new Passport(controllerManager, mapSystem, {
-    scene,dog,discGolf,fishing,streetFurniture,wildlife:!NO_ANIMALS,
+    scene,dog,discGolf,fishing,streetFurniture,wildlife:!NO_ANIMALS,audioSystem,avatars,
     // Date shortcuts are deterministic offline. The calendar still offers
     // historical weather when choosing a date manually.
     replay:ms=>chooseDate(ms,null,FAIR)
   });
+  const birding = NO_ANIMALS ? null : new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
+    ()=>!mapSystem.isFullMapOpen && !championFlying && !golf.active && !discGolf.active &&
+      !fishing.active && !hookGame.active && !sledding.active);
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
   // Golf courses close in the snow, the other way round: off the map, the
@@ -3711,13 +3729,17 @@ async function initApp() {
     renderer, controllerManager, showNotice, saves: avatars,
     phoneTarget: TIER.name === 'phone' ? scenePass.renderTarget : null,
     onActive(open) {
+      if (open) birding?.stop();
       controllerManager.resetInput();
       controllerManager.keysSuspended = open || mapSystem.isFullMapOpen;
       touchControls.setEnabled(!controllerManager.keysSuspended);
       gamepadControls.setEnabled(!controllerManager.keysSuspended);
       hornKey = false;
       horn.cancel();
-      if (!open && dog.setFamily(avatars.dog)) showMode(controllerManager.activeMode);
+      if (!open) {
+        passport.selectAvatar();
+        if (dog.setFamily(avatars.dog)) showMode(controllerManager.activeMode);
+      }
     }
   });
 
@@ -3727,6 +3749,12 @@ async function initApp() {
     // are left alone, so holding V doesn't race through the cameras or Cmd+1 change vehicle)
     if (isTypingInField(e) || mapSystem.isFullMapOpen || avatarCreator.open || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     switch (e.code) {
+      case 'KeyP':
+        passport.view.open();
+        break;
+      case 'KeyO':
+        birding?.start('key');
+        break;
       case 'Digit1':
         travelBy('person');
         break;
@@ -4275,6 +4303,7 @@ async function initApp() {
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
     if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
+    birding?.check();
     gamepadControls.update(dt);
     if (mapSystem.isFullMapOpen || dog.controlling) horn.cancel();
     else horn.update(dt, controllerManager.getActiveEntity(), hornKey || gamepadControls.hornHeld || touchControls.hornHeld);
@@ -4291,7 +4320,7 @@ async function initApp() {
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     const roost = NO_ANIMALS ? roostEvening(animalCtx) : animalsPart.made.cityBirds?.roostCount>0;
-    passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost);
+    passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost, birding?.active);
     if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
@@ -4428,6 +4457,7 @@ async function initApp() {
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
     if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
+    birding?.observe(rawDt);
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
     const dialEntity = controllerManager.getActiveEntity();
@@ -4606,6 +4636,7 @@ async function initApp() {
         car.cockpit?.mirrors.rear?.render(renderer, scene, car, lightingSystem.sunLight.shadow, now);
       }
       renderPipeline.render();
+      if (birding?.active) birding.checkDepth(renderer,scenePass);
     }
     gpuTime.end();
     mark('render');
@@ -4813,6 +4844,7 @@ async function initApp() {
     if (state.guestAvatar && !avatars.look) {
       avatars.restoreGuest(state.guestAvatar);
       controllerManager.applyAvatar(avatars.playLook);
+      passport.selectAvatar();
     }
     if (state.train?.kind === 'train') controllerManager.resumeTrain(state.train);
     for (const mode of Object.keys(controllerManager.entities)) {
@@ -4874,6 +4906,7 @@ async function initApp() {
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)
     dispose() {
+      birding?.dispose();
       passport.dispose();
       dog.scents.dispose();
       dog.fetch.strays?.dispose();

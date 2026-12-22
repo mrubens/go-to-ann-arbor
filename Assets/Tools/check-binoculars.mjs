@@ -1,0 +1,193 @@
+// node Assets/Tools/check-binoculars.mjs
+import assert from 'node:assert/strict';
+import { noop } from './offline-scene.mjs';
+const THREE=await import('three/webgpu');
+const { CameraSystem }=await import('../../Web/js/cameras.js');
+const { ThirdPersonControllerManager }=await import('../../Web/js/controllers.js');
+const { Binoculars }=await import('../../Web/js/binoculars.js');
+globalThis.__menorahWatch?.unref();
+
+const v=(...args)=>new THREE.Vector3(...args);
+const near=(a,b,tol=1e-6)=>assert(Math.abs(a-b)<tol,`${a} vs ${b}`);
+const cls={add:noop,remove:noop,toggle:noop};
+const node=()=>({style:{},classList:cls,querySelector:()=>node(),setAttribute:noop,addEventListener:noop,remove:noop});
+Object.assign(document,{createElement:node,getElementById:node,body:{append:noop,classList:cls},
+  addEventListener:noop,querySelector:()=>null});
+window.addEventListener=noop;
+
+// One real camera stack. Only the habitat and the GPU visibility answer
+// are supplied here. An open view of a small bird across a field.
+const person={type:'person',speed:0,heading:0,position:v(0,120,0),
+  chaseDistance:4.5,chaseHeight:3,cameraTargetOffset:v(0,1,0)};
+const cm=Object.assign(Object.create(ThirdPersonControllerManager.prototype),{
+  activeMode:'person',entities:{person},keys:{},solidAt:()=>false,nearColliders:()=>[]
+});
+cm.bindKeyboard();
+const camera=new THREE.PerspectiveCamera(56,16/9);
+const cs=new CameraSystem(node(),cm,camera);
+const birds=[];
+const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true);
+let elapsed=0;
+glass.focus.now=()=>elapsed;
+const tick=dt=>{
+  cs.update(dt,elapsed+=dt);
+  camera.updateMatrixWorld();
+  glass.observe(dt);
+};
+const finch={kind:'goldfinch',x:0,y:121.58,z:53,spec:{cy:.1,len:.12},scale:1};
+for (const fps of [20,30,60,120]) for (const preset of ['chase','pov']) {
+  const dt=1/fps;
+  cs.resetForTeleport();
+  cs.setCameraPreset(preset,true);
+  const portrait=fps===30;
+  cs.onResize(portrait?393:1280,portrait?852:720,true);
+  person.speed=0;
+  birds.length=0;
+  tick(dt);
+  const fov=camera.fov, nearPlane=camera.near;
+  assert(glass.start('key'));
+  glass.noDepth=false;
+  for(let i=0;i<fps;i++) tick(dt);
+  assert(!glass.name.textContent && !glass.note.textContent);
+
+  birds.push(finch);
+  glass.pan(glass.yaw-.13,glass.pitch);
+  glass.keys.add('ArrowRight');
+  for(let i=0;i<fps && !glass.focus.subject;i++) tick(dt);
+  assert.equal(glass.focus.subject,finch,'acquire a distant bird while sweeping past');
+  assert.equal(glass.focus.progress,0,'no credit before depth confirmation');
+  glass.confirmed=finch;
+  tick(dt);
+  assert.equal(glass.tracked,finch,'lock without first releasing the key');
+  glass.keys.clear();
+  for(let i=0;i<fps;i++) tick(dt);
+  assert.equal(glass.focus.subject,finch);
+  assert(glass.field<2.5);
+  const yaw=glass.yaw, lens=glass.field;
+  glass.moveGlass(.03,0);
+  for(let i=0;i<fps*.3;i++) tick(dt);
+  const radians=lens*Math.PI/180;
+  near((yaw-glass.yaw)/radians,.03,.008);
+  near(glass.field,lens,.17);
+  assert.equal(glass.tracked,finch);
+  const last=[glass.yaw,glass.pitch,glass.field], partial=glass.focus.seconds;
+  glass.lower();
+  for(let i=0;i<fps*.5;i++) tick(dt);
+  near(camera.fov,fov);
+  near(camera.near,nearPlane);
+  assert.equal(cm.viewInside,preset==='pov');
+  assert.equal(cs.activePresetId,preset);
+  const p=glass.framing.point.clone().project(camera);
+  near(Math.hypot(p.x,p.y),0);
+  assert(glass.start('key'));
+  tick(dt);
+  near(glass.yaw,last[0]);
+  near(glass.pitch,last[1]);
+  near(glass.field,last[2]);
+  assert.equal(glass.focus.progress,0,'a new look needs fresh visibility confirmation');
+  glass.confirmed=finch;
+  for(let i=0;i<fps*.25;i++) tick(dt);
+  assert(glass.focus.seconds>partial && glass.focus.seconds<partial+.2,'continue the same ID after lowering');
+  const resumed=glass.focus.seconds;
+  glass.probe={check:(_renderer,_subject,done)=>done(false),dispose:noop};
+  glass.checkDepth();
+  near(glass.focus.pausedProgress,resumed/2);
+  for(let i=0;i<fps*.7;i++) tick(dt);
+  assert.equal(glass.focus.subject,finch);
+  assert.equal(glass.focus.seconds,0,'no credit through an obstruction');
+  glass.confirmed=finch;
+  tick(dt);
+  near(glass.focus.seconds,resumed+dt);
+  glass.pan(glass.yaw-2.8,glass.pitch-.64);
+  tick(dt);
+  glass.lower();
+  tick(dt);
+  const sky=glass.framing.point.clone().project(camera);
+  near(Math.hypot(sky.x,sky.y),0);
+  person.speed=1.8;
+  for(let i=0;i<fps*1.8;i++) {
+    person.position.z+=person.speed*dt;
+    tick(dt);
+    assert(camera.position.toArray().every(Number.isFinite));
+  }
+  near(cs.orbitYawOffset,0,.008);
+  near(cs.orbitPitchOffset,.09,.004);
+  assert(!glass.framing);
+  glass.stop();
+  person.position.z=0;
+}
+
+glass.start('pad');
+glass.padX=.72;
+tick(1/60);
+glass.lower();
+cs.applyGamepadInput(.72,0,0,1/60);
+const held=cs.orbitYawOffset;
+cs.applyGamepadInput(.72,0,0,1/60);
+assert.equal(cs.orbitYawOffset,held);
+cs.applyGamepadInput(0,0,0,1/60);
+cs.applyGamepadInput(.72,0,0,1/60);
+assert(cs.orbitYawOffset<held);
+cs.resetForTeleport();
+assert(!glass.framing);
+assert.equal(cs.activePresetId,'chase');
+
+// Start looking up in either regular camera, with a tempting pigeon
+// on the ground below. The switch to eye level must not lower the aim.
+person.speed=0;
+birds.length=0;
+birds.push({kind:'pigeon',x:0,y:120,z:12,spec:{cy:.15,len:.34},scale:1});
+for (const preset of ['chase','pov']) {
+  cs.setCameraPreset(preset,true);
+  cs.resetOrbit();
+  for(let i=0;i<120;i++) {
+    if (i<40) cs.applyGamepadInput(0,-1,0,1/60);
+    tick(1/60);
+  }
+  const sky=camera.getWorldDirection(v());
+  assert(sky.y>.55);
+  assert(glass.start('key'));
+  for(let i=0;i<16;i++) tick(1/60);
+  near(camera.getWorldDirection(v()).angleTo(sky),0);
+  assert(!glass.focus.subject);
+  glass.lower();
+  tick(1/60);
+  const point=glass.framing.point.clone().project(camera);
+  near(Math.hypot(point.x,point.y),0);
+}
+cs.resetForTeleport();
+
+// Keep the same crow in a moving flock, even if a tree briefly hides
+// it during the crossing. Don't follow it through a whole building.
+birds.length=0;
+tick(1/60);
+glass.start('key');
+const crow={kind:'crow',mode:'air',x:0,y:147,z:105};
+birds.push(crow);
+glass.pan(glass.yaw,glass.pitch-Math.atan2(crow.y-glass.eye.y,crow.z));
+tick(1/60);
+glass.confirmed=crow;
+for(let i=0;i<54;i++) tick(1/60);
+const watched=glass.focus.seconds;
+assert(watched>.65);
+glass.checkDepth();
+const neighbour={...crow};
+birds.push(neighbour);
+crow.visible=false;
+for(let i=0;i<27;i++) {
+  crow.x+=.22;
+  tick(1/60);
+  assert(!glass.focus.subject && glass.tracked===crow);
+}
+crow.visible=true;
+tick(1/60);
+assert.equal(glass.focus.subject,crow);
+glass.confirmed=crow;
+tick(1/60);
+near(glass.focus.seconds,watched+1/60);
+crow.visible=false;
+for(let i=0;i<60;i++) { crow.x+=.22; tick(1/60); }
+assert.notEqual(glass.tracked,crow);
+glass.dispose();
+cs.release();
+console.log('Passed binocular acquisition, fine adjustment, returning to a sightline and walking at 20–120 Hz');

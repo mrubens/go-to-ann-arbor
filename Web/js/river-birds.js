@@ -12,6 +12,7 @@ import { groundHeight, groundUnderStreets, waterLevel, riverDepth, nearestWater 
 import { blockLift } from './wheel-support.js';
 import { CASCADE_FOOT } from './cascades.js';
 import { createBirdKit, BIRD_FOLDED } from './animal-birds.js';
+import { inSeason, frequency } from './bird-habitats.js';
 import { TIER } from './device-tier.js';
 import { log } from '../lamp-game.js';
 import { nearestRoads } from './city-config.js';
@@ -62,10 +63,18 @@ function trailSites(fixed) {
 }
 const onRoad = (x, z) => nearestRoads(x, z, 30).some((n) => n.dist < (n.road.w || 0) / 2 + 1.5);
 
-const HAWKS = [{ at: [2075, -458], r: 85, alt: 75 }, { at: [2850, -380], r: 70, alt: 65, river: true }];
+// The southern half of Mitchell Field has a clear view up to the first
+// circle. The second follows the river by the Arb.
+const HAWKS = [{ at: [2110, -665], r: 85, alt: 75 }, { at: [2850, -380], r: 70, alt: 65, river: true }];
+
+// Shaded margins and still water. Keep the pairs separate from the
+// year-round flocks so changing the month doesn't move all the geese.
+const coves = [[3999,335],[3087,4355],[351,-2479],[385,-1843],[-587,-3079]]
+  .map(at=>({at,water:at,r:10,woodduck:true}));
 
 // How each kind moves and how much it lets come near
 const KIND = {
+  woodduck: { swim:.53, walk:.51, fly:12, flap:5.6, top:3.5, hop:[35,75], wary:15, foot:6, scale:[.96,1.04] },
   mallard: { swim: 0.45, walk: 0.5, fly: 11, flap: 5.2, top: 3.2, hop: [40, 90], wary: 14, foot: 5, scale: [0.94, 1.06] },
   goose: { swim: 0.4, walk: 0.55, fly: 10, flap: 3.4, top: 5, hop: [50, 100], wary: 18, foot: 4.5, scale: [0.93, 1.08] },
   heron: { swim: 0, walk: 0.3, fly: 6, flap: 2.1, top: 7, hop: [90, 150], wary: 25, foot: 25, scale: [0.95, 1.05] },
@@ -95,14 +104,15 @@ function createRiverBirds(group, { parkAt }) {
   let sites = null;
   const kits = {
     mallard: createBirdKit('mallard', { farCount: 60 }),
+    woodduck: createBirdKit('woodduck', { farCount: coves.length*3 }),
     goose: createBirdKit('goose', { farCount: 40 }),
     heron: createBirdKit('heron', { farCount: 2 }),
     hawk: createBirdKit('hawk', { farCount: 2, farPose: { fold: 0, glide: 1, legsUp: 1 } })
   };
-  const NEAR = { mallard: TIER.stream ? 4 : 7, goose: TIER.name === 'full' ? 6 : 3, heron: 1, hawk: 2 };
+  const NEAR = { mallard: TIER.stream ? 4 : 7, woodduck:2, goose: TIER.name === 'full' ? 6 : 3, heron: 1, hawk: 2 };
   for (const k of Object.values(kits)) for (const m of Object.values(k.far)) group.add(m);
   const pools = {}; // skinned bodies not in use, by kind and plumage
-  const inUse = { mallard: 0, goose: 0, heron: 0, hawk: 0 };
+  const inUse = Object.fromEntries(Object.keys(kits).map(k=>[k,0]));
 
   let cue = null;
   const sound = (kind, b, k = 1) => cue?.(kind, { x: b.x, y: b.y + 0.3, z: b.z }, k);
@@ -167,7 +177,7 @@ function createRiverBirds(group, { parkAt }) {
     return null;
   }
 
-  function populateSite(site) {
+  function populateSite(site,month) {
     if (!site.water) {
       const w = nearestWater(site.at[0], site.at[1], 200);
       if (!w) return null;
@@ -186,6 +196,7 @@ function createRiverBirds(group, { parkAt }) {
     };
     flock('mallard', site.mallards || 0, (i) => (i % 2 ? 'B' : 'A'));
     flock('goose', site.geese || 0, () => 'A');
+    if (site.woodduck) flock('woodduck',frequency('woodduck',month)>1.14 ? 3 : 2,i=>i%2?'B':'A');
     for (let i = 0; i < (site.lawn?.length || site.lawnGeese || 0); i++) {
       // (by the trail: on the grass either side of it, now and then on the path itself)
       const at = site.lawn?.[i] || lawnNear(r, site.trail[0], site.trail[1], 9, null, 14, 1);
@@ -302,6 +313,7 @@ function createRiverBirds(group, { parkAt }) {
     if (look !== 'midnight') {
       sound('wingbeat', b, 1);
       if (b.kind === 'mallard') sound('quack', b, 1);
+      if (b.kind === 'woodduck') sound('woodduck',b);
       if (b.kind === 'goose') sound('honk', b, 1);
     }
   }
@@ -346,6 +358,7 @@ function createRiverBirds(group, { parkAt }) {
     else if (look !== 'midnight') {
       sound('wingbeat', b, b.kind === 'heron' ? 0.6 : 1);
       if (b.kind === 'mallard' && (from?.dog || b.plumage === 'B')) sound('quack', b, 1);
+      if (b.kind === 'woodduck'||b.kind === 'heron') sound(b.kind,b);
       if (b.kind === 'goose' && (from?.dog || r() < 0.8)) sound('honk', b, 1);
     }
   }
@@ -456,7 +469,7 @@ function createRiverBirds(group, { parkAt }) {
       faceDog(b, t, dt, now);
       return;
     }
-    if (t?.dog && b.kind === 'mallard') { takeOff(b, t, now, 'water'); return; }
+    if (t?.dog && (b.kind === 'mallard'||b.kind === 'woodduck')) { takeOff(b, t, now, 'water'); return; }
 
     // The livery flock comes back on the wing once the lawn is quiet.
     // Don't respawn birds underfoot or make the visitor reload the park.
@@ -536,6 +549,7 @@ function createRiverBirds(group, { parkAt }) {
         }
         // the flock's chatter
         if (b.kind === 'mallard' && r() < 0.18 && now - b.calledAt > 6) { b.calledAt = now; sound('quack', b, 0.7); }
+        if (b.kind === 'woodduck' && r()<.2 && now-b.calledAt>8) { b.calledAt=now; sound('woodduck',b,.73); }
         if (b.kind === 'goose' && r() < 0.08) sound('honk', b, 0.5);
       }
       w.dabble = b.state === 'dabble' ? 1 : 0; w.alert = b.state === 'look' ? 1 : 0; w.graze = 0;
@@ -719,7 +733,7 @@ function createRiverBirds(group, { parkAt }) {
     }
   }
 
-  const order = [], given = { mallard: 0, goose: 0, heron: 0, hawk: 0 };
+  const order = [], given = { ...inUse };
   let lastLog = 0, reported = false, checkedAt = -10, lastLook, lastMonth;
   function update(dt, now, ctx, threats) {
     cue = ctx.cue || null;
@@ -729,16 +743,17 @@ function createRiverBirds(group, { parkAt }) {
       checkedAt = now;
       lastLook = look; lastMonth = ctx.month;
       if (!sites && nearestWater(1204, -884, 200)) {
-        sites = [...SITES, ...trailSites(SITES)];
+        sites = [...SITES, ...trailSites(SITES), ...coves];
         log(`[animals] ducks and geese at ${sites.length} places on the river, ${sites.length - SITES.length} of them along the Border to Border Trail`);
       }
       for (const site of sites || []) {
         const [sx, sz] = site.water || site.at, d = Math.hypot(sx - cp.x, sz - cp.z);
-        if (!sitesAlive.has(site) && d < ALIVE) { const list = populateSite(site); if (list) sitesAlive.set(site, list); }
-        else if (sitesAlive.has(site) && d > LET_GO) { dropAll(sitesAlive.get(site)); sitesAlive.delete(site); }
+        const present=!site.woodduck || inSeason('woodduck',ctx.month);
+        if (!sitesAlive.has(site) && present && d < ALIVE) { const list = populateSite(site,ctx.month); if (list) sitesAlive.set(site, list); }
+        else if (sitesAlive.has(site) && (!present || d > LET_GO)) { dropAll(sitesAlive.get(site)); sitesAlive.delete(site); }
       }
       const fd = Math.hypot(CASCADE_FOOT.x - cp.x, CASCADE_FOOT.z - cp.z);
-      const wading = !sleeping() && ctx.month >= 3 && ctx.month <= 11;
+      const wading = !sleeping() && inSeason('heron',ctx.month);
       if (!heronAlive && fd < ALIVE && wading) heronAlive = populateHeron();
       else if (heronAlive && (!wading || fd > LET_GO)) { dropAll(heronAlive); heronAlive = null; }
       // hawks in daylight only, within sight of their ground
@@ -793,7 +808,7 @@ function createRiverBirds(group, { parkAt }) {
       let best = null, score = r*r;
       for (let i = 0; i < birds.length; i++) {
         const a = birds[i];
-        if ((a.kind !== 'mallard' && a.kind !== 'goose') || (a.mode !== 'land' && a.mode !== 'water')) continue;
+        if ((a.kind !== 'mallard' && a.kind !== 'woodduck' && a.kind !== 'goose') || (a.mode !== 'land' && a.mode !== 'water')) continue;
         const dx = a.x-x, dz = a.z-z, d2 = dx*dx+dz*dz;
         if (d2 < score && dx*fx + dz*fz > .34*Math.sqrt(d2) && (!visible || visible(a))) { score = d2; best = a; }
       }

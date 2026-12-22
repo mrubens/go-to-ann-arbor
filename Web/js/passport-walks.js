@@ -115,7 +115,8 @@ export class FieldVisits {
     this.book=book;
     this.cells=new Map();
     for (const page of pages) for (const e of page.entries) {
-      if (book.marks.has(e.id)) continue;
+      // Keep the index independent of which avatar was active at boot.
+      // update() checks each nearby entry against the current book.
       for (const p of e.near?[e,e.near]:[e]) {
         for (let i=grid(p.x-e.radius);i<=grid(p.x+e.radius);i++)
           for (let j=grid(p.z-e.radius);j<=grid(p.z+e.radius);j++) {

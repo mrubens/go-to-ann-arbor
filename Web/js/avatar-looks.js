@@ -399,6 +399,9 @@ export function resolveLook(look, out = {}) {
 // stored just { look }. Retain that field for the selected character too.
 const validLook = value => value && typeof value === 'object' && !Array.isArray(value);
 const cleanName = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').slice(0, 24) : '';
+// Names, outfits and roster positions can all change. Old profiles have
+// a repeatable first ID until the next roster write saves it with them.
+const avatarId = () => crypto.getRandomValues(new Uint32Array(4)).join('-');
 
 export class AvatarProfiles {
   constructor(storage, random = Math.random) {
@@ -410,17 +413,21 @@ export class AvatarProfiles {
       this.storage = storage ?? globalThis.localStorage;
       const data = JSON.parse(this.storage.getItem(AVATAR_KEY));
       if (Array.isArray(data?.profiles)) {
+        const used = new Set();
         for (const [index, profile] of data.profiles.entries()) {
           if (!validLook(profile?.look)) continue;
           if (index === data.active) this.active = this.profiles.length;
-          const saved = { name: cleanName(profile.name) || this.nextName(), look: normalizeLook(profile.look) };
+          let id = typeof profile.id === 'string' && /^(?:old-\d+|\d+(?:-\d+){3})$/.test(profile.id) ? profile.id : 'old-' + index;
+          if (used.has(id)) id = avatarId();
+          used.add(id);
+          const saved = { id, name: cleanName(profile.name) || this.nextName(), look: normalizeLook(profile.look) };
           const dog = normalizeDog(profile.dog);
           if (dog) saved.dog = dog;
           this.profiles.push(saved);
         }
       }
       if (!this.profiles.length && validLook(data?.look)) {
-        this.profiles.push({ name: this.nextName(), look: normalizeLook(data.look) });
+        this.profiles.push({ id:'old-0', name: this.nextName(), look: normalizeLook(data.look) });
       }
       if (this.profiles.length && this.active < 0) this.active = 0;
     } catch {
@@ -430,6 +437,7 @@ export class AvatarProfiles {
 
   get look() { return this.profiles[this.active]?.look ?? null; }
   get dog() { return this.profiles[this.active]?.dog ?? null; }
+  get passportKey() { return this.look ? 'avatar.' + this.profiles[this.active].id : 'guest.' + this.guest.guestId; }
 
   // Browsing and cancelling must return to the same guest. Only a new
   // game draws another, and saving any avatar takes precedence immediately.
@@ -461,7 +469,8 @@ export class AvatarProfiles {
     if (index !== -1 && !this.profiles[index]) return false;
     const label = cleanName(name) || this.profiles[index]?.name || this.nextName();
     const slot = index === -1 ? this.profiles.length : index;
-    this.profiles[slot] = { name: label, look: normalizeLook(look) };
+    const id = this.profiles[slot]?.id ?? avatarId();
+    this.profiles[slot] = { id, name: label, look: normalizeLook(look) };
     const dog = normalizeDog(pet);
     if (dog) this.profiles[slot].dog = dog;
     return this.select(slot);

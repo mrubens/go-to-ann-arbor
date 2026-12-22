@@ -23,6 +23,8 @@ import { blockAt } from './city-config.js';
 import { blockLift } from './wheel-support.js';
 import { flightMesh, winterRoost } from './bird-flight.js';
 import { createBirdKit, BIRD_FOLDED } from './animal-birds.js';
+import { birdWalks, frequency, inSeason, makeBranch } from './bird-habitats.js';
+import { voiceFor } from './bird-calls.js';
 import { TIER, XBOX } from './device-tier.js';
 import { log } from '../lamp-game.js';
 
@@ -46,6 +48,10 @@ const NEAR_DIST = 30; // skinned bodies within this far; the rest are baked stan
 // How each kind moves and how much it lets come near (m): `foot` someone walking up, `miss` how close something
 // passing may come, `walk` its pace, `fly` its speed in the air, `flap` its wingbeats a second
 const KIND = {
+  ...Object.fromEntries(Object.entries({
+    jay:[6,9,5.8], chickadee:[3,6,11], goldfinch:[4,7,9], oriole:[5,8,7],
+    downy:[4,8,8], kingfisher:[7,12,6], redwing:[4,9,7], warbler:[3,7,10]
+  }).map(([id,[foot,fly,flap]])=>[id,{hops:true,walk:.45,fly,flap,foot,miss:2.4,scale:[.96,1.05],near:[2,1]}])),
   pigeon: { walk: 0.32, fly: 9, flap: 6, foot: 2.6, miss: 1.6, scale: [0.94, 1.06], near: [6, 3] },
   cardinal: { hops: true, walk: .5, fly: 8, flap: 7, foot: 4.5, miss: 2.8, scale: [.95, 1.06], near: [2, 2] },
   sparrow: { hops: true, walk: 0.38, fly: 7, flap: 9, foot: 3.2, miss: 2.2, scale: [0.93, 1.07], near: [5, 2] },
@@ -72,10 +78,19 @@ const downtown = (x, z) => Math.abs(x - 40) < 330 && Math.abs(z + 20) < 420;
 const campus = (x, z) => x > 560 && x < 1400 && z > -160 && z < 720;
 
 function createCityBirds(group, { parkAt, treesNear }) {
-  const kits = Object.fromEntries(Object.keys(KIND).map(k => [k, createBirdKit(k, { farCount: MAX })]));
+  // Avoid building every seasonal species up front on a phone.
+  const kits = {};
+  function kitFor(kind) {
+    if (!kits[kind]) {
+      kits[kind] = createBirdKit(kind, {farCount:MAX});
+      for (const m of Object.values(kits[kind].far)) group.add(m);
+    }
+    return kits[kind];
+  }
+  for (const kind of ['pigeon','sparrow','cardinal','crow','robin']) kitFor(kind);
   const NEAR = Object.fromEntries(Object.entries(KIND).map(([k, v]) => [k, FULL ? v.near[0] : v.near[1]]));
-  for (const k of Object.values(kits)) for (const m of Object.values(k.far)) group.add(m);
-  const flight = flightMesh(group, MAX + ROOST);
+  const branchMaterial=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1});
+  const flight = flightMesh(group, MAX + ROOST + birdWalks.length);
   const roost = winterRoost(flight, ROOST);
   let roostCount = 0, month, rain, paved;
   const floor = (x, z) => groundHeight(x, z) + blockLift(x, z, paved);
@@ -200,7 +215,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
   function bird(kind, at, r, plumage, flock) {
     const K = KIND[kind];
     const b = {
-      kind, K, spec: kits[kind].spec, plumage, r, x: at.x, y: at.y, z: at.z, gy: at.y, heading: r() * Math.PI * 2, speed: 0,
+      kind, K, spec: kitFor(kind).spec, plumage, r, x: at.x, y: at.y, z: at.z, gy: at.y, heading: r() * Math.PI * 2, speed: 0,
       mode: 'ground', state: 'idle', timer: r() * 3, tx: at.x, tz: at.z, flock, ground: flock.ground,
       scale: K.scale[0] + r() * (K.scale[1] - K.scale[0]), seed: r() * 10,
       p: { ...BIRD_FOLDED, seed: 0 }, want: { graze: 0, alert: 0, tuck: 0, beat: 0, glide: 0, fold: 1, legsUp: 0 },
@@ -235,6 +250,10 @@ function createCityBirds(group, { parkAt, treesNear }) {
       // Winter robins turn up much less often on lawns.
       if (r() < (cold ? .07 : spring ? .85 : park ? .72 : .52)) out.push({ kind: 'robin', n: 1 + Math.floor(r() * (spring ? 3 : 2)), ground: 'lawn' });
       if (r() < (cold ? .45 : park ? .3 : .16)) out.push({ kind: 'crow', n: 2 + Math.floor(r() * (cold ? 4 : 2)), ground: 'lawn' });
+    }
+    if (green && !dt) {
+      const k = ['jay','goldfinch','chickadee'][Math.floor(hash(cx,cz,240)*3)];
+      if (hash(cx,cz,241)<.32*frequency(k,month)) out.push({kind:k,n:1,ground:'lawn'});
     }
     return out;
   }
@@ -294,7 +313,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
         if (!clear(px, pz, .32) || (!blockAt(px, pz) && !(g.ground === 'lawn' && parkAt(px, pz)))) continue;
         if (flock.members.some(b => (b.x-px)**2 + (b.z-pz)**2 < .32)) continue;
         const at = { x: px, z: pz, y: floor(px, pz) };
-        const plumage = g.kind === 'cardinal' ? (flock.members.length ? 'B' : 'A') : g.kind === 'crow' ? 'A' : g.kind === 'pigeon' ? (r() < 0.3 ? 'B' : 'A') : (r() < 0.5 ? 'A' : 'B');
+        const plumage = g.kind==='goldfinch' && (month<=3 || month>=10) ? 'B' :
+          g.kind === 'cardinal' ? (flock.members.length ? 'B' : 'A') : g.kind === 'crow' ? 'A' : g.kind === 'pigeon' ? (r() < 0.3 ? 'B' : 'A') : (r() < 0.5 ? 'A' : 'B');
         const b = bird(g.kind, at, stream(r()), plumage, flock);
         flock.members.push(b);
         list.push(b);
@@ -303,8 +323,46 @@ function createCityBirds(group, { parkAt, treesNear }) {
     list.perched = 0;
     return list;
   }
+  // Reserve the small number of walk birds near a public path even if
+  // we've already filled the town budget on approach from the next cell.
+  const watch = new Map(), waiting = new Set();
+  let revisitAt=Infinity;
+  function walkSites(cp, ctx) {
+    for (const site of birdWalks) {
+      const [kind,x,z]=site, d=Math.hypot(cp.x-x,cp.z-z), active=watch.get(site);
+      if (active && d>RELEASE) {
+        dropAll(active);
+        watch.delete(site);
+      }
+      if (d>POPULATE || !inSeason(kind,month)) { waiting.delete(site); continue; }
+      if (active && (site[4] || active[0].branch.tree)) continue;
+      // Trees stream separately on arrival. Give them a pass to settle
+      // before planting a snag for devices which omit that particular tree.
+      const tree=site[4] ? null : (ctx.near?.(x,z,.3) ?? ctx.colliders ?? []).find(c=>{
+        const k=c.knock;
+        return k?.kind==='tree' && Math.abs(k.x-x)<.06 && Math.abs(k.z-z)<.06;
+      })?.knock;
+      if (!tree && !active && !site[4] && ctx.near && !waiting.has(site)) { waiting.add(site); continue; }
+      waiting.delete(site);
+      if (active && !tree) continue;
+      if (active) { dropAll(active); watch.delete(site); }
+      if (tree?.down) continue;
+      const branch=makeBranch(group,branchMaterial,site,tree,month);
+      const r=stream(hash(x,z,173));
+      const plumage=kind==='goldfinch' && (month<=3 || month>=10) || kind==='kingfisher' && r()<.5 ? 'B' : 'A';
+      const flock={x,z,kind,ground:'lawn',r:3,members:[]};
+      const b=bird(kind,branch.perch,r,plumage,flock);
+      flock.members.push(b);
+      b.branch=branch;
+      b.heading=branch.angle+(kind==='downy'?Math.PI:1.24);
+      b.ground='perch';
+      b.excursion=6+r()*9;
+      b.song=1+r()*5;
+      watch.set(site,[b]);
+    }
+  }
   function dropAll(list) {
-    for (const b of list) { dropBody(b); const i = birds.indexOf(b); if (i >= 0) birds.splice(i, 1); }
+    for (const b of list) { b.branch?.remove(); dropBody(b); const i = birds.indexOf(b); if (i >= 0) birds.splice(i, 1); }
   }
   function takeBody(b) {
     if (b.body) return;
@@ -473,10 +531,52 @@ function createCityBirds(group, { parkAt, treesNear }) {
     fly(b, [P(b.x, b.y, b.z), P(b.x + Math.sin(a) * 3, b.y + 3, b.z + Math.cos(a) * 3), P(b.x + Math.sin(a) * 40, b.y + 25, b.z + Math.cos(a) * 40), P(b.x + Math.sin(a) * 90, b.y + 45, b.z + Math.cos(a) * 90)], { away: true }, b.K.fly);
   }
 
+  // The birds on a walk make short flights from their perch. A startled
+  // bird circles high, waiting for a clear landing instead of vanishing.
+  function onBranch(b,dt,now,threats) {
+    const {branch,r,kind,want:w}=b;
+    const {perch:p,angle:a}=branch;
+    const dangerNear=danger(b,threats)>0 || tooClose(b,threats);
+    const downy=kind==='downy';
+    b.timer-=dt;
+    b.song-=dt;
+    if (b.timer<=0) {
+      b.timer=.8+r()*2;
+      b.state='look';
+      b.heading=a+(downy?Math.PI:(r()<.5?-1:1)*(1.13+.6*r()));
+    }
+    if (b.song<=0) {
+      sound(kind,b,.82);
+      b.song=(7+r()*13)/frequency(kind,month);
+      b.calledAt=now;
+    }
+    const peck=downy && now-b.calledAt<.63;
+    w.graze=peck ? .32+.3*Math.sin((now-b.calledAt)*66) : 0;
+    w.alert=peck ? 0 : .53;
+    if (!branch.tree?.down && !dangerNear && (downy || (b.excursion-=dt)>0)) return;
+    const lift=3.5+r()*3.5, d=5+r()*3, dir=r()<.5?-1:1;
+    const pt=(out,y,side)=>P(p.x+Math.sin(a)*out+Math.cos(a)*side*dir,y,p.z+Math.cos(a)*out-Math.sin(a)*side*dir);
+    const dive=kind==='kingfisher' && !dangerNear && !branch.tree?.down;
+    const low=pt(4,p.y,0);
+    if (dive && riverDepth(low.x,low.z)>.22) low.y=branch.level-.05;
+    else low.y=p.y+(dangerNear?lift:1.25);
+    const route=[P(b.x,b.y,b.z),pt(1.6,p.y+.85,-.26),low,pt(d,p.y+lift*.65,2),pt(d*.65,p.y+lift,4)];
+    if (branch.tree?.down) {
+      branch.remove();
+      route.push(pt(18,p.y+12,8),pt(95,p.y+36,36));
+      fly(b,route,{away:true},b.K.fly);
+    } else {
+      route.push(pt(1.8,p.y+1.36,2),pt(.56,p.y+.33,.64),p);
+      fly(b,route,{spot:p},b.K.fly);
+      b.excursion=9+r()*17;
+    }
+  }
+
   // --- each bird's mind -----------------------------------------------------------------------------------------
   function think(b, dt, now, threats, still) {
     if (b.mode === 'gone') return;
     if (b.mode === 'air') return;
+    if (b.branch) { onBranch(b,dt,now,threats); return; }
     if (tooClose(b, threats)) { flush(b, null, now); return; }
     const K = b.K, r = b.r, w = b.want;
     b.timer -= dt;
@@ -519,7 +619,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
         else if (c < 0.78) { b.state = 'preen'; b.timer = 2 + r() * 5; }
         else if (c < 0.9) {
           b.state = 'look'; b.timer = 1.5 + r() * 2;
-          if (now - b.calledAt > 6) { b.calledAt = now; sound(b.kind === 'crow' ? 'caw' : b.kind === 'pigeon' ? 'coo' : 'chirp', b, 0.8); }
+          if (now - b.calledAt > 6) { b.calledAt = now; sound(voiceFor(b.kind), b, 0.8); }
         } else { b.state = 'look'; b.timer = 1 + r() * 2; b.heading = wrap(b.heading + (r() - 0.5) * 1.2); }
       }
       w.alert = b.state === 'look' ? 1 : 0;
@@ -544,13 +644,13 @@ function createCityBirds(group, { parkAt, treesNear }) {
         else { b.state = 'walk'; b.timer = 2 + r() * 4; pickTarget(b); }
       } else if (b.K.hops) {
         if (c < 0.5) { b.state = 'peck'; b.timer = 0.8 + r() * 1.8; }
-        else if (c < 0.62) { b.state = 'look'; b.timer = 0.5 + r() * 1.2; if (r() < 0.5 && now - b.calledAt > 2) { b.calledAt = now; sound('chirp', b, 1); } }
+        else if (c < 0.62) { b.state = 'look'; b.timer = 0.5 + r() * 1.2; if (r() < 0.5 && now - b.calledAt > 2) { b.calledAt = now; sound(voiceFor(b.kind), b, 1); } }
         else { b.state = 'walk'; b.timer = 0.6 + r() * 1.4; pickTarget(b); }
       } else if (b.kind === 'robin') {
         // run, stop, stand up and cock the head; now and then a tug at the grass
         if (b.state === 'walk') { b.state = 'stop'; b.timer = 1 + r() * 2.2; b.cock = r() < 0.5 ? 1 : -1; }
         else if (b.state === 'stop' && c < 0.35) { b.state = 'peck'; b.timer = 0.7 + r() * 0.8; }
-        else { b.state = 'walk'; b.timer = 0.4 + r() * 0.9; pickTarget(b, 3); if (r() < 0.08) sound('chirp', b, 0.5); }
+        else { b.state = 'walk'; b.timer = 0.4 + r() * 0.9; pickTarget(b, 3); if (r() < 0.08) sound('song', b, 0.5); }
       } else {
         if (c < 0.42) { b.state = 'peck'; b.timer = 1.5 + r() * 3; }
         else if (c < 0.6) { b.state = 'look'; b.timer = 1.5 + r() * 2.5; if (r() < 0.35 && now - b.calledAt > 8) { b.calledAt = now; sound('caw', b, 1); } }
@@ -618,7 +718,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
         b.flight = null; b.pitch = 0; b.roll = 0;
         if (f.onto.away) { b.mode = 'gone'; return; }
         if (f.onto.tree) { b.mode = 'tree'; b.timer = 8 + b.r() * 14; return; }
-        b.mode = 'ground'; b.state = 'look'; b.timer = 0.8 + b.r() * 2;
+        b.mode = 'ground'; b.state = 'look'; b.timer = b.branch ? 0 : .8+b.r()*2;
         b.gy = f.onto.spot.y; b.y = b.gy;
         w.fold = 1; w.beat = 0; w.glide = 0; w.legsUp = 0;
       }
@@ -636,7 +736,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
         b.gy = floor(b.x, b.z);
       }
       b.y = b.gy + b.hop;
-      b.pitch = 0; b.roll = 0;
+      b.pitch = b.branch && b.kind==='downy' ? 1.02-.17*b.want.graze : 0; b.roll = 0;
     }
     // the pose
     for (const k of ['graze', 'alert', 'tuck', 'legsUp']) p[k] = ease(p[k], w[k], k === 'graze' ? (b.K.hops ? 16 : 9) : 6);
@@ -648,7 +748,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
     // a pigeon's nodding walk is quick short steps; a robin's run quicker still
     p.step = (p.step + dt * b.speed * (b.kind === 'pigeon' ? 7 : b.kind === 'robin' ? 9 : 4.5)) % 1;
     p.time = now;
-    p.yaw = ease(p.yaw, b.state === 'stop' ? 0.9 * (b.cock || 1) : b.state === 'look' || b.state === 'coo' ? Math.sin(now * (b.K.hops ? 3 : 0.9) + b.seed) * 0.8 : 0, b.K.hops ? 12 : 5);
+    p.yaw = ease(p.yaw, b.state === 'stop' ? 0.9 * (b.cock || 1) : b.state === 'look' || b.state === 'coo' ? Math.sin(now * (b.K.hops ? 3 : 0.9) + b.seed) * (b.kind==='downy'?.21:.8) : 0, b.K.hops ? 12 : 5);
 
     _f.set(Math.sin(b.heading) * Math.cos(b.pitch), Math.sin(b.pitch), Math.cos(b.heading) * Math.cos(b.pitch));
     _u.set(0, 1, 0);
@@ -701,7 +801,10 @@ function createCityBirds(group, { parkAt, treesNear }) {
     const moved = Math.hypot(cp.x - lastX, cp.z - lastZ);
     // A time jump to night shouldn't send every bird straight up at once,
     // or leave empty cells behind when daylight returns.
-    if (month !== ctx.month || night() && cells.size || moved > 2 * RELEASE) {
+    if (month !== ctx.month || night() && (cells.size || watch.size) || moved > 2 * RELEASE) {
+      waiting.clear();
+      for (const list of watch.values()) dropAll(list);
+      watch.clear();
       for (const list of cells.values()) dropAll(list);
       cells.clear();
       checkedAt = -10;
@@ -713,6 +816,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
       checkedAt = now;
       lastX = cp.x; lastZ = cp.z;
       gatherSolids(ctx.near?.(cp.x, cp.z, RELEASE + 54) ?? ctx.colliders ?? []);
+      walkSites(cp,ctx);
+      revisitAt=waiting.size ? now+.35 : Infinity;
       const dist = (i, j) => Math.hypot((i + .5) * CELL - cp.x, (j + .5) * CELL - cp.z);
       for (const [key, list] of cells) {
         const [i, j] = key.split(',').map(Number);
@@ -735,6 +840,9 @@ function createCityBirds(group, { parkAt, treesNear }) {
         const list = cells.get(key);
         if (list && !list.perched && perches.has(key)) perchCell(i, j, list);
       }
+    } else if (!night() && now>=revisitAt) {
+      revisitAt=Infinity;
+      walkSites(cp,ctx);
     }
     // someone standing still on foot
     const pl = player?.has && player.still > 3 ? player : null;
@@ -796,7 +904,14 @@ function createCityBirds(group, { parkAt, treesNear }) {
     birds,
     get count() { return birds.length + roostCount; },
     get roostCount() { return roostCount; },
-    dispose() { flight.dispose(); for (const k of Object.values(kits)) k.dispose(); }
+    get roostBirds() { return roostCount ? roost.birds : null; },
+    dispose() {
+      for (const list of watch.values()) dropAll(list);
+      watch.clear();
+      branchMaterial.dispose();
+      flight.dispose();
+      for (const k of Object.values(kits)) k.dispose();
+    }
   };
 }
 

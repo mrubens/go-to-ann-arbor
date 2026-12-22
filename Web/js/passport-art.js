@@ -432,6 +432,154 @@ export const plates = `
       <path d="M29 74H109M34 81H104M52 88H86M49 73A20 20 0 0 1 89 73Z" fill="url(#pp-lines)"/>
       <path d="M69 45V36M42 61L33 57M51 50L45 43M96 61L105 57M87 50L93 43"/>
     </g>
+    <g id="pp-field-branch">
+      <path d="M23 94Q67 88 107 92M40 92L25 86M83 91L107 85" stroke-width="2.6"/>
+      <path d="M94 88Q98 78 112 79Q107 87 94 88M33 89Q30 80 20 80Q24 88 33 89Z" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="pp-bird-pigeon">
+      <path d="M27 93H110M38 98H70M77 97H92M65 77L64 91L71 93M76 77L76 91L84 92"/>
+      <path fill="url(#pp-lines)" d="M21 76L43 63C53 58 65 55 70 44Q74 33 85 36Q94 37 95 46L104 51L94 52C94 65 104 70 89 78Q75 85 55 76L24 83Z"/>
+      <path d="M40 73C50 54 77 48 81 62Q76 77 40 73Z" fill="var(--paper)"/>
+      <path d="M49 63L56 73M56 59L63 72M74 46Q82 55 92 53" stroke-width="3.4"/>
+      <path d="M65 61L74 60M67 66L72 65M70 70L75 68" stroke-width="1.3"/>
+      <circle cx="86" cy="44" r="2.1" fill="currentColor"/>
+    </g>
+    <g id="pp-bird-sparrow">
+      <use href="#pp-field-branch"/>
+      <path d="M64 77L60 90M75 78L72 90M60 90L66 91M71 90L78 91"/>
+      <path d="M43 63L27 66L20 63L35 72L49 71C66 85 94 87 95 57L106 52L94 48C89 37 75 39 68 49Q55 54 43 63Z"/>
+      <path d="M68 50L78 44L91 48L96 54L87 51L79 55ZM94 53L92 66L86 61L83 57L90 57ZM32 66Q62 46 79 61Q72 72 32 69Z" fill="currentColor"/>
+      <path d="M62 56L70 65M48 63L61 61M56 67L67 65" stroke="var(--paper)"/>
+      <circle cx="87" cy="49" r="1.6" fill="var(--paper)" stroke="none"/>
+    </g>
+    <g id="pp-bird-robin">
+      <path d="M19 94Q48 92 82 95H116M30 93L24 85M31 93V89M60 78L56 92L64 93M74 79L78 92L85 94"/>
+      <path d="M21 66L44 60C54 55 69 50 72 43Q83 32 94 45L105 46L97 50C95 57 96 66 87 75C75 85 55 80 46 70L22 72Z" fill="url(#pp-lines)"/>
+      <path d="M23 67L47 61Q74 43 77 59Q75 67 46 69L22 72ZM68 48Q77 29 92 42L96 50Q80 57 68 48Z" fill="currentColor"/>
+      <path d="M55 62L70 57M48 66L66 63M84 42Q88 40 89 44M84 46L88 47" stroke="var(--paper)" stroke-width="1.45"/>
+      <path d="M88 94Q95 85 98 90T107 84" stroke-width="2.4"/>
+    </g>
+    <g id="pp-bird-cardinal">
+      <use href="#pp-field-branch"/>
+      <path d="M67 79L60 91H67M75 77L72 90H79"/>
+      <path fill="url(#pp-lines)" d="M25 85L50 66Q55 54 68 48L64 34L78 39L73 32Q91 34 94 46L104 52L94 57C94 75 78 89 54 76L32 88Z"/>
+      <path fill="currentColor" d="M76 45L88 42L94 49L91 57L82 64L80 53Z"/>
+      <circle cx="85" cy="48" r="2" stroke="none" fill="var(--paper)"/>
+      <path d="M77 61Q76 47 56 57L39 78Q75 68 77 61Z" fill="var(--paper)"/>
+      <path d="M49 71L66 61M60 68L71 60M92 48L92 56"/>
+    </g>
+    <g id="pp-bird-crow">
+      <path fill="currentColor" d="M105 54L92 53Q89 49 82 51L74 56Q63 43 39 39L33 36L36 42L25 41L34 46L22 45L33 51L25 51L38 59Q48 63 54 64L42 70L22 72L27 84L48 75Q61 76 67 71Q79 74 85 81L99 84L114 94L109 85L120 89L110 79L119 82L105 72L115 74Q97 61 82 62L91 58L106 58Z"/>
+      <path stroke="var(--paper)" stroke-width="1.7" d="M35 46L60 56M38 51L58 60M69 62Q92 65 109 81M73 66L96 76M32 78L47 72"/>
+      <circle cx="88" cy="54" r="1.5" stroke="none" fill="var(--paper)"/>
+      <path d="M39 92q6-6 10-3q3-6 10-6M91 39q5 0 7 4q4-4 10-3"/>
+    </g>
+    <g id="pp-bird-jay">
+      <path d="M38 99Q64 82 113 80M62 78L61 89L66 88M75 75L74 86L79 85"/>
+      <path d="M21 83L48 65Q54 52 69 49L59 36L70 40L68 35Q89 37 93 47L111 51L94 53Q89 80 69 79L49 74L26 90Z"/>
+      <path fill="currentColor" d="M60 36L70 40L68 35Q87 36 91 45Q83 40 70 48ZM69 48Q73 67 92 58Q88 66 81 66L74 63L69 55ZM77 49L92 47L95 51L86 52L83 56L82 51Z"/>
+      <path fill="url(#pp-lines)" d="M41 73Q54 47 72 58L77 66Q66 74 41 73Z"/>
+      <path d="M55 57L64 71M46 66L52 74M39 72L45 80M30 77L36 84" stroke-width="3"/>
+      <circle cx="86" cy="49" r="1.25" fill="var(--paper)" stroke="none"/>
+    </g>
+    <g id="pp-field-ripple" stroke-width="1.7">
+      <path d="M21 84H114M39 89H79M72 94H100M30 94H51M96 89H120"/>
+    </g>
+    <g id="pp-bird-goose" transform="translate(4 12) scale(.93 .86)">
+      <use href="#pp-field-ripple"/>
+      <path d="M27 62Q40 70 55 65Q73 58 87 64L93 70Q111 77 88 83H49Q31 82 27 62Z" fill="url(#pp-lines)"/>
+      <path fill="currentColor" d="M76 65Q91 66 83 49Q80 35 94 34Q103 34 103 41L115 46L114 49L100 47Q90 47 96 58C99 65 108 76 98 79Q92 66 76 65ZM26 62L40 66L45 71L32 70Z"/>
+      <path stroke="var(--paper)" d="M86 43Q89 51 97 45L89 44Z" fill="var(--paper)"/>
+      <circle cx="97.5" cy="40" r="1.4" stroke="none" fill="var(--paper)"/>
+      <path d="M35 68Q78 57 80 74Q69 79 43 73ZM56 69L60 71L63 68L66 70M34 78H20"/>
+    </g>
+    <g id="pp-bird-mallard">
+      <use href="#pp-field-ripple"/>
+      <path d="M25 58L38 65Q49 61 75 62L79 54Q89 46 99 55Q93 62 103 66C113 72 104 81 86 84H53Q36 84 25 58Z"/>
+      <path d="M76 55C70 34 96 31 100 46L98 53L93 58Z" fill="currentColor"/>
+      <path d="M100 46L116 51Q112 56 98 52M77 59L94 62L95 78Q76 77 77 59Z" fill="url(#pp-lines)"/>
+      <path d="M33 65Q48 55 73 64Q81 74 64 76L39 71M38 64Q28 50 37 54Q43 56 38 61"/>
+      <path d="M41 68L57 70L63 66L47 64Z" fill="currentColor"/>
+      <circle cx="92" cy="45" r="1.8" fill="var(--paper)" stroke="none"/>
+    </g>
+    <g id="pp-bird-heron">
+      <path d="M20 94H92M38 99H61M77 98H102M58 71L61 81L60 94M65 70L78 81L74 94M58 92H64"/>
+      <path d="M25 79Q37 55 65 55Q75 55 80 58C77 51 72 46 80 39Q88 32 96 39L116 43L95 45C79 44 93 55 89 66Q88 72 79 75L81 78L72 73Q45 72 25 79Z"/>
+      <path d="M30 72Q48 50 69 60Q78 65 61 70ZM69 41Q81 33 92 38L83 39L68 45L75 40Z" fill="url(#pp-lines)"/>
+      <path d="M84 46Q84 59 85 64L81 71L78 65M33 69L27 69M39 64L32 63M20 94L18 81M21 94L27 87" stroke-width="1.5"/>
+      <circle cx="91" cy="40.5" r="1.6" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="pp-bird-woodduck">
+      <use href="#pp-field-ripple"/>
+      <path d="M23 57Q38 61 53 61L76 59L83 53Q89 49 97 56L99 62C113 71 102 82 87 83H48Q33 79 23 57Z"/>
+      <path fill="currentColor" d="M64 57Q77 33 94 38Q104 39 104 49L96 56L89 54L84 58L81 54ZM28 58Q55 56 69 63Q70 75 39 70Z"/>
+      <path stroke="var(--paper)" d="M72 49Q82 40 100 42M69 54L89 47L97 47M84 51Q94 50 92 57M40 66Q64 73 65 62"/>
+      <circle cx="94" cy="46" r="2.5" fill="currentColor" stroke="var(--paper)" stroke-width="1.6"/>
+      <path d="M102 47L114 53L104 54L98 51M81 62L99 59Q109 70 90 79L85 73Z" fill="url(#pp-lines)"/>
+      <path d="M76 61L81 75M70 66L73 75M43 75Q63 81 68 73"/>
+    </g>
+    <g id="pp-bird-kingfisher">
+      <path fill="url(#pp-lines)" d="M38 97L44 85L90 83L103 92L54 91Z"/>
+      <path d="M22 83L49 66L62 53L49 57L55 49L49 48L57 44L52 40L63 40L61 34L71 38L76 32L82 37L88 34L95 46L119 50L91 52L87 59Q94 75 77 79L54 78L30 89Z"/>
+      <path d="M49 57L55 49L49 48L57 44L52 40L63 40L61 34L71 38L76 32L82 37L88 34L95 46L119 50L87 50L75 54L63 51ZM24 83L64 55L77 63L88 61L88 64L78 68L68 64L54 72L30 87Z" fill="currentColor"/>
+      <path d="M61 76L62 83M72 79L71 83M28 96L34 94M79 99H111"/>
+      <circle cx="86" cy="45" r="1.7" fill="var(--paper)" stroke="none"/>
+      <path d="M47 73L53 71M55 67L59 66M60 63L64 62" stroke="var(--paper)"/>
+    </g>
+    <g id="pp-bird-redwing">
+      <path d="M45 99Q45 85 34 50M30 45L32 54M94 99Q96 83 105 70M104 72L108 63" stroke-width="2.7"/>
+      <path d="M43 96L24 75M45 91L51 80M94 98L90 84M82 99Q79 87 72 69L68 47M96 95L112 89"/>
+      <path d="M67 69L76 80M62 69L71 81"/>
+      <path fill="currentColor" d="M35 90L54 59Q58 52 67 50C79 35 85 33 94 41L106 40L95 45Q89 48 89 59Q86 71 64 71L44 95Z"/>
+      <path d="M55 61Q64 46 77 53Q80 60 69 61L61 60L57 66" stroke-width="2.8" stroke="var(--paper)" fill="url(#pp-lines)"/>
+      <circle cx="87" cy="42" r="1.4" fill="var(--paper)" stroke="none"/>
+    </g>
+    <g id="pp-bird-hawk" transform="translate(9 16) scale(.86 .83)">
+      <path d="M16 44L30 47L20 39L35 45L28 37L43 46Q57 46 62 56L64 54Q65 44 74 48L79 53L73 52L74 58Q90 43 96 46L110 35L106 44L119 39L112 47L125 44L116 53L123 53L116 57L117 61Q99 70 78 68L76 73L86 89Q69 99 50 88L63 74L61 67Q45 71 21 60L24 56L16 51L25 52Z"/>
+      <path d="M36 46L49 54L61 60L56 63L37 54ZM105 45L94 57L78 63L92 52ZM63 74L76 72L82 84Q71 88 56 84Z" fill="currentColor"/>
+      <path d="M29 54L35 56M34 61L39 57M43 63L47 59M52 65L55 62M88 63L93 66M98 60L103 63M105 56L110 59M63 65L68 69L72 64M66 61L70 63M68 90V84" stroke-width="1.7"/>
+      <path d="M63 80L61 84M69 79V85M74 79L76 84" stroke="var(--paper)" stroke-width="1.5"/>
+    </g>
+    <g id="pp-bird-downy">
+      <path d="M92 33L88 63L93 96M88 56Q99 43 113 40L112 48L100 58L106 96H93" fill="url(#pp-lines)"/>
+      <path d="M51 99Q57 88 51 78Q44 68 59 52L58 43L53 40Q63 33 74 39L79 43L89 47L79 50Q76 56 80 68Q77 80 66 82L60 99Z"/>
+      <path d="M53 40Q66 33 74 39H58ZM59 44L78 43L73 47L63 48L60 52L71 56L59 68Q54 74 56 81L52 76Q45 68 59 52ZM62 57Q74 53 72 64L52 94Q54 62 62 57Z" fill="currentColor"/>
+      <path d="M59 64L62 63M63 60L65 60M60 71L62 70M64 66L67 65M56 77L58 76M71 45H72" stroke="var(--paper)" stroke-width="2.5"/>
+      <path d="M74 75L86 69L88 63M74 78L88 77L91 74M86 39L83 36M98 37L101 34"/>
+    </g>
+    <g id="pp-bird-goldfinch">
+      <path d="M40 98Q61 83 86 86M60 89L49 83M76 88L91 98M86 86L104 62M70 86L68 77M78 75L77 86"/>
+      <path d="M29 86L48 64L73 48Q88 35 97 47L105 51L97 56Q96 78 72 79Q59 79 55 74L36 88Z"/>
+      <path d="M30 85L56 61Q72 55 77 61Q84 67 52 73L35 87ZM78 45Q87 35 97 47L90 50L86 45Z" fill="currentColor"/>
+      <path d="M60 61L65 68M52 67L56 72M37 81L41 82M62 68L73 65" stroke="var(--paper)"/>
+      <circle cx="88" cy="51" r="2" fill="currentColor" stroke="none"/>
+      <path d="M93 79Q98 67 109 73M92 86Q107 78 109 87M101 66L106 54M98 56L101 62M113 60L108 64"/>
+    </g>
+    <g id="pp-bird-oriole" transform="translate(3 6) scale(.94 .93)">
+      <path d="M21 67L44 99M40 94Q69 89 103 84M59 91L64 79M71 88L76 77M97 85L110 74"/>
+      <path d="M34 84L51 64L67 49Q71 38 83 39Q90 39 94 46L112 48L94 51C91 77 75 86 56 75L38 92Z" fill="url(#pp-lines)"/>
+      <path d="M68 51Q70 35 86 40Q94 43 94 51L88 63L84 57ZM48 64L54 72L36 89L29 86ZM43 74Q57 49 78 57Q80 69 43 74Z" fill="currentColor"/>
+      <path d="M58 58L65 69M49 70L57 67M53 65L56 65" stroke="var(--paper)" stroke-width="2.8"/>
+      <circle cx="86" cy="46" r="1.65" stroke="none" fill="var(--paper)"/>
+      <path d="M29 80Q15 78 20 62Q29 67 29 80M98 84Q113 83 117 89Q102 93 98 84Z" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="pp-bird-warbler">
+      <path d="M18 91Q62 97 104 75M51 91L45 81M88 82L109 88M63 88L65 78M71 85L76 76"/>
+      <path d="M25 57L51 60C65 59 73 40 85 40Q94 40 97 47L111 45L98 51C94 54 95 69 80 76Q68 83 52 71L24 62Z"/>
+      <path d="M38 63C55 57 68 51 73 56Q71 67 54 68Z" fill="url(#pp-lines)"/>
+      <path d="M24 59L47 63M55 64L62 62M87 57L83 64M90 60L88 66M80 57L76 63M78 67L73 71M71 69L68 72" stroke-width="1.6"/>
+      <circle cx="89" cy="47" r="2.1" fill="currentColor"/>
+      <path d="M94 79Q90 74 101 64Q102 75 94 79M101 74Q109 65 119 70Q114 78 101 74M37 92Q19 86 23 77Q35 79 37 92" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="pp-bird-chickadee">
+      <use href="#pp-field-branch"/>
+      <path d="M67 89L69 79M80 89L78 79"/>
+      <path d="M24 56L52 61Q64 44 75 46Q94 35 99 51L108 54L98 57Q99 80 77 81Q58 84 49 68L24 64Z"/>
+      <path d="M69 50Q70 41 84 41Q96 41 99 52L89 50L77 49ZM79 58Q89 59 98 55L95 65L87 67ZM24 56L53 61L51 66L24 63" fill="currentColor"/>
+      <circle cx="91" cy="47.5" r="1.7" fill="var(--paper)" stroke="none"/>
+      <path d="M37 63Q54 55 69 55Q84 57 73 65Q63 71 37 63Z" fill="url(#pp-lines)"/>
+      <path d="M55 65L68 61M75 51L80 52" stroke-width="1.4"/>
+    </g>
   </defs>
 </svg>`;
 

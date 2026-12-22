@@ -821,6 +821,21 @@ class ThirdPersonControllerManager {
     this._touchKeys = {};
     this._gamepadKeys = {};
 
+    const setKey = (code, isDown) => {
+      const action = actionsByCode.get(code);
+      if (!action) return;
+      if (isDown) this._pressedCodes.add(code);
+      else this._pressedCodes.delete(code);
+      // Releasing one binding must not cancel another key held for the same action.
+      this._keyboardKeys[action] = bindings[action].some((key) => this._pressedCodes.has(key));
+      this._blendInput(action);
+    };
+    // A directional key still down when O is released belongs to walking
+    // again immediately, without waiting for an OS key repeat.
+    this.resumeMovement = codes => {
+      if (!this.keysSuspended) for (const code of codes) setKey(code,true);
+    };
+
     const onKey = (e, isDown) => {
       // only the keyboard's own keys: on the Xbox every controller's stick and buttons come as made-up key presses too
       // (lamp.js), which would steer the first player from the second's controller; controllers are read as pads
@@ -834,15 +849,10 @@ class ThirdPersonControllerManager {
       }
       // and a shortcut (Cmd, Ctrl or Alt with a key) presses nothing
       if (isDown && (e.metaKey || e.ctrlKey || e.altKey)) return;
-      const action = actionsByCode.get(e.code);
       // nor while the full map is open over the city (main.js sets keysSuspended): the arrows and Space are the map's
       // then, and a key held from before mustn't drive on blind under it as it repeats
-      if (!action || (isDown && (isTypingInField(e) || this.keysSuspended))) return;
-      if (isDown) this._pressedCodes.add(e.code);
-      else this._pressedCodes.delete(e.code);
-      // Releasing one binding must not cancel another key held for the same action.
-      this._keyboardKeys[action] = bindings[action].some((code) => this._pressedCodes.has(code));
-      this._blendInput(action);
+      if (isDown && (isTypingInField(e) || this.keysSuspended)) return;
+      setKey(e.code, isDown);
     };
 
     window.addEventListener('keydown', (e) => onKey(e, true));
@@ -4056,9 +4066,12 @@ class ThirdPersonControllerManager {
           }
         }
         p.crowd.begin();
-        p.crowd.add(p.rig, 0);
+        // The binocular view turns all the way around at eye height.
+        // Keep the rig live for the leash without looking through a face.
+        const observing=this.observing && this.activeMode==='person';
+        if (!observing) p.crowd.add(p.rig, 0);
         p.crowd.end();
-        placeEarbuds(p.earbuds, p.rig, this.earbuds && !helmet?.visible && this.activeMode === 'person');
+        placeEarbuds(p.earbuds, p.rig, !observing && this.earbuds && !helmet?.visible && this.activeMode === 'person');
         const thrown = this.entities.cyclist?._thrown && this.entities.cyclist.helmet?.visible;
         placeAccessories(p.avatar, p.rig, !(this.viewInside && this.activeMode === 'person'), !helmet?.visible && !thrown);
         if (p.cap) { p.cap.removeFromParent(); p.cap = null; }
@@ -4157,9 +4170,10 @@ class ThirdPersonControllerManager {
         const eye = k.boat === 'kayak' ? (k._eye ??= new THREE.Vector3()).addVectors(k.position, k.cameraTargetOffset) : null;
         k.paddlerCrowd.begin(null, eye);
         if (k.boat === 'kayak') k.touring.fit(k.paddlerRig.pose, PERSON_BONES.CHEST);
-        k.paddlerCrowd.add(k.paddlerRig, 0);
+        const observing=this.observing && this.activeMode==='kayak';
+        if (!observing) k.paddlerCrowd.add(k.paddlerRig, 0);
         k.paddlerCrowd.end();
-        placeEarbuds(k.earbuds, k.paddlerRig, this.earbuds && this.activeMode === 'kayak');
+        placeEarbuds(k.earbuds, k.paddlerRig, !observing && this.earbuds && this.activeMode === 'kayak');
         placeAccessories(k.avatar, k.paddlerRig, !(this.viewInside && this.activeMode === 'kayak'));
         if (k.cap) { k.cap.removeFromParent(); k.cap = null; }
       } else if (!k._paddlerHidden) {

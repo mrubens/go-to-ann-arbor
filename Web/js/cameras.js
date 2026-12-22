@@ -79,6 +79,7 @@ class CameraSystem {
     this.controllerManager = controllerManager;
 
     this.camera = camera;
+    this.baseFov = camera.fov;
 
     this.activePresetId = 'chase';
     this.orbitYawOffset = 0.0;
@@ -138,7 +139,7 @@ class CameraSystem {
         }
       } else {
         this.orbitYawOffset -= dx * 0.0065;
-        this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + dy * 0.005));
+        this.tiltBy(dy * 0.005);
       }
       this.userOrbitTimer = 4.0;
     });
@@ -167,6 +168,8 @@ class CameraSystem {
   }
 
   setCameraPreset(presetId, snapImmediately = false) {
+    this.binoculars?.stop();
+    if (this.binoculars) this.binoculars.framing = null;
     // Older saves can still refer to the retired shoulder view.
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId) || CAMERA_PRESETS[0];
     if (this.jumpCam && this.activePresetId !== preset.id) this.jumpCam = null;
@@ -177,19 +180,31 @@ class CameraSystem {
     }
   }
 
+  tiltBy(delta) {
+    const mode = this.controllerManager.activeMode;
+    const sky = (mode === 'person' || mode === 'kayak') && FOLLOW_CAMERAS.includes(this.activePresetId);
+    this.orbitPitchOffset = THREE.MathUtils.clamp(this.orbitPitchOffset + delta, sky ? -1.2 : -.32, .68);
+  }
+
   applyGamepadInput(lookX, lookY, zoom, dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    // Releasing the stick click during a pan shouldn't spin the walking camera.
+    if (this.waitForLookRelease) {
+      if (!lookX && !lookY) this.waitForLookRelease = false;
+      lookX = lookY = 0;
+    }
     if (this.activePresetId !== 'chase' && this.activePresetId !== 'pov') return;
     // POV uses the orbit angles, but only chase renders a zoomed camera distance.
     if (this.activePresetId !== 'chase') zoom = 0;
     if (!lookX && !lookY && !zoom) return;
     this.orbitYawOffset -= lookX * 2.0 * dt;
-    this.orbitPitchOffset = Math.max(-0.32, Math.min(0.68, this.orbitPitchOffset + lookY * 1.25 * dt));
+    this.tiltBy(lookY * 1.25 * dt);
     this.zoomMultiplier = Math.max(0.45, Math.min(2.4, this.zoomMultiplier + zoom * 0.9 * dt));
     this.userOrbitTimer = 4.0;
   }
 
   resetOrbit() {
+    if (this.binoculars) this.binoculars.framing = null;
     this.orbitYawOffset = 0;
     this.riseYaw = 0;
     this.orbitPitchOffset = 0.09;
@@ -199,6 +214,7 @@ class CameraSystem {
   }
 
   resetForTeleport() {
+    this.binoculars?.stop();
     this._pickup = null;
     // Arrive with a fresh chase view, without carrying a previous drive or gesture into the destination.
     this._clearPointers();
@@ -960,6 +976,11 @@ class CameraSystem {
   update(dt, elapsed) {
     this.busFrame = null;
     this.camera.userData.sightLine = null;
+    if (this.binoculars?.active) {
+      this.wasWalking = false;
+      this.binoculars.view(dt);
+      return;
+    }
     const active = this.controllerManager.getActiveEntity();
     // A thrown dog and rider can land a long way apart. Follow the dog
     // from release, before the rider's wipeout can start a cinematic.
@@ -973,7 +994,25 @@ class CameraSystem {
       this.userOrbitTimer = Math.max(0, this.userOrbitTimer - dt);
     }
 
-    if (!this.isDragging && this.userOrbitTimer <= 0 && Math.abs(entity.speed) > 0.5) {
+    const onFoot = entity.type === 'person' && FOLLOW_CAMERAS.includes(this.activePresetId) &&
+      !entity.riding && !entity.onBus && !entity.sled && !entity.swing && !entity.sitting &&
+      !entity.chute && !entity.fallen && !entity.swimming && !entity.golf && !entity.fishing && !entity.hookGame;
+    const sky = onFoot || (entity.type === 'kayak' && FOLLOW_CAMERAS.includes(this.activePresetId));
+    if (!sky) this.orbitPitchOffset = Math.max(-.32, this.orbitPitchOffset);
+    // Looking around while stopped shouldn't leave someone walking
+    // backwards into the scene. Keep direct control during a drag, and
+    // give an intentional glance made while walking a short grace period.
+    const moving = Math.abs(entity.speed) > .5;
+    if (onFoot && moving && !this.isDragging && this.userOrbitTimer > 0) {
+      this.userOrbitTimer = Math.min(this.userOrbitTimer, this.wasWalking ? .55 : 0);
+    }
+    this.wasWalking = onFoot && moving;
+    if (this.wasWalking && !this.isDragging && this.userOrbitTimer <= 0) {
+      const k = 1 - Math.exp(-dt * 4.5);
+      const yaw = angleDiff(this.orbitYawOffset, 0);
+      this.orbitYawOffset = yaw - THREE.MathUtils.clamp(yaw * k, -4 * dt, 4 * dt);
+      this.orbitPitchOffset += (.09 - this.orbitPitchOffset) * k;
+    } else if (!this.isDragging && this.userOrbitTimer <= 0 && moving) {
       this.orbitYawOffset -= Math.round(this.orbitYawOffset / (Math.PI * 2)) * (Math.PI * 2);
       this.orbitYawOffset += (0.0 - this.orbitYawOffset) * (1 - Math.exp(-dt * 2.2));
     }
@@ -1061,7 +1100,7 @@ class CameraSystem {
           // Frame the leash hand and both sets of feet. Look past that
           // shoulder on a throw so the returning dog clears the walker.
           const p = entity.position, s = Math.sin(totalYaw), c = Math.cos(totalYaw);
-          const zoom = this.zoomMultiplier, pitch = this.orbitPitchOffset;
+          const zoom = this.zoomMultiplier, pitch = Math.max(-.32, this.orbitPitchOffset);
           const ahead = Math.max(0, Math.cos(totalYaw - yaw));
           const toss = dog.family.throwView * ahead;
           const side = dog.owner.side * ahead;
@@ -1139,14 +1178,24 @@ class CameraSystem {
         }
         // (back a little further on a car's nitrous, as it pulls away from the view)
         const dist = entity.chaseDistance * this.zoomMultiplier * (1 + Math.min(0.25, this.smoothedSpeed * 0.01) + (entity.nos?.on || 0) * 0.1);
-        const height = entity.chaseHeight * this.zoomMultiplier + Math.sin(this.orbitPitchOffset) * dist * 0.85;
-        const horizDist = Math.cos(this.orbitPitchOffset) * dist + speedLag;
+        const armPitch = Math.max(-.32, this.orbitPitchOffset);
+        const height = entity.chaseHeight * this.zoomMultiplier + Math.sin(armPitch) * dist * 0.85;
+        const horizDist = Math.cos(armPitch) * dist + speedLag;
 
         desiredPos.set(
           entity.position.x - Math.sin(totalYaw) * horizDist,
           Math.max(floorUnder(entity.position.x - Math.sin(totalYaw) * horizDist, entity.position.z - Math.cos(totalYaw) * horizDist, entity.position.y) + 0.65, entity.position.y + height),
           entity.position.z - Math.cos(totalYaw) * horizDist
         );
+
+        // Frame a nearby pet over one shoulder, before the normal wall
+        // checks. Directly behind the walker their head hides the dog.
+        const sight = this.binoculars?.framing;
+        if (sight?.shoulder && sight.player === entity) {
+          const side = horizDist * .62 * sight.shoulder * sight.weight;
+          desiredPos.x += Math.cos(totalYaw) * side;
+          desiredPos.z -= Math.sin(totalYaw) * side;
+        }
 
         const lookUpBias = entity.type === 'helicopter' ? 0.2 : (entity.type === 'car' ? 0.52 : 1.55);
         // Orbit the look-ahead at close range, including a turn
@@ -1328,6 +1377,15 @@ class CameraSystem {
       }
     }
 
+    // Once the arm is near the ground, keep tilting the lens upward.
+    // Leave the orbit distance and ground clearance alone.
+    if (sky && this.orbitPitchOffset < 0 && !back) {
+      const pitch = -this.orbitPitchOffset;
+      const reach = Math.hypot(desiredLook.x - desiredPos.x, desiredLook.z - desiredPos.z);
+      const high = desiredPos.y + Math.tan(pitch) * reach;
+      desiredLook.y += Math.max(0, high - desiredLook.y) * THREE.MathUtils.smoothstep(pitch, 0, .32);
+    }
+
     // Lamp: the street-level views stand on the ground where they are (terrain.js)
     if (STREET_VIEWS.has(this.activePresetId)) {
       const ground = groundHeight(desiredPos.x, desiredPos.z);
@@ -1449,6 +1507,7 @@ class CameraSystem {
     if (entity.train && this.activePresetId === 'chase') {
       entity.train.roofFollow(this.currentPos, this.currentLookAt, this.orbitYawOffset, back);
     }
+    this.binoculars?.frameReturn(entity, dt);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);

@@ -1,6 +1,7 @@
 import { asset } from './city-asset.js';
 import { dogVoice, setControlRate } from './audio-synthesis.js';
 import { XBOX, TIER } from './device-tier.js';
+import { fieldCall, fieldCalls } from './bird-calls.js';
 
 const TAU = Math.PI * 2;
 const finite = (value, fallback = 0) => Number.isFinite(value) ? value : fallback;
@@ -1027,6 +1028,7 @@ export function createEventResources(ctx, resources) {
     chirp: () => [chirp(ctx, 2101), chirp(ctx, 2102), chirp(ctx, 2103)]
   };
   for (const kind in animals) lazy(out.animals, kind, animals[kind]);
+  for (const kind of fieldCalls) lazy(out.animals, kind, () => fieldCall(ctx, kind));
   // (not the old train horn: the railroad's own horns are rail-sounds.js's, and it's made only if ever asked for)
   const warm = [(o) => o.crashes.body, (o) => o.door, (o) => o.splashes, (o) => o.crashes.metal,
     (o) => o.crashes.debris, ...(XBOX || TIER.name === 'phone' ? [] : [(o) => o.animals.chatter, (o) => o.animals.snort])];
@@ -1060,6 +1062,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, song: 0.2, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
     bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
+  const field = fieldCalls.includes(kind);
+  if (field) levels[kind] = .23;
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
   const gain = ctx.createGain();
   const heavy = kind === 'crash' ? clamp(options.heavy) : 0;
@@ -1290,6 +1294,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     play(resources.animals.wingbeat, start, 0.85 + random() * 0.3 + intensity * 0.1, 0.7 + intensity * 0.3);
   } else if (kind === 'hawk') {
     play(resources.animals.hawk, start, 0.95 + random() * 0.08);
+  } else if (field) {
+    play(resources.animals[kind], start, .97 + random() * .06);
   } else {
     play(options.walk ? resources.signalWalk : resources.signalTick, start);
   }

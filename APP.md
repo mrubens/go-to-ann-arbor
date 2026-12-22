@@ -198,12 +198,21 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   slides on its tracks) with CAR_HANDLING's `dumptruck`/`excavator`, a bigger collision box (`MACHINE_BOX` → `playerBox`,
   also read by traffic and train contact) and the bus engine sound.
 - **Ann Arbor Passport**. Explore a park, play fetch, land a fish or ride the painted part of the B2B.
-  Your first visit leaves a dated stamp by the place name. Open Map → Passport (M then P, or RB on the map)
+  Your first visit leaves a dated stamp by the place name. Select the stamp, press P or open Map → Passport (RB on the map)
   for clues and collections. Pick an empty stamp for a hint, reveal its name or show it on the map.
   That last button keeps your position and GPS route. After teleporting, move around or finish the activity
-  to count the visit. Quiet stamps turns off the little notices. Each completed collection has a postcard.
+  to count the visit. A gold dot on Map and Passport stays until you open the book. Each completed collection has a postcard.
   The December hunt and the three seasonal outings have shortcuts to fair-weather dates on the game clock.
   Return to now restores live time. On Xbox, where the birds are off, catch the winter sunset on the Diag.
+- **Birds of Ann Arbor**. On foot or afloat, face a bird and hold O. Drag or use the arrow keys to aim.
+  With a controller, hold the right stick in and tilt it to aim. A tap still recenters the camera.
+  On touch, tap the binoculars, drag to aim and tap the × to lower them. Keep the same animal in sight
+  for two seconds. If it disappears behind a tree, find it again to restart the count.
+  Your first sighting of each of 18 birds goes into the Passport with its in-game date and location.
+  Press P or tap View in Passport to see the illustration. Listen plays a synthesized version of its call.
+  Even an empty stamp has a clue, a suggested season and a map location. A sighting anywhere in town counts.
+  Try the branches near the Gallup canoe livery on a May morning. Squirrels and deer can also be identified.
+  Binoculars and the bird collection are available on devices that run the wildlife simulation.
 - **Date and time**. Open the calendar beside Now, choose an Ann Arbor day and local time, then use Set time.
   The selected instant stays fixed until you choose another one or return to Live now. A row under the date
   suggests a time to see the activity. Quick lighting presets keep the chosen date and their dry weather.
@@ -305,8 +314,20 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     evening crow roost near the Diag is a separate flock. Its birds and all distant town birds in flight beat their
     wings in one dynamic mesh (`bird-flight.js`). The [winter roost](https://lsa.umich.edu/eeb/news-events/all-news/search-news/what-the-flock---why-crows-congregate-on-the-umich-campus.html)
     and [seasonal robin activity](https://www.allaboutbirds.org/guide/American_Robin/lifehistory) inform the simulation.
-    Flock sizes and feeding places are artistic choices. Coo/caw/chirp are
-    synthesized in audio-events.js. `deer.js`:
+    Blue Jays, Black-capped Chickadees and American Goldfinches visit lawns and low branches.
+    Downy Woodpeckers cling to trunks. Red-winged Blackbirds perch on reeds, Belted Kingfishers dive
+    off snags and Wood Ducks visit quiet coves. May through September brings Baltimore Orioles and
+    Northern Yellow Warblers. Try the livery at Gallup in May and Mary Beth Doyle in September.
+    The calendar suggests times to explore, inspired by [Ann Arbor's bird walks](https://www.a2gov.org/parks-and-recreation/natural-area-preservation/birds/).
+    `bird-habitats.js` selects public viewing areas in the game. The birds, their locations and
+    their calls (synthesized in `audio-events.js` and `bird-calls.js`) are simulated.
+    `Assets/Tools/build-bird-months.mjs` retrieves monthly totals only, from
+    [iNaturalist contributors, iNaturalist Research-grade Observations](https://doi.org/10.15468/ab3s5x)
+    via [GBIF](https://www.gbif.org/dataset/50c9509d-22c7-4a22-a47d-8c48425ef4a7) on 22 Dec 2026,
+    [CC0](https://creativecommons.org/publicdomain/zero/1.0/) and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+    The 864 observations around Ann Arbor (2006–25) inform how often some birds appear or call.
+    `bird-months.js` is bundled for offline play. Sparse reports have less influence.
+    `deer.js`:
     white-tailed deer (a herd of a buck with antlers and three does, another of three does) on two meadows of the
     Nichols Arboretum, at dawn and dusk only (the golden and twilight looks): graze, step on to fresh grass, stand
     head-up and watch anyone within ~38 m (someone on foot standing still over ~4 s is let be: they graze again, an eye
@@ -316,7 +337,7 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     white tail underside), `poseDeer` for walk, bound, graze and alert; a baked stand-in past 110 m. Birds fly off
     low from boats (river-people.js's `people`), the player and the helicopter, and roost silent at night. Models:
     `animal-models.js` (the squirrel: skinned body, painted fur, `Body` the shared lofting kit) and `animal-birds.js`
-    (the nine birds, with skinned bodies, painted feathers and wings that fold and spread in `poseBird`); each species shares one
+    (18 birds, including `bird-plumage.js`, with skinned bodies, painted feathers and wings that fold and spread in `poseBird`). Each species shares one
     shape and texture, with a baked instanced stand-in far off. Their calls are synthesized in audio-events.js
     (chatter, quack, honk, hiss, wingbeat, hawk) and placed by `ANIMAL_REACH` in audio-system.js.
     THE RULE: animals are never struck, hurt or knocked down by anything (car, bike, helicopter, kayak, a falling
@@ -446,6 +467,9 @@ if the calendar goes backwards. Only recorded catches and scored disc golf holes
 Use a permanent ID for each stamp, retain it when the source survey changes and put new sites on a new page
 so a finished collection stays finished. Add ink drawings in `passport-art.js`, then check the set with
 `node Assets/Tools/check-passport.mjs`. The in-world December parcels are in `passport-gifts.js`.
+Birds have their own plates and clues in `passport-art.js` and `passport-birds.js`. Run
+`node Assets/Tools/check-birding.mjs` for field identification and saved sightings and
+`node Assets/Tools/check-bird-habitats.mjs` for monthly activity, calls and perches.
 
 ## How the world is made, and growing or moving it
 

@@ -6,7 +6,7 @@ import { sunTimes } from './lighting.js';
 
 // Replay an actual calendar listing. All dates are local, even when
 // playing from elsewhere. Ordinary play counts in any qualifying year.
-function replay(day, time) {
+export function replay(day, time) {
   const ms=detroitInstant(day,time);
   const label=new Date(ms).toLocaleString('en-US',{
     timeZone:'America/Detroit',month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'
