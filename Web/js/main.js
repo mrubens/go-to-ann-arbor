@@ -102,6 +102,7 @@ import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
 import { Binoculars } from './binoculars.js';
 import { roostEvening } from './bird-flight.js';
+import { fireNear } from './backyard-fires.js';
 import { createCalendar, describeCalendar } from './calendar.js';
 import { setRoadWeather } from './road-feel.js';
 import { createFallingLeaves } from './falling-leaves.js';
@@ -165,7 +166,7 @@ import { buildFarCity } from './far-city.js';
 import { createFarArterials } from './far-traffic.js';
 import { createGameDays } from './game-days.js';
 import { createTailgates } from './tailgates.js';
-import { tailgateParking, tailgatePlaces } from './tailgate-site.js';
+import { tailgateParking, tailgatePlaces, PIONEER_TAILGATE } from './tailgate-site.js';
 import { createParkedLife } from './parked-life.js';
 
 // the code and its data in (index.html says so on the loading screen when they don't come)
@@ -3159,7 +3160,7 @@ async function initApp() {
       if (lightingSystem.activePresetId === 'now') selectTime('now', 0.6);
     });
   }
-  createCalendar(chooseDate);
+  createCalendar(chooseDate, (event, ms) => visitEvent(event, ms));
 
   // (`seconds`: the player's own change of time of day, blended over a couple of seconds)
   function selectTime(timeId, seconds = 0) {
@@ -3669,22 +3670,35 @@ async function initApp() {
     if (touchControls.available) showNotice('Push up to go · Pull back to brake · ↺ for the top', 4);
   }
 
+  function toLandmark(key, onFoot = false) {
+    const loc = TELEPORT_LOCATIONS[key];
+    if (loc?.hill) toSledHill(loc.hill);
+    else if (loc) {
+      const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
+      const mode = loc.bike ? 'cyclist' : loc.foot || onFoot ? footArrivalMode(current, key) : null;
+      const at = mode ? visit(loc.x, loc.z, loc.heading, loc.lookUp, mode)
+        : teleportTo(loc.x, loc.z, loc.heading, loc.lookUp);
+      // the place label names the landmark arrived at while the player stays at its viewpoint (city-config.js)
+      if (LANDMARKS.some((l) => l.id === key)) arrival = { id: key, x: at.x, z: at.z };
+    }
+  }
   teleportButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
-      const key = btn.getAttribute('data-teleport');
-      const loc = TELEPORT_LOCATIONS[key];
-      if (loc?.hill) toSledHill(loc.hill);
-      else if (loc) {
-        const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
-        const mode = loc.bike ? 'cyclist' : loc.foot ? footArrivalMode(current, key) : null;
-        const at = mode ? visit(loc.x, loc.z, loc.heading, loc.lookUp, mode)
-          : teleportTo(loc.x, loc.z, loc.heading, loc.lookUp);
-        // the place label names the landmark arrived at while the player stays at its viewpoint (city-config.js)
-        if (LANDMARKS.some((l) => l.id === key)) arrival = { id: key, x: at.x, z: at.z };
-      }
+      toLandmark(btn.getAttribute('data-teleport'));
       closePopovers();
     });
   });
+
+  // An event chosen in the calendar (calendar.js), once its date and time are set. A kayak or helicopter can't
+  // attend, so they're left for the ground.
+  function visitEvent(event, ms) {
+    const cm = controllerManager;
+    if (mapSystem.isFullMapOpen) mapSystem.toggleFullMap(false);
+    const spot = event.to === 'tailgate' ? PIONEER_TAILGATE
+      : event.to === 'fire' ? fireNear(ms, cm.getActiveEntity().position) : null;
+    if (spot) visit(spot.x, spot.z, spot.heading, 0, footArrivalMode(cm.activeMode, event.to));
+    else toLandmark(event.to, cm.activeMode === 'kayak' || cm.activeMode === 'helicopter');
+  }
 
 
   // the Hangouts: a shop to walk into (more-landmarks.js buildWalkIns), arrived at on foot a few steps out from its

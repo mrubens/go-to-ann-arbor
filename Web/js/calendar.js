@@ -26,7 +26,8 @@ export function describeCalendar(timeId, weather, pending) {
   b.setAttribute('aria-label', b.title);
 }
 
-export function createCalendar(choose) {
+// `choose` sets the date and time; `visit` then goes to an event's place.
+export function createCalendar(choose, visit) {
   const pop = byId('calendar-popover'), days = byId('cal-days'), input = byId('cal-time');
   const year = byId('cal-year'), month = byId('cal-month'), list = byId('cal-list');
   const status = byId('cal-weather'), apply = byId('cal-apply');
@@ -37,7 +38,7 @@ export function createCalendar(choose) {
     month.add(new Option(name, String(i + 1)));
   }
   let date, ms, timer, lookup, result, version = 0, selected;
-  const changeTime = (immediate = false) => {
+  const changeTime = () => {
     clearTimeout(timer);
     const ticket = ++version;
     ms = detroitInstant(date, input.value);
@@ -57,7 +58,7 @@ export function createCalendar(choose) {
         result = w;
         status.textContent = textFor(w);
       });
-    }, immediate ? 0 : 280);
+    }, 280);
   };
 
   function pick(ymd, focus = false) {
@@ -111,8 +112,15 @@ export function createCalendar(choose) {
       row.querySelector('strong').textContent = event.title;
       row.querySelector('small').textContent = event.place;
       row.lastChild.textContent = event.when || shortTime(detroitInstant(date, event.time));
-      row.title = 'Choose ' + row.lastChild.textContent;
-      row.addEventListener('click', () => { input.value = event.time; changeTime(true); });
+      row.title = 'Go there, ' + label.format(detroitInstant(date, event.time)) + ' at ' + shortTime(detroitInstant(date, event.time));
+      row.addEventListener('click', () => {
+        input.value = event.time;
+        changeTime();
+        const at = ms;
+        if (at == null) return;
+        apply.onclick();
+        visit(event, at);
+      });
       list.append(row);
     }
     changeTime();

@@ -4,20 +4,20 @@ import { MICHIGAN_HOME } from './michigan-schedule.js';
 import { isoDay } from './game-clock.js';
 
 const sports = {
-  football: ['Football','Michigan Stadium', 210],
-  hockey: ['Ice hockey','Yost Ice Arena', 145],
-  men: ['Men’s basketball','Crisler Center', 120],
-  women: ['Women’s basketball','Crisler Center', 115],
-  baseball: ['Baseball','Ray Fisher Stadium', 165],
-  softball: ['Softball','Hutchins Stadium', 120]
+  football: ['Football','Michigan Stadium', 210, 'stadium'],
+  hockey: ['Ice hockey','Yost Ice Arena', 145, 'yost'],
+  men: ['Men’s basketball','Crisler Center', 120, 'crisler'],
+  women: ['Women’s basketball','Crisler Center', 115, 'crisler'],
+  baseball: ['Baseball','Ray Fisher Stadium', 165, 'fisher'],
+  softball: ['Softball','Hutchins Stadium', 120, 'hutchins']
 };
 const dates = new Map();
 for (const [date,time,sport,opponent] of MICHIGAN_HOME) {
-  const [label,place,length] = sports[sport], [h,m] = time.split(':').map(Number);
+  const [label,place,length,to] = sports[sport], [h,m] = time.split(':').map(Number);
   const scrimmage = opponent.startsWith('Maize vs. Blue');
   const title = scrimmage ? 'Maize vs. Blue' : 'U-M vs. ' + opponent;
   if (!dates.has(date)) dates.set(date,[]);
-  dates.get(date).push({ type:'game', time, title, place:label+' · '+place, sport, venue:place,
+  dates.get(date).push({ type:'game', time, title, to, place:label+' · '+place, sport, venue:place,
     minute:60*h+m, length, scrimmage });
 }
 export const homeGames = date => dates.get(date) || [];

@@ -34,6 +34,39 @@ setCalendarTime(detroitInstant('2026-02-15', '15:00'));
 assert.ok(refreshSeason(), 'a different year on the same ordinal day');
 assert.ok(onThisDay('2026-12-25').some(e => e.type === 'lights'));
 assert.ok(seasonTips(date, ms).some(e => e.type === 'ice'));
+// Every listing goes somewhere: a place in the Teleport menu, the Pioneer
+// tailgates, or a fire that is really burning at that moment.
+{
+  const { TELEPORT_LOCATIONS } = await import('../../Web/js/city-config.js');
+  const { fireNear, fireChance, gather } = await import('../../Web/js/backyard-fires.js');
+  const { sunTimes } = await import('../../Web/js/lighting.js');
+  const { inPark } = await import('../../Web/js/outdoors.js');
+  const seen = new Set();
+  let fires = 0;
+  for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 864e5) {
+    const day = new Date(t).toISOString().slice(0, 10), { set } = sunTimes(detroitInstant(day, '12:00'));
+    for (const e of [...onThisDay(day), ...seasonTips(day, set)]) {
+      const at = detroitInstant(day, e.time);
+      assert.ok(at, `${day} ${e.title} has a time`);
+      seen.add(e.to);
+      if (e.to === 'tailgate') continue;
+      if (e.to !== 'fire') { assert.ok(TELEPORT_LOCATIONS[e.to], `${day} ${e.title} has a place`); continue; }
+      const spot = fireNear(at, { x: 1000, z: 1000 });
+      assert.ok(spot, `${day} has a fire to visit`);
+      setCalendarTime(at);
+      setStreetLife('now', { kind: 'fair', amount: 0, tempF: 60 });
+      const p = detroitParts(set), sunset = p.hour + p.minute / 60;
+      assert.ok(gather(LIFE, fireChance(LIFE, LIFE.hour, sunset, null, 0), LIFE.hour, sunset)
+        .some(([x, z]) => x === spot.fire.x && z === spot.fire.z), `${day}'s fire is lit in town`);
+      assert.ok(Math.hypot(spot.x - spot.fire.x, spot.z - spot.fire.z) > 2.6);
+      fires++;
+    }
+  }
+  assert.ok(fires > 15);
+  for (const to of ['market','mainst','diag','buhr','gallup','doyle','countyfarm','arb','tailgate','stadium','yost','crisler','fisher','hutchins'])
+    assert.ok(seen.has(to), to);
+  assert.ok(inPark(TELEPORT_LOCATIONS.countyfarm.x, TELEPORT_LOCATIONS.countyfarm.z), 'fireflies need a park');
+}
 setCalendarTime(null);
 refreshSeason();
 assert.equal(calendarTime(), null);

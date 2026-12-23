@@ -3,6 +3,9 @@
 import * as THREE from 'three/webgpu';
 import { LIFE } from './street-life.js';
 import { clearings } from './backyard-sites.js';
+import { detroitInstant, detroitParts, isoDay } from './game-clock.js';
+import { dayOfYear } from './seasons.js';
+import { sunTimes } from './lighting.js';
 import { grade } from './park-model.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { poseOf } from './shop-interiors.js';
@@ -35,6 +38,22 @@ export function gather(life, chance, hour, sunset) {
     const seed = key(x,z)+date;
     return roll(seed)<chance && hour>=sunset+.44*roll(seed+113) && hour<23-.85*roll(seed+51);
   });
+}
+
+// The closest fire to `from` at a chosen moment, if its evening turns out
+// mild and dry, and a place on the grass just outside the circle of seats.
+export function fireNear(ms, from) {
+  const p = detroitParts(ms), day = isoDay(p);
+  const set = detroitParts(sunTimes(detroitInstant(day,'12:00')).set);
+  const hour = p.hour+p.minute/60, sunset = set.hour+set.minute/60;
+  const life = { year:p.year, month:p.month, weekday:new Date(day+'T12:00Z').getUTCDay(),
+    dayOfYear:dayOfYear(day)+1 }; // LIFE counts from 1
+  let site, best = Infinity;
+  for (const [x,z] of gather(life,fireChance(life,hour,sunset,null,0),hour,sunset)) {
+    const d = (x-from.x)**2+(z-from.z)**2;
+    if (d<best) { best=d; site={x,z}; }
+  }
+  return site && { fire:site, x:site.x, z:site.z+4.2, heading:Math.PI };
 }
 
 function seatAt(x,z,seed,index,count) {

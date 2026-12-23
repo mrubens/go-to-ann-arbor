@@ -38,7 +38,7 @@ export function tailgateGame(date) {
 
 export function invitation(game) {
   const t = game.minute - 90;
-  return { type:'game', title:'Football tailgates', place:'Pioneer & the golf courses',
+  return { type:'game', title:'Football tailgates', to:'tailgate', place:'Pioneer & the golf courses',
     time:two(Math.floor(t/60))+':'+two(t%60) };
 }
 
@@ -73,11 +73,12 @@ export function tailgateLayout() {
 
 // Search the lanes themselves while at least part of a lot is open.
 // Pick a clear patch and face along each row of tents.
+export const PIONEER_TAILGATE = { x:-198, z:1818, heading:2.86 };
 export function tailgatePlaces(life) {
   const session = tailgateSession(life);
   if (!session) return [];
   return [
-    {names:['Pioneer tailgates','Football tailgates','Tailgate'], x:-198,z:1818,heading:2.86},
+    {names:['Pioneer tailgates','Football tailgates','Tailgate'], ...PIONEER_TAILGATE},
     {names:['Golf and Outing tailgates','Ann Arbor Golf & Outing tailgates'], x:-5,z:1756,heading:-1.54},
     {names:['U-M Golf Course tailgates','Michigan golf course tailgates'], x:383,z:1853,heading:2.89}
   ].filter((_,lot)=>session.levels[lot]>.24);
