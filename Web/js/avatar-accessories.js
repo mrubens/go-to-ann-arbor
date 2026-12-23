@@ -58,12 +58,12 @@ function piece(parts) {
   return geo;
 }
 
-function paint(geo) {
+function paint(geo, dyes = tints) {
   const { slots, shades, fixed } = geo.userData, col = geo.attributes.color;
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (s === SLOT.FIXED) _c.fromArray(fixed, i * 3);
-    else _c.copy(tints[s]);
+    else _c.copy(dyes[s]);
     col.setXYZ(i, _c.r * shades[i], _c.g * shades[i], _c.b * shades[i]);
   }
   col.needsUpdate = true;
@@ -121,8 +121,8 @@ function arc(r, cy, cz, from, to, tip = 0, n = 20, ry = 1) {
 // the silhouette even when looking up under the hat or wearing it over a bald head.
 // Optional columns continue a soft crown sideways, turn the section as it
 // folds, or cut points into the cuff. The band and the crown share the same fit.
-function hatShell(rows, { knit = false, fur = false, fixed } = {}) {
-  const n = knit ? 144 : 96, pos = [], index = [], tones = [];
+function hatShell(rows, { knit = false, fur = false, fixed, n = knit ? 144 : 96 } = {}) {
+  const pos = [], index = [], tones = [];
   for (const [y, w, d, z, rise, shade = 1, offset = 0, degrees = 0, points = 0] of rows) {
     const bend = degrees * Math.PI / 180;
     const start = pos.length / 3;
@@ -135,7 +135,7 @@ function hatShell(rows, { knit = false, fur = false, fixed } = {}) {
       const nap = fur ? Math.sin(17 * a + y * .19) + .65 * Math.cos(37 * a - y * .27) : 0;
       const radius = 1 + (fur ? nap * .012 : -indent * (knit ? .006 : .009));
       const x = w * Math.sin(a) * radius;
-      const edge = points * Math.abs((j % 12) - 6) / 6;
+      const edge = points * Math.abs((j % (n / 8)) * 16 / n - 1);
       pos.push(.001 * (offset + x * Math.cos(bend)), .001 * (y + rise * front + edge - x * Math.sin(bend) + nap),
         .001 * (z + d * front * radius));
       tones.push(shade * (fur ? 1 + nap * .072 : 1 - indent * (knit ? .23 : .31)));
@@ -258,7 +258,8 @@ const BUILD = {
     ], { knit: true });
     return { geo: piece([wool]), mat: CLOTH };
   },
-  santaHat() {
+  santaHat(crowd = false) {
+    const n = crowd ? 24 : 96;
     // Drape to the right, clear of the driver's window. Keeping the same
     // cut on foot and seated avoids a side swap halfway through the door.
     const crown = hatShell([
@@ -269,13 +270,13 @@ const BUILD = {
       [1810, 56, 59, -23, 2, 1, -66, -61], [1816, 46, 48, -23, 0, 1, -88, -86],
       [1810, 37, 39, -22, 0, 1, -110, -109], [1793, 28, 31, -21, 0, 1, -130, -134],
       [1770, 19, 22, -19, 0, 1, -143, -154], [1740, 9, 11, -17, 0, .8, -151, -170]
-    ]);
+    ], { n });
     const band = hatShell([
       [1639, 73, 80, -11, 20, .48], [1633, 94, 105, -13, 22, .71], [1635, 101, 112, -13, 22, .91],
       [1642, 106, 117, -14, 22], [1652, 108, 120, -14, 21], [1665, 108, 120, -14, 20],
       [1676, 106, 118, -14, 19], [1682, 102, 115, -14, 18], [1684, 95, 107, -14, 18, .73]
-    ], { fixed: 0xfff7e9, fur: true });
-    const pom = new THREE.SphereGeometry(.038, 36, 22);
+    ], { fixed: 0xfff7e9, fur: true, n });
+    const pom = new THREE.SphereGeometry(.038, crowd ? 10 : 36, crowd ? 7 : 22);
     const p = pom.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
@@ -285,7 +286,8 @@ const BUILD = {
     pom.computeVertexNormals();
     return { geo: piece([crown, band, part(pom, SLOT.FIXED, 0xfff7e9)]), mat: CLOTH };
   },
-  elfHat() {
+  elfHat(crowd = false) {
+    const n = crowd ? 24 : 96;
     const crown = hatShell([
       [1643, 96, 107, -14, 20, .56], [1676, 98, 111, -14, 18, .82],
       [1700, 97, 111, -15, 13], [1720, 91, 104, -17, 11, 1, -3, -6],
@@ -293,22 +295,22 @@ const BUILD = {
       [1805, 58, 62, -22, 2, 1, -24, -23], [1834, 44, 46, -23, 0, 1, -39, -32],
       [1858, 31, 32, -24, 0, 1, -58, -49], [1874, 20, 21, -24, 0, 1, -80, -72],
       [1877, 12, 12, -24, 0, 1, -104, -94], [1869, 6, 6, -24, 0, .89, -124, -127]
-    ]);
+    ], { n });
     const band = hatShell([
       [1640, 73, 80, -11, 20, .45], [1635, 96, 106, -13, 22, .77],
       [1639, 102, 113, -13, 22], [1658, 104, 116, -14, 21],
       [1662, 104, 117, -14, 18, 1, 0, 0, 41], [1666, 101, 114, -14, 18, 1, 0, 0, 41],
       [1665, 90, 100, -14, 18, .55, 0, 0, 41]
-    ], { fixed: 0xcd2736 });
-    const ball = new THREE.SphereGeometry(.018, 20, 14).translate(-.135, 1.853, -.024);
-    const rim = new THREE.TorusGeometry(.0175, .0016, 6, 22).rotateX(Math.PI / 2).rotateZ(-.46).translate(-.135, 1.853, -.024);
+    ], { fixed: 0xcd2736, n });
+    const ball = new THREE.SphereGeometry(.018, crowd ? 8 : 20, crowd ? 6 : 14).translate(-.135, 1.853, -.024);
+    const rim = new THREE.TorusGeometry(.0175, .0016, crowd ? 3 : 6, crowd ? 8 : 22).rotateX(Math.PI / 2).rotateZ(-.46).translate(-.135, 1.853, -.024);
     const bell = part(ball, SLOT.FIXED, 0xffba33, v => .86 + .3 * Math.sin((v.y - 1.853) * 107));
     return { geo: piece([crown, band, bell, part(rim, SLOT.FIXED, 0xffdb72)]), mat: CLOTH };
   },
-  santaBeard() {
+  santaBeard(crowd = false) {
     // Curl in under the chin, rise along the cheeks and fan out onto the chest.
     // The swept ridges and their shadows follow the same locks around the jaw.
-    const beard = new THREE.SphereGeometry(1, 96, 40);
+    const beard = new THREE.SphereGeometry(1, crowd ? 24 : 96, crowd ? 12 : 40);
     const p = beard.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), z = p.getZ(i), t = (p.getY(i) + 1) * .5;
@@ -331,7 +333,7 @@ const BUILD = {
         const u = 2 * Math.abs(t - .5);
         const r = .001 + (.015 - .008 * Math.exp(-72 * u * u)) * (1 - u ** 2.8);
         return r * (1 + .065 * Math.sin(a * 6 + t * 3));
-      }, { radial: 20, segments: 44 });
+      }, { radial: crowd ? 6 : 20, segments: crowd ? 12 : 44 });
     const moustache = part(curl, SLOT.FIXED, 0xfff9ed, v => .96 + .079 * Math.cos(v.y * 701 + Math.abs(v.x) * 301));
     return { geo: piece([fall, moustache]), mat: CLOTH };
   },
@@ -469,6 +471,20 @@ function glasses(shades, square = false) {
     t => (shades ? .0022 : square ? .0019 : .00135) * (1 - .22 * Math.sin(t * Math.PI)), { segments: 12, radial: 8 });
   parts.push(part(bridge, SLOT.FRAME));
   return parts;
+}
+
+// One instanced draw per kind of hat or beard. These lighter meshes never
+// enter the player's dye cache, even when they wear the same costume.
+export function festiveAccessory(id, accent, capacity) {
+  const { geo, mat } = BUILD[id](true);
+  paint(geo, [new THREE.Color(accent)]);
+  geo.userData = {};
+  const m = new THREE.InstancedMesh(geo, mat, capacity);
+  m.name = id;
+  m.count = 0;
+  m.frustumCulled = false;
+  m.receiveShadow = true;
+  return m;
 }
 
 const cache = new Map();

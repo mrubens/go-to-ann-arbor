@@ -598,6 +598,7 @@ export function footArrivalMode(mode, key) {
 // the camera looks up (each checked by eye for a clear view of its model)
 const view = (x, z, tx, tz, lookUp = 0) => ({ x, z, heading: Math.atan2(tx - x, tz - z), lookUp });
 const TELEPORT_LOCATIONS = {
+  santacon: { ...view(-225.99, -59.43, -229.99, -53.55), foot: true }, // South First, looking toward check-in
   mainst: { x: -19.2, z: 112, heading: Math.PI }, // Main St between William and Liberty, looking north up Main
   diag: view(846, 284, 838, 380, 0), // the Diag, looking north up the walk to the block M and the Graduate Library
   stadium: view(-175, 1450, -29, 1529, 3), // Michigan Stadium from the west

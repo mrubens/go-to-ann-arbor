@@ -165,6 +165,7 @@ import { createStreetField } from './street-reflections.js';
 import { buildFarCity } from './far-city.js';
 import { createFarArterials } from './far-traffic.js';
 import { createGameDays } from './game-days.js';
+import { createSantaCon } from './santacon.js';
 import { createTailgates } from './tailgates.js';
 import { tailgateParking, tailgatePlaces, PIONEER_TAILGATE } from './tailgate-site.js';
 import { createParkedLife } from './parked-life.js';
@@ -788,6 +789,7 @@ async function initApp() {
   allColliders.push(...airportPart.made.colliders);
   allColliders.push(...bleachersPart.made.colliders);
   const tailgates = createTailgates(scene, allColliders, parkedCars, trafficSystem);
+  const santaCon = createSantaCon(scene, allColliders, trafficSystem);
   allColliders.push(...barriersPart.made.colliders);
   allColliders.push(...roundaboutsPart.made.colliders);
   // the big pools' fences (pools.js)
@@ -4418,6 +4420,7 @@ async function initApp() {
       controllerManager.viewInside
     );
     gameDays.update(dt, cameraSystem.camera);
+    santaCon.update(dt, cameraSystem.camera);
     tailgates.update(dt, cameraSystem.camera.position);
     mirrorPaint?.(controllerManager);
     controllerManager.entities.car.cockpit?.mirrors.update(controllerManager, trafficSystem);
@@ -4823,7 +4826,7 @@ async function initApp() {
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
       updateChampion(now, where);
       if (arrival && Math.hypot(where.x - arrival.x, where.z - arrival.z) > 25) arrival = null;
-      renderLocation(getLocationLabel(where.x, where.z, arrival?.id), busLine());
+      renderLocation(santaCon.labelAt(where) || getLocationLabel(where.x, where.z, arrival?.id), busLine());
       // (no notice coming onto the Border to Border Trail: the place name up top already says so)
     }
   }

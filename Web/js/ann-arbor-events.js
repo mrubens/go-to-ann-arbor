@@ -4,14 +4,19 @@
 // 'tailgate' and 'fire', whose spots main.js looks up.
 import { dayOfYear } from './seasons.js';
 import { marketOpens } from './market-site.js';
+import { santaConDay } from './santacon-site.js';
 import { detroitParts, two } from './game-clock.js';
 import { homeGames } from './home-games.js';
 import { tailgateGame, invitation } from './tailgate-site.js';
 
 export function onThisDay(date) {
   const list = [];
-  const open = marketOpens(...date.split('-').map(Number));
+  const parts = date.split('-').map(Number);
+  const open = marketOpens(...parts);
   if (open) list.push({ type: 'market', title: 'Farmers Market', to: 'market', place: `Kerrytown · ${open} AM–3 PM`, time: '10:00' });
+  if (santaConDay(...parts)) list.push({
+    type: 'santacon', title: 'SantaCon', to: 'santacon', place: 'The Circ Bar · S First St', time: '17:30', when: '4–10 PM'
+  });
   const day = date.slice(5);
   if (day === '11-25') list.push({ type: 'lights', title: 'First night of lights', to: 'mainst', place: 'Main Street', time: '18:00' });
   if (day === '12-25') list.push({ type: 'lights', title: 'Christmas lights', to: 'mainst', place: 'Main Street', time: '18:00' });

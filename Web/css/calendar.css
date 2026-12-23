@@ -85,6 +85,7 @@
 #calendar-popover i[data-type=game] { background: #f4ce52; box-shadow: 0 0 0 1px #415f9e; }
 #calendar-popover i[data-type=leaves] { background: #f59c65; }
 #calendar-popover i[data-type=lights] { background: #ffd24f; }
+#calendar-popover i[data-type=santacon] { background: #ee505a; box-shadow: 0 0 0 1px #fff6e4; }
 #calendar-popover #cal-days i { width: 4px; height: 4px; }
 #calendar-popover #cal-days [aria-pressed=true] i { background: var(--taxi-ink); }
 .cal-detail {
