@@ -107,6 +107,11 @@ for (const speed of [-1,0,.5]) {
   dismount(game);
   assert.equal(game.p.speed,0);
 }
+// An e-scooter flat out (35 mph) is far past a run: jumping off throws its rider.
+{
+  const { cm } = ride('escooter',15.6);
+  assert.equal(cm.exitJump(),'thrown');
+}
 for (const patch of [{airborne:true},{tumble:true},{speed:16},{vx:12}]) {
   const { cm,v } = ride('scooter',3);
   Object.assign(v,patch);

@@ -229,13 +229,13 @@ const CAR_HANDLING = {
   scooter: { mass: 240, speed: 35.8, acceleration: 5.6, powerSpeed: 16, drag: 0.001125, brake: 10, grip: 13.5, cornering: 11.5, wheelbase: 1.3, steer: 14, lock: 0.78, yaw: 16, maxYaw: 2.2, lift: 0.38, roll: 0, pitch: 0.032 },
   touring: { mass: 460, speed: 53.6, acceleration: 9.6, powerSpeed: 20, drag: 0.000848, brake: 12, grip: 14, cornering: 11, wheelbase: 1.62, steer: 10, lock: 0.66, yaw: 12, maxYaw: 1.55, lift: 0.32, roll: 0, pitch: 0.028 },
   adventure: { mass: 317, speed: 62.6, acceleration: 10.4, powerSpeed: 30.5, drag: 0.001041, brake: 13, grip: 17, cornering: 14.5, wheelbase: 1.55, steer: 13, lock: 0.78, yaw: 16, maxYaw: 2, lift: 0.56, roll: 0, pitch: 0.038, dirt: 0.67 },
-  // and what's borrowed from the bike lane: a bicycle, an e-scooter and a hoverboard, at their own gentle pace
+  // and what's borrowed from the bike lane: a bicycle, an e-scooter and a hoverboard, at their own pace
   bmx: { mass: 88, speed: 12.6, acceleration: 5.3, powerSpeed: 6.9, brake: 8.2, grip: 13.8, cornering: 13,
     wheelbase: .966, steer: 16, lock: .76, yaw: 18, maxYaw: 2.6, roll: 0, pitch: .02 },
   bicycle: { mass: 95, speed: 13.4, acceleration: 2.8, powerSpeed: 5, brake: 6, grip: 9, cornering: 10, wheelbase: 1.04, steer: 14, roll: 0, pitch: 0.02 },
   // pedal-assisted to 28 mph, as a Class 3 e-bike is
   ebike: { mass: 115, speed: 13.9, acceleration: 4.2, powerSpeed: 9, brake: 6.5, grip: 9.5, cornering: 10, wheelbase: 1.12, steer: 14, roll: 0, pitch: 0.02 },
-  escooter: { mass: 92, speed: 6.7, acceleration: 3, powerSpeed: 5, brake: 5.5, grip: 8.5, cornering: 10, wheelbase: 0.84, steer: 16, roll: 0, pitch: 0.02 }, // 15 mph, a rental e-scooter, governed
+  escooter: { mass: 92, speed: 15.65, acceleration: 4.5, powerSpeed: 9, brake: 7, grip: 8.5, cornering: 10, wheelbase: 0.84, steer: 16, roll: 0, pitch: 0.02 }, // 35 mph: a rental e-scooter with its governor off, for the fun of it
   hoverboard: { mass: 85, speed: 4.5, acceleration: 2.6, powerSpeed: 3, brake: 5, grip: 9, cornering: 13, wheelbase: 0.5, steer: 22, roll: 0, pitch: 0.015 }, // 10 mph, a hoverboard
   // the road work's machines (road-work.js): a loaded tandem dump truck, slow to get going and wide in a turn, and a
   // tracked excavator that crawls along and turns nearly on the spot
