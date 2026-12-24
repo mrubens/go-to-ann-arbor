@@ -1,0 +1,152 @@
+// node Assets/Tools/check-city-sounds.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import './offline-scene.mjs';
+const { CitySamples } = await import('../../Web/js/audio-samples.js');
+const { CityAudioSystem } = await import('../../Web/js/audio-system.js');
+const { stepSurface, createParkSurface } = await import('../../Web/js/audio-surfaces.js');
+const { parkDirt, parkPaving } = await import('../../Web/js/lawn-blades.js');
+const { teePads } = await import('../../Web/js/disc-golf-courses.js');
+const { boules } = await import('../../Web/js/burns-site.js');
+const { yardBounds, inAnyYard } = await import('../../Web/js/lawn-patches.js');
+const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
+const { cityUniforms } = await import('../../Web/js/tsl-materials.js');
+const { surfaceAt, SURFACE } = await import('../../Web/js/road-feel.js');
+globalThis.__menorahWatch?.unref();
+
+// Read the actual PCM mono takes. A missing take or bad stride could
+// otherwise leave an empty step or the next impact in the previous tail.
+const file = path => readFileSync(new URL('../../Web/' + path, import.meta.url));
+const ctx = {
+  createBuffer(_, n, sampleRate) {
+    const data = new Float32Array(n);
+    return { length: n, sampleRate, duration: n / sampleRate, getChannelData: () => data };
+  },
+  decodeAudioData(bytes) {
+    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(bytes.readUInt16LE(22), 1);
+    assert.equal(bytes.readUInt16LE(34), 16);
+    const buffer = this.createBuffer(1, bytes.readUInt32LE(40) / 2, bytes.readUInt32LE(24));
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = bytes.readInt16LE(i * 2 + 44) / 32768;
+    return buffer;
+  }
+};
+let reads = 0;
+const bank = new CitySamples(ctx, path => { reads++; return file(path); });
+async function check(name, count) {
+  const before = reads;
+  assert.equal(bank.get(name), undefined);
+  assert.equal(bank.get(name), undefined);
+  await new Promise(setImmediate);
+  const groups = bank.get(name);
+  assert.equal(reads - before, 1);
+  assert.equal(Object.values(groups).flat().length, count);
+  for (const [kind, choices] of Object.entries(groups)) {
+    for (const clip of choices) {
+      const samples = clip.getChannelData(0);
+      assert.ok(samples.some(n => Math.abs(n) > .1), kind);
+      assert.ok(samples.every(n => Math.abs(n) < .98), kind);
+      assert.equal(samples[0], 0);
+      assert.equal(samples.at(-1), 0);
+    }
+    let prev;
+    for (const random of [0, .999, .5, .5, 0, 0]) {
+      const hit = bank.take(name, kind, () => random);
+      assert.ok(choices.includes(hit));
+      assert.notEqual(hit, prev);
+      prev = hit;
+    }
+  }
+}
+await check('steps', 29);
+await check('paddle', 4);
+await check('yard', 3);
+await check('brake', 2);
+await check('chains', 3);
+
+// A browser resampling a whole bank can round its duration by a frame.
+const resampled = ctx.createBuffer(1, 29 * 14112 - 1, 44100);
+const phone = new CitySamples({ ...ctx, decodeAudioData: () => resampled }, file);
+const takes = Object.values(await phone.load('steps')).flat();
+assert.equal(takes.reduce((n, take) => n + take.length, 0), resampled.length);
+assert.equal(takes.filter(take => take.length === 14112).length, 28);
+
+// No repeated network requests or late effects after a failed read.
+let failures = 0;
+const unavailable = new CitySamples(ctx, async () => { failures++; throw Error('offline'); });
+const warn = console.warn;
+try {
+  console.warn = () => {};
+  assert.equal(unavailable.take('chains'), null);
+  await new Promise(setImmediate);
+  assert.equal(unavailable.get('chains'), null);
+  assert.equal(unavailable.take('chains'), null);
+  assert.equal(failures, 1);
+} finally {
+  console.warn = warn;
+}
+
+// The same vehicle may sit in a queue for hundreds of updates. A new
+// release needs another run, and recycling a bus mustn't cause a hiss.
+const bus = { kind: 'bus', id: {}, x: 0, y: 1, z: 0, speed: 0, load: 0, range: 160 };
+const slot = { kind: 'bus', x: 0, y: 1, z: 0, voice: { update() {} }, emitter: { update: () => 12 } };
+const pool = new Map([[bus.id, slot]]);
+const brakes = [];
+const mixer = { motorParams: {}, resources: { samples: bank }, emit: kind => brakes.push(kind) };
+function run(...speeds) {
+  for (const speed of speeds) {
+    bus.speed = speed;
+    CityAudioSystem.prototype.updatePool.call(mixer, pool, [bus], 1, 1, .1);
+  }
+}
+run(0, .1, 1, .25, 5, 2.5, .4, 0, 0, 0, 1, 0);
+assert.deepEqual(brakes, ['brake']);
+run(8, 0, 5);
+bus.x = 100;
+run(0);
+assert.deepEqual(brakes, ['brake', 'brake']);
+
+// Exercise the seam crop after decoding at different device rates, with
+// an extra odd sample of codec padding. Check the packaged files too.
+for (const [name, seconds] of Object.entries({ river: 11, falls: 8, freeway: 13, mower: 8, patio: 12, bus: 4, hub: 3 })) {
+  for (const rate of [44100, 48000]) {
+    const n = rate * seconds, edge = Math.round(.12 * rate);
+    const raw = ctx.createBuffer(1, n + edge * 2 + 1, rate);
+    raw.getChannelData(0).fill(.25, edge, edge + n);
+    const loops = new CitySamples({ ...ctx, decodeAudioData(bytes) {
+      assert.ok(bytes.length > 10000);
+      return raw;
+    } }, file);
+    const loop = await loops.load(name);
+    assert.equal(loop.duration, seconds);
+    assert.ok(loop.getChannelData(0).every(x => x === .25));
+  }
+}
+
+await loadTerrain();
+const foot = (x, z) => ({ x, y: groundHeight(x, z) + .18, z });
+const field = foot(-632, 1430);
+cityUniforms.uSnow.value = 0;
+assert.equal(stepSurface(foot(0, 0), {}), 'pavement');
+assert.equal(stepSurface(field, {}), 'grass');
+assert.equal(stepSurface(field, {}, null, () => true), 'pavement');
+const park = createParkSurface([[-693,1299, -690,1299, -690,1302, -693,1302]], parkDirt, parkPaving);
+assert.equal(stepSurface(foot(-692, 1300), {}, park), 'chips');
+assert.equal(stepSurface(foot(-596, 1312), {}, park), 'pavement'); // Allmendinger shelter
+assert.equal(stepSurface(field, {}, park), 'grass');
+for (const [x,z] of boules) assert.equal(stepSurface(foot(x, z), {}, park), 'dirt');
+for (const [x,z] of teePads) assert.equal(park(x, z), 'pavement');
+// The same containment test still respects a hole in a residential lawn.
+const lawn = yardBounds([[0,0, 10,0, 10,10, 0,10], [2,2, 8,2, 8,8, 2,8]]);
+assert.ok(inAnyYard([lawn], 1, 1));
+assert.ok(!inAnyYard([lawn], 5, 5));
+cityUniforms.uSnow.value = .4;
+assert.equal(stepSurface(field, {}), 'snow');
+assert.equal(stepSurface(field, {walkIns: {roomAt: () => true}}), 'pavement');
+assert.equal(stepSurface({...field, y: field.y + 1}, {}), 'pavement');
+cityUniforms.uSnow.value = 0;
+for (let i = 0; i < 50 && surfaceAt(1646.6, -1232.5) !== SURFACE.boards; i++) await new Promise(setImmediate);
+assert.equal(stepSurface(foot(1646.6, -1232.5), {}), 'boards');
+assert.equal(stepSurface(foot(420.1, -3090.7), {}), 'dirt');
+console.log('City sounds, sample cuts, variation, local surfaces and cover passed.');

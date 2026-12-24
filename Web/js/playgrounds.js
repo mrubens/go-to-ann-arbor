@@ -118,7 +118,11 @@ function instanced(geo, mat, matrices) {
 function buildPlaygrounds(group, list, flatGeo, toRing, y) {
   if (!list || !list.length) return { count: 0, top: () => -Infinity, colliders: [], swings: null };
   let grove = null, customLots = 0;
-  const chips = [], towers = [], swings = [], seats = [], sites = [], colliders = [];
+  const chips = [], chipBeds = [], towers = [], swings = [], seats = [], sites = [], colliders = [];
+  const layChips = ring => {
+    chipBeds.push(ring);
+    chips.push(flatGeo([toRing(ring)], y));
+  };
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   const place = (cx, cz, angle, along, across) => {
     const ax = Math.cos(angle), az = Math.sin(angle);
@@ -156,20 +160,20 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     }
     if (buhrPlay(cx,cz)) {
       customLots++;
-      chips.push(flatGeo([toRing(buhrMulch)],y));
+      layChips(buhrMulch);
       hang(place(...buhrSwings,0,0),true);
       continue;
     }
     if (burnsPlay(cx,cz)) {
       customLots++;
-      chips.push(flatGeo([toRing(burnsMulch)], y));
+      layChips(burnsMulch);
       for(const [x,z,yaw] of burnsSwings) hang(place(x,z,yaw,0,0),true);
       continue;
     }
     // The city rebuilt the Hutchins play area around the surviving swings.
     const local = onHutchins(cx, cz);
     if (local) grove = allmendinger(group, colliders);
-    chips.push(flatGeo([toRing(local ? allmendingerChips : ring)], y));
+    layChips(local ? allmendingerChips : ring);
     if (L < 6.5 || W < 4.5) continue;
     const along = L >= 14 && W >= 6.5 ? -L * 0.22 : 0;
     if (!local) towers.push(place(cx, cz, angle, along, 0));
@@ -226,7 +230,7 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     grove?.view(p,eye,look);
     gallup?.view(p,eye,look);
   };
-  return { count: towers.length + Number(!!grove) + customLots + areas.size, top, view, colliders,
+  return { count: towers.length + Number(!!grove) + customLots + areas.size, top, view, colliders, chipBeds,
     swings: seats.length ? swingSeats(seatMesh,seats,move) : null };
 }
 

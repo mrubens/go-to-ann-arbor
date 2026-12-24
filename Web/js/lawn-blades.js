@@ -14,15 +14,20 @@ import { GEO } from './city-geodata.js';
 import { ACCESS_LANES } from './airport-district-data.js';
 import { TRAILS } from './hiking-trails.js';
 import { PATCH, lawnExclusions, plantPatch } from './lawn-patches.js';
-import { parkSurfaces } from './allmendinger-site.js';
+import { concretePads } from './allmendinger-site.js';
+import { infieldEdges } from './allmendinger-fields.js';
 import { corners } from './park-model.js';
 import { boules, courtPad, wellsDrive } from './burns-site.js';
 import { teePads } from './disc-golf-courses.js';
 import { buhrPads, poolYard } from './buhr-site.js';
 import { liveryYard, playMats } from './gallup-site.js';
 
-const hardscape = parkSurfaces.concat([poolYard.flat()],[...teePads,...buhrPads,liveryYard,...playMats.map(([x,z,r,s,a])=>[x,z,r*2,s*2,a]),courtPad,...boules,...wellsDrive,
+// Share the same boundaries with footsteps. Clay and crushed stone
+// both exclude grass but sound different from a concrete landing.
+export const parkDirt = infieldEdges.concat(boules.map(corners));
+export const parkPaving = concretePads.concat([poolYard.flat()],[...teePads,...buhrPads,liveryYard,...playMats.map(([x,z,r,s,a])=>[x,z,r*2,s*2,a]),courtPad,...wellsDrive,
   [1689.18,1572.6,12,12.6,-.032],[1668.3,1599.5,4.16,2.88,-1.09]].map(corners));
+const hardscape = parkPaving.concat(parkDirt);
 
 // Four different sprays of fine fescue between the larger modelled
 // blades. Store coverage in green and its weighted brightness in red,

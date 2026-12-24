@@ -37,11 +37,12 @@ export function validDiscRound(s) {
 }
 
 export class DiscGolf {
-  constructor({scene,cm,cameraSystem,onChange,soundOn}) {
+  constructor({scene,cm,cameraSystem,onChange,soundOn,catchSound}) {
     this.cm = cm;
     this.camera = cameraSystem;
     this.onChange = onChange;
     this.soundOn = soundOn;
+    this.catchSound = catchSound;
     this.view = new DiscView(scene);
     this.pose = new DiscThrow();
     this.follow = (dt,pos,look) => this.on && this.view.camera(this.on,pos,look,this.woods());
@@ -203,7 +204,9 @@ export class DiscGolf {
   }
 
   cue(name,volume) {
-    if (this.soundOn()) discSound(name,volume);
+    if (!this.soundOn()) return;
+    if (name === 'chains' && this.catchSound?.(this.on.flight,volume)) return;
+    discSound(name,volume);
   }
 
   fly(dt) {

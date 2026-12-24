@@ -387,7 +387,7 @@ function smoothParameter(parameter, timeConstant = 0.07, epsilon = 0.0001, snapI
   };
 }
 
-export function createMotorVoice(context, resources, kind, output) {
+export function createMotorVoice(context, resources, kind, output, pedals = true) {
   if (!['sedan', 'suv', 'moto', 'bus', 'truck', 'helicopter', 'cyclist', 'electric', 'siren', 'v8', 'exotic', 'turbo4', 'na4', 'inline4'].includes(kind)) {
     throw new RangeError(`Unknown motor voice: ${kind}`);
   }
@@ -430,6 +430,32 @@ export function createMotorVoice(context, resources, kind, output) {
   mix.channelCount = 1;
   mix.channelCountMode = 'explicit';
   mix.connect(output);
+  // Start just the rolling layer when it has decoded. The engine or
+  // tires are audible immediately, and retiring the voice stops polling.
+  function wheelLoop(name, fallback, destination, glide) {
+    const bank = name && resources.samples;
+    if (!bank) {
+      const src = loop(fallback);
+      src.connect(destination);
+      const rate = smoothParameter(src.playbackRate, glide, .001, true);
+      return (now, _, pitch) => { rate(pitch, now); return false; };
+    }
+    bank.get(name);
+    let rate, sampled;
+    return (now, pitch, fallbackPitch) => {
+      if (!rate) {
+        const buffer = bank.get(name);
+        if (buffer === undefined) return false;
+        const src = loop(buffer || fallback);
+        sampled = !!buffer;
+        src.connect(destination);
+        rate = smoothParameter(src.playbackRate, glide, .001, true);
+        src.start(now, ((serial * .61803398875) % 1) * src.buffer.duration);
+      }
+      rate(sampled ? pitch : fallbackPitch, now);
+      return sampled;
+    };
+  }
   let render;
 
   if (kind === 'sedan' || kind === 'suv' || kind === 'moto' || kind === 'bus' || kind === 'truck' || kind === 'v8' || kind === 'exotic' || kind === 'turbo4'
@@ -506,11 +532,10 @@ export function createMotorVoice(context, resources, kind, output) {
     const mechanismFilter = filter('bandpass', bus ? 1400 : 1700, 0.45);
     const mechanismGain = gain();
     mechanism.connect(mechanismFilter).connect(mechanismGain).connect(mix);
-    const road = loop();
     const roadHighpass = filter('highpass', 120, 0.5);
     const roadLowpass = filter('lowpass', 1400, 0.5);
     const roadGain = gain();
-    road.connect(roadHighpass).connect(roadLowpass).connect(roadGain).connect(mix);
+    roadHighpass.connect(roadLowpass).connect(roadGain).connect(mix);
     const exhaustRate = smoothParameter(exhaust.playbackRate, 0.035, 0.0005, true);
     const highExhaustRate = smoothParameter(highExhaust.playbackRate, 0.035, 0.0005 * bankRatio, true);
     const lowBankLevel = smoothParameter(lowBankGain.gain, 0.07, 0.0001, true);
@@ -522,7 +547,7 @@ export function createMotorVoice(context, resources, kind, output) {
     const mechanicalLevel = smoothParameter(mechanismGain.gain, 0.09);
     const roadLevel = smoothParameter(roadGain.gain, 0.18);
     const roadFrequency = smoothParameter(roadLowpass.frequency, 0.18, 1);
-    const noiseRate = smoothParameter(road.playbackRate, 0.12, 0.001);
+    const roadSound = wheelLoop(kind === 'bus' && 'bus', resources.noise, roadHighpass, .12);
     render = (speed, load, doppler, now) => {
       const first = previousTime < 0;
       const dt = first ? 0.1 : clamp(now - previousTime, 0, 0.5);
@@ -581,10 +606,10 @@ export function createMotorVoice(context, resources, kind, output) {
       exhaustLevel(exhaustIdle + effort * (bus ? 0.22 : 0.26) * loud, loadTime, recovery);
       mechanicalFrequency(((bus ? 1050 : 1250) + rpm * 0.12) * doppler, now);
       mechanicalLevel(clatter * (mechanicalIdle + effort * mechanicalLoad), loadTime, recovery);
-      // Keep tire noise low and soft; its level follows road speed, not throttle release.
-      roadLevel(Math.pow(rolling, 1.25) * (bus ? 0.16 : 0.10), now);
-      roadFrequency((900 + Math.min(1, rolling) * 1000) * doppler, now);
-      noiseRate(doppler * (0.96 + variation * 0.08), now);
+      // A passing bus rolls past the listener on its own trajectory.
+      const onBus = roadSound(now, (.78 + .42 * Math.min(1, speed / 18)) * doppler, doppler * (.96 + variation * .08));
+      roadLevel(onBus ? .22 * Math.min(1, speed / 10) : Math.pow(rolling, 1.25) * (bus ? .16 : .10), now);
+      roadFrequency((onBus ? 4200 : 900 + Math.min(1, rolling) * 1000) * doppler, now);
     };
   } else if (kind === 'helicopter') {
     const rotor = loop(resources.rotor);
@@ -637,38 +662,44 @@ export function createMotorVoice(context, resources, kind, output) {
     const tireFilter = filter('lowpass', 650, 0.65);
     const tireGain = gain();
     road.connect(tireHighpass).connect(tireFilter).connect(tireGain).connect(mix);
-    const ratchet = loop(resources.ratchet);
-    const ratchetFilter = filter('bandpass', 3500, 0.5);
-    const ratchetGain = gain();
-    ratchet.connect(ratchetFilter).connect(ratchetGain).connect(mix);
-    const chain = loop(resources.chain);
-    const chainFilter = filter('bandpass', 2800, 0.5);
-    const chainGain = gain();
-    chain.connect(chainFilter).connect(chainGain).connect(mix);
-    const tireLevel = smoothParameter(tireGain.gain, 0.15);
-    const tireFrequency = smoothParameter(tireFilter.frequency, 0.15, 1);
-    const ratchetLevel = smoothParameter(ratchetGain.gain, 0.035);
-    const ratchetRate = smoothParameter(ratchet.playbackRate, 0.05, 0.001, true);
-    const ratchetFrequency = smoothParameter(ratchetFilter.frequency, 0.15, 1);
-    const chainLevel = smoothParameter(chainGain.gain, 0.05);
-    const chainRate = smoothParameter(chain.playbackRate, 0.05, 0.001, true);
-    const chainFrequency = smoothParameter(chainFilter.frequency, 0.15, 1);
-    const noiseRate = smoothParameter(road.playbackRate, 0.12, 0.001);
+    const tireLevel = smoothParameter(tireGain.gain, .15);
+    const tireFrequency = smoothParameter(tireFilter.frequency, .15, 1);
+    const noiseRate = smoothParameter(road.playbackRate, .12, .001);
+    // Scooters and hoverboards share the tire voice, without a chain or hub.
+    let drive;
+    if (pedals) {
+      const ratchetFilter = filter('bandpass', 3500, .5);
+      const ratchetGain = gain();
+      ratchetFilter.connect(ratchetGain).connect(mix);
+      const hub = wheelLoop('hub', resources.ratchet, ratchetFilter, .05);
+      const ratchetLevel = smoothParameter(ratchetGain.gain, .035);
+      const ratchetFrequency = smoothParameter(ratchetFilter.frequency, .15, 1);
+      const chain = loop(resources.chain);
+      const chainFilter = filter('bandpass', 2800, .5);
+      const chainGain = gain();
+      chain.connect(chainFilter).connect(chainGain).connect(mix);
+      const chainLevel = smoothParameter(chainGain.gain, .05);
+      const chainRate = smoothParameter(chain.playbackRate, .05, .001, true);
+      const chainFrequency = smoothParameter(chainFilter.frequency, .15, 1);
+      drive = (speed, load, doppler, now) => {
+        // Even light pedaling engages the freewheel.
+        const rolling = Math.min(1, speed / 2);
+        const legacy = Math.max(.01, speed * 18 / (2 * Math.PI * .35 * 60));
+        const ticks = hub(now, clamp(speed / 6, .17, 1.85) * doppler, legacy * doppler);
+        ratchetLevel(load > 0 ? 0 : rolling * (ticks ? .17 : .26), now);
+        ratchetFrequency(3500 * (.97 + variation * .06) * doppler, now);
+        chainLevel(load > 0 ? rolling * (.012 + Math.sqrt(load) * .025) : 0, now);
+        // Match the controller's 35 cm wheels and 3.2 wheel revolutions per crank revolution.
+        chainRate(Math.max(.01, speed / (2 * Math.PI * .35 * 3.2)) * doppler, now);
+        chainFrequency((2500 + load * 600) * doppler, now);
+      };
+    }
     render = (speed, load, doppler, now) => {
       const movement = Math.min(1.25, speed / 12);
-      const rolling = Math.min(1, speed / 2);
-      const pedaling = load > 0 ? 1 : 0;
-      tireLevel(Math.pow(movement, 1.35) * 0.015, now);
+      tireLevel(Math.pow(movement, 1.35) * .015, now);
       tireFrequency((250 + Math.min(1, movement) * 400) * doppler, now);
-      // Even light pedaling engages the freewheel. Coasting clicks stand out above the quieter loaded chain.
-      ratchetLevel(rolling * (1 - pedaling) * 0.26, now);
-      ratchetRate(Math.max(0.01, speed * 18 / (2 * Math.PI * 0.35 * 60)) * doppler, now);
-      ratchetFrequency(3500 * (0.97 + variation * 0.06) * doppler, now);
-      chainLevel(rolling * pedaling * (0.012 + Math.sqrt(load) * 0.025), now);
-      // Match the controller's 35 cm wheels and 3.2 wheel revolutions per crank revolution.
-      chainRate(Math.max(0.01, speed / (2 * Math.PI * 0.35 * 3.2)) * doppler, now);
-      chainFrequency((2500 + load * 600) * doppler, now);
-      noiseRate((0.9 + Math.min(1, movement) * 0.2) * doppler, now);
+      noiseRate((.9 + Math.min(1, movement) * .2) * doppler, now);
+      drive?.(speed, load, doppler, now);
     };
   } else if (kind === 'electric') {
     // An electric car: its tires on the road and the wind past it, with a motor's faint whine over them that rises with

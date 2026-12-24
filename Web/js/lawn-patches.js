@@ -17,6 +17,24 @@ export function yardBounds(rings) {
   return { rings, x0, x1, z0, z1 };
 }
 
+function inRing(r, x, z) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+  }
+  return c;
+}
+
+export function inAnyYard(list, x, z) {
+  for (const p of list) {
+    if (x < p.x0 || x > p.x1 || z < p.z0 || z > p.z1 || !inRing(p.rings[0], x, z)) continue;
+    let hole = false;
+    for (let i = 1; i < p.rings.length && !hole; i++) hole = inRing(p.rings[i], x, z);
+    if (!hole) return true;
+  }
+  return false;
+}
+
 // Surfaces laid over a yard separately from its driveways and walks.
 export function lawnExclusions(geo, golf, courts = [], pavilions = []) {
   const map = new Map();

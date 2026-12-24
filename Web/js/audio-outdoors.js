@@ -3,11 +3,11 @@
 // lightning, late by the strike's distance at 343 m/s; the Huron murmuring along its banks and rushing over the Argo
 // Cascades' weirs and the Argo and Barton dams' spillways, louder with the USGS flow; the wind in the leaves with
 // KARB's wind; and the insects of the season: spring peepers, the dog-day cicadas of hot summer afternoons, crickets and
-// katydids on late-summer nights. Every sound is made here in code. outdoors.js says what's around the listener.
+// katydids on late-summer nights. outdoors.js says what's around the listener.
 //
 // It plays only while the city's sound does (on, unlocked, the page shown), through the city's mix, so muting, a
-// hidden page and a teleport's fade all reach it. Few voices: one looping bed of each kind, made when first needed
-// and kept; at most two thunderclaps at once (one on the Xbox, a phone or a slower computer, which also keep one
+// hidden page and a teleport's fade all reach it. Few voices: one looping bed of each kind, made when first needed;
+// at most two thunderclaps at once (one on the Xbox, a phone or a slower computer, which also keep one
 // insect chorus at a time and plain stereo panning)
 
 import { TIER, XBOX } from './device-tier.js';
@@ -312,7 +312,7 @@ class OutdoorsAudio {
     let v = this.voices[name];
     if (v) return v;
     const ctx = this.context, now = ctx.currentTime;
-    const buf = source === 'noise' ? this.audio.resources.noise : this.buffer(source);
+    const buf = typeof source !== 'string' ? source : source === 'noise' ? this.audio.resources.noise : this.buffer(source);
     if (!buf) return null;
     const gain = ctx.createGain();
     gain.gain.value = 0;
@@ -374,6 +374,50 @@ class OutdoorsAudio {
     return v;
   }
 
+  stopBed(name, v) {
+    for (const src of v.sources) src.stop();
+    for (const node of v.nodes) node.disconnect();
+    delete this.voices[name];
+  }
+
+  // Called under the mixer's fade on a camera cut, suspension or mute.
+  // A suspended audio clock cannot finish fading an old location.
+  leave() {
+    this.reply = null;
+    for (const [name, v] of Object.entries(this.voices)) {
+      if (v.local) this.stopBed(name, v);
+    }
+  }
+
+  // One voice at the nearest audible site. Keep the decoded buffer, but
+  // retire its loop and spatializer after the sound has faded out.
+  localBed(name, value, now, site, ref, filters, fallback) {
+    const v = this.setBed(name, value, now, () => {
+      const bank = this.audio.resources?.samples;
+      const sample = bank ? bank.get(name) : null;
+      if (sample === undefined) return null;
+      if (!sample) return fallback?.();
+      return this.bed(name, sample, filters, { place: true, ref });
+    });
+    if (!v) return;
+    v.local = true;
+    if (!site || value < .0005) {
+      v.quietSince ??= now;
+      if (now - v.quietSince > 3) this.stopBed(name, v);
+      return;
+    }
+    const p = v.panner;
+    const snap = !v.placed || v.quietSince != null || Math.hypot(site.x - p.positionX.value, site.z - p.positionZ.value) > 60;
+    const lag = snap ? 0 : .3;
+    p.positionX.setTargetAtTime(site.x, now, lag);
+    p.positionY.setTargetAtTime(site.y, now, lag);
+    p.positionZ.setTargetAtTime(site.z, now, lag);
+    p.refDistance = ref;
+    v.placed = true;
+    v.quietSince = null;
+    return v;
+  }
+
   // Thunder `distance` m away toward (dx, dz) from the listener, `power` 0 to 1; heard after distance / 343 s
   thunder(distance, dx, dz, power = 1) {
     if (!this.playing || !this.context) return 'sound off';
@@ -425,15 +469,17 @@ class OutdoorsAudio {
       this.untilSong = tree ? 3 + 5 * r() : 1.75;
     }
     if (!(s.dogs > 0)) { this.reply = null; return; }
+    if (this.untilDog < 3) a.resources?.samples?.get('yard');
     if ((this.untilDog -= dt * (this.reply ? 1 : s.dogs)) <= 0) {
       const dog = this.reply || callSite(true);
       const again = !this.reply;
       this.reply = null;
       if (dog) {
         const breed = dog.id % 32;
-        const heard = a.emit('bark', dog, { breed, size: 0.56 + breed / 75,
+        const yard = !!a.resources?.samples?.get('yard');
+        const heard = a.emit('bark', dog, { breed, yard, size: 0.56 + breed / 75,
           seed: r() * 1e6, intensity: 0.58 + r() * 0.28 });
-        if (heard && again && r() < 0.56) this.reply = dog;
+        if (!yard && heard && again && r() < 0.56) this.reply = dog;
       }
       this.untilDog = this.reply ? 0.35 + 0.3 * r() : dog ? 30 + 40 * r() : 3;
     }
@@ -441,7 +487,7 @@ class OutdoorsAudio {
 
   // Ten times a second, with the surroundings, hour and weather from outdoors.js.
   update(dt, s) {
-    if (!this.playing) { this.reply = null; return; }
+    if (!this.playing || this.audio.jumping) { this.reply = null; return; }
     this.accumulator += dt;
     if (this.accumulator < 0.1) return;
     this.calls(this.accumulator, s);
@@ -483,38 +529,37 @@ class OutdoorsAudio {
 
     // the river along its banks: a murmur from the nearest open water, more of it the faster it runs
     const w = s.water;
-    const rv = this.setBed('river', w ? clamp(1 - w.distance / 160) ** 1.5 * (0.025 + 0.03 * clamp(w.speed / 2)) * open : 0, now,
+    const outside = open * high * (1 - inCar * .7) * (1 - indoors * .87);
+    const river = w ? clamp(1 - w.distance / 160) ** 1.5 * (.048 + .046 * clamp(w.speed / 2)) : 0;
+    this.localBed('river', river * outside, now, w, 12, [],
       () => this.bed('river', 'noise', [['bandpass', 520, 0.6], ['lowpass', 1700, 0.5]], { place: true, ref: 12, rate: 0.7 }));
-    if (rv && w) {
-      rv.panner.positionX.setTargetAtTime(w.x, now, 0.4); rv.panner.positionY.setTargetAtTime(w.y, now, 0.4); rv.panner.positionZ.setTargetAtTime(w.z, now, 0.4);
-    }
     // the cascades' weirs and the dams' spillways: a rushing burble where the water drops, with the flow
     const f = s.falls;
-    const fv = this.setBed('falls', f ? f.loud * 0.11 : 0, now,
-      () => this.bed('falls', 'noise', [['lowpass', 2400, 0.4], ['peaking', 380, 0.8]], { place: true, ref: f?.ref || 10, rate: 0.85, stereo: true }));
-    if (fv && f) {
-      fv.panner.positionX.setTargetAtTime(f.x, now, 0.3); fv.panner.positionY.setTargetAtTime(f.y, now, 0.3); fv.panner.positionZ.setTargetAtTime(f.z, now, 0.3);
-      fv.panner.refDistance = f.ref;
-      for (const fs of fv.filters) fs[1].gain.value = 5;
-    }
+    this.localBed('falls', f ? f.loud * .19 * outside : 0, now, f, f?.ref, [], () => {
+      const v = this.bed('falls', 'noise', [['lowpass', 2400, 0.4], ['peaking', 380, 0.8]], { place: true, ref: f.ref, rate: 0.85, stereo: true });
+      for (const fs of v.filters) fs[1].gain.value = 5;
+      return v;
+    });
 
     // The road is a long line of traffic. Distance dulls the tires faster
     // than the rumble. Use our own falloff instead of a point source's.
     const road = s.freeway, distance = road?.distance ?? 1500;
     const traffic = (s.traffic || 0) * 0.115 * clamp((1500 - distance) / 480) / Math.sqrt(1 + distance / 90);
-    const freeway = this.setBed('freeway', traffic * open * high * (1 - inCar * 0.7) * (1 - indoors * 0.87), now,
-      () => this.bed('freeway', 'freeway', [['highpass', 44, 0.55], ['lowpass', 1000, 0.55]], { place: true, ref: 2000 }));
+    const roadFilters = [['highpass', 44, .55], ['lowpass', 1000, .55]];
+    const freeway = this.localBed('freeway', traffic * outside, now, road, 2000, roadFilters,
+      () => this.bed('freeway', 'freeway', roadFilters, { place: true, ref: 2000 }));
     if (freeway && road) {
-      const p = freeway.panner;
-      // Snap at first use or after a teleport so the sound doesn't pan
-      // across the whole city before it reaches the nearest road.
-      const lag = Math.hypot(road.x - p.positionX.value, road.z - p.positionZ.value) > 160 ? 0 : 0.65;
-      p.positionX.setTargetAtTime(road.x, now, lag);
-      p.positionY.setTargetAtTime(road.y, now, lag);
-      p.positionZ.setTargetAtTime(road.z, now, lag);
       const hz = (550 + 3800 / (1 + distance / 115)) * (1 - indoors * 0.48) * (1 - inCar * 0.28);
       freeway.filters[0][1].frequency.setTargetAtTime(hz, now, 0.7);
     }
+
+    const mower = s.mower;
+    const mowing = mower ? clamp(1 - mower.distance / 82) * s.mowing : 0;
+    this.localBed('mower', mowing * outside * .079, now, mower, 9, [['lowpass', 2300, .6]]);
+
+    const patio = s.patio;
+    const voices = patio ? clamp(1 - patio.distance / 24) * clamp(patio.n / 3) * (1 - rain) : 0;
+    this.localBed('patio', voices * outside * .115, now, patio, 5, []);
 
     // the wind in the leaves, once it's blowing more than a breeze: a rustle swelling with the gusts
     const wind = clamp((s.wind - 3.5) / 9);
@@ -539,7 +584,7 @@ class OutdoorsAudio {
       kinds = kinds.map((k) => (k === loudest ? k : null));
     }
     const quiet = (1 - inCar * 0.75) * (1 - indoors * 0.85) * high * open;
-    const LOUD = { peeper: 0.09, cicada: 0.064, cricket: 0.075, katydid: 0.053 };
+    const LOUD = { peeper: 0.09, cicada: 0.043, cricket: 0.075, katydid: 0.053 };
     const BAND = { peeper: 3000, cicada: 5000, cricket: 4400, katydid: 4200 };
     for (const k of ['peeper', 'cicada', 'cricket', 'katydid']) {
       const on = kinds.includes(k) ? clamp(ins[k]) : 0;

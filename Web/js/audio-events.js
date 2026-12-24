@@ -1058,10 +1058,10 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const random = randomSource(options.seed);
   const start = Math.max(ctx.currentTime, finite(options.when, ctx.currentTime));
   const intensity = clamp(finite(options.intensity, 1));
-  const levels = { pop: 0.5, footstep: 0.22, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
+  const levels = { pop: 0.5, footstep: 0.115, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, song: 0.2, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
-    bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
+    chains: .52, brake: .48, bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
   const field = fieldCalls.includes(kind);
   if (field) levels[kind] = .23;
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
@@ -1126,7 +1126,9 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.2, 0.7 + 0.3 * intensity);
   } else if (kind === 'footstep') {
     const speed = clamp(Math.abs(finite(options.speed)) / 8);
-    play(resources.footsteps[Math.floor(random() * resources.footsteps.length)], start, 0.9 + random() * 0.17 + speed * 0.13);
+    const step = resources.samples?.take('steps', options.surface || 'pavement', random);
+    const buffer = step || resources.footsteps[Math.floor(random() * resources.footsteps.length)];
+    play(buffer, start, .96 + random() * .08 + speed * .11, step ? 1 : .32);
   } else if (kind === 'talk') {
     const identity = randomSource(finite(options.voiceSeed, finite(options.seed, 1)));
     const voice = resources.syllables[Math.floor(identity() * resources.syllables.length)];
@@ -1176,7 +1178,9 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   } else if (kind === 'splash') {
     play(resources.splashes[Math.floor(random() * resources.splashes.length)], start, 0.9 + random() * 0.2);
   } else if (kind === 'paddle') {
-    play(resources.paddles[Math.floor(random() * resources.paddles.length)], start, 0.94 + random() * 0.12, 0.6 + 0.4 * intensity);
+    const stroke = resources.samples?.take('paddle', 'paddle', random);
+    play(stroke || resources.paddles[Math.floor(random() * resources.paddles.length)],
+      start, .94 + random() * .12, (.6 + .4 * intensity) * (stroke ? .74 : 1));
   } else if (kind === 'plunge') {
     // a car or bike hitting the water: the paddle's splash slowed into a deep whump, a crash of spray over it, and the
     // thrown water pattering back down a moment later
@@ -1199,9 +1203,17 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     play(resources.bikeLock, start, .96 + random() * .08);
   } else if (kind === 'buschime') {
     play(resources.busChime, start, 1);
+  } else if (kind === 'brake' || kind === 'chains') {
+    const clip = resources.samples?.take(kind, kind, random);
+    if (clip) play(clip, start, .96 + random() * .08);
   } else if (kind === 'bark') {
     const size = clamp(finite(options.size, .91), .5, 1);
-    if (resources.barks) {
+    const yard = options.yard && resources.samples?.get('yard')?.yard;
+    if (yard) {
+      // Each house has its own voice. Keep the nearby pets' breed
+      // recordings separate from these more distant calls.
+      play(yard[options.breed % yard.length], start, 1 + (.76 - size) * .42 + (random() - .5) * .05, .78);
+    } else if (resources.barks) {
       const { takes, last } = resources.barks;
       const breed = options.breed ?? 0;
       const first = size < .68 ? 0 : size < .87 ? 3 : 6;

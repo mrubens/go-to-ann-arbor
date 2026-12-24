@@ -366,9 +366,11 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     how they cross and dodge), `pedestrians.js` (their bodies and gait) and `pedestrian-routes.js`; the vehicles are
     lofted from cross-sections in code with three.js's LoftGeometry: `cars.js`, `bus.js`, `helicopter.js`, and the
     pieces they share in `vehicles.js`.
-  - `cameras.js`, `city-map.js` (the minimap and the full map), `scene-culling.js`, `audio-*.js` (the synthesized
-    sounds; their buffers made while the city loads, before there is an AudioContext, the rarer ones on first use or in idle moments after; fewer voices and equal-power panning on the Xbox, a phone or the slow tier; police cars and the ambulance sound their sirens only while on a call or run, traffic.js `isPolice`), `gamepad-controls.js`, `touch-controls.js` (shown on a touch screen: the stick and round action buttons drawn as pictures only, no words: jump, handbrake, ascend, descend, get in, get out, jump out, symbols i-jump… in index.html's sprite, swapped by TOUCH_ICONS; the mode switch and the camera and radio rows give way to one bar at the bottom (#compact-bar: how you travel, the view, the music), each button opening its list (#mode-popover, the camera popover, #radio-popover filled by radio.js), placed by main.js's popover code under its button (a Mac window narrower than 820 px gets the same bar, a small speedometer pinned in the bottom-right corner, the map's height, with the bar layered over both; both go below 620 px); a touch screen opens in clean view, the eye closed, unless a kept snapshot says otherwise).
-    sounds; their buffers made while the city loads, before there is an AudioContext, the rarer ones on first use or in idle moments after; fewer voices and equal-power panning on the Xbox, a phone or the slow tier; police cars sound their sirens only while on a call, traffic.js `isPolice`; rain, thunder, the river and the insects in `audio-outdoors.js`, driven by `outdoors.js`), `gamepad-controls.js`, `touch-controls.js` (shown on a touch screen: the stick and round action buttons drawn as pictures only, no words: jump, handbrake, ascend, descend, get in, get out, jump out, symbols i-jump… in index.html's sprite, swapped by TOUCH_ICONS; the mode switch and the camera and radio rows give way to one bar at the bottom (#compact-bar: how you travel, the view, the music), each button opening its list (#mode-popover, the camera popover, #radio-popover filled by radio.js), placed by main.js's popover code under its button (a Mac window narrower than 820 px gets the same bar, a small speedometer pinned in the bottom-right corner, the map's height, with the bar layered over both; both go below 620 px); a touch screen opens in clean view, the eye closed, unless a kept snapshot says otherwise).
+  - `cameras.js`, `city-map.js` (the minimap and the full map), `scene-culling.js`, the city mixer
+    (`audio-*.js`). The mixer combines synthesis with local samples. It uses fewer voices and equal-power
+    panning on Xbox, phones and the slow tier. Police cars and ambulances use sirens while on a call
+    or run (traffic.js `isPolice`). Rain, thunder, the river and insects follow `outdoors.js`.
+  - `gamepad-controls.js`, `touch-controls.js` (shown on a touch screen: the stick and round action buttons drawn as pictures only, no words: jump, handbrake, ascend, descend, get in, get out, jump out, symbols i-jump… in index.html's sprite, swapped by TOUCH_ICONS; the mode switch and the camera and radio rows give way to one bar at the bottom (#compact-bar: how you travel, the view, the music), each button opening its list (#mode-popover, the camera popover, #radio-popover filled by radio.js), placed by main.js's popover code under its button (a Mac window narrower than 820 px gets the same bar, a small speedometer pinned in the bottom-right corner, the map's height, with the bar layered over both; both go below 620 px); a touch screen opens in clean view, the eye closed, unless a kept snapshot says otherwise).
   - The ground: `terrain.js`. The city is built flat at street level (y = 0) and then set on the real ground's heights:
     `groundHeight(x, z)` is the one answer to "how high is the ground here", and everything asks it. `setOnTerrain`
     (called in main.js once the city is built) cuts the ground layers finer where the ground bends and lays them on
@@ -866,12 +868,20 @@ More from the generator, each in `GEO`:
   pools, trees and fences. `backyard-fires.js` picks a subset per Detroit date and shares
   it across seats, animations, collision, positional crackle and a flickering light drawn
   from the existing streetlight pool. Run `node Assets/Tools/check-backyard-fires.mjs` to verify.
-- Neighborhood sound follows the listener. `nearestFreeway` in city-config.js projects onto the mapped
-  through lanes. In audio-outdoors.js the tire noise falls away with distance, with fewer highs in the
-  distance, a stronger rush hour and softer nights and snow. Outdoors.js picks tree trunks for short
-  songs (most often on spring mornings) and residential yards for occasional daytime and evening barks.
-  These share the existing positional event budget, building occlusion and mute control. The yard dogs
-  draw from the same recorded barks as the dogs you see. There is no additional download.
+- City sound follows the listener. Each footfall uses the landing shoe's position and the surface
+  beneath it (pavement, grass, wood chips, dirt or gravel, boards, snow). Steps alternate between
+  takes. The river follows the banks, with a second voice at drops like Argo and a splash per stroke.
+  Highway noise follows mapped through lanes and changes with distance, rush hour, night and snow.
+  Dogs call from nearby houses. A lawn mower can start up on a warm, dry day in mowing season.
+  Café voices come from occupied outdoor chairs. Buses release air on stopping, bikes click when
+  coasting and a disc caught at Bandemer or Mary Beth Doyle rattles the chains at that basket.
+  - `Web/assets/sounds/` contains effects generated with OpenAI Sound and edited for this game.
+    The dog breeds you see still use their existing barks. `audio-samples.js` loads each file once
+    on demand when sound is enabled. Its WAV take counts and MP3 loop lengths match the files.
+    Keep WAV takes equally spaced and include matching audio on either side of each MP3 loop
+    so browser decoding can trim the encoder padding. The mix clears local loops on mute and teleport.
+  - To check these behaviors, run `node Assets/Tools/check-city-sounds.mjs`,
+    `node Assets/Tools/check-neighborhood-sounds.mjs` and `node Assets/Tools/check-bandemer.mjs`.
 - Earbuds: out of a car (on foot, either bike, the kayak) the radio dial is the player's earbuds, off by default, the chosen station saved as `phones` in the 'radio' save (radio.js). While one plays, `controllerManager.earbuds` shows white wireless earbuds on the player's head (`makeEarbuds`/`placeEarbuds` in controllers.js, in head-bone space; hidden under a motorbike helmet).
 - The player looks the same on foot, on the bicycle and in the kayak (`PLAYER_LOOK` in controllers.js). The video board's back shows the Block M polygon (`BLOCK_M`), not a font letter.
 - Potholes (`potholes.js`, `data/potholes.json` from `Assets/Tools/build-potholes.py`): the open pothole reports in

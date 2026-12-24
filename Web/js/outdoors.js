@@ -11,6 +11,8 @@ import { sunTimes } from './lighting.js';
 import { TIER, XBOX } from './device-tier.js';
 import { OutdoorsAudio } from './audio-outdoors.js';
 import { createBackyards } from './backyard-fires.js';
+import { clearings } from './backyard-sites.js';
+import { seatInPlace } from './seats.js';
 import { log } from '../lamp-game.js';
 
 // Lamp: the outdoors as the weather, the river and the season make it (made in main.js, updated each frame):
@@ -56,6 +58,19 @@ function within(t, from, to, ramp, wrap = 0) {
   if (wrap && to < from) to += wrap;
   if (wrap && t < from) t += wrap;
   return clamp((t - from) / ramp) * clamp((to - t) / ramp);
+}
+
+// Rotate among the same clear patches of lawn used by evening gatherings.
+// Only a fraction of the yards are active in any given half hour.
+function mowerNear(x, z, slot) {
+  let best = null, d2 = 82 ** 2;
+  for (let i = slot; i < clearings.length; i += 6) {
+    const yard = clearings[i];
+    const r2 = (yard[0] - x) ** 2 + (yard[1] - z) ** 2;
+    if (r2 < d2) { d2 = r2; best = yard; }
+  }
+  if (!best) return null;
+  return { x: best[0], z: best[1], y: groundHeight(...best) + .45, distance: Math.sqrt(d2) };
 }
 
 // Where the water drops: the Argo Cascades' weirs, and the spillways of Argo Dam and of Barton Dam (where Barton Pond
@@ -223,6 +238,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
   for (const old of scene.children.filter((c) => c.name === 'Lightning' || c.name === 'Fireflies' || c.name === 'Backyard fires')) scene.remove(old);
   const fires = addColliders && createBackyards(scene, addColliders, removeColliders, nearGround);
   const sound = new OutdoorsAudio(audioSystem, callSite);
+  const chairs = [];
   const bolt = createBolt();
   scene.add(bolt.mesh);
   const flies = XBOX ? null : createFireflies(SMALL ? 120 : 260);
@@ -345,10 +361,30 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     return { id, x, y: groundHeight(x, z) + h, z, seed: id };
   }
 
+  function patioNear(x, z) {
+    const seats = controllerManager?.seats;
+    if (!seats) return null;
+    let n = 0, best = null, distance = 24;
+    for (const s of seats.within(x, z, distance, chairs)) {
+      // Stowed or knocked-over chairs, picnic tables and empty patios
+      // don't start a conversation.
+      if (s.kind !== 'chair' || !s.taken || !seatInPlace(s)) continue;
+      n++;
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (d < distance) { distance = d; best = s; }
+    }
+    return best && { x: best.x, y: best.y + .78, z: best.z, distance, n };
+  }
+
   // what's around the listener, for the sound, a couple of times a second
   function sense(elapsed, camera) {
     const p = camera.position;
-    if (elapsed - env.envAt > 0.5) {
+    // While muted we skip the road and chair lookups. Refresh them on
+    // the first audible frame, even if the camera has since stopped.
+    const listening = sound.playing;
+    const jumped = (listening && !env.listening) || Math.hypot(p.x - env.x, p.z - env.z) > 60;
+    env.listening = listening;
+    if (jumped || elapsed - env.envAt > 0.5) {
       env.envAt = elapsed;
       const ground = groundHeight(p.x, p.z) || 0;
       state.altitude = p.y - ground;
@@ -356,7 +392,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       env.park = inPark(p.x, p.z);
       env.canopy = clamp(treesNear(p.x, p.z) / 4 + (env.park ? 0.25 : 0));
       state.canopy = env.canopy;
-      if (sound.playing && (env.roadX == null || Math.hypot(p.x - env.roadX, p.z - env.roadZ) > 15)) {
+      if (listening && (env.roadX == null || Math.hypot(p.x - env.roadX, p.z - env.roadZ) > 15)) {
         env.roadX = p.x; env.roadZ = p.z;
         const road = nearestFreeway(p.x, p.z);
         if (road) road.y = groundHeight(road.x, road.z) + 1;
@@ -365,6 +401,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       state.inCar = controllerManager?.activeMode === 'car';
       // inside a shop walked into (more-landmarks.js): the rain heard through its walls and windows
       state.indoors = Boolean(controllerManager?.walkIns?.roomAt(p.x, p.y, p.z));
+      state.patio = listening && state.altitude < 30 ? patioNear(p.x, p.z) : null;
       // the nearest weir or spillway, by how loud it would be here; louder with the river's flow (cfs ~ 500 scale^2.5)
       const cfs = 500 * (controllerManager?.riverScale || 1) ** 2.5;
       const flow = clamp(Math.sqrt(cfs / 500), 0.45, 2);
@@ -377,7 +414,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       }
       state.falls = best ? { x: best.x, z: best.z, y: (waterLevel(best.x, best.z) ?? groundHeight(best.x, best.z)) + 0.5, loud: best.loud * flow / 2.6, ref: best.ref } : null;
     }
-    if (elapsed - env.waterAt > 1 && state.altitude < 150) {
+    if ((jumped || elapsed - env.waterAt > 1) && state.altitude < 150) {
       env.waterAt = elapsed;
       const near = nearestWater(p.x, p.z, 200);
       if (near) {
@@ -415,6 +452,8 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     state.song = (1 - night) * (1 - wet) * town * (0.4 + 0.6 * green) *
       (0.32 + 0.68 * within(c.doy, 55, 273, 38)) * (0.65 + chorus);
     state.dogs = within(hour, 6, 23, 1.5) * (1 - wet) * (inTown ? 0 : 1);
+    state.mowing = wet || snow || weather?.kind === 'snow' || inTown ? 0 :
+      within(c.doy, 102, 309, 15) * within(hour, 9, Math.min(c.set, 19), .75) * warm(48);
     const nearWater = state.water ? clamp(1 - state.water.distance / 400) : 0;
     const peeper = within(c.doy, 82, 142, 10) * within(hour, c.set + 0.2, 2, 0.6, 24) * warm(40) * (1 - snow)
       * (0.15 + 0.85 * Math.max(nearWater, env.park ? 0.5 : 0)) * (1 - wet * 0.5);
@@ -449,6 +488,22 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     sense(elapsed, camera);
     state.snow = cityUniforms.uSnow?.value ?? 0;
     const fireflies = season() || 0;
+    if (!sound.playing || !state.mowing || state.altitude > 40) state.mower = null;
+    else {
+      const slot = (env.clock.doy + Math.floor(state.hour * 2)) % 6;
+      if (env.mowerAt !== env.envAt || slot !== env.mowerSlot) {
+        env.mowerAt = env.envAt;
+        env.mowerSlot = slot;
+        state.mower = mowerNear(env.x, env.z, slot);
+      }
+      // A few passes, then a pause. Fade the last few metres toward the
+      // yard so it stays a background sound beyond the fence.
+      if (state.mower) {
+        const m = state.mower;
+        const pass = (elapsed + Math.abs(m.x + m.z)) % 78;
+        state.mowing *= within(pass, 0, 48, 4) * clamp((m.distance - 8) / 14);
+      }
+    }
     state.wind = (weather?.live || weather?.source) ? wind.speed : 2;
     state.fire = fires && fires.update(dt, camera.position, state.hour, env.clock.set, weather, wind);
     sound.update(dt, state);

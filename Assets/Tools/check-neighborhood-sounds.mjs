@@ -6,6 +6,7 @@ const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { nearestFreeway } = await import('../../Web/js/city-config.js');
 const { createOutdoors } = await import('../../Web/js/outdoors.js');
 const { createEventResources } = await import('../../Web/js/audio-events.js');
+const { setCalendarTime } = await import('../../Web/js/game-clock.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
 
@@ -59,10 +60,71 @@ tree.down = true;
 assert.deepEqual(tick().map(e => e.kind), ['bark']);
 audioSystem.enabled = false;
 assert.deepEqual(tick(), []);
-audioSystem.enabled = true;
 p.set(0, groundHeight(0, 0) + 2, 0);
 assert.deepEqual(tick(), []);
+audioSystem.enabled = true;
+// Switch back on before the next half-second neighborhood update.
+context.currentTime += .12;
+update(.12, context.currentTime, { position: p });
 assert.equal(levels.freeway, 0);
+
+// A summer evening near a mapped yard, then the same lawn after
+// dark, in rain and under snow. Use a fixed date and sound clock.
+lightingSystem.activePresetId = 'now';
+setCalendarTime(Date.parse('2026-07-10T22:00:00Z'));
+p.set(-326, groundHeight(-326, 1674) + 2, 1674);
+roof.cx = p.x;
+roof.cz = p.z + 30;
+context.currentTime = 10;
+const yard = { yard: [{}] };
+audioSystem.resources = { samples: { get: name => name === 'yard' ? yard : null } };
+const dog = tick().find(call => call.kind === 'bark');
+assert.equal(dog.options.yard, true);
+assert.equal(sound.reply, null);
+const mower = levels.mower;
+assert.ok(mower > 0);
+cm.walkIns = { roomAt: () => true };
+assert.deepEqual(tick(), []);
+assert.ok(levels.mower < mower * .2);
+cm.walkIns = null;
+lightingSystem.weather = { kind: 'rain', amount: .45, tempF: 80 };
+tick();
+assert.equal(levels.mower, 0);
+lightingSystem.weather = { kind: 'snow', tempF: 31 };
+tick();
+assert.equal(levels.mower, 0);
+lightingSystem.weather = { kind: 'fair', tempF: 78 };
+setCalendarTime(Date.parse('2026-07-11T05:00:00Z'));
+assert.deepEqual(tick(), []);
+assert.equal(levels.mower, 0);
+setCalendarTime(null);
+
+const chair = { x: p.x + 3, z: p.z, y: p.y - 1, kind: 'chair', box: { knock: {} } };
+cm.seats = { within: () => [chair] };
+lightingSystem.activePresetId = 'midday';
+tick();
+assert.equal(levels.patio, 0);
+chair.taken = {};
+tick();
+assert.ok(levels.patio > 0);
+chair.box.knock.down = true;
+tick();
+assert.equal(levels.patio, 0);
+
+// A location change while muted cannot rely on the suspended clock to
+// fade the river or finish a bark response from the last neighborhood.
+const stopped = [];
+sound.voices = {
+  river: { local: true, sources: [{ stop: () => stopped.push('source') }],
+    nodes: [{ disconnect: () => stopped.push('node') }] },
+  wind: { local: false }
+};
+sound.reply = { x: p.x, z: p.z };
+sound.leave();
+sound.leave();
+assert.deepEqual(stopped, ['source', 'node']);
+assert.deepEqual(Object.keys(sound.voices), ['wind']);
+assert.equal(sound.reply, null);
 
 sound.buffer('freeway');
 await new Promise(resolve => setTimeout(resolve, 40));

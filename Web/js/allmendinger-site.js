@@ -11,10 +11,11 @@ function padOutline([a,b,c,d,w]) {
   const f = .5*w/Math.hypot(c-a,d-b), x = (b-d)*f, z = (c-a)*f;
   return [a+x,b+z, c+x,d+z, c-x,d-z, a-x,b-z];
 }
-export const parkSurfaces = [...infieldEdges, ...bleacherPads.map(padOutline), [
+export const concretePads = [...bleacherPads.map(padOutline), [
   -602.29,1304.52, -590.88,1303.95, -590.03,1318.84, -592.87,1319.96,
   -595.77,1320.53, -598.62,1320.32, -601.53,1319.34,
 ]];
+export const parkSurfaces = [...infieldEdges, ...concretePads];
 
 export const onHutchins = (x,z) => Math.abs(x+686)<1 && Math.abs(z-1298)<1;
 export const greenCourt = (x,z) => Math.abs(x+565.5)<.5 && Math.abs(z-1297)<.5;

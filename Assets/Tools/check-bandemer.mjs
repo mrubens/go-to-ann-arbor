@@ -151,7 +151,13 @@ p.earbuds = new THREE.Group();
 cm.getGroundHeight = cm.personFloor = grade;
 cm.teleportActiveTo = (x,z) => p.position.set(x,grade(x,z),z);
 cm.golfWind = {x:1.72,z:1.02};
-const game = new DiscGolf({scene:cm.scene,cm,cameraSystem,soundOn:()=>false,onChange:noop});
+const { sound } = await import('../../Web/lamp-game.js');
+const cues = [], baskets = [];
+sound.samples = (_, rate, name) => name;
+sound.play = name => cues.push(name);
+let audible = false;
+const game = new DiscGolf({scene:cm.scene,cm,cameraSystem,soundOn:()=>audible,onChange:noop,
+  catchSound: disc => { baskets.push([disc.state, disc.x, disc.z]); return true; }});
 const k = cm.keys;
 function step(dt=1/30) {
   game.update(dt);
@@ -233,6 +239,8 @@ assert(!game.active);
 const scored = [];
 game.onHole = (course,hole,strokes)=>scored.push([course.id,hole,strokes]);
 const [px,pz]=BANDEMER[0].pin;
+assert.deepEqual(cues, []);
+audible = true;
 game.resume({...saved,strokes:2,lie:[px,pz+2.1]});
 assert.equal(game.hints,'discPutt');
 // Both events between frames, as on a fast phone tap.
@@ -245,6 +253,10 @@ for(let i=0;i<40;i++) step();
 assert.equal(game.on.phase,'score');
 assert.deepEqual(game.snapshot(),{...saved,hole:1,lie:BANDEMER[1].tees[saved.tee],card:[3]});
 assert.deepEqual(scored,[['bandemer',0,3]]);
+assert.equal(baskets.length, 1);
+assert.equal(baskets[0][0], 'caught');
+assert.ok(Math.hypot(baskets[0][1]-px, baskets[0][2]-pz) < .3);
+assert.deepEqual(cues, ['disc-golf-throw']);
 game.quit();
 // A legacy save is a Bandemer round. Reject cross-park coordinates.
 const {course:oldCourse,...legacy} = saved;
@@ -277,6 +289,9 @@ for (const n of [12,1]) {
 }
 assert.equal(putts.made,1);
 assert.equal(putts.attempts,2);
+assert.equal(baskets.length, 2, 'only the made practice putt rattles the chains');
+assert.ok(!cues.includes('disc-golf-chains'), 'avoid playing two chain effects');
+audible = false;
 assert.equal(scored.length,1,'Practice putts cannot earn a Passport stamp');
 game.quit();
 game.start(discTeeAt(...doyle.board));
@@ -362,5 +377,6 @@ game.quit();
   assert(moved>5);
   cm.nearColliders=query;
 }
+assert.equal(baskets.length, 2, 'a muted round stays silent');
 game.dispose();
 console.log('Bandemer & Mary Beth Doyle: 5 layouts, 27 holes, tee changes, scoring, flight, legacy saves, BMX and rowing OK');

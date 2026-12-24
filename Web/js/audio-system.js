@@ -2,6 +2,8 @@ import { createSynthResources, createMotorVoice, setControlRate } from './audio-
 import { createEventResources, playEvent, createWindVoice, loadDogBarks } from './audio-events.js';
 import { CityAudioSources } from './audio-sources.js';
 import { CityAcoustics } from './audio-acoustics.js';
+import { CitySamples } from './audio-samples.js';
+import { stepSurface } from './audio-surfaces.js';
 import { playRailHorn, createBellVoice } from './rail-sounds.js';
 import { createRideVoice, ringBell } from './audio-ride.js';
 import { playCarHorn } from './car-horn.js';
@@ -24,9 +26,9 @@ const smooth = (param, value, now, time = 0.035, immediate = false) => {
 
 // A motor's voice; an electric car's falls back to what it had before (the bicycle's quiet whir in traffic, the sedan for
 // the player's own) should the synthesizer in use not have one (audio-synthesis.js createMotorVoice)
-function motorVoice(context, resources, kind, output, player) {
+function motorVoice(context, resources, kind, output, player, pedals) {
   try {
-    return createMotorVoice(context, resources, kind, output);
+    return createMotorVoice(context, resources, kind, output, pedals);
   } catch (error) {
     if (kind !== 'electric' || !(error instanceof RangeError)) throw error;
     return createMotorVoice(context, resources, player ? 'sedan' : 'cyclist', output);
@@ -81,7 +83,7 @@ function fitResources(context, resources) {
 // (and the screech of steel on the road, a power line's arc, a sheared pump's vapour and a fence going over)
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], slam: [10, 145], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70], meter: [3, 80] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
-const OWN_REACH = { pop: [3, 60] };
+const OWN_REACH = { pop: [3, 60], brake: [5, 42], chains: [7, 160] };
 const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28], song: [4, 52] };
 for (const kind of fieldCalls) ANIMAL_REACH[kind] = [3, 48];
 
@@ -152,7 +154,9 @@ class SpatialEmitter {
 }
 
 class CityAudioSystem {
-  constructor(simulation, { onStateChange = () => {} } = {}) {
+  constructor(simulation, { onStateChange = () => {}, parkSurface, onPaving } = {}) {
+    this.parkSurface = parkSurface;
+    this.onPaving = onPaving;
     this.sources = new CityAudioSources(simulation);
     this.acoustics = new CityAcoustics(simulation.controllerManager);
     this.onStateChange = onStateChange;
@@ -242,6 +246,8 @@ class CityAudioSystem {
     const prepared = this.prepared ?? prepareResources();
     this.prepared = null;
     this.resources = prepared ? fitResources(context, prepared) : createEventResources(context, createSynthResources(context));
+    this.resources.samples = new CitySamples(context);
+    this.resources.samples.get('steps');
     loadDogBarks(context,this.resources).catch(error => console.warn('[audio] Dog bark recording unavailable',error));
     this.mix = context.createGain();
     this.compressor = context.createDynamicsCompressor();
@@ -324,6 +330,7 @@ class CityAudioSystem {
       this.master.gain.cancelScheduledValues(this.context.currentTime);
       this.master.gain.setValueAtTime(0, this.context.currentTime);
     }
+    this.outdoors?.leave();
   }
 
   state(source, now) {
@@ -376,8 +383,9 @@ class CityAudioSystem {
     for (const source of candidates) {
       if (++count > limit) break;
       let slot = pool.get(source.id);
+      const kind = siren ? 'siren' : source.kind;
       // the player got into another kind of car (the slot is the car, kept as they change it): a voice of its own
-      if (slot && slot.kind !== (siren ? 'siren' : source.kind)) {
+      if (slot && (slot.kind !== kind || (kind === 'cyclist' && slot.pedals !== source.pedals))) {
         slot.voice.dispose(); slot.emitter.dispose(); pool.delete(source.id);
         slot = null;
       }
@@ -386,9 +394,10 @@ class CityAudioSystem {
         if (pool.size >= limit) continue;
         const emitter = new SpatialEmitter(this.context, this.mix, this.reflections, this.acoustics,
           siren ? 9 : source.kind === 'helicopter' ? 12 : 4, siren ? 0.9 : 0, siren);
-        const kind = siren ? 'siren' : source.kind;
-        slot = { emitter, voice: motorVoice(this.context, this.resources, kind, emitter.input, source.player), kind,
+        const voice = motorVoice(this.context, this.resources, kind, emitter.input, source.player, source.pedals);
+        slot = { emitter, voice, kind, pedals: source.pedals,
           distance: 0, x: source.x, y: source.y, z: source.z, fresh: true };
+        if (kind === 'bus') this.resources.samples?.get('brake');
         pool.set(source.id, slot);
       }
       slot.selected = true;
@@ -397,6 +406,18 @@ class CityAudioSystem {
       const range = source.range;
       const distance = slot.emitter.update(source, this.listener, now, range, slot.fresh || jumped);
       const radial = slot.fresh || jumped ? 0 : clamp((distance - slot.distance) / dt, -60, 60);
+      if (slot.kind === 'bus') {
+        // A single release at the end of a run. Ignore a bus spawning
+        // at a stop and little changes of speed in a queue.
+        if (jumped) slot.moving = false;
+        if (source.speed > 3.5) slot.moving = true;
+        else if (slot.moving && source.speed < .55) {
+          slot.moving = false;
+          if (distance < 42 && this.resources.samples?.get('brake')) {
+            this.emit('brake', source, { intensity: source.cabin ? .36 : .68 });
+          }
+        }
+      }
       const params = this.motorParams;
       params.speed = source.speed;
       params.load = source.load;
@@ -436,7 +457,10 @@ class CityAudioSystem {
     const range0 = crash ? 50 + severity * 110 : kind === 'trainhorn' ? 1200 : kind === 'horn' ? 140 : kind === 'talk' ? 30 : kind === 'shout' ? 55 : kind === 'footstep' ? 22 : 35;
     // the animals (animals.js): a hawk is heard across the Arb, a goose across the pond, a squirrel only near
     const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
-    const ref = animal ? animal[0] : kind === 'talk' && options.greeting ? 4.2 : ref0;
+    const close = (kind === 'talk' && options.greeting) || (kind === 'footstep' && options.player);
+    // Yard calls start at least 16 m away and often come through a
+    // fence or house. Give them a little more reach than a nearby pet.
+    const ref = kind === 'bark' && options.yard ? 7.5 : animal ? animal[0] : close ? 4.2 : ref0;
     const range = animal ? animal[1] : range0;
     if (Math.hypot(source.x - this.listener.x, source.y - this.listener.y, source.z - this.listener.z) > range) return false;
     if (crash || options.priority) {
@@ -592,6 +616,13 @@ class CityAudioSystem {
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
     this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
+  }
+
+  basket(disc, intensity) {
+    if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden ||
+        !this.resources.samples?.get('chains')) return false;
+    const { x, y, z } = disc;
+    return this.emit('chains', { x, y, z, seed: ++this.collisionSequence }, { intensity, priority: true });
   }
 
   // Lamp: a cyclist on the Border to Border Trail ringing to pass (traffic.js, b2b-riders.js): the player's own bell's
@@ -910,6 +941,8 @@ class CityAudioSystem {
     this.accumulator %= 0.1;
     const now = this.context.currentTime;
     const position = camera.position;
+    if (this.sources.controllers.activeMode === 'kayak') this.resources.samples.get('paddle');
+    if (this.sources.controllers.entities.person?.golf?.disc) this.resources.samples.get('chains');
     // a teleport or a far camera cut: everything playing fades out over a few ms (cut off at full level it clicks), and
     // the voices go on the next update, when it's silent; the new place's voices then fade in
     if (this.jumping) this.reset();
@@ -983,19 +1016,27 @@ class CityAudioSystem {
         this.emit('shout', source, { intensity: 0.9, seed: source.seed + source.shout, voiceSeed: source.seed, priority: true });
       }
       const moved = Math.hypot(source.x - state.x, source.z - state.z);
-      if (source.grounded && moved < 3 && Number.isFinite(state.phase)) {
+      // Don't spend the last event slot on a distant pedestrian's steps.
+      const audible = source.player || (this.events.length < this.limits.events - 1 &&
+        Math.hypot(source.x - position.x, source.y - position.y, source.z - position.z) < 12);
+      // The rig can wrap a stride just after settling onto a curb. Count
+      // that landing once, even if both feet cross a phase boundary.
+      if (audible && source.grounded && moved < 3 && Number.isFinite(state.phase) && now >= (state.nextStep ?? 0)) {
         for (let foot = 0; foot < 2; foot++) {
           // The rig plants each foot when its phase wraps, including different stride lengths and running gaits.
           const offset = foot * 0.5;
           const planted = (source.phase + offset) % 1 < (state.phase + offset) % 1;
-          if ((planted && source.speed > 0.2) || (!state.grounded && foot === 0)) {
-            const position = this.footPosition;
-            position.x = foot ? source.rightX : source.leftX;
-            position.y = foot ? source.rightY : source.leftY;
-            position.z = foot ? source.rightZ : source.leftZ;
-            position.seed = source.seed;
-            this.emit('footstep', position, { intensity: source.speed > 3 ? 0.65 : 0.4,
-              seed: source.seed + state.stepSequence++, speed: source.speed });
+          if (state.grounded ? planted && source.speed > .2 : foot === 0) {
+            const sole = this.footPosition;
+            sole.x = foot ? source.rightX : source.leftX;
+            sole.y = foot ? source.rightY : source.leftY;
+            sole.z = foot ? source.rightZ : source.leftZ;
+            sole.seed = source.seed;
+            const surface = stepSurface(sole, this.sources.controllers, this.parkSurface, this.onPaving);
+            this.emit('footstep', sole, { intensity: (source.player ? .42 : .26) + .18 * clamp(source.speed / 6, 0, 1),
+              seed: source.seed + state.stepSequence++, speed: source.speed, surface, player: source.player });
+            state.nextStep = now + .14;
+            break;
           }
         }
       }

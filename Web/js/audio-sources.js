@@ -57,6 +57,7 @@ function roadLoad(speed, acceleration, maxAcceleration) {
 function writeMotor(item, id, kind, x, y, z, speed, load, heading, player, seed, blocked, gain, range, verticalSpeed = 0) {
   item.id = id;
   item.kind = kind;
+  item.pedals = kind === 'cyclist' && (id.bodyType === 'bicycle' || id.bodyType === 'ebike');
   item.x = x;
   item.y = y;
   item.z = z;
@@ -214,7 +215,7 @@ class CityAudioSources {
         // the player's own car by the kind they're in
         // (the sport bike an inline four of its own, not the twin of the other motorbikes)
         const sportbike = entity === this.controllers.entities.car && inlineFourBike(this.controllers.carLook?.kind);
-        const kind = entity.type === 'car' ? (entity.bike ? (entity.quiet ? 'cyclist' : sportbike ? 'inline4' : 'moto') : entity.machine || entity.rig === 'semi' || entity.train ? 'truck'
+        const kind = entity.type === 'car' ? (entity.bike ? (entity.quiet ? 'cyclist' : sportbike ? 'inline4' : 'moto') : entity.busState ? 'bus' : entity.machine || entity.rig === 'semi' || entity.train ? 'truck'
           : ownCarVoice(entity === this.controllers.entities.car ? this.controllers.carLook?.kind : null)) : motorboat ? 'moto' : entity.type;
         const helicopter = kind === 'helicopter';
         const verticalSpeed = player && helicopter ? helicopterVerticalSpeed(entity) : 0;
@@ -224,8 +225,9 @@ class CityAudioSources {
         const gain = player ? 1 : helicopter ? 0.22 : 0.5;
         const range = helicopter ? (player ? 500 : 200) : 160;
         // a motorbike is a voice of its own (the sound of a car the player had doesn't carry over)
-        this.motor(entity.bike ? entity.chassisPivot ?? entity : entity, kind, x, y + (helicopter ? 2.66 : 0.7), z, player ? motorboat ? entity.speed * 0.4 : entity.train ? 1.5 + 7 * load : Math.max(entity.speed, entity.spinSpeed || 0) : 0, load, entity.heading,
+        const item = this.motor(entity.bike ? entity.chassisPivot ?? entity : entity, kind, x, y + (helicopter ? 2.66 : 0.7), z, player ? motorboat ? entity.speed * 0.4 : entity.train ? 1.5 + 7 * load : Math.max(entity.speed, entity.spinSpeed || 0) : 0, load, entity.heading,
           false, player, seedAt(i), false, gain, range, verticalSpeed);
+        if (item && kind === 'cyclist') item.pedals = entity.type === 'cyclist' || !!entity.bmx || !!this.controllers.pedalBike;
         // the player's cruiser or ambulance with its siren on (main.js toggleSiren): first of the sirens, never dropped
         // for traffic's; softer than a passing cruiser's from the follow view, softer still from inside
         if (player && entity.type === 'car' && entity.siren && entity.sirenKind !== 'beacon') {

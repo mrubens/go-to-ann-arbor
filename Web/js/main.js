@@ -155,11 +155,12 @@ import { VideoRecorder } from './recorder.js';
 import { createGroundShade } from './ground-shade.js';
 import { createShoeContacts } from './shoe-contact.js';
 import { marketAprons, nearMarketShed } from './market-site.js';
-import { createLawnBlades } from './lawn-blades.js';
+import { createLawnBlades, parkDirt, parkPaving } from './lawn-blades.js';
 import { createGardens } from './gardens.js';
 import { createRootZones } from './root-zones.js';
 import { createLaneWear, createMirrorPaint } from './lane-wear.js';
-import { yardBounds } from './lawn-patches.js';
+import { yardBounds, inAnyYard } from './lawn-patches.js';
+import { createParkSurface } from './audio-surfaces.js';
 import { landings } from './transit-shelter.js';
 import { createStreetField } from './street-reflections.js';
 import { buildFarCity } from './far-city.js';
@@ -1088,21 +1089,13 @@ async function initApp() {
   };
   const shoeContacts = createShoeContacts(scene);
   const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons));
-  const inRing = (r, x, z) => {
-    let c = false;
-    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
-      if ((r[i + 1] > z) !== (r[j + 1] > z) && x < ((r[j] - r[i]) * (z - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
-    }
-    return c;
-  };
-  const inAny = (list, x, z) => list.some((p) => x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1 && inRing(p.rings[0], x, z) && !p.rings.slice(1).some((h) => inRing(h, x, z)));
   // where on the tree lawn it stands: from the curb in toward the house (yaw faces the street) to the grass's near
   // edge, if that's within a metre and a half (any further is a front yard's, behind the sidewalk), and a little in
   // from it, with a hand's breadth of grass all round its foot; or null, where there's no tree lawn
   const onTreeLawn = async (p) => {
     const { lawns, paved } = await lawnsOf(Math.floor(p.x / 500) * 100000 + Math.floor(p.z / 500));
     const nx = Math.sin(p.yaw), nz = Math.cos(p.yaw);
-    const grass = (x, z) => inAny(lawns, x, z) && !inAny(paved, x, z);
+    const grass = (x, z) => inAnyYard(lawns, x, z) && !inAnyYard(paved, x, z);
     for (let d = -0.4; d <= 1.5; d += 0.1) {
       if (!grass(p.x - nx * d, p.z - nz * d)) continue;
       const x = p.x - nx * (d + 0.35), z = p.z - nz * (d + 0.35);
@@ -1520,6 +1513,7 @@ async function initApp() {
   }
   dog.games = new ParkGames(scene,dog,courts,diamondsPart.made.diamonds || []);
   const discGolf = new DiscGolf({ scene, cm: controllerManager, cameraSystem,
+    catchSound: (disc, level) => audioSystem.basket(disc, level),
     soundOn: () => audioSystem.enabled, onChange: () => watchAction(controllerManager.activeMode, true) });
   const golf = new GolfPlay({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
@@ -1551,6 +1545,8 @@ async function initApp() {
   const touchControls = new TouchControls(controllerManager);
   const soundButton = document.getElementById('btn-sound');
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
+    parkSurface: createParkSurface(cityGrid.chipBeds || [], parkDirt, parkPaving),
+    onPaving: (x, z) => paved(x, z, true) || onParkingLot(x, z),
     onStateChange: updateSoundButton
   });
   // a cone, drum or barricade the player runs into: a knock, a bang (road-work.js)
@@ -1573,6 +1569,7 @@ async function initApp() {
   // storms, the live wind, fireflies and the sounds of outdoors (outdoors.js)
   const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray,
     addColliders, removeColliders, nearGround });
+  audioSystem.outdoors = outdoors.sound;
 
   // recording mode: the top bar's record button saves a video of the drive into Movies
   // (made here when the page was opened before the button was in it, so it shows without a reload)
