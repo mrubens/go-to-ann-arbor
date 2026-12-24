@@ -26,8 +26,8 @@ const cm=Object.assign(Object.create(ThirdPersonControllerManager.prototype),{
 cm.bindKeyboard();
 const camera=new THREE.PerspectiveCamera(56,16/9);
 const cs=new CameraSystem(node(),cm,camera);
-const birds=[];
-const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true);
+const birds=[], scene=new THREE.Scene();
+const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true,scene);
 let elapsed=0;
 glass.focus.now=()=>elapsed;
 const tick=dt=>{
@@ -229,6 +229,46 @@ assert(back.head.z>.96 && Math.abs(back.chest.x)<.02);
 person.speed=2;
 face(140);
 assert.equal(rig.gaze,null);
+// Looking at a wall is passive. The same reticle must still pick up
+// a bird in front of it and discard a delayed read from the wall.
+birds.length=0;
+person.speed=person.heading=0;
+cs.resetForTeleport();
+cs.setCameraPreset('pov',true);
+tick(1/60);
+const house={minX:-5,maxX:5,minY:120,maxY:129,minZ:24,maxZ:36,houseNumber:12,
+  polygon:{holes:[],outer:[{x:-5,z:24},{x:5,z:24},{x:5,z:36},{x:-5,z:36}]},
+  roofs:[{cx:0,cz:30,ax:0,az:1,bx:1,bz:0,ha:6,hb:5,top:126,rh:3,type:'gable'}]};
+cm.nearColliders=()=>[house];
+assert(glass.start('key'));
+glass.pan(glass.yaw,glass.pitch);
+glass.noDepth=false;
+for(let i=0;i<20;i++) tick(1/60);
+assert.equal(glass.houses.target,house);
+await glass.houses.book;
+glass.houses.addresses={streets:['Test St'],a:[0,30,12,0]};
+let answer;
+glass.probe={checkPoint:(_,h,p,size,done)=>{ assert.equal(h,house); answer=done; },dispose:noop};
+glass.checkDepth();
+answer(true);
+for(let i=0;i<10;i++) tick(1/60);
+assert(!glass.name.textContent,'no label while sweeping');
+for(let i=0;i<40;i++) tick(1/60);
+assert.equal(glass.name.textContent,'12 Test St');
+const stroke=glass.houses.lines;
+assert(stroke.visible && stroke.material.depthTest && !stroke.material.depthWrite);
+near(glass.yaw,0); near(glass.pitch,0); near(glass.field,18,.01);
+assert(!glass.tracked && !glass.sighting && !glass.focus.subject);
+glass.checkDepth();
+birds.push({...finch,z:14});
+tick(1/60);
+assert.equal(glass.focus.subject,birds[0]);
+answer(true);
+assert(!glass.name.textContent && !stroke.visible && !glass.houses.target);
+birds.length=0;
+glass.lower();
+assert(!stroke.visible);
 glass.dispose();
+assert(!stroke.parent);
 cs.release();
 console.log('Passed binocular acquisition, fine adjustment, returning to a sightline and walking at 20–120 Hz');

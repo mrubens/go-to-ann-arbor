@@ -25,10 +25,10 @@ function numberTexture(n) {
 
 /**
  * @param {object} spec
- * @param {{yard?: boolean}} [o]  yard false leaves out the trees, fences and the rest of the lot: the building alone, as it is graded
+ * @param {{yard?: boolean, outline?: THREE.Vector3[]}} [o]  yard false leaves out the trees, fences and the rest of the lot: the building alone, as it is graded
  * @returns {THREE.Group} centred on the masses' footprint, front toward +Z, standing on y = 0
  */
-export function renderSpec(spec, { yard = true } = {}) {
+export function renderSpec(spec, { yard = true, outline } = {}) {
   const g = new THREE.Group();
   const x0 = Math.min(...spec.masses.map((m) => m.x)), x1 = Math.max(...spec.masses.map((m) => m.x + m.w));
   const z0 = Math.min(...spec.masses.map((m) => m.z)), z1 = Math.max(...spec.masses.map((m) => m.z + m.d));
@@ -96,8 +96,15 @@ export function renderSpec(spec, { yard = true } = {}) {
 
     // ---- roof
     const roofMat = std({ map: tex('shingle'), color: r.color, roughness: 0.95 }), ov = Math.min(0.3, Math.min(w, d) * 0.08);
-    const quad = (a, b, c, e) => { const L1 = a.distanceTo(b), L2 = a.distanceTo(e); polygon([a, b, c, e], [[0, 0], [L1, 0], [L1, L2], [0, L2]], roofMat, UP); };
-    const tri = (a, b, c) => { const L1 = a.distanceTo(b), mid = a.clone().add(b).multiplyScalar(0.5); polygon([a, b, c], [[0, 0], [L1, 0], [L1 / 2, mid.distanceTo(c)]], roofMat, UP); };
+    // Trace the actual roof for the binoculars. A drafted gable can
+    // have an off-centre ridge and two different eave heights.
+    const roofStart = outline?.length;
+    const roofFace = (points, uvs) => {
+      polygon(points, uvs, roofMat, UP);
+      if (outline) points.forEach((p, i) => outline.push(p, points[(i + 1) % points.length]));
+    };
+    const quad = (a, b, c, e) => { const L1 = a.distanceTo(b), L2 = a.distanceTo(e); roofFace([a, b, c, e], [[0, 0], [L1, 0], [L1, L2], [0, L2]]); };
+    const tri = (a, b, c) => { const L1 = a.distanceTo(b), mid = a.clone().add(b).multiplyScalar(0.5); roofFace([a, b, c], [[0, 0], [L1, 0], [L1 / 2, mid.distanceTo(c)]]); };
     if (r.type === 'gable' && r.ridge === 'z') {
       const xr = x + r.apex * w, sa = (r.ridge_h - ea) / (r.apex * w), sb = (r.ridge_h - eb) / ((1 - r.apex) * w);
       quad(P(x - ov, ea - ov * sa, z - ov), P(x - ov, ea - ov * sa, z + d + ov), P(xr, r.ridge_h, z + d + ov), P(xr, r.ridge_h, z - ov));
@@ -118,7 +125,30 @@ export function renderSpec(spec, { yard = true } = {}) {
         return P(px, H + t * (hi - H), pz);
       };
       quad(at(x - ov, z - ov), at(x + w + ov, z - ov), at(x + w + ov, z + d + ov), at(x - ov, z + d + ov));
-    } else box(x - 0.06, z - 0.06, w + 0.12, d + 0.12, H + 0.25, 0.08, trim);
+    } else {
+      box(x - 0.06, z - 0.06, w + 0.12, d + 0.12, H + 0.25, 0.08, trim);
+      if (outline) {
+        const a = P(x - .06, H + .33, z - .06), b = P(x + w + .06, H + .33, z - .06);
+        const c = P(x + w + .06, H + .33, z + d + .06), e = P(x - .06, H + .33, z + d + .06);
+        outline.push(a, b, b, c, c, e, e, a);
+      }
+    }
+    // Stop each corner at its overhanging eave. Bringing a stroke all
+    // the way up to the wall top leaves a small dash through the roof.
+    if (outline && !m.open) {
+      const end = outline.length;
+      for (const side of ['front', 'back']) {
+        const top = tops[side], f = faces[side];
+        for (const [s, h] of [top[0], top[top.length - 1]]) {
+          const tip = f.at(s, h, 0);
+          for (let i = roofStart; i < end; i += 2) {
+            const p = outline[i];
+            if (Math.abs(p.x - tip.x) <= ov + 1e-6 && Math.abs(p.z - tip.z) <= ov + 1e-6) tip.y = Math.min(tip.y, p.y);
+          }
+          if (tip.y > B) outline.push(f.at(s, B, 0), tip);
+        }
+      }
+    }
   }
 
   // ---- openings

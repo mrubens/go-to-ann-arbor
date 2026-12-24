@@ -5862,11 +5862,15 @@ class ThirdPersonControllerManager {
     return Math.max(.106,reach);
   }
 
-  solidAt(x, y, z) {
-    for (const k of this.nearColliders(x, z, 0.5)) {
-      if (isBuildingSolid(k) && y > (k.minY ?? -Infinity) && y < roofHeightAt(k, x, z)) return true;
+  buildingAt(x, y, z, nearby = this.nearColliders(x, z, 0.5)) {
+    for (const k of nearby) {
+      if (isBuildingSolid(k) && y > (k.minY ?? -Infinity) && y < roofHeightAt(k, x, z)) return k;
     }
-    return false;
+    return null;
+  }
+
+  solidAt(x, y, z) {
+    return !!this.buildingAt(x, y, z);
   }
 
   // Once per physics step for the fallen player. Keep only walls within a limb's reach

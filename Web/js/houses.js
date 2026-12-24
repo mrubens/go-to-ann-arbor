@@ -2420,7 +2420,9 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
         // its roof: a lean-to off the house, with fascia
         const yb = porch.yb, yf = ph + 0.05;
         const e0 = Q(t0 - 0.3, 0), e1 = Q(t1 + 0.3, 0), f0 = Q(t0 - 0.3, pd + 0.3), f1 = Q(t1 + 0.3, pd + 0.3);
-        sQuad(c, [e0.x, yb, e0.z], [e1.x, yb, e1.z], [f1.x, yf, f1.z], [f0.x, yf, f0.z], hc.shade);
+        const porchRoof = [[e0.x, yb, e0.z], [e1.x, yb, e1.z], [f1.x, yf, f1.z], [f0.x, yf, f0.z]];
+        sQuad(c, ...porchRoof, hc.shade);
+        if (r.collider) r.collider.porchRoof = porchRoof;
         // A lettered fascia stays with its roof when the fine trim is culled.
         const lettered = r.outlet && !r.outlet.wing;
         const fascia = lettered ? sQuad : fQuad, drop = lettered ? fasciaHeight(porch, deckY) : .2;
@@ -2526,6 +2528,7 @@ function buildHouses(records, addresses = null, { quiet = false, streamed = fals
       if (richHomes) entryColors.push(...trimRGB);
       const num = addresses ? numberFor(ring, r.cx, r.cz, Math.max(fb.L, fb.W) / 2 + 8) : 0;
       if (num > 0) {
+        if (r.collider && !r.outlet && r.kind === 1) r.collider.houseNumber = num;
         const pp = Q(doorT + 0.95, 0.03);
         plates.push(pp.x, deckY + 1.6, pp.z, Math.atan2(N.x, N.z), num, String(num).length);
       }

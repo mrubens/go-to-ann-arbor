@@ -23,14 +23,16 @@ export function sightProbe(camera, scenePass) {
   let pending=false, last=-Infinity, previous=null, disposed=false;
   return {
     check(renderer,b,done) {
+      this.checkPoint(renderer,b,animalCenter(b,v),animalSize(b),done);
+    },
+    checkPoint(renderer,b,point,size,done) {
       const now=performance.now();
       // A swipe can cross the next bird before the previous bird's
       // regular check would come due. Still allow only one read in flight.
       if (disposed || pending || now-last<(b===previous ? 165 : 48)) return;
       last=now;
       previous=b;
-      const size=animalSize(b);
-      animalCenter(b,v).applyMatrix4(camera.matrixWorldInverse);
+      v.copy(point).applyMatrix4(camera.matrixWorldInverse);
       const d=distance.value=-v.z;
       if (!(d>camera.near)) return;
       slack.value=.67*size+.025;

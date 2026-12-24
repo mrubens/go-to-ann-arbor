@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { WildlifeFocus, animalCenter, animalSize, animalKind, clearView } from './wildlife-focus.js';
 import { identify } from './passport-birds.js';
 import { sightProbe } from './bird-sight.js';
-import { groundHeight } from './terrain.js';
+import { HouseSight, firstSurface } from './house-sight.js';
 
 const clamp=THREE.MathUtils.clamp, radians=Math.PI/180;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -26,7 +26,7 @@ const glass=`
   </button>`;
 
 export class Binoculars {
-  constructor(cameraSystem, passport, animals, traffic, canWatch) {
+  constructor(cameraSystem, passport, animals, traffic, canWatch, scene) {
     this.cs=cameraSystem;
     this.cm=cameraSystem.controllerManager;
     this.book=passport.book;
@@ -53,6 +53,7 @@ export class Binoculars {
     document.body.append(root);
     this.name=root.querySelector('strong');
     this.note=root.querySelector('span');
+    if (scene) this.houses=new HouseSight(scene,root,this.name);
     this.ring=root.querySelector('.field-time');
     this.exit=root.querySelector('.field-close');
     this.page=root.querySelector('.field-page');
@@ -213,10 +214,7 @@ export class Binoculars {
       } else {
         // The chase camera is behind and above the eye. Find the first
         // ground or building along the ray so close views line up too.
-        for (let d=.5;d<=120;d+=.5) {
-          point.copy(eye).addScaledVector(direction,d);
-          if (point.y<=groundHeight(point.x,point.z) || this.cm.solidAt(point.x,point.y,point.z)) break;
-        }
+        firstSurface(this.cm,eye,direction,point);
       }
       cs.orbitYawOffset=wrap(this.yaw-player.heading);
       cs.orbitPitchOffset=clamp(this.pitch>.32 ? -this.pitch : .09-this.pitch,-1.2,.68);
@@ -266,6 +264,7 @@ export class Binoculars {
     this.tracked=null;
     this.released=null;
     this.player=null;
+    this.houses?.clear();
     this.root.hidden=true;
     document.body.classList.remove('watching-birds');
     this.cm.observing=false;
@@ -434,11 +433,15 @@ export class Binoculars {
       this.confirmed=null;
       this.catchUntil=0;
     }
+    // Looking at a house never steers the lens or consumes a wildlife ID.
+    // Even a pending animal or its briefly lingering caption takes priority.
+    if (b || this.tracked || this.age<this.readUntil && !this.manual) this.houses?.clear();
     if (!b || !this.noDepth && this.confirmed!==b) {
       // A flyaway can take the bird out of view on the very frame
       // it was identified. Leave the result legible and tappable.
       if ((old!==b || this.readUntil) && (this.manual || this.age>=this.readUntil)) this.clearReadout();
       if (this.paused && !focus.pausedProgress) this.setProgress(0);
+      if (!b && !this.tracked && !this.readUntil) this.houses?.observe(this,dt);
       return;
     }
     if (focus.identified || this.age<.18) return;
@@ -459,10 +462,11 @@ export class Binoculars {
 
   checkDepth(renderer,scenePass) {
     const subject=this.focus.subject;
-    if (!this.active || !subject || this.noDepth) return;
+    if (!this.active || this.noDepth || (!subject && !this.houses?.target)) return;
     const visit=this.obscured;
     try {
       this.probe ??= sightProbe(this.cs.camera,scenePass);
+      if (!subject) return this.houses.checkDepth(renderer,this.probe,this);
       this.probe.check(renderer,subject,visible=>{
         if (visit!==this.obscured || subject!==this.focus.subject) return;
         if (visible==null) this.noDepth=true; // Retain geometric checks without readback.
@@ -485,6 +489,7 @@ export class Binoculars {
     this.stop();
     this.abort.abort();
     this.root.remove();
+    this.houses?.dispose();
     this.probe?.dispose();
     this.cs.binoculars=null;
   }

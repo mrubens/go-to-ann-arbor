@@ -3587,7 +3587,7 @@ async function initApp() {
   });
   const birding = NO_ANIMALS ? null : new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
     ()=>!mapSystem.isFullMapOpen && !championFlying && !golf.active && !discGolf.active &&
-      !fishing.active && !hookGame.active && !sledding.active);
+      !fishing.active && !hookGame.active && !sledding.active, scene);
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
   // Golf courses close in the snow, the other way round: off the map, the

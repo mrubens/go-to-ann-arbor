@@ -48,3 +48,14 @@
 @media (prefers-reduced-motion:reduce) {
   .identified .field-ring { transition:none; }
 }
+.reading-house .field-ring { opacity:.45; }
+.reading-house .field-time { visibility:hidden; }
+.reading-house .field-caption strong {
+  font-size:clamp(20px,3.15vmin,34px);
+  letter-spacing:-.025em;
+  text-wrap:balance;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .reading-house .field-caption strong { animation:address-in .18s ease-out; }
+  @keyframes address-in { from { opacity:0; } }
+}

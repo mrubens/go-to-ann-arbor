@@ -178,10 +178,11 @@ export async function buildDraftedHouses(group) {
     const y = Math.max(...grounds), minG = Math.min(...grounds);
     const { toGame } = placing(h);
     const grade = (x, z) => groundHeight(...toGame(x, z)) + LIFT.lawn - y;
+    const outline = [];
     let model, plan;
     try {
       plan = fitDraft(h.spec, grade);
-      model = renderSpec(plan.spec, { yard: false });
+      model = renderSpec(plan.spec, { yard: false, outline });
       model.userData.lotSeed = Math.floor(h.x * 5.3 + h.z * 17.1);
       dressEntry(model, plan, TIER.name === 'full' || TIER.name === 'light');
     } catch (e) {
@@ -204,6 +205,14 @@ export async function buildDraftedHouses(group) {
     // what the car runs into is what is drawn: a turned box around each of the house's solid parts (not the mapped
     // outline), down to the lowest ground, with the shape of its roof for the helicopter to set down on (controllers.js)
     const ux = Math.cos(h.rot), uz = -Math.sin(h.rot); // the draft's x (along its front) in the game's frame; its z is (uz, -ux)
+    // One binocular target for all the wings, with the original survey
+    // footprint for matching the city's address point.
+    const edges = new Float32Array(outline.length * 3);
+    const v = new THREE.Vector3();
+    outline.forEach((p, i) => v.copy(p).applyMatrix4(model.matrixWorld).toArray(edges, i * 3));
+    const home = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, edges,
+      houseNumber: parseInt(h.spec.number?.text || h.address, 10) || 0,
+      polygon: b.polygons.find(p => p.outer?.length && polygonContains(p, cx, cz)) };
     h.spec.masses.filter((m) => !m.open).forEach((m, i) => {
       const corners = [[m.x, m.z], [m.x + m.w, m.z], [m.x + m.w, m.z + m.d], [m.x, m.z + m.d]].map(([sx, sz]) => toGame(sx, sz));
       const [mx, mz] = toGame(m.x + m.w / 2, m.z + m.d / 2);
@@ -212,6 +221,7 @@ export async function buildDraftedHouses(group) {
         obb: { cx: mx, cz: mz, hx: m.w / 2, hz: m.d / 2, cs: Math.cos(h.rot), sn: Math.sin(h.rot) }, wall: { look: 'siding' } };
       const roof = roofOf(m, y, toGame, ux, uz);
       if (roof) c.roofs = [roof];
+      c.draftedHome = home;
       if (i === 0) c.replaces = b;
       colliders.push(c);
     });
