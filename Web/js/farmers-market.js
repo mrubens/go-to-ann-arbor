@@ -135,5 +135,5 @@ export function buildFarmersMarket(parent, colliders) {
     if (bags.count) bags.instanceMatrix.needsUpdate = true;
     crowd.end();
   }
-  return { update };
+  return { update, get tables() { return tables; }, get session() { return session; } };
 }

@@ -2155,7 +2155,7 @@ function nickelsArcade(B, T, group) {
   shopMeshes(D, group, 'Nickels', false, { ...shopMats(), room, lit });
   // A roof only. The passage has no door or interior camera transition.
   B.covered.push({ ring: [...P(0, -HW), ...P(L, -HW), ...P(L, HW), ...P(0, HW)],
-    floor: gMin, ceil: H(ROOF_Y) });
+    floor: gMin, ceil: H(ROOF_Y), arcade: { ...F, halfWidth: PW, doors: gallery.doors } });
   // Cull the display contents on their own, including on the phone.
   for (const mesh of group.children.slice(start)) mesh.userData.cullDistance = 255;
 
@@ -3936,7 +3936,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   }
 
   // the player's position (x, y, z), on foot or not
-  function update(dt, x, y, z, onFoot) {
+  function update(dt, x, y, z, onFoot, onOpen) {
     for (const s of shops) {
       const d = Math.hypot(x - s.cx, z - s.cz);
       if (!s.approached && d < 85 && s.sp.approach) {
@@ -3956,6 +3956,7 @@ function buildWalkIns(group, specs = [], covered = []) {
         const near = onFoot && Math.hypot(x - dr.x, z - dr.z) < DOOR_REACH && Math.abs(y - dr.y) < 2;
         const t = Math.max(0, Math.min(1, dr.t + (near ? dt * 2.4 : -dt * 1.4)));
         if (t === dr.t) continue;
+        if (dr.t < .18 && t >= .18) onOpen?.(s.sp.key, dr);
         dr.t = t;
         dr.pivot.rotation.y = dr.sign * DOOR_OPEN * t * t * (3 - 2 * t);
         // (the scene's matrices update only for what main.js lists as moving: this places itself)
@@ -4076,7 +4077,10 @@ function buildWalkIns(group, specs = [], covered = []) {
     }
     return false;
   }
-  return { update, top, roomAt, keepIndoors, followDoor, shelters, entrances, count: shops.length };
+  const passage = covered.find(r => r.arcade);
+  const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
+  const dairy = shops.find(s => s.sp.key === 'Dairy');
+  return { update, top, roomAt, keepIndoors, followDoor, shelters, entrances, arcade, dairy, count: shops.length };
 }
 
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {

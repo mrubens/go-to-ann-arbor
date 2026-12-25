@@ -31,7 +31,7 @@ import { parkPavilions, pavilionRoofs } from './pavilion-sites.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
-import { setRoofShapes, setBuildingLooks, setLidarRoofs, readLidarRoofs, loadDriveways, setEntrySolids, setDraftedEntries, entryTop, entryStair, onEntryStair, paved, onParkingLot } from './houses.js';
+import { doorsNear, setRoofShapes, setBuildingLooks, setLidarRoofs, readLidarRoofs, loadDriveways, setEntrySolids, setDraftedEntries, entryTop, entryStair, onEntryStair, paved, onParkingLot } from './houses.js';
 import { buildStreetDetails, nearestDogScent } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic, freewayLanes, VEHICLE_RADIUS } from './traffic.js';
 import { loadTheRide } from './theride.js';
@@ -95,6 +95,7 @@ import { speedLimitAt } from './speed-limits.js';
 import { townTime, crowdShares, trafficShare } from './town-clock.js';
 import { createSeats, picnicPlanks } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
+import { TownSounds } from './audio-town.js';
 import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
 import { calendarTime, setCalendarTime, worldNow } from './game-clock.js';
@@ -148,7 +149,8 @@ import { previewMonth, refreshSeason } from './seasons.js';
 import { buildRoadWork } from './road-work.js';
 import { buildPotholes } from './potholes.js';
 import { buildSpeedHumps } from './speed-humps.js';
-import { buildCurbCarts, cartDay } from './curb-carts.js';
+import { litterAt } from './trees.js';
+import { buildCurbCarts, cartDay, onRoute, streetBeside } from './curb-carts.js';
 import { buildParkingMeters, createCoinSpill } from './parking-meters.js';
 import { CHAMPION_TREES } from './champion-trees.js';
 import { VideoRecorder } from './recorder.js';
@@ -780,8 +782,9 @@ async function initApp() {
   log(`[potholes] ${potholes.count} on the streets`);
   // trash, recycling and compost carts out at the curb on today's pickup route (curb-carts.js): they fly when hit
   const cartBytes = await asset('data/collection-days.json');
+  const collection = cartBytes ? JSON.parse(new TextDecoder().decode(cartBytes)) : null;
   // (none out on a phone, not the Xbox: their bodies, boxes and shaders for a few blocks' worth of carts)
-  const cartData = cartBytes && !mobile ? JSON.parse(new TextDecoder().decode(cartBytes)) : null;
+  const cartData = mobile ? null : collection;
   const cartsPart = live.keep('curb-carts', () => cityPart((g) => buildCurbCarts(g, cartData, addresses, busBays), { cull: setupSceneCulling }), { inputs: [heights, grid, traffic], from: ['js/curb-carts.js', 'js/cart-model.js', 'js/metalwork.js', 'js/scene-culling.js', 'js/tsl-materials.js', 'data/collection-days.json', 'data/addresses.json'] });
   log(`[carts] ${cartsPart.made.count} carts${cartsPart.made.bags ? ` and ${cartsPart.made.bags} bags of leaves` : ''} out for ${cartsPart.made.day || 'no pickup today'}`);
   allColliders.push(...roadWork.colliders);
@@ -1570,6 +1573,16 @@ async function initApp() {
   const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray,
     addColliders, removeColliders, nearGround });
   audioSystem.outdoors = outdoors.sound;
+  audioSystem.town = new TownSounds(audioSystem, {
+    outdoors, groundHeight, life: LIFE, gameDays, tailgates, market: landmarks.made.market, railways,
+    dog, walkers: trafficSystem.dogs?.drawn, cm: controllerManager,
+    courts: streetFurniture?.courts, doorsNear, litterAt, pickupBeside: (day, x, z) => {
+      const rings = collection?.zones[day];
+      return rings && onRoute(rings, x, z) ? streetBeside(x, z) : null;
+    }
+  });
+
+  dog.games.onHit = audioSystem.town.onHit;
 
   // recording mode: the top bar's record button saves a video of the drive into Movies
   // (made here when the page was opened before the button was in it, so it shows without a reload)
@@ -4418,7 +4431,7 @@ async function initApp() {
     );
     gameDays.update(dt, cameraSystem.camera);
     santaCon.update(dt, cameraSystem.camera);
-    tailgates.update(dt, cameraSystem.camera.position);
+    tailgates.update(dt, cameraSystem.camera.position, audioSystem.town.onBag);
     mirrorPaint?.(controllerManager);
     controllerManager.entities.car.cockpit?.mirrors.update(controllerManager, trafficSystem);
     if (cameraSystem.busFrame) cameraSystem.followBus();
@@ -4439,7 +4452,7 @@ async function initApp() {
       controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null);
     planesPart.made.update(dt, lightingSystem.lookId);
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, controllerManager, trafficSystem);
-    { const pp = controllerManager.getActiveEntity().position; walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person'); }
+    { const pp = controllerManager.getActiveEntity().position; walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person', audioSystem.town.onOpen); }
     scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     racksPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     airportPart.made.update?.(dt, cameraSystem.currentPos);

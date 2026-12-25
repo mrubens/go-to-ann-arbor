@@ -522,7 +522,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     return state.fire;
   }
 
-  return { update, sound };
+  return { update, sound, state };
 }
 
 export { createOutdoors };

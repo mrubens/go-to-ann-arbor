@@ -1084,7 +1084,7 @@ function createMailboxMaterial() {
 // The garage doors, in 16 m cells: [x0, z0, x1, z1]
 const DOOR_CELL = 16;
 let doorGrid = null;
-function doorsNear(x, z) {
+export function doorsNear(x, z) {
   if (!doorGrid) {
     doorGrid = new Map();
     const D = GEO.garageDoors || [];

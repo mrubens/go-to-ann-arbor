@@ -140,6 +140,8 @@ cm.nearColliders = ()=>[];
 // Two crossings of every net. Use the actual dimensions, including the
 // smaller courts, and verify the contact at both ends at a lower frame rate.
 const noDraw = { add() {} };
+const contact = [];
+games.onHit = (sport, point) => { contact.push({sport, point:point.clone()}); return true; };
 for (const c of courts) {
   tennis.stop(); games.next = 0;
   let previous=0, crossings=0;
@@ -152,6 +154,8 @@ for (const c of courts) {
       crossings++;
     }
     if (tennis.flying && !tennis.time) {
+      const hit = contact.findLast(h=>h.sport==='tennis');
+      assert.equal(hit.point.distanceTo(b), 0);
       assert.equal(b.distanceTo(tennis.players[tennis.sender].contact),0);
       assert(c.contains(tennis.bounce.x,tennis.bounce.z));
     }
@@ -177,11 +181,17 @@ for (const c of baseball.sites) {
     const who = baseball.sender, q = baseball.players[who];
     assert.equal(baseball.pos.distanceTo(who===1 ? q.contact : q.right),0);
     if (who===0) pitches++;
-    if (who===1) { assert(baseball.split && c.contains(baseball.bounce.x,baseball.bounce.z)); hits++; }
+    if (who===1) {
+      const hit = contact.findLast(h=>h.sport==='baseball');
+      assert.equal(hit.point.distanceTo(baseball.pos), 0);
+      assert(baseball.split && c.contains(baseball.bounce.x,baseball.bounce.z));
+      hits++;
+    }
     if (who===2) fielded++;
   }
   assert(pitches && hits && fielded);
 }
+games.onHit = null;
 dog.active = true;
 cm.setMode('dog');
 cm.getGroundHeight = () => .18;

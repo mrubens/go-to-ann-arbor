@@ -103,7 +103,7 @@ export function createTailgates(scene,colliders,parked,traffic) {
     root.visible = false;
   });
 
-  function pose(p,near,dt) {
+  function pose(p,near,dt,onBag) {
     const rig = p.rig || (p.rig = supporter(p.seed));
     // Seated guests are already protected by the chair collider.
     if (p.spot.pose !== 'sit' && routeFan(p,p.x,p.z,p.yaw,dt,frame,traffic)) {
@@ -139,6 +139,7 @@ export function createTailgates(scene,colliders,parked,traffic) {
       (p.from ||= new THREE.Vector3()).copy(start);
     }
     const u = Math.max(0,Math.min(1,t/1.15));
+    if (u === 1 && t - dt < 1.15) onBag?.(p.target);
     anchor.position.lerpVectors(p.from,p.target,u);
     anchor.position.y += .5*9.81*1.15*1.15*u*(1-u);
     anchor.rotation.set(-.18+2*Math.PI*u,p.yaw,.32*(1-u));
@@ -146,7 +147,7 @@ export function createTailgates(scene,colliders,parked,traffic) {
     bags.setMatrixAt(bags.count++,anchor.matrix);
   }
 
-  function update(dt,eye) {
+  function update(dt,eye,onBag) {
     frame++;
     if (!open.length) return;
     clock += dt;
@@ -176,7 +177,7 @@ export function createTailgates(scene,colliders,parked,traffic) {
       if (near>(small?52:96)) continue;
       for (const p of site.guests) {
         if (p.target ? session.busy<.4 : p.phase>session.busy) continue;
-        pose(p,near,dt);
+        pose(p,near,dt,onBag);
       }
     }
     for (const [i,lanes] of walks.entries()) {
@@ -199,5 +200,5 @@ export function createTailgates(scene,colliders,parked,traffic) {
     if (bags.visible) bags.instanceMatrix.needsUpdate = true;
     crowd.end();
   }
-  return {update};
+  return { update, get camps() { return open; }, get session() { return session; } };
 }

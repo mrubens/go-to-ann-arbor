@@ -39,8 +39,14 @@ function inRing(ring, x, z) {
   return inside;
 }
 
+export function onRoute(rings, x, z) {
+  let inside = false;
+  for (const r of rings) if (inRing(r, x, z)) inside = !inside;
+  return inside;
+}
+
 // the street in front of (x, z), within 40 m: the nearest point on its middle, its direction and width
-function streetBeside(x, z) {
+export function streetBeside(x, z) {
   const near = nearestRoads(x, z, 40)[0];
   if (!near || near.road.highway) return null;
   const { pts, w } = near.road;
@@ -162,9 +168,7 @@ function buildCurbCarts(group, data, addresses, busBays = []) {
       if (x < minX || x > maxX || z < minZ || z > maxZ) continue;
       const use = landUseAt(x, z);
       if (use !== LAND_USE.SINGLE_FAMILY && use !== LAND_USE.TWO_FAMILY) continue;
-      let inside = false;
-      for (const r of rings) if (inRing(r, x, z)) inside = !inside;
-      if (!inside) continue;
+      if (!onRoute(rings, x, z)) continue;
       const s = streetBeside(x, z);
       if (!s || s.d < 4) continue;
       // in the street at the curb on the house's side, just up the street from in front of it (clear of the drive)

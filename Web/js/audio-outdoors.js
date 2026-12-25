@@ -367,10 +367,10 @@ class OutdoorsAudio {
   }
 
   // A bed asked for (level > 0) is made; one not playing stays silent
-  setBed(name, value, now, make) {
+  setBed(name, value, now, make, fade) {
     let v = this.voices[name];
     if (!v && value > 0.0005) v = make();
-    this.level(v, value, now);
+    this.level(v, value, now, fade);
     return v;
   }
 
@@ -391,14 +391,14 @@ class OutdoorsAudio {
 
   // One voice at the nearest audible site. Keep the decoded buffer, but
   // retire its loop and spatializer after the sound has faded out.
-  localBed(name, value, now, site, ref, filters, fallback) {
+  localBed(name, value, now, site, ref, filters, fallback, fade) {
     const v = this.setBed(name, value, now, () => {
       const bank = this.audio.resources?.samples;
       const sample = bank ? bank.get(name) : null;
       if (sample === undefined) return null;
       if (!sample) return fallback?.();
       return this.bed(name, sample, filters, { place: true, ref });
-    });
+    }, fade);
     if (!v) return;
     v.local = true;
     if (!site || value < .0005) {
@@ -508,9 +508,18 @@ class OutdoorsAudio {
     const hiss = this.setBed('rainHiss', rain * (0.11 + 0.08 * s.storm) * (1 - inCar * 0.6) * (1 - indoors * 0.75) * high, now,
       () => this.bed('rainHiss', 'rain', [['highpass', 260, 0.5], ['lowpass', 7000, 0.5]], { stereo: true }));
     if (hiss) for (const fs of hiss.filters) fs[1].frequency.setTargetAtTime(inCar ? 1100 : indoors ? 800 : 7000, now, 0.2);
-    // on the roof over them in the car
-    this.setBed('rainRoof', rain * inCar * (0.3 + 0.12 * s.storm) * high, now,
-      () => this.bed('rainRoof', 'roof', [['lowpass', 2400, 0.5]], { stereo: true }));
+    // Listen through the roof only from the cabin, away from shelter.
+    const roof = a.town?.inCabin && !a.acoustics?.space ? rain * high * (.305 + .07 * s.storm) : 0;
+    const taps = this.setBed('rainRoof', roof, now, () => {
+      const sample = a.resources.samples.get('rainRoof');
+      if (sample === undefined) return;
+      return this.bed('rainRoof', sample || 'roof', [['lowpass', 3900, .59]], { stereo:true });
+    }, .18);
+    if (taps) {
+      taps.local = true;
+      if (roof) taps.quietSince = null;
+      else if (now - (taps.quietSince ??= now) > 3) this.stopBed('rainRoof', taps);
+    }
     this.setBed('rainPatter', rain * (1 - inCar) * (1 - indoors) * 0.1 * clamp(s.canopy) * high, now,
       () => this.bed('rainPatter', 'patter', [['bandpass', 2000, 0.4]], { stereo: true }));
     const onWater = s.water ? clamp(1 - s.water.distance / 40) : 0;
@@ -529,7 +538,7 @@ class OutdoorsAudio {
 
     // the river along its banks: a murmur from the nearest open water, more of it the faster it runs
     const w = s.water;
-    const outside = open * high * (1 - inCar * .7) * (1 - indoors * .87);
+    const outside = open * high * (1 - inCar * .7) * (indoors ? .13 : a.acoustics?.room?.street ?? 1);
     const river = w ? clamp(1 - w.distance / 160) ** 1.5 * (.048 + .046 * clamp(w.speed / 2)) : 0;
     this.localBed('river', river * outside, now, w, 12, [],
       () => this.bed('river', 'noise', [['bandpass', 520, 0.6], ['lowpass', 1700, 0.5]], { place: true, ref: 12, rate: 0.7 }));

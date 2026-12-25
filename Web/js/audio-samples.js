@@ -12,7 +12,39 @@ const TAKES = {
 
 // The MP3s have a crossfaded loop and a copy of its seam at each end.
 // Keep only this many seconds from the middle after browser decoding.
-const LOOPS = { river: 11, falls: 8, freeway: 13, mower: 8, patio: 12, bus: 4, hub: 3 };
+export const LOOPS = {
+  river: 11, falls: 8, freeway: 13, mower: 8, patio: 12, bus: 4, hub: 3,
+  playground: 10.03,
+  leafblower: 6.14, snowblower: 5.45,
+  rainRoof: 9.64, slush: 4.92, blade: 4.16,
+  pant: 6.17, gallery: 7.54, cooler: 5.6,
+  stands: 5.4, picnic: 10.2, market: 12, rail: 5.38
+};
+
+// The compressed effects have the same guards around the entire file.
+// Slot length in seconds, followed by the number of variations of each sound.
+export const PACKS = {
+  tennis: [.59, { tennis: 2 }],
+  hoops: [.55, { hoops: 5 }],
+  bat: [1.08, { bat: 3 }],
+  crunch: [.52, { crunch: 7 }],
+  garage: [6.42, { garage: 1 }],
+  pickup: [9.2, { pickup: 1 }],
+  saw: [6.24, { saw: 1 }],
+  plowhit: [.72, { plowhit: 2 }],
+  relay: [.235, { tick: 1, tock: 1 }],
+  wipers: [.93, { sweep: 1, return: 1 }],
+  shopbell: [1.52, { shopbell: 1 }],
+  scoop: [.93, { scoop: 3 }],
+  shopdoor: [1.48, { shopdoor: 2 }],
+  collar: [.44, { collar: 3 }],
+  leash: [.39, { leash: 2 }],
+  paws: [.28, { paws: 5 }],
+  cheer: [10.8, { cheer: 1 }],
+  cornhole: [.47, { cornhole: 4 }],
+  stall: [1.28, { paper: 2, crate: 3 }],
+  bogie: [.65, { bogie: 3 }]
+};
 
 export class CitySamples {
   constructor(context, read = asset) {
@@ -37,19 +69,22 @@ export class CitySamples {
 
   async load(name) {
     const ctx = this.context;
-    const seconds = LOOPS[name];
+    const groups = TAKES[name] || PACKS[name]?.[1];
+    const count = groups && Object.values(groups).reduce((a, b) => a + b, 0);
+    const seconds = LOOPS[name] || (PACKS[name] && PACKS[name][0] * count);
     const buffer = await ctx.decodeAudioData(await this.read('assets/sounds/' + name + (seconds ? '.mp3' : '.wav')));
-    const wave = buffer.getChannelData(0);
+    let wave = buffer.getChannelData(0);
     if (seconds) {
       const n = Math.round(seconds * buffer.sampleRate);
       const start = Math.floor((wave.length - n) / 2);
-      if (start < 0) throw Error('Incomplete loop');
-      const loop = ctx.createBuffer(1, n, buffer.sampleRate);
-      loop.getChannelData(0).set(wave.subarray(start, start + n));
-      return loop;
+      if (start < 0) throw Error('Incomplete compressed sample');
+      wave = wave.subarray(start, start + n);
+      if (!groups) {
+        const loop = ctx.createBuffer(1, n, buffer.sampleRate);
+        loop.getChannelData(0).set(wave);
+        return loop;
+      }
     }
-    const groups = TAKES[name];
-    const count = Object.values(groups).reduce((a, b) => a + b, 0);
     if (wave.length < count) throw Error('Incomplete sample bank');
     const stride = wave.length / count;
     const takes = {};

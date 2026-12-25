@@ -41,6 +41,32 @@ function thickness(c, ax, ay, az, bx, by, bz, allowEndInside = false) {
   return fraction * Math.hypot(dx, dy, dz);
 }
 
+// The broad wall probes below cannot tell a roof from open sky. Use
+// the same volume as the camera and the walking surfaces for that.
+// [reflected level, early echo, outside traffic, low-pass cutoff]
+const rooms = {
+  arcade: { wet:.64, tap:.49, street:.25, cutoff:5100 },
+  garage: { wet:.54, tap:.39, street:.39, cutoff:3700 },
+  bridge: { wet:.68, tap:.52, street:.89, cutoff:4700 },
+  shop:   { wet:.21, tap:0,   street:.14, cutoff:2100 }
+};
+
+export function listeningSpace(cm, {x, y, z}) {
+  if (cm.walkIns?.roomAt(x, y, z)) return 'shop';
+  const f = cm.walkIns?.arcade;
+  if (f && y > f.floor - .4 && y < f.ceil) {
+    const dx = x - f.ax, dz = z - f.az;
+    const along = dx * f.tx + dz * f.tz;
+    if (along >= 0 && along <= f.L && Math.abs(dx * f.nx + dz * f.nz) <= f.halfWidth + .2) return 'arcade';
+  }
+  const ceiling = cm.parking?.ceiling?.(x, z, y - .7);
+  if (ceiling > y && ceiling < y + 7) return 'garage';
+  // Request the elevated track, including when standing below the deck.
+  const rail = cm.railways?.trackTop?.(x, z, Infinity);
+  if (rail > y + 1 && rail < y + 17) return 'bridge';
+  return null;
+}
+
 class CityAcoustics {
   constructor(controllerManager) {
     this.controllers = controllerManager;
@@ -53,6 +79,8 @@ class CityAcoustics {
   }
 
   update(listener, now) {
+    this.space = listeningSpace(this.controllers, listener);
+    this.room = rooms[this.space];
     if (now < this.nextRefresh && Math.hypot(listener.x - this.x, listener.y - this.y, listener.z - this.z) < 20) return;
     this.x = listener.x; this.y = listener.y; this.z = listener.z;
     this.nextRefresh = now + 0.5;

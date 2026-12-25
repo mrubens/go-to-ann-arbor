@@ -875,13 +875,31 @@ More from the generator, each in `GEO`:
   Dogs call from nearby houses. A lawn mower can start up on a warm, dry day in mowing season.
   Café voices come from occupied outdoor chairs. Buses release air on stopping, bikes click when
   coasting and a disc caught at Bandemer or Mary Beth Doyle rattles the chains at that basket.
+  - Try September 12, 2026 at 10:30 AM near Pioneer. Listen for the cornhole bags landing
+    at the tailgates. At 1 PM the Big House crowd carries as far as Allmendinger. Try Kerrytown
+    on a Saturday morning for the paper bags, produce crates and market chatter.
+  - Passing train cars clatter at the gaps. Traffic recedes in Nickels Arcade. Listen to the
+    echoes under a railroad bridge or on a covered parking deck, then walk through a door
+    at Washtenaw Dairy for the bell, cooler and ice cream scoop.
+  - Dogs' tags jingle as they set off, their nails tap on hard paths and they catch their
+    breath after a run. G slips the leash in dog mode. Listen for the clasp on reattachment.
+    On dry fall days, shoes and paws crunch the leaves under trees. Racket and bat sounds
+    follow the actual swings in the park. Distant dribbling and playground voices use mapped sites.
+  - In residential blocks, listen for garage doors, Saturday sawing, fall leaf blowers and
+    winter snowblowers. The sound of garbage collection follows the calendar weekday and
+    city route polygons. These are background sounds. The visible carts still use today's route.
+  - A sustained low-speed turn flashes the player's indicators and clicks the relay. Switch
+    to first person in the rain for the wipers and roof patter. On snowy roads, tire spray
+    follows speed and snow cover. A working plow scrapes as the blade pushes snow.
   - `Web/assets/sounds/` contains effects generated with OpenAI Sound and edited for this game.
     The dog breeds you see still use their existing barks. `audio-samples.js` loads each file once
-    on demand when sound is enabled. Its WAV take counts and MP3 loop lengths match the files.
-    Keep WAV takes equally spaced and include matching audio on either side of each MP3 loop
-    so browser decoding can trim the encoder padding. The mix clears local loops on mute and teleport.
+    on demand when sound is enabled. Keep takes equally spaced within each file. For an MP3,
+    include equal padding at both ends, with matching audio at the loop seam. The decoder
+    trims to the length in `LOOPS` or the take count times the slot length in `PACKS`.
+    The mix clears local loops on mute and teleport.
   - To check these behaviors, run `node Assets/Tools/check-city-sounds.mjs`,
-    `node Assets/Tools/check-neighborhood-sounds.mjs` and `node Assets/Tools/check-bandemer.mjs`.
+    `node Assets/Tools/check-neighborhood-sounds.mjs`, `node Assets/Tools/check-town-sounds.mjs`
+    and `node Assets/Tools/check-bandemer.mjs`.
 - Earbuds: out of a car (on foot, either bike, the kayak) the radio dial is the player's earbuds, off by default, the chosen station saved as `phones` in the 'radio' save (radio.js). While one plays, `controllerManager.earbuds` shows white wireless earbuds on the player's head (`makeEarbuds`/`placeEarbuds` in controllers.js, in head-bone space; hidden under a motorbike helmet).
 - The player looks the same on foot, on the bicycle and in the kayak (`PLAYER_LOOK` in controllers.js). The video board's back shows the Block M polygon (`BLOCK_M`), not a font letter.
 - Potholes (`potholes.js`, `data/potholes.json` from `Assets/Tools/build-potholes.py`): the open pothole reports in

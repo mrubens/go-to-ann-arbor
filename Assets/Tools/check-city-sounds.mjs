@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './offline-scene.mjs';
-const { CitySamples } = await import('../../Web/js/audio-samples.js');
+const { CitySamples, LOOPS, PACKS } = await import('../../Web/js/audio-samples.js');
 const { CityAudioSystem } = await import('../../Web/js/audio-system.js');
 const { stepSurface, createParkSurface } = await import('../../Web/js/audio-surfaces.js');
 const { parkDirt, parkPaving } = await import('../../Web/js/lawn-blades.js');
@@ -71,6 +71,24 @@ const phone = new CitySamples({ ...ctx, decodeAudioData: () => resampled }, file
 const takes = Object.values(await phone.load('steps')).flat();
 assert.equal(takes.reduce((n, take) => n + take.length, 0), resampled.length);
 assert.equal(takes.filter(take => take.length === 14112).length, 28);
+
+// Check that each compressed file ships. Model a browser that contributes
+// an odd number of padding samples and rounds an individual take by half
+// a sample. Neither the leading nor trailing guard belongs to a take.
+for (const name of [...Object.keys(LOOPS), ...Object.keys(PACKS)]) {
+  const bytes = file('assets/sounds/' + name + '.mp3');
+  assert(bytes.length > 1024 && (bytes.toString('ascii',0,3) === 'ID3' || bytes[0] === 0xff), name);
+}
+const rate = 44100, stride = PACKS.relay[0] * rate;
+const padded = ctx.createBuffer(1, Math.round(2*stride) + 2001, rate);
+const wave = padded.getChannelData(0);
+wave.fill(1, 1000, 1000 + Math.round(stride));
+wave.fill(.5, 1000 + Math.round(stride), wave.length - 1001);
+const compressed = new CitySamples({ ...ctx, decodeAudioData: () => padded }, file);
+const relay = await compressed.load('relay');
+assert(relay.tick[0].getChannelData(0).every(n => n === 1));
+assert(relay.tock[0].getChannelData(0).every(n => n === .5));
+await assert.rejects(compressed.load('rail'), /Incomplete/);
 
 // No repeated network requests or late effects after a failed read.
 let failures = 0;

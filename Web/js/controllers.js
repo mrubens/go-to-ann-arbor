@@ -1,3 +1,4 @@
+import { turnLights } from './car-signals.js';
 import { footing } from './car-footing.js';
 import { dressForSnow } from './snow-cover.js';
 import { stepSuspension, treeStrike } from './car-suspension.js';
@@ -1013,7 +1014,10 @@ class ThirdPersonControllerManager {
     }
     // a car left with a bike's ways by an earlier swap loses them
     if (car?.bike && this.carLook && !MOTO_SPECS[this.carLook.kind]) { car.riderMesh?.removeFromParent(); delete car.bike; delete car.quiet; delete car.riderMesh; delete car.riderPose; }
-    if (mode !== 'car' && car?.carState) car.carState.value.x = car.carState.value.w = 0;
+    if (mode !== 'car' && car?.carState) {
+      car.carState.value.x = car.carState.value.w = 0;
+      turnLights(car, 0, 0);
+    }
     if (car?.riderMesh) car.riderMesh.visible = mode === 'car';
     if (mode !== 'car') car?.bmx?.reset();
     // the page's half of a change of mode (its buttons, hints and touch controls), for the changes the controller makes
@@ -1114,7 +1118,7 @@ class ThirdPersonControllerManager {
       ent.chassisPivot.position.y = 0;
       ent.lastCollisionSpark = null;
       for (const wheel of ent.wheels) if (wheel.isFront) wheel.steerPivot.rotation.y = 0;
-      if (ent.carState) ent.carState.value.x = ent.carState.value.w = 0;
+      if (ent.carState) { ent.carState.value.x = ent.carState.value.w = 0; turnLights(ent, 0, 0); }
       // (a car on a tow truck's lift comes with it, behind it where it now is: special-vehicles.js)
       if (ent.lifted) reseatLift(ent, this);
     } else if (this.activeMode === 'cyclist') {
@@ -2256,7 +2260,7 @@ class ThirdPersonControllerManager {
     if (ent.airborne) { ent.vy = Math.min(0, ent.vy || 0); ent.coasting = true; }
     else { ent.vy = 0; ent.flightTime = 0; }
     for (const wheel of ent.wheels) if (wheel.isFront) wheel.steerPivot.rotation.y = 0;
-    if (ent.carState) ent.carState.value.x = ent.carState.value.w = 0;
+    if (ent.carState) { ent.carState.value.x = ent.carState.value.w = 0; turnLights(ent, 0, 0); }
   }
 
   // =========================================================================
@@ -5591,6 +5595,7 @@ class ThirdPersonControllerManager {
     if (c.carState) {
       c.carState.value.x = braking || burning ? 1 : 0;
       c.carState.value.w = c.speed < -0.2 ? 1 : 0;
+      turnLights(c, bars, dt);
     }
 
     const forwardDist = (c.position.x - prevX) * Math.sin(c.heading) + (c.position.z - prevZ) * Math.cos(c.heading);

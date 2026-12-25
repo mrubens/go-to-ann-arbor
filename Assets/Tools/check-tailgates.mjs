@@ -51,6 +51,14 @@ visit('2026-09-12','10:30');
 const friends = count();
 assert(cars().length>58 && friends>45);
 assert.equal(contacts,0);
+// Each animated throw should land on the actual target, once per pass.
+const landings = new Set();
+for (let i=0; i<76; i++) party.update(.05,camera.position, target => {
+  assert(!landings.has(target));
+  landings.add(target);
+});
+assert(landings.size > 0);
+assert([...landings].every(t => party.camps.some(c => c.guests.some(p => p.target === t))));
 playerBody.active=true;
 for (let i=0; i<80; i++) {
   playerBody.z += .03*playerBody.vz;

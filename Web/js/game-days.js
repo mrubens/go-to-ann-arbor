@@ -156,5 +156,5 @@ export function createGameDays(scene, seats, traffic) {
     if (outdoors) crowd.end();
     else if (crowd) for (const mesh of crowd.meshes) mesh.visible = false;
   }
-  return { update };
+  return { update, get matches() { return matches; } };
 }

@@ -213,7 +213,7 @@ class Game {
       this.bounce.lerpVectors(this.from,this.to,this.split);
       this.bounce.y = f.floor(this.bounce.x,this.bounce.z)+BALL_RADIUS;
     }
-    if (p.grips && dist2(this.from,this.games.x,this.games.z)<32**2)
+    if (p.grips && !this.games.onHit?.(this.sport, this.from) && dist2(this.from,this.games.x,this.games.z)<32**2)
       this.games.dog.sound('bounce',this.from,p.grips===2 ? 1 : .7);
   }
 

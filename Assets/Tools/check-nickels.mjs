@@ -22,6 +22,14 @@ const point = (u, v) => ({ x: 535.5 + dx * u - dz * v, y: floor, z: 141 + dz * u
 // The arcade is weatherproof without creating a room, door or destination.
 const gallery = buildWalkIns(new THREE.Group(), [], covered);
 assert.equal(gallery.entrances().length, 0);
+const { listeningSpace } = await import('../../Web/js/audio-acoustics.js');
+const sound = (u, v, y = 1.5) => listeningSpace({walkIns:gallery}, {...point(u,v), y});
+assert(gallery.arcade.doors.length > 12);
+assert.equal(sound(32, 0), 'arcade');
+assert.equal(sound(-2, 0), null);
+assert.equal(sound(L + 2, 0), null);
+assert.equal(sound(32, 5), null);
+assert.equal(sound(32, 0, 18), null);
 const roofs = gallery.shelters();
 const dry = ({ x, z }, y) => roofs.some(r => y > r.y0 && y < r.y1 &&
   r.planes.every(([nx, nz, d]) => x * nx + z * nz <= d));

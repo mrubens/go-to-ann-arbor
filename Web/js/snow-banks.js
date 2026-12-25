@@ -268,6 +268,7 @@ function buildSnowBanks(group) {
 
   return {
     group, heaps,
+    get blade() { return plow.on ? plow : null; },
     toPrepare: () => lots.children,
     // (snow-cover.js's share of the town white: the heaps out once the plows have been)
     show(cover) {

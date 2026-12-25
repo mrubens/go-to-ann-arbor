@@ -138,7 +138,9 @@ class SpatialEmitter {
       this.nextObstruction = now + 0.28 + (Math.abs(source.seed || 0) % 1) * 0.12;
     }
     const fade = clamp((range - distance) / (range * 0.3), 0, 1);
-    smooth(this.input.gain, (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
+    const traffic = source.player === false && source.kind && source.kind !== 'siren';
+    const street = traffic ? this.acoustics.room?.street ?? 1 : 1;
+    smooth(this.input.gain, street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
     smooth(this.direct.gain, 1 - this.obstruction * 0.78, now, 0.12, immediate);
     const airCutoff = 1800 + 14000 * Math.exp(-distance / 70);
     smooth(this.filter.frequency, airCutoff * Math.pow(0.065, this.obstruction), now, 0.12, immediate);
@@ -275,6 +277,13 @@ class CityAudioSystem {
     this.reflectionFilter.frequency.value = 2400;
     this.reflectionFilter.Q.value = 0.5;
     this.reflections.connect(this.reverb).connect(this.reflectionFilter).connect(this.mix);
+    // A single short return of the actual steps, tires and voices in
+    // hard covered spaces. Fixed delay avoids pitch bends on entry.
+    this.early = context.createDelay(.1);
+    this.early.delayTime.value = .068;
+    this.earlyLevel = context.createGain();
+    this.earlyLevel.gain.value = 0;
+    this.reflections.connect(this.early).connect(this.earlyLevel).connect(this.reflectionFilter);
     this.wind = createWindVoice(context, this.resources, this.mix);
     context.onstatechange = () => this.onStateChange();
   }
@@ -331,6 +340,7 @@ class CityAudioSystem {
       this.master.gain.setValueAtTime(0, this.context.currentTime);
     }
     this.outdoors?.leave();
+    this.town?.reset();
   }
 
   state(source, now) {
@@ -456,7 +466,7 @@ class CityAudioSystem {
     const ref0 = crash ? 4 + severity * 8 : kind === 'trainhorn' ? 60 : kind === 'horn' ? 8 : kind === 'talk' || kind === 'shout' ? 2 : 1.8;
     const range0 = crash ? 50 + severity * 110 : kind === 'trainhorn' ? 1200 : kind === 'horn' ? 140 : kind === 'talk' ? 30 : kind === 'shout' ? 55 : kind === 'footstep' ? 22 : 35;
     // the animals (animals.js): a hawk is heard across the Arb, a goose across the pond, a squirrel only near
-    const animal = ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
+    const animal = options.reach || ANIMAL_REACH[kind] || STEEL_REACH[kind] || BELL_REACH[kind] || OWN_REACH[kind];
     const close = (kind === 'talk' && options.greeting) || (kind === 'footstep' && options.player);
     // Yard calls start at least 16 m away and often come through a
     // fence or house. Give them a little more reach than a nearby pet.
@@ -971,8 +981,10 @@ class CityAudioSystem {
     this.haveListener = true;
     this.acoustics.update(this.listener, now);
     const enclosure = this.acoustics.enclosure;
-    smooth(this.reflections.gain, 0.02 + enclosure * 0.22, now, 0.4);
-    smooth(this.reflectionFilter.frequency, 2400 + enclosure * 3400, now, 0.4);
+    const room = this.acoustics.room;
+    smooth(this.reflections.gain, room?.wet ?? 0.02 + enclosure * 0.22, now, room ? .06 : .19);
+    smooth(this.earlyLevel.gain, room?.tap ?? 0, now, .046);
+    smooth(this.reflectionFilter.frequency, room?.cutoff ?? 2400 + enclosure * 3400, now, .16);
     smooth(this.master.gain, 0.65, now, 0.12);
     const sources = this.sources.collect(this.listener, elapsed);
     this.underwaterSound(wet, sources.motion, now);
@@ -1033,7 +1045,8 @@ class CityAudioSystem {
             sole.z = foot ? source.rightZ : source.leftZ;
             sole.seed = source.seed;
             const surface = stepSurface(sole, this.sources.controllers, this.parkSurface, this.onPaving);
-            this.emit('footstep', sole, { intensity: (source.player ? .42 : .26) + .18 * clamp(source.speed / 6, 0, 1),
+            const crunch = this.town?.leaves(sole, surface);
+            this.emit('footstep', sole, { crunch, intensity: (source.player ? .42 : .26) + .18 * clamp(source.speed / 6, 0, 1),
               seed: source.seed + state.stepSequence++, speed: source.speed, surface, player: source.player });
             state.nextStep = now + .14;
             break;
@@ -1081,8 +1094,9 @@ class CityAudioSystem {
       }
     }
     // (the wind by the height over the ground there: the town's hills reach 100 m over its river)
-    Object.assign(this.windParams, { speed: Math.min(sources.motion, 50), altitude: Math.max(0, position.y - groundHeight(position.x, position.z)), traffic: sources.traffic * (this.muffle ?? 1), night: night ? 1 : 0, enclosure });
+    Object.assign(this.windParams, { speed: Math.min(sources.motion, 50), altitude: Math.max(0, position.y - groundHeight(position.x, position.z)), traffic: sources.traffic * (this.muffle ?? 1) * (room?.street ?? 1), night: night ? 1 : 0, enclosure });
     this.wind.update(this.windParams, now);
+    this.town?.update(dt, now);
   }
 
   dispose() {
@@ -1096,7 +1110,7 @@ class CityAudioSystem {
     this.reset();
     this.wind?.dispose(true);
     this.waterVoice?.source.stop();
-    for (const node of [this.mix, this.waterFilter, this.compressor, this.master, this.reflections, this.reverb, this.reflectionFilter]) node?.disconnect();
+    for (const node of [this.mix, this.waterFilter, this.compressor, this.master, this.reflections, this.reverb, this.reflectionFilter, this.early, this.earlyLevel]) node?.disconnect();
     if (this.context) {
       this.context.onstatechange = null;
       this.context.close().catch(() => {});

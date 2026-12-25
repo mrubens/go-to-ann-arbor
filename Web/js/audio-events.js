@@ -1061,7 +1061,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const levels = { pop: 0.5, footstep: 0.115, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, song: 0.2, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
-    chains: .52, brake: .48, bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
+    local: 1, chains: .52, brake: .48, bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
   const field = fieldCalls.includes(kind);
   if (field) levels[kind] = .23;
   if (!Object.hasOwn(levels, kind) || intensity === 0) return { endTime: start, dispose() {} };
@@ -1120,7 +1120,9 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     return end;
   };
 
-  if (kind === 'pop') {
+  if (kind === 'local') {
+    play(options.clip, start, options.rate);
+  } else if (kind === 'pop') {
     // a pop from the exhaust (audio-system.js ownCar): `rowdy` the big, loose crackle, else a crisp one
     const set = options.rowdy ? resources.pops.rowdy : resources.pops.crisp;
     play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.2, 0.7 + 0.3 * intensity);
@@ -1129,6 +1131,8 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
     const step = resources.samples?.take('steps', options.surface || 'pavement', random);
     const buffer = step || resources.footsteps[Math.floor(random() * resources.footsteps.length)];
     play(buffer, start, .96 + random() * .08 + speed * .11, step ? 1 : .32);
+    const leaves = options.crunch && resources.samples?.take('crunch', 'crunch', random);
+    if (leaves) play(leaves, start, .91 + random() * .18, options.crunch);
   } else if (kind === 'talk') {
     const identity = randomSource(finite(options.voiceSeed, finite(options.seed, 1)));
     const voice = resources.syllables[Math.floor(identity() * resources.syllables.length)];
