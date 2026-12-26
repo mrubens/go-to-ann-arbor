@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { busRiders, waitingSeats } from './transit-riders.js';
 import { transitClock } from './game-clock.js';
 import { createPocketPhones } from './pocket-phone.js';
+import { crossed, gentleRide } from './pedestrian-contact.js';
 import { createTakeaway } from './takeaway.js';
 import { makeRoom, PASS_RATE } from './bike-passing.js';
 import { benchPose, exchange, glanceAtStreet, noticeHorn } from './street-attention.js';
@@ -1613,14 +1614,18 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   // flung along with it, up and a little aside, spinning; a body already down is knocked on again
   const HIT_SPEED = 2.5;
   let onHit = null;
-  function strike(p, player) {
+  let lastBody, lastX, lastZ, sweepX, sweepZ;
+  function sameLevel(p) {
+    return Math.abs((player.entity?.position?.y ?? 0) - pedGround(p, p.x, p.z)) < 1.85;
+  }
+  function strike(p, speed) {
     if (clock - p.hitAt < 0.35) return;
-    const speed2 = player.vx * player.vx + player.vz * player.vz;
-    if (speed2 < HIT_SPEED * HIT_SPEED) return;
     const dx = p.x - player.x, dz = p.z - player.z;
+    if (Math.abs(dx) > pedRange || Math.abs(dz) > pedRange) return;
     const across = dx * player.fz - dz * player.fx, along = dx * player.fx + dz * player.fz;
-    if (Math.abs(across) > player.halfW + 0.25 || Math.abs(along) > player.halfL + 0.25) return;
-    const speed = Math.sqrt(speed2);
+    const sx = dx + sweepX, sz = dz + sweepZ;
+    if (!crossed(sx * player.fz - sz * player.fx, sx * player.fx + sz * player.fz,
+        across, along, player.halfW + .25, player.halfL + .25) || !sameLevel(p)) return;
     const side = Math.sign(across) || 1, push = Math.min(3, speed * 0.2);
     const vx = player.vx * 1.1 + player.fz * side * push, vz = player.vz * 1.1 - player.fx * side * push;
     const vy = Math.min(6.5, 1.2 + speed * 0.28);
@@ -1637,10 +1642,26 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     onHit?.(p.x, p.z, speed);
   }
 
+  // The walker can finish a step inside the bumper when a car has
+  // just stopped. Keep the correction as a temporary offset from the
+  // route, like a shoulder bump, so the walker can ease back afterwards.
+  function stepClear(p) {
+    const dx = p.x - player.x, dz = p.z - player.z;
+    const w = player.halfW + .25, l = player.halfL + .25;
+    if (Math.abs(dx) > w + l || Math.abs(dz) > w + l) return;
+    const across = dx * player.fz - dz * player.fx, along = dx * player.fx + dz * player.fz;
+    if (Math.abs(across) >= w || Math.abs(along) >= l || !sameLevel(p)) return;
+    const side = w - Math.abs(across) < l - Math.abs(along);
+    const d = side ? (Math.sign(across) || 1) * w - across : (Math.sign(along) || 1) * l - along;
+    const x = (side ? player.fz : player.fx) * d, z = (side ? -player.fx : player.fz) * d;
+    p.x += x; p.z += z;
+    p.bx = (p.bx || 0) + x; p.bz = (p.bz || 0) + z;
+  }
+
   // Hit by something the player's car sent flying (a curb cart, a trash can...: knockdowns.js) at (x, y, z) going
   // (vx, vz): anyone it reaches within r goes limp, thrown the way it was going
   function knockBy(x, y, z, r, vx, vz) {
-    if (player.mode === 'dog' || player.entity?.dogPassenger || player.entity?.dogRider) return;
+    if (player.mode === 'dog' || gentleRide(player.entity)) return;
     const speed = Math.hypot(vx, vz);
     let hit = false;
     for (let i = 0; i < NUM_PEDS; i++) {
@@ -1841,8 +1862,18 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     frame++;
     // (anywhere on the town's ground: it runs well below the old street level at 0 by the river)
     rider = activeMode === 'cyclist' || (activeMode === 'car' && player.entity?.bike && player.entity.quiet);
-    pedRange = player.active && (activeMode === 'car' || activeMode === 'cyclist')
-      ? Math.sqrt(player.vx * player.vx + player.vz * player.vz) * PED_LOOKAHEAD + player.halfL + 6 : 0;
+    const driving = player.active && (activeMode === 'car' || activeMode === 'cyclist');
+    const speed = driving ? Math.hypot(player.vx, player.vz) : 0;
+    pedRange = driving ? speed * PED_LOOKAHEAD + player.halfL + 6 : 0;
+    const fast = speed >= HIT_SPEED && !gentleRide(player.entity);
+    // Sweep from the actual previous vehicle, never across a teleport
+    // or mode switch. A fast bike can cross a whole walker in one step.
+    const sweep = fast && !jump && lastBody && lastBody === player.entity &&
+      Math.hypot(player.x - lastX, player.z - lastZ) <= 1 + 1.5 * speed * dt;
+    sweepX = sweep ? player.x - lastX : 0;
+    sweepZ = sweep ? player.z - lastZ : 0;
+    lastBody = driving ? player.entity : null;
+    lastX = player.x; lastZ = player.z;
     rebuildGrid();
 
     for (const n of walkedNodes) n.walkers.length = 0;
@@ -2003,7 +2034,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     for (let i = 0; i < NUM_PEDS; i++) {
       const p = peds[i];
       if (!p.placed) continue;
-      if (pedRange && !player.entity?.dogPassenger && !player.entity?.dogRider) strike(p, player);
+      if (fast) strike(p, speed);
       if (!p.ragdoll && !p.seat) {
         if (!rider) react(p);
         avoidPlayer(p);
@@ -2040,6 +2071,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
         standUp(p);
       } else if (p.homeless && p !== lastWalker && hasView && !visible(p.x, p.z, 7) && !p.ragdoll) { p.placed = false; continue; }
       walk(p, dt);
+      if (driving && !fast) stepClear(p);
       renderPed(p, dt);
     }
     outing?.wait(dt,pedCrowd,x,z);

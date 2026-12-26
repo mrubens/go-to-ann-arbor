@@ -4,6 +4,7 @@ import { noop } from './offline-scene.mjs';
 const THREE = await import('three/webgpu');
 const { sound } = await import('../../Web/lamp-game.js');
 const { PersonRig, PERSON_BONES: B } = await import('../../Web/js/pedestrians.js');
+const { SWING, powerAt, swingAt } = await import('../../Web/js/shot-meter.js');
 const { GolfPlay } = await import('../../Web/js/golf-play.js');
 const { FishingPlay } = await import('../../Web/js/fishing-play.js');
 const { CameraSystem } = await import('../../Web/js/cameras.js');
@@ -16,6 +17,11 @@ document.createElement = name => name === 'div' ? {
   firstChild: {}, lastChild: { firstChild: { style: {} } }, style: {},
   classList: { add: noop, remove: noop }, remove: noop
 } : make(name);
+const element = () => ({
+  classList: { add: noop, remove: noop, toggle: noop }, style: {},
+  querySelector: element, addEventListener: noop, setAttribute: noop
+});
+document.getElementById = element;
 document.querySelector = noop;
 document.body = { appendChild: noop };
 const v = () => new THREE.Vector3(), root = new THREE.Group();
@@ -26,8 +32,9 @@ const cameraSystem = Object.assign(Object.create(CameraSystem.prototype), {
   _desiredPos: v(), _desiredLook: v()
 });
 const config = { scene: new THREE.Scene(), cm, cameraSystem, notice: noop, soundOn: () => false };
+window.innerHeight = 906;
 const golf = new GolfPlay(config);
-golf.mouseBound = golf.escapeBound = true;
+golf.mouseBound = true;
 golf.start(0);
 
 const dt = 1/60;
@@ -51,10 +58,69 @@ function grips(posture) {
   }
 }
 
+function stepGolf(keys = {}, steps = 1, seconds = dt) {
+  cm.keys = keys;
+  for (let i = 0; i < steps; i++) {
+    golf.update(seconds);
+    p.pullPressed = false;
+  }
+}
+assert.equal(golf.hints, 'golf');
+const driverAim = golf.on.aim;
+stepGolf({ backward:true }, 9);
+assert.equal(golf.on.club, 1, 'one club per press');
+stepGolf();
+stepGolf({ forward:true });
+assert.equal(golf.on.club, 0);
+stepGolf({ left:1, forward:.55 }, 6);
+assert.equal(golf.on.club, 0, 'diagonal stick aims without changing the club');
+assert.ok(golf.on.aim < driverAim);
+const head = golf.head.getWorldPosition(v());
+assert.ok(Math.hypot(head.x - golf.on.ball.x, head.z - golf.on.ball.z) < .001);
+stepGolf({ up: true }, 36);
+const chosen = golf.snapshot();
+assert.ok(Math.abs(golf.on.power - powerAt(.6)) < 1e-7);
+stepGolf();
+assert.equal(golf.hints, 'golfLine');
+const locked = golf.on.dist;
+stepGolf({ right: true, backward: true }, 318);
+assert.equal(golf.on.phase, 'line', 'the accuracy pass waits for another press');
+assert.equal(golf.on.dist, locked);
+assert.equal(golf.on.aim, chosen.aim);
+assert.ok(Math.abs(golf.on.off - swingAt(318*dt, 2)) < 1e-7);
+assert.ok(golf.cancelSwing());
+stepGolf({}, 2);
+assert.equal(golf.on.phase, 'address');
+assert.equal(golf.on.strokes, 0);
+stepGolf({ up:true }, 18);
+cm.keysSuspended = true;
+stepGolf();
+cm.keysSuspended = false;
+stepGolf();
+assert.equal(golf.on.phase, 'address', 'opening the map cancels a held swing');
+stepGolf({ up:true }, 30);
+stepGolf();
+p.pullPressed = true; // tap between frames
+stepGolf({}, 1, SWING[2].period / 4);
+assert.equal(golf.on.phase, 'down');
+assert.ok(Math.abs(golf.on.off) < 1e-6);
+const aim = golf.on.aim;
+assert.ok(Math.abs(Math.atan2(golf.on.target.z - chosen.ball.z, golf.on.target.x - chosen.ball.x) - aim) < 1e-6);
+stepGolf({}, 22);
+assert.equal(golf.on.phase, 'flight');
+assert.deepEqual(golf.snapshot(), chosen, 'reload never respawns a ball halfway through a shot');
+golf.restore(chosen);
+assert.equal(golf.on.aim, aim);
+assert.equal(golf.on.phase, 'address');
+
 // The first backswing of a new round used to feed NaN to both sleeves and the club.
-for (let i = 0; i < 80; ++i) {
-  cm.keys.up = i < 40;
+for (let i = 0; i < 88; ++i) {
+  cm.keys.up = i < 40 || i === 57;
   golf.update(dt);
+  cameraSystem.updateOverride(dt);
+  cameraSystem.camera.updateMatrixWorld();
+  golf.mark(cameraSystem.camera);
+  assert.ok(v().setFromMatrixPosition(golf.ball.matrixWorld).distanceTo(golf.ball.position) < .0001, 'ball drawn where it flies');
   assert.ok(Number.isFinite(golf.on.phi));
   assert.ok(golf.club.matrixWorld.elements.every(Number.isFinite));
   grips(p.golf.pose);
@@ -74,7 +140,22 @@ for (const scale of [.76, 1, 1.08]) for (const female of [true, false]) {
     }
   }
 }
+const [pinX, pinZ] = golf.hole().pin;
+const lie = { ...chosen, strokes: 2, ball: { x:pinX, z:pinZ+1.8 } };
+golf.restore(lie);
+assert.equal(golf.hints, 'golfTap');
+p.pullPressed = true;
+stepGolf({}, 165);
+assert.equal(golf.on.phase, 'holed');
+assert.equal(golf.on.card[0].strokes, 3);
+stepGolf({}, 210);
+assert.equal(golf.holeNumber(), 2);
+assert.equal(golf.on.strokes, 0);
+assert.equal(golf.totalScore.textContent, '−1');
 golf.quit();
+assert.ok(golf.hud.hidden && golf.meter.aim.hidden && golf.meter.tag.hidden);
+assert.equal(p.golf, null);
+assert.equal(cameraSystem.override, null);
 const fish = new FishingPlay(config);
 fish.spots = [{name: 'Argo', x: 0, z: 0, faceA: Math.PI/2, fish: { smallmouth: 1 }}];
 fish.start(0);

@@ -57,6 +57,7 @@ import { TIER, XBOX, MOBILE as mobile, QUALITY_CHOOSABLE, qualityChoice, setQual
 const NO_ANIMALS = XBOX;
 import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
+import { fillMeter, moveNeedle } from './shot-meter.js';
 import { DiscGolf } from './disc-golf.js';
 import { jumpBike, southBandemer } from './bandemer-site.js';
 import { discTeeAt } from './disc-golf-courses.js';
@@ -1999,31 +2000,28 @@ async function initApp() {
     // View: into the toolbar (gamepad-controls.js)
     hints.push({ pad: [BUTTON.VIEW], does: 'Toolbar' });
   }
+  // Both rounds use the same aim, power, accuracy and tap-in controls.
+  const golfAim = { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' };
+  const golfPower = { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' };
+  controlHints.golf = [golfAim, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Club' }, golfPower];
+  controlHints.golfPutt = [golfAim, golfPower];
+  controlHints.golfTap = [{ keys: ['Space'], pad: [BUTTON.A], does: 'Tap to putt' }];
+  controlHints.golfLine = [{ keys: ['Space'], pad: [BUTTON.A], does: 'Stop needle in the middle' }];
+  controlHints.golfWatch = [];
   controlHints.discFlight = [{ keys: ['KeyF'], pad: [BUTTON.X], get does() { return discGolf.on?.practice ? 'End practice' : 'End round'; } }];
-  controlHints.discPutt = [
-    { keys: ['Space'], pad: [BUTTON.A], does: 'Tap to putt' },
-    ...controlHints.discFlight
-  ];
-  controlHints.discLine = [
-    { keys: ['Space'], pad: [BUTTON.A], does: 'Stop needle in the middle' },
-    ...controlHints.discFlight
-  ];
+  controlHints.discPutt = [...controlHints.golfTap, ...controlHints.discFlight];
+  controlHints.discLine = [...controlHints.golfLine, ...controlHints.discFlight];
   controlHints.discTee = [
-    { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
+    golfAim,
     { keys: ['KeyW'], pad: [STICK.LEFT], does: 'Tees' },
     { keys: ['KeyS'], pad: [STICK.LEFT], does: 'Disc' },
-    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' },
-    ...controlHints.discFlight
+    golfPower, ...controlHints.discFlight
   ];
   controlHints.discGolf = [
-    { keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' },
+    golfAim,
     { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], get does() { return discGolf.on?.practice ? 'Distance' : 'Disc'; } },
-    { keys: ['Space'], pad: [BUTTON.A], does: 'Hold for power' },
-    ...controlHints.discFlight
+    golfPower, ...controlHints.discFlight
   ];
-  // Lined up over a golf ball (golf-play.js): the stick or the turn keys aim, forward and back change the club, and
-  // swing is held to fill the meter and let go to hit
-  controlHints.golf = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Swing' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop golfing' }];
   // Fishing (fishing-play.js): aim, hold to load the cast and let go; hold to reel, a fresh press sets the hook;
   // forward and back change the bait
   controlHints.fishing = [{ keys: ['KeyA', 'KeyD'], pad: [STICK.LEFT], does: 'Aim' }, { keys: ['Space'], pad: [BUTTON.A], does: 'Cast · Reel' }, { keys: ['KeyW', 'KeyS'], pad: [STICK.LEFT], does: 'Bait' }, { keys: ['KeyF'], pad: [BUTTON.X], does: 'Stop fishing' }];
@@ -2082,6 +2080,8 @@ async function initApp() {
   const aimSpot = aimGuide?.querySelector('.throw-spot'), aimAt = new THREE.Vector3();
   const aimFill = aimGuide?.querySelector('i'), aimMeter = aimGuide?.querySelector('[role=meter]');
   const aimDistance = aimGuide?.querySelector('span');
+  const aimSweep = aimGuide?.querySelector('.disc-swing'), aimNeedle = aimSweep?.querySelector('b');
+  const aimHelp = aimGuide?.querySelector('small');
   function showThrowAim() {
     if (!aimGuide) return;
     const f = dog.following && dog.family;
@@ -2094,8 +2094,16 @@ async function initApp() {
       aimMeter.setAttribute('aria-label',f.disc ? 'Frisbee power' : 'Tennis ball power');
       aimGuide.querySelector('use').setAttribute('href',f.disc ? '#i-disc' : '#i-fetch');
     }
-    aimMeter.setAttribute('aria-valuenow',Math.round(f.power*100));
-    aimFill.style.transform = `scaleX(${f.power})`;
+    fillMeter(aimMeter, aimFill, f.power);
+    if (aimSweep.hidden === f.lining) {
+      aimSweep.hidden = aimHelp.hidden = !f.lining;
+      if (f.lining) {
+        const k = f.throwKey.startsWith('Key') ? f.throwKey.slice(3) : f.throwKey === 'padQ' ? 'LT' :
+          f.throwKey === 'padG' ? '↑' : 'again';
+        aimHelp.textContent = 'Tap ' + k + ' at center';
+      }
+    }
+    if (f.lining) moveNeedle(aimNeedle, f.off);
     const label = f.range ? `${Math.round(f.range/.3048)} ft` : 'Blocked';
     if (aimDistance.textContent !== label) aimDistance.textContent = label;
     aimAt.copy(dog.fetch.aim).project(cameraSystem.camera);
@@ -2137,7 +2145,7 @@ async function initApp() {
     if (p.onBus) return p.busPassenger.stopped ? 'Get off' : p.busPassenger.call ? 'Stop requested' : 'Request stop';
     if (sledding.active) return 'Get off sled';
     if (discGolf.active) return discGolf.on.practice ? 'End practice' : 'End round';
-    if (golf.active) return 'Stop golfing';
+    if (golf.active) return 'End round';
     if (fishing.active) return 'Stop fishing';
     if (hookGame.active) return 'Stop playing';
     if (p.swing) return 'Jump off';
@@ -2223,7 +2231,7 @@ async function initApp() {
     if (mode === 'person' && controllerManager.entities.person.onBus) mode = 'bus';
     if (mode === 'person' && sledding.active) mode = 'sled';
     if (mode === 'person' && discGolf.active) mode = discGolf.hints;
-    if (mode === 'person' && golf.active) mode = 'golf';
+    if (mode === 'person' && golf.active) mode = golf.hints;
     if (mode === 'person' && fishing.active) mode = 'fishing';
     if (mode === 'person' && hookGame.active) mode = 'hookgame';
     if (mode === 'person' && controllerManager.entities.person.swing) mode = 'swing';
@@ -4421,6 +4429,7 @@ async function initApp() {
     cameraSystem.update(dt, elapsed);
     showThrowAim();
     if (discGolf.active) discGolf.view.mark(discGolf.on,cameraSystem.camera);
+    if (golf.active) golf.mark(cameraSystem.camera);
     const lensDepth = submergedDepth(cameraSystem.camera.position);
     {
       const cm = controllerManager;
@@ -4825,7 +4834,7 @@ async function initApp() {
         hud.canRun = !!stamina;
         if (onFoot) renderControlHints(dialMode);
       }
-      if (onFoot || pedal) touchControls.setRunAvailable(!!stamina && !discGolf.active);
+      if (onFoot || pedal) touchControls.setRunAvailable(!!stamina && !discGolf.active && !golf.active);
       if (elNos) {
         const nos = dialMode === 'car' ? ent.nos : null;
         const reserve = stamina || nos;

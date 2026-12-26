@@ -4,6 +4,7 @@ import { hot, load, save, rumble } from '../lamp-game.js';
 import { bandemer, courses, distance, feet } from './disc-golf-courses.js';
 import { grade } from './park-model.js';
 import { riverDepth } from './terrain.js';
+import { turn, lift, change } from './shot-meter.js';
 import { DiscThrow } from './flying-disc.js';
 import { GolfDisc, DISCS, SWING, chooseDisc, powerAt, swingAt, tapIn } from './disc-golf-flight.js';
 import { DiscView, relative } from './disc-golf-view.js';
@@ -13,14 +14,6 @@ const round = 'discGolfRound';
 const result = ['', 'Ace!', 'Birdie', 'Par', 'Bogey', 'Double bogey', 'Triple bogey'];
 const par = 3;
 const floor = (x,z) => grade(x,z)+.012;
-const turn = k => (Number(k.left)||0) - (Number(k.right)||0);
-const lift = k => (Number(k.forward)||0) - (Number(k.backward)||0);
-// Aiming with a stick or thumb pad at a slant mustn't change the disc:
-// only a push that is mostly up or down counts.
-const change = k => {
-  const v = lift(k), n = Math.abs(v);
-  return n > .5 && (n > .98 || n > 1.5*Math.abs(turn(k))) ? Math.sign(v) : 0;
-};
 const total = card => card.reduce((a,b) => a+b,0);
 const onCourse = (course,x,z) => course.contains(x,z,14) && riverDepth(x,z) < .08;
 

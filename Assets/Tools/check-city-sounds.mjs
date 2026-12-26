@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './offline-scene.mjs';
 const { CitySamples, LOOPS, PACKS } = await import('../../Web/js/audio-samples.js');
-const { CityAudioSystem } = await import('../../Web/js/audio-system.js');
+const { CityAudioSystem, SpatialEmitter } = await import('../../Web/js/audio-system.js');
 const { stepSurface, createParkSurface } = await import('../../Web/js/audio-surfaces.js');
 const { parkDirt, parkPaving } = await import('../../Web/js/lawn-blades.js');
 const { teePads } = await import('../../Web/js/disc-golf-courses.js');
@@ -13,6 +13,35 @@ const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { cityUniforms } = await import('../../Web/js/tsl-materials.js');
 const { surfaceAt, SURFACE } = await import('../../Web/js/road-feel.js');
 globalThis.__menorahWatch?.unref();
+
+// Moving listeners must change distance by a smooth gain envelope.
+{
+  const param = () => ({
+    cancelScheduledValues() {},
+    setValueAtTime(value) { this.snap = value; },
+    setTargetAtTime(value, at, time) { this.ramp = { value, at, time }; }
+  });
+  const node = () => ({ connect(target) { return target; }, gain: param(), Q: param(), frequency: param() });
+  const context = {
+    createGain: node,
+    createBiquadFilter: node,
+    createPanner: () => ({ ...node(), positionX: param(), positionY: param(), positionZ: param(), coneOuterAngle: 360 })
+  };
+  const emitter = new SpatialEmitter(context, node(), node(), { obstruction: () => 0 }, 4);
+  const car = { x: 1024, y: 2, z: 900, gain: .8 };
+  const ear = { ...car };
+  emitter.update(car, ear, 0, 100, true, true);
+  assert.equal(emitter.panner.rolloffFactor, 0);
+  const gain = emitter.input.gain;
+  assert.equal(gain.snap, .8, 'no fade-in on a fresh event');
+  for (const [offset, expected] of [[8, .8/2.15], [0, .8], [4, .8], [85, .4*4/(4+1.15*81)], [100, 0]]) {
+    ear.x = car.x + offset;
+    emitter.update(car, ear, 1, 100);
+    assert(Math.abs(gain.ramp.value - expected) < 1e-7);
+    assert(gain.ramp.time > 0 && gain.ramp.time <= .06);
+    assert.equal(gain.snap, .8);
+  }
+}
 
 // Read the actual PCM mono takes. A missing take or bad stride could
 // otherwise leave an empty step or the next impact in the previous tail.

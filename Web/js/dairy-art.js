@@ -4,7 +4,8 @@
 import * as THREE from 'three/webgpu';
 import { texture as loadTexture } from '../lamp-game.js';
 import { phoneCanvas, uploadOnce } from './device-tier.js';
-import { fixtures, flavors, queue } from './dairy-layout.js';
+import { cases, fixtures, flavors, queue, SUPERMAN } from './dairy-layout.js';
+import { supermanTint } from './dairy-cone.js';
 
 const brown = '#4c2516', ink = '#19191b', red = '#bf2025', cream = '#fff6de', navy = '#14365f';
 const serif = 'Georgia, "Times New Roman", serif', sans = '"Helvetica Neue", Arial, sans-serif';
@@ -204,15 +205,18 @@ function paintDairy() {
     star(268, 206); line('DOUBLE  4.50', 444, 208, 43, 282); star(620, 206);
     star(130, 265); line('WAFFLE CONES  50¢', 444, 268, 51, 552); star(758, 265);
   });
+  const menuItems = cases.flatMap(({ tubs }) => tubs);
+  const perBoard = Math.ceil(menuItems.length / 2);
   const boards = [0, 1].map(k => cell(1792 + 128 * k, 1024, 128, 320, (w, h) => {
     rect(c, '#97542a', 0, 0, w, h);
-    for (let i = 0; i < 12; i++) {
-      const y = i * 25 + 4, strip = rnd() > .47;
-      rect(c, fade(c, 0, y, 0, y + 25, ['#572a16', '#be7e4d', '#93532e']), 3, y, w - 6, 24);
-      if (strip) rect(c, '#f9f4eb', 6, y + 5, w - 12, 14);
-      label(c, flavors[k * 12 + i][0].toUpperCase(), w / 2, y + 13, 9, w - 19, strip ? red : '#281407', serif);
-      for (const x of [4, w - 4]) dot(c, '#46261a', x, y + 14, 1.4);
-    }
+    const step = (h - 8) / perBoard;
+    menuItems.slice(k * perBoard, (k + 1) * perBoard).forEach(({ flavor }, i) => {
+      const y = i * step + 4, strip = rnd() > .47;
+      rect(c, fade(c, 0, y, 0, y + step, ['#572a16', '#be7e4d', '#93532e']), 3, y, w - 6, step - 1);
+      if (strip) rect(c, '#f9f4eb', 6, y + 3, w - 12, step - 6);
+      label(c, flavors[flavor][0].toUpperCase(), w / 2, y + step / 2, 9, w - 19, strip ? red : '#281407', serif);
+      for (const x of [4, w - 4]) dot(c, '#46261a', x, y + step / 2, 1.4);
+    });
   }));
   const neon = cell(1408, 640, 448, 128, (w, h) => {
     rect(c, '#24161c', 0, 0, w, h);
@@ -255,13 +259,13 @@ function paintDairy() {
     }
   }));
   // Cabinets have two rows of individual paper flavor tags on the lip.
-  const lips = [0, 1, 2].map(k => cell(896, 1344 + k * 64, 640, 64, (w, h) => {
+  const lips = cases.map(({ rows }, k) => cell(896, 1344 + k * 64, 640, 64, (w, h) => {
     rect(c, '#bdbab0', 0, 0, w, h);
-    for (let i = 0; i < 10; i++) {
-      const x = (i % 5) * w / 5, y = i < 5 ? 2 : 29;
-      rect(c, '#fff9e8', x + 1, y, w / 5 - 2, 25);
-      label(c, flavors[10 * k + i][0], x + w / 10, y + 14, 20, w / 5 - 15, (k + i) % 3 ? '#711416' : '#172338', serif);
-    }
+    rows.forEach((row, r) => row.forEach(({ flavor }, i) => {
+      const dx = w / row.length, x = i * dx, y = r ? 29 : 2;
+      rect(c, '#fff9e8', x + 1, y, dx - 2, 25);
+      label(c, flavors[flavor][0], x + dx / 2, y + 14, 20, dx - 15, (k + i + r) % 3 ? '#711416' : '#172338', serif);
+    }));
   }));
   const bands = ['DAIRY', '2% MILK', 'MILK', 'Cola'].map((s, i) => cell(1536, 1344 + 48 * i, 128, 48, (w, h) => {
     rect(c, [red, '#214e9c', '#429261', '#9a2b1d'][i], 0, 0, w, h);
@@ -361,6 +365,14 @@ function paintDairy() {
         '#ffa352', '#e98d79', '#e9d3ad', '#ffed87', '#cd8742', '#773721', '#efbc7d', '#db9b64'];
       rect(c, bases[i], 0, 0, w, h);
     }));
+  // Free corner next to the newspaper, outside the photo sheet.
+  food[SUPERMAN] = cell(1984, 1488, 64, 48, (w, h) => {
+    const tint = new THREE.Color();
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      supermanTint(tint, 2.2*x/w-1.1, 0, 2.2*y/h-1.1).multiplyScalar(.83 + .2*rnd());
+      rect(c, '#' + tint.getHexString(), x, y, 1, 1);
+    }
+  });
   const map = new THREE.CanvasTexture(phoneCanvas(canvas));
   function complete([album, samples]) {
     const ctx = map.image.getContext('2d');

@@ -256,9 +256,9 @@ export class Fetch {
   // Aim where the person is looking, cutting the throw short for a
   // fence, wall or drop. A dog asking to play at the bank must actually
   // be pointing into open water, with the thrower on dry land.
-  aimWalk(waterOnly, disc, length = disc ? 15 : 13) {
+  aimWalk(waterOnly, disc, length = disc ? 15 : 13, bearing) {
     const g = this.game, h = g.owner.human, origin = h.position;
-    const angle = g.following ? h.heading : g.heading;
+    const angle = bearing ?? (g.following ? h.heading : g.heading);
     const sx = Math.sin(angle), sz = Math.cos(angle);
     const field = this.walk;
     field.origin.copy(origin);
@@ -281,9 +281,9 @@ export class Fetch {
     return range > 0;
   }
 
-  throwOnWalk(disc, length) {
+  throwOnWalk(disc, length, bearing, drawn = false) {
     const g = this.game, owner = g.owner;
-    if (!this.aimWalk(this.byWater && !g.following,disc,length)) {
+    if (!this.aimWalk(this.byWater && !g.following,disc,length,bearing)) {
       if (g.following) g.notice('Face an open space to throw',1.4);
       return;
     }
@@ -292,6 +292,7 @@ export class Fetch {
     this.throwFrom.copy(owner.position);
     owner.change(g.park ? 'park' : 'fetch');
     this.windUp();
+    if (drawn) this.t = .34; // already drawn across the chest while aiming
   }
 
   // After a handoff the handler can be standing directly between the
@@ -378,7 +379,14 @@ export class Fetch {
         }
       }
     } else this.byWater = false;
-    if (g.following && !this.busy) return;
+    if (g.following && !this.busy) {
+      if (g.family.aiming && g.family.disc) {
+        if (this.field !== this.walk || !this.disc) this.useField(this.walk);
+        pose.disc = this.throwPose;
+        this.throwPose.aim(g.owner.human, -.54 + .34 * Math.min(1, 4 * (g.family.heldFor + g.family.lineTime - .24)));
+      }
+      return;
+    }
     if (this.field === this.walk) {
       if ((!this.nearField || (g.following && !g.family.free)) && this.state < TAKE) return this.clear();
     } else if (g.park && this.field) this.clear();

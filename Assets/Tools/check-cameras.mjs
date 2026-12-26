@@ -550,9 +550,23 @@ for (const hz of [30, 60, 120]) {
       assert(rear.y < -.42 && rear.y > -.88, [e.type, speed, rear.y].join(' '));
     }
     e.speed = 12;
-    e.angularVel = .8;
-    for (let i = 0; i < hz; i++) sys.update(1/hz, elapsed += 1/hz);
-    assert(sys.currentLookAt.x > .45 && sys.currentLookAt.x < 1.3, 'look into turn');
+    // Even at full steering lock or on a contact impulse the lens
+    // should stay still until the subject actually changes direction.
+    for (let i = 0; i < hz; i++) {
+      e.angularVel = i % 2 ? .8 : -.8;
+      sys.update(1/hz, elapsed += 1/hz);
+      assert(Math.abs(sys.currentLookAt.x) < .001, 'steering tap without a turn');
+    }
+    // Simulate a real bend, including a heading wrap. Measure relative
+    // to the eased arm as the camera itself is following the car.
+    for (let i = 0; i < hz*2; i++) {
+      e.heading = (i+1)*.8/hz - (i >= hz ? 2*Math.PI : 0);
+      sys.update(1/hz, elapsed += 1/hz);
+    }
+    const a = sys.followOffset, b = sys.followLookOffset;
+    const lead = (a.x*b.z-a.z*b.x)/Math.hypot(a.x,a.z);
+    assert(lead > .4 && lead < .65, 'subtle look into a sustained turn '+lead);
+    e.heading = 0;
     m.keys.lookBack = true;
     sys.update(1/hz, elapsed += 1/hz);
     assert(Math.abs(sys.currentLookAt.x) < .001, 'manual look overrides steering');

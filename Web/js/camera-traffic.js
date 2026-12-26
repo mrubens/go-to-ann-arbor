@@ -15,7 +15,7 @@ function cover(offset, radius, rate, horizon = 0.57, margin = 1.15, maxLead = 10
 // Looking back down the curb at bumper height, a van can hide the
 // player long before the lens reaches its roof. Sample the sight line
 // in the vehicle's frame, including the slope of the parking space.
-export function parkedLift(c, entity, eye, width, turnX = 0, turnZ = 0) {
+export function parkedLift(c, entity, eye, width, turnX = 0, turnZ = 0, sightLimit = Infinity) {
   const p = entity.position;
   const focus = p.y + (entity.type === 'car' && !entity.bike ? 0.82 : 1.27);
   const o = c.obb;
@@ -66,12 +66,12 @@ export function parkedLift(c, entity, eye, width, turnX = 0, turnZ = 0) {
     if (!k) continue;
     const h = roof + pitch * Math.max(-o.hz, Math.min(o.hz, b)) - roll * Math.max(-o.hx, Math.min(o.hx, a));
     const high = (h + 0.12 + t * width * 0.55 - focus) / t + focus - eye.y;
-    lift = Math.max(lift, k * (lens ? high : Math.min(3.6, high) * slow));
+    lift = Math.max(lift, lens ? k * high : Math.min(sightLimit, k * Math.min(3.6, high) * slow));
   }
   return lift;
 }
 
-export function trafficLift(traffic, entity, eye, width, dt, turnX = 0, turnZ = 0) {
+export function trafficLift(traffic, entity, eye, width, dt, turnX = 0, turnZ = 0, sightLimit = Infinity) {
   if (!traffic?.vehicles || !traffic.rideHeight) return 0;
   const p = entity.position,
     dx = eye.x - p.x,
@@ -122,7 +122,7 @@ export function trafficLift(traffic, entity, eye, width, dt, turnX = 0, turnZ = 
       const front = cover(along - t * run, v.half, closing + t * turnRun, horizon);
       const high = (roof + 0.18 - focus) / t + focus - eye.y;
       const weight = low * smooth(t, 0.27, 0.57);
-      lift = Math.max(lift, Math.min(dog ? 4.38 : 2.36, high) * side * front * weight);
+      lift = Math.max(lift, Math.min(sightLimit, Math.min(dog ? 4.38 : 2.36, high) * side * front * weight));
     }
   }
   return lift;

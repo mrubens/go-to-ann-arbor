@@ -6,6 +6,7 @@ import { parkedSeat, createParkedDoors, curbDoorAngle } from './parked-door.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { groundHeight } from './terrain.js';
 import { LIFE } from './street-life.js';
+import { gentleRide } from './pedestrian-contact.js';
 import { inLot } from './parked-cars.js';
 
 // The town's parked cars come and go. Now and then, near the player, someone walks up to a car parked at the curb or in
@@ -706,7 +707,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
   const fallen = [];
   function strike(j) {
     const p = j.p, pl = player;
-    if (!p?.shown || !pl?.active || (pl.mode !== 'car' && pl.mode !== 'cyclist') || pl.entity?.dogPassenger || pl.entity?.dogRider) return false;
+    if (!p?.shown || !pl?.active || (pl.mode !== 'car' && pl.mode !== 'cyclist') || gentleRide(pl.entity)) return false;
     const speed2 = pl.vx * pl.vx + pl.vz * pl.vz;
     if (speed2 < HIT_SPEED * HIT_SPEED) return false;
     const dx = p.x - pl.x, dz = p.z - pl.z;

@@ -1,5 +1,5 @@
 // Walk up to a tub. The server comes to that spot and passes a cone
-// over the glass. Nothing takes control of the view or blocks walking.
+// over the glass. The player can still walk or look around.
 import * as THREE from 'three/webgpu';
 import { ORIGIN_X, ORIGIN_Z, FRONT, cases, flavors } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
@@ -9,6 +9,10 @@ const { smoothstep: ease, clamp, lerp } = THREE.MathUtils;
 const rail = ORIGIN_X + FRONT, handoff = 1.75, sleeve = .061;
 const up = new THREE.Vector3(0,1,0), axis = new THREE.Vector3();
 const target = new THREE.Vector3(), palm = new THREE.Vector3();
+// The left hand's knuckles are mirrored. Keep the thumb on top of the
+// sleeve in both hands without changing the axis of the cone itself.
+const grip = new THREE.Vector3();
+const holdCone = (hand, direction) => hand ? direction : grip.copy(direction).negate();
 const head = new THREE.Vector3(), turn = new THREE.Quaternion();
 const freeHand = p => p.rig.leash === -1 ? 0 : 1;
 const busy = p => p.fallen || p.riding || p.swimming || p.sled || p.swing || p.chute ||
@@ -20,11 +24,12 @@ export function selectedTub(p, camera) {
   const yaw = p.heading + (camera?.orbitYawOffset || 0), dx = Math.sin(yaw);
   if (dx > -.55 || Math.sin(p.heading) > -.35) return;
   const near = (camera?.orbitPitchOffset ?? .09) > .27;
-  const x = cases[0].tubs[near ? 5 : 0].x;
+  const x = cases[0].rows[+near][0].x;
   const z = p.position.z - ORIGIN_Z + (ORIGIN_X + x - p.position.x) * Math.cos(yaw) / dx;
-  for (const {a,b,tubs} of cases) {
+  for (const {a,b,rows} of cases) {
     if (z<a-.005 || z>b+.005) continue;
-    return tubs[(near ? 5 : 0) + clamp(Math.floor((b-z)*5/(b-a)), 0, 4)];
+    const row = rows[+near];
+    return row[clamp(Math.floor((b-z)*row.length/(b-a)), 0, row.length-1)];
   }
 }
 
@@ -165,7 +170,7 @@ export class DairyService {
     target.lerp(palm,taste);
     const finish = this.bites>=4 ? 1-ease(this.eat,.65,1.08) : 1;
     const open = .87*(1-ease(t,1.5,1.69));
-    rig.reachHand(this.hand, target, take*finish, take*finish>.45 ? axis : null, 0, open);
+    rig.reachHand(this.hand, target, take*finish, take*finish>.45 ? holdCone(this.hand, axis) : null, 0, open);
     rig.handAt(this.hand,this.receiving);
     if (!this.carrying) return;
     this.item.raise(this.receiving, axis, this.bites);
@@ -204,7 +209,7 @@ export class DairyService {
       const retract = ease(t,handoff+.28,handoff+.6);
       // Let the elbow hang until the wrist is out over the glass.
       const high = .79*ease(out,.03,.64);
-      rig.reachHand(i, target, ease(t,0,.37)*(1-retract), up, high, .9*release);
+      rig.reachHand(i, target, ease(t,0,.37)*(1-retract), holdCone(i, up), high, .9*release);
       if (this.waiting && t>=.45) {
         rig.handAt(i,palm).y += sleeve;
         palm.lerp(this.receiving,ease(t,1.53,handoff));

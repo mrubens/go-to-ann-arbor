@@ -1,28 +1,17 @@
 import * as THREE from 'three/webgpu';
 import { discGeometry, orientDisc } from './flying-disc.js';
+import { ShotMeter, relative } from './shot-meter.js';
 import { grade } from './park-model.js';
 import { feet } from './disc-golf-courses.js';
 import { DISCS, SWING, tapIn } from './disc-golf-flight.js';
 import { AIM_VIEWS, FLIGHT_VIEWS, ClearView } from './disc-golf-camera.js';
 
-export const relative = n => n === 0 ? 'Even' : n > 0 ? '+'+n : '−'+(-n);
+export { relative };
 const range = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
 
-export class DiscView {
+export class DiscView extends ShotMeter {
   constructor(scene) {
-    this.hud = document.getElementById('disc-golf');
-    this.card = this.hud.querySelector('.disc-card');
-    this.words = this.hud.querySelector('.disc-status');
-    this.help = this.hud.querySelector('.disc-help');
-    this.gauge = this.hud.querySelector('.disc-power');
-    this.fill = this.gauge.querySelector('i');
-    this.stripe = this.gauge.querySelector('b');
-    this.choice = this.gauge.querySelector('span');
-    this.sweep = this.gauge.querySelector('.disc-swing');
-    this.needle = this.sweep.querySelector('b');
-    this.tag = document.getElementById('disc-target');
-    this.aim = document.getElementById('disc-aim');
-    this.point = new THREE.Vector3();
+    super();
     this.clear = new ClearView();
     this.mesh = new THREE.Mesh(discGeometry(), new THREE.MeshStandardNodeMaterial({
       vertexColors:true, roughness:.58, emissive:0x4d1201
@@ -52,7 +41,6 @@ export class DiscView {
 
   show(o, message = '') {
     this.mesh.visible = true;
-    this.hud.classList.add('show');
     const shot = DISCS[o.disc];
     const lining = o.phase === 'line';
     const aiming = o.phase === 'aim' || lining;
@@ -60,46 +48,18 @@ export class DiscView {
     const words = message || (o.practice ?
       ['Practice',feet(o.distance)+' ft',o.practice.attempts && (o.practice.made+' of '+o.practice.attempts)].filter(Boolean) :
       ['Hole '+(o.hole+1)+'/'+o.course.holes.length,o.course.tees[o.tee].name,'Throw '+(o.strokes+1),relative(o.score)]).join('  ·  ');
-    if (this.words.textContent !== words) this.words.textContent = words;
-    this.card.hidden = true;
-    this.gauge.hidden = !aiming;
-    this.hud.classList.toggle('putt',close);
-    if (!aiming) return;
     const choose = o.practice ? 'distance' : 'disc';
-    this.sweep.hidden = !lining;
-    this.hud.classList.toggle('lining',lining);
-    this.help.textContent = lining ? 'Tap again when the needle is in the middle' :
-      (!o.practice && !o.card.length && !o.strokes ? '↑ Tees  ·  ↓ Disc' : '↕ Change '+choose)+'  ·  '+(o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
-    if (lining) this.swing(o.off);
+    const help = (!o.practice && !o.card.length && !o.strokes ? '↑ Tees  ·  ↓ Disc' : '↕ Change '+choose)+'  ·  '+
+      (o.distance > shot.range ? 'Out of range' : 'Hold for power, then release');
     const label = close ? 'Tap to putt' : shot.name+(o.distance > shot.range ? ' · Max '+feet(shot.range)+' ft' : '');
-    if (this.choice.textContent !== label) this.choice.textContent = label;
-    this.stripe.style.left = Math.min(100,100*o.distance/shot.range)+'%';
-    this.stripe.hidden = o.distance > shot.range;
-    this.charge(o.power);
-  }
-
-  // Left on screen is left of the line: a larger aim angle.
-  swing(off) {
-    this.needle.style.left = (50-50*off)+'%';
+    this.showMeter({words, active:aiming, close, lining, label, help,
+      distance:o.distance, range:shot.range, off:o.off, power:o.power});
   }
 
   scorecard(scores,par) {
     this.card.innerHTML = scores.map((n,i) =>
       '<span'+(n<par ? ' class="under"' : '')+'><small>'+(i+1)+'</small>'+n+'</span>').join('');
     this.card.hidden = false;
-  }
-
-  charge(power) {
-    this.fill.style.transform = 'scaleX('+power+')';
-    this.gauge.setAttribute('aria-valuenow',Math.round(power*100));
-  }
-
-  project(el,camera,x,y,z) {
-    const p = this.point.set(x,y,z).project(camera);
-    el.hidden = Math.abs(p.x) > 1 || Math.abs(p.y) > 1 || p.z > 1;
-    if (el.hidden) return;
-    el.style.left = (50+50*p.x)+'%';
-    el.style.top = (50-50*p.y)+'%';
   }
 
   // The number follows the actual chains. Show the line the player
@@ -156,8 +116,7 @@ export class DiscView {
 
   hide() {
     this.mesh.visible = false;
-    this.aim.hidden = this.tag.hidden = true;
-    this.hud.classList.remove('show');
+    this.hideMeter();
   }
 
   dispose() {

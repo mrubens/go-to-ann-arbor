@@ -199,11 +199,11 @@ function dipped(body, rows, col, tile, x, z, r, angle) {
   ]);
 }
 
-function tub({ art, body }, x, z, k) {
+function tub({ art, body }, { x, z, flavor: k, scale }) {
   const [, tile, tint = 0xffffff] = flavors[k];
   const n = TIER.name === 'phone' ? 14 : 24;
   const circle = (r, height) => Array.from({ length: n }, (_, i) => {
-    const a = i * tau / n, dx = r * Math.cos(a), dz = r * Math.sin(a);
+    const a = i * tau / n, dx = r * scale * Math.cos(a), dz = r * scale * Math.sin(a);
     return [x + dx, typeof height === 'number' ? height : height(dx, dz), z + dz];
   });
   body.skin([circle(.174, .841), circle(.201, .938), circle(.205, .947), circle(.203, .957),
@@ -218,7 +218,7 @@ function tub({ art, body }, x, z, k) {
       return .927 + (1 - t * t) * (.051 + depth) + cut * (1 - t * .73);
     }));
   }
-  dipped(body, rows, tint, art.food[tile], x, z, .192, k * 1.71);
+  dipped(body, rows, tint, art.food[tile], x, z, .192 * scale, k * 1.71);
 }
 function dipping(m, { a, b, tubs }, k) {
   const { slab, west, windows, art } = m;
@@ -231,7 +231,7 @@ function dipping(m, { a, b, tubs }, k) {
   slab(front - .045, front, height - .069, height - .035, a, b, steel, chrome);
   west(4.322, mid, .852, w - .045, .087, art.lips[k], 0xffffff, bright);
   west(4.303, a + .356, .158, .507, .21, art.vent);
-  for (const t of tubs) tub(m, t.x, t.z, t.flavor);
+  for (const t of tubs) tub(m, t);
   // Two flat glass lids and the stainless lip the cones rest on.
   const lower = z => [4.29, .932, z], upper = z => [front - .022, height - .042, z];
   for (const [s, t] of [[a, mid], [mid, b]]) {

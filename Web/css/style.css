@@ -1877,8 +1877,7 @@ body.touch-enabled .pop-item { min-height: 44px; }
   .hud-bottom-left { bottom: calc(var(--edge) + 66px); max-width: calc(100% - 2 * var(--edge)); }
 }
 
-/* Golf (golf-play.js): the hole, the distance, the stroke and the club in plain words over the key hints, with a thin
-   power meter over them while the swing's held */
+/* The two golf games share the power and accuracy gauges. */
 .golf-line {
   position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 6; pointer-events: none;
   display: none; flex-direction: column; align-items: center; gap: 8px;
@@ -1890,10 +1889,9 @@ body.touch-enabled .pop-item { min-height: 44px; }
 /* (over the words, clear of the key hints just under them) */
 .golf-meter { order: -1; width: 260px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.25); overflow: hidden; opacity: 0; transition: opacity 0.15s; }
 .golf-meter i { display: block; height: 100%; background: #fff; transform-origin: left; transform: scaleX(0); }
-.golf-line.swinging .golf-meter { opacity: 1; }
 body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 
-/* Bandemer. The stripe stays at basket distance as the throw builds. */
+/* The stripe marks the distance to the basket or pin. */
 #disc-golf { bottom: 107px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .disc-power:not([hidden]) { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border-radius: 22px; font-size: 14px; }
 .disc-power .icon { width: 20px; height: 20px; color: var(--taxi); }
@@ -1923,6 +1921,46 @@ body.touch-enabled .golf-line { bottom: 150px; font-size: 15px; }
 .disc-card small { font-size: 11px; color: #ffffffae; }
 .disc-card .under { color: var(--taxi); }
 .disc-help { display: none; }
+
+/* At the ball the course takes the place of street signs and travel controls.
+   Keep the fairway clear between the score and the club in hand. */
+body:has(#disc-golf.clubs.show) :is(.hud-top-left, .hud-top-right, .hud-bottom-left, .hud-bottom-right, #mode-switch) {
+  display: none;
+}
+body:not(.touch-enabled):has(#disc-golf.clubs.show) .controls-hint:not(.hints-off) { display: flex; }
+#club-hud:not([hidden]) {
+  position: fixed; z-index: 6; pointer-events: none;
+  left: max(var(--edge), env(safe-area-inset-left)); right: max(var(--edge), env(safe-area-inset-right));
+  top: max(var(--edge), env(safe-area-inset-top));
+  display: flex; align-items: center; gap: 8px;
+  color: #fff; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+html.mac-window #club-hud { top: 58px; }
+#club-hud .panel:not([hidden]) {
+  display: flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: 7px 14px; border-radius: 22px; white-space: nowrap;
+}
+#club-hud .icon { width: 18px; height: 18px; color: var(--taxi); }
+.club-score strong { font-weight: 750; }
+.club-score span { border-left: 1px solid #ffffff40; padding-left: 10px; margin-left: 2px; }
+.club-total { color: var(--taxi); }
+.club-exit { margin-left: auto; color: inherit; font: inherit; pointer-events: auto; cursor: pointer; }
+.club-exit:is(:hover, :focus-visible) { background-color: var(--glass-strong); }
+#disc-golf.clubs { bottom: calc(var(--edge) + 34px); }
+#disc-golf.clubs .disc-power > span { white-space: nowrap; }
+#disc-golf.clubs:not(.putt) .disc-power > span { min-width: 8.5em; text-align: left; }
+body:not(.touch-enabled) #disc-golf.clubs.putt .disc-power { display: none; }
+#disc-golf.clubs .disc-status:empty, .club-total:empty, body.touch-enabled #club-hud .club-exit.panel { display: none; }
+@media (max-width: 650px), (max-height: 480px) {
+  #club-hud:not([hidden]) { font-size: 12px; gap: 6px; flex-wrap: wrap; }
+  #club-hud .panel:not([hidden]) { gap: 5px; min-height: 32px; padding: 5px 10px; }
+  #club-hud .icon { width: 15px; height: 15px; }
+  .club-score span { padding-left: 6px; }
+  #disc-golf.clubs .disc-power { font-size: 12px; gap: 7px; padding: 7px 11px; }
+  #disc-golf.clubs.lining .golf-meter { display: none; }
+  #disc-golf.clubs .disc-swing { width: min(32vw, 120px); }
+}
+
 body.touch-enabled #disc-golf { bottom: calc(220px + max(var(--edge), env(safe-area-inset-bottom))); font-size: 14px; }
 body.touch-enabled #disc-golf:not(.putt) .disc-power:not([hidden]) + .disc-help { display: block; font-size: 12px; }
 @media (max-height: 500px) and (min-width: 640px) {
@@ -1930,7 +1968,7 @@ body.touch-enabled #disc-golf:not(.putt) .disc-power:not([hidden]) + .disc-help 
   body.touch-enabled .disc-power .golf-meter { width: min(22vw, 190px); }
 }
 
-/* G and Q share one landing mark and the fishing power rhythm. */
+/* Both toys share a landing mark. A held Frisbee also gets the accuracy needle. */
 #throw-aim { position: fixed; inset: 0; z-index: 11; pointer-events: none; }
 .throw-guide {
   position: absolute; top: max(84px, env(safe-area-inset-top) + 68px); left: 50%; transform: translateX(-50%);
@@ -1941,6 +1979,13 @@ body.touch-enabled #disc-golf:not(.putt) .disc-power:not([hidden]) + .disc-help 
 .throw-guide .golf-meter { order: 0; width: min(36vw, 158px); height: 6px; opacity: 1; }
 .throw-guide .golf-meter i { background: var(--taxi); }
 .throw-guide span { min-width: 4ch; text-align: right; white-space: nowrap; }
+.throw-guide:has(.disc-swing:not([hidden])) .golf-meter { display: none; }
+.throw-guide .disc-swing { width: min(34vw, 136px); }
+.throw-guide small { font: inherit; font-size: 12px; white-space: nowrap; }
+@media (max-width: 370px) {
+  .throw-guide { gap: 6px; padding-inline: 10px; }
+  .throw-guide .disc-swing { width: 25vw; }
+}
 .throw-spot {
   position: absolute; width: 24px; height: 24px; border: 2px solid white; border-radius: 50%;
   transform: translate(-50%, -50%); filter: drop-shadow(0 1px 2px #000c);

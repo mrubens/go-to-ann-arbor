@@ -144,6 +144,24 @@ for (const [type, x, z, dx, dz, y, focus] of [
   assert.equal(parkedLift({ ...suv, minY: 33, maxY: 35 }, e, eye, 0.61), 0);
   assert.equal(parkedLift({ ...suv, minY: 22, maxY: 24 }, e, eye, 0.61), 0);
 }
+// A vehicle partway along the sight line can wait while the camera
+// rises. A roof at the actual lens can't, even on the first frame.
+const block = {
+  obb: { cx:0, cz:-3.5, hx:1, hz:1.1, sn:0, cs:1 },
+  minY:0, maxY:2.1, cameraRoof:2.1
+};
+const bus = { edge:true, x:0, z:-3.5, yaw:0, halfWidth:1, half:1.1, cameraRoof:2.1, speed:0 };
+const roadTest = { vehicles:[bus], rideHeight:()=>0 };
+const cap = 3.8 / 60;
+for (const z of [-8, -3.5]) {
+  const eye = { x:0, y:1.7, z };
+  const a = parkedLift(block, player, eye, width, 0, 0, cap);
+  const b = trafficLift(roadTest, player, eye, width, 1/60, 0, 0, cap);
+  for (const h of [a,b]) {
+    if (z === -8) assert.equal(h, cap);
+    else assert(h + eye.y > block.cameraRoof);
+  }
+}
 console.log({ frames, inside, fastest });
 assert.equal(inside, 0);
 assert(fastest < 7.5);

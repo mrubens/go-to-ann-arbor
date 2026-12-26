@@ -5342,7 +5342,7 @@ class ThirdPersonControllerManager {
       }
       p.takeoff = speed;
     }
-    const turnRate = aimThrow ? 1.16 : swimming ? 1.7 : 2.6;
+    const turnRate = aimThrow ? (this.dog.family.lining ? 0 : 1.16) : swimming ? 1.7 : 2.6;
 
     let targetSpeed = 0;
     if (this.keys.forward) targetSpeed = maxSpeed * this.keys.forward;

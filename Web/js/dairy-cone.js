@@ -2,12 +2,22 @@
 // the scoop stays in the rolled rim even as bites change its height.
 import * as THREE from 'three/webgpu';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
-import { flavors } from './dairy-layout.js';
+import { flavors, SUPERMAN } from './dairy-layout.js';
 
 const palette = [0xffedcc, 0x8a4f36, 0xaedeb3, 0xffe6e4, 0xf5ecd9, 0xe1b487,
   0x74bcf4, 0xf4a6ad, 0xff9741, 0xf07895, 0xfae8c9, 0xffe787];
 const grain = new ImprovedNoise();
 const { smoothstep } = THREE.MathUtils;
+
+// Cut the same three folded ribbons through the tub and the scoop.
+// Sample in local space so the colours turn with the cone.
+const ribbons = [0xf73142, 0xffda19, 0x1786ef].map(c => new THREE.Color(c));
+export function supermanTint(tint, x, y, z) {
+  const t = 10 + 2.5*y + 1.07*x + .84*z + .39*Math.sin(3.2*x - 2.4*z + 3.5*y)
+    + .11*Math.cos(7*y + 2.1*x + 4.6*z);
+  const i = Math.floor(t);
+  return tint.copy(ribbons[i%3]).lerp(ribbons[(i+1)%3], smoothstep(t-i,.83,1));
+}
 
 // Wrapped profiles share the seam and the two poles so the light
 // rolls continuously across the scoop when the wrist turns.
@@ -79,7 +89,7 @@ function ice() {
 // colours need to change with an order. No new draw per chip or bite.
 function flavorIce(g, id) {
   const [,tile,override] = flavors[id];
-  const base = new THREE.Color(override ?? palette[tile]);
+  const base = new THREE.Color(override ?? palette[tile] ?? 0xffffff);
   const tint = new THREE.Color(), mix = new THREE.Color();
   const chip = tile===3 || tile===7 ? 0xaf1834 : tile===5 ? 0x894823 : tile===2 || tile===4 ? 0x301912 : 0;
   const {color,position} = g.attributes;
@@ -88,7 +98,9 @@ function flavorIce(g, id) {
     const crumb = grain.noise(x*91,id+y*126,z*106);
     const swirl = grain.noise(x*31+id,y*42+crumb*.12,z*28);
     tint.copy(base);
-    if (tile===9) {
+    if (tile===SUPERMAN) {
+      supermanTint(tint,x/.054,y/.054+swirl*.06,z/.054);
+    } else if (tile===9) {
       tint.setHex(0xff7f8b).lerp(mix.setHex(0x79d9cf),smoothstep(swirl,-.22,-.07))
         .lerp(mix.setHex(0xffca61),smoothstep(swirl,.12,.26));
     } else if (tile===10) {

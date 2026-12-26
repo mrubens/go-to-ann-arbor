@@ -10,27 +10,10 @@ export const DISCS = [
   { name: 'Driver', range: 111, turn: 1.68, fade: 2.28 }
 ];
 export const chooseDisc = m => m <= 17 ? 0 : m <= 65 ? 1 : 2;
-export const tapIn = 2.6;
 const square = n => n*n;
 const clamp = (v,lo,hi) => Math.max(lo, Math.min(hi,v));
 
-// The stripe on the gauge represents distance along the initial line,
-// before the wind and the low-speed fade. A second pass allows another
-// chance at the release without having to throw first.
-export function powerAt(seconds) {
-  return 1 - Math.abs(1 - seconds / 1.28 % 2);
-}
-
-// After the power release a needle swings across the line, starting at
-// one edge. Press again to stop it: the middle throws straight down the
-// aim, and the edge pulls the launch line off by the disc's spread.
-// Longer discs swing faster and wider, so drives take the cleanest timing.
-export const SWING = [
-  { period: 1.6, spread: .1 },
-  { period: 1.35, spread: .13 },
-  { period: 1.15, spread: .16 }
-];
-export const swingAt = (seconds, disc) => -Math.cos(2*Math.PI*seconds/SWING[disc].period);
+export { tapIn, SWING, swingAt, powerAt } from './shot-meter.js';
 
 export class GolfDisc {
   constructor(from, lie, aim, disc, range, target, wind, floor) {

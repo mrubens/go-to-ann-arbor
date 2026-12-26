@@ -35,16 +35,9 @@ export const fixtures = [
     : [x - .21, x + .21, z - .21, z + .21, .87])
 ];
 
-// The order prompt and the glass cases use the very same tub centres.
-export const cases = Array.from({ length: 3 }, (_, k) => {
-  const a = 1.548 + k * 2.516, b = a + 2.506;
-  return { a, b, tubs: Array.from({ length: 10 }, (_, j) => ({
-    x: j < 5 ? 3.632 : 4.061, z: b - (.5 + j % 5) * (b - a) / 5, flavor: 10 * k + j
-  })) };
-});
-
-// Listed south to north, left to right as seen from the aisle. The
-// two rows in the case, the rail labels and the slats share one list.
+// The photographed food sheet supplies the first 16 swatches. The
+// Superman swirl is painted from the same colours as the actual scoop.
+export const SUPERMAN = 16;
 export const flavors = [
   // Name, texture swatch, tint
   ['Black Cherry', 7, 0xca8ab6], ['Peppermint', 3, 0xfff8fd], ['Lemon Custard', 11], ['Cookies & Cream', 4], ['Chocolate', 1],
@@ -52,5 +45,26 @@ export const flavors = [
   ['French Vanilla', 0, 0xffefbb], ['Cookie Dough', 4, 0xffd9a4], ['Peach', 0, 0xffbc89], ['Moose Tracks', 10], ['Pistachio', 0, 0xb8eb98],
   ['Mackinac Fudge', 10, 0xc17f5c], ['Blue Moon', 6], ['Butter Brickle', 5, 0xf2caa5], ['Coffee', 0, 0xca9267], ['Vanilla', 0],
   ['Chocolate Chip', 4], ['Orange Sherbet', 8], ['Blueberry', 0, 0xc5b0ff], ['Rocky Road', 1, 0xebc0a5], ['Lime Sherbet', 11, 0x96ffbe],
-  ['Coconut', 0], ['Cherry Vanilla', 3], ['Caramel', 10, 0xf9bb7a], ['Banana', 11], ['Maple Walnut', 5, 0xdba976]
+  ['Coconut', 0], ['Cherry Vanilla', 3], ['Caramel', 10, 0xf9bb7a], ['Banana', 11], ['Maple Walnut', 5, 0xdba976],
+  ['Superman', SUPERMAN]
 ];
+
+// Back and front rows as seen from the aisle. Keep the original recipe
+// numbers, including the ones used for mix-ins. The middle case fits a
+// sixth, slightly narrower can across the back.
+const stock = [
+  [[0, 1, 2, 3, 4], [5, 6, 7, 8, 9]],
+  [[10, 11, 12, 30, 13, 14], [15, 16, 17, 18, 19]],
+  [[20, 21, 22, 23, 24], [25, 26, 27, 28, 29]]
+];
+export const cases = stock.map((shelves, k) => {
+  const a = 1.548 + k * 2.516, b = a + 2.506;
+  const rows = shelves.map((row, i) => {
+    const spacing = (b - a) / row.length;
+    return row.map((flavor, j) => ({
+      x: i ? 4.061 : 3.632, z: b - (.5 + j) * spacing, flavor,
+      scale: Math.min(1, (spacing - .032) / .41)
+    }));
+  });
+  return { a, b, rows, tubs: rows.flat() };
+});

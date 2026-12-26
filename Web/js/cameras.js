@@ -224,6 +224,7 @@ class CameraSystem {
     // Older saves can still refer to the retired shoulder view.
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId) || CAMERA_PRESETS[0];
     if (this.jumpCam && this.activePresetId !== preset.id) this.jumpCam = null;
+    this.coneView = null;
     this.activePresetId = preset.id;
     this.setFov(preset.fov);
     if (snapImmediately) {
@@ -280,6 +281,7 @@ class CameraSystem {
     this.binoculars?.stop();
     this.directGaze(0,null);
     this._pickup = null;
+    this.coneView = null;
     this._coneSpace = this._counterLean = 0;
     // Arrive with a fresh chase view, without carrying a previous drive or gesture into the destination.
     this._clearPointers();
@@ -921,7 +923,12 @@ class CameraSystem {
     this.curbOriginX = p.x;
     this.curbOriginZ = p.z;
     this.curbSubject = entity;
-    let pull = 0, up = trafficLift(this.controllerManager.traffic, entity, eye, width, dt, this.turnX, this.turnZ);
+    // Braking into a row of parked cars can switch on the entire
+    // low-speed sight line at once. Ease up for an obstructed view.
+    // A roof at the lens itself always has immediate clearance.
+    const was = this.carLift || 0;
+    const sightLimit = entity.type === 'car' && !entity.bike ? was + dt*3.8 : Infinity;
+    let pull = 0, up = trafficLift(this.controllerManager.traffic, entity, eye, width, dt, this.turnX, this.turnZ, sightLimit);
     if (entity.type === 'dog') up = Math.max(up, this.dogLens?.lift || 0);
     // When we pull in towards the dog's back to get past the handler,
     // the arm will stop there. Don't predict a swing through the dog
@@ -930,7 +937,7 @@ class CameraSystem {
     for (const c of nearby) {
       if (entity.type === 'dog' && !c.rollback) continue;
       if (c.cameraRoof && c.obb) {
-        up = Math.max(up, parkedLift(c, entity, eye, width, this.turnX - dx*pullIn, this.turnZ - dz*pullIn));
+        up = Math.max(up, parkedLift(c, entity, eye, width, this.turnX - dx*pullIn, this.turnZ - dz*pullIn, sightLimit));
       } else if (pace && arm > least && (c.fixedTree || (c.knock?.kind === 'tree' && !c.knock.down))) {
         const x = (c.minX+c.maxX)*.5-p.x, z = (c.minZ+c.maxZ)*.5-p.z;
         const t = (x*dx+z*dz)/arm, radius = (c.maxX-c.minX)*.5;
@@ -941,7 +948,6 @@ class CameraSystem {
         pull = Math.max(pull, (1 - Math.max(least, t-radius-.26)/arm)*weight*pace);
       }
     }
-    const was = this.carLift || 0;
     this.liftFall = was > up ? Math.min(5, (this.liftFall || 0) + dt*22) : 0;
     this.carLift = Math.max(up, was - dt*this.liftFall, was*Math.exp(-dt*5));
     eye.y += this.carLift;
@@ -1308,11 +1314,13 @@ class CameraSystem {
     const height = .86 + (h - .86) * zoom + (.85 * Math.sin(pitch) - grade) * range + .16 * pace;
     this._desiredPos.set(x, Math.max(floorUnder(x, z, p.y) + .65, p.y + height), z);
 
-    // See into a bend as the steering takes hold. Use the measured
-    // turn rate so a parked car stays still at full steering lock.
+    // A quick key tap or tyre correction can reverse angular velocity
+    // before the chassis has turned. Lead an established curve using the
+    // same eased change of heading as the horizon, less at road speed.
     const free = !back && !this.isDragging && !this.userOrbitTimer && !reducedMotion?.matches &&
-      !entity.airborne && !entity.tumble && entity.speed > 0;
-    const turn = free ? THREE.MathUtils.clamp((entity.angularVel || 0) * .43, -.23, .23)
+      !entity.airborne && !entity.tumble && entity.speed > 0 && this.followEntity === entity && !this._snap;
+    const leadTime = bike ? .26 : .14 - .09 * THREE.MathUtils.smoothstep(entity.speed, 12, 28);
+    const turn = free ? THREE.MathUtils.clamp(this._turn, -.8, .8) * leadTime
       * THREE.MathUtils.smoothstep(entity.speed, 2, 9) * Math.max(0, Math.cos(this.orbitYawOffset)) : 0;
     const lead = (bike ? 2.45 : 5.2) * Math.min(1, zoom);
     const target = bike ? .86 : entity.cameraTargetOffset.y + .19;
@@ -1368,6 +1376,52 @@ class CameraSystem {
     at.y += dy + at.distanceTo(eye) * THREE.MathUtils.clamp(incline, -.032, .032) * strength * .88;
   }
 
+  // A bite takes just over a second. Cut to the hand side once rather
+  // than spinning the chase camera around the player and back each
+  // time. The regular follow view keeps tracking underneath this shot.
+  frameBite(p, counter, dt) {
+    const cm = this.controllerManager;
+    if (!counter?.carrying || this.activePresetId !== 'chase' || this.isDragging ||
+        Math.abs(angleDiff(this.orbitYawOffset, 0)) > .58 || p.jumping || p.jumpPrep ||
+        Math.abs(p.speed) > .45 || cm.observing) {
+      this.coneView = null;
+      return;
+    }
+    let shot = this.coneView;
+    if (!shot) {
+      if (!counter.eat || counter.eat > .14) return;
+      const pos = p.position, scale = p.rig.s;
+      const h = p.rig.headTransform(this._swimEye, this._swimQ).y;
+      const s = Math.sin(p.heading), c = Math.cos(p.heading);
+      const room = cm.walkIns.roomAt(pos.x, pos.y, pos.z);
+      // Aim above the glass and leave space over hats, even with the
+      // time bar visible. Try the opposite cheek if beside a wall.
+      const aim = new THREE.Vector3(pos.x + s*.11*scale, h - .061*scale, pos.z + c*.11*scale);
+      const eye = new THREE.Vector3();
+      for (const side of counter.hand ? [-1, 1] : [1, -1]) {
+        eye.set(pos.x + (s*.58 + c*side*.74)*scale, h + .165*scale,
+          pos.z + (c*.58 - s*side*.74)*scale);
+        if (room) {
+          if (cm.walkIns.roomAt(eye.x, eye.y, eye.z)?.shop !== room.shop) continue;
+          if (room.shop.sp.tallFittings?.some(f => eye.x > f.x0-.1 && eye.x < f.x1+.1 &&
+              eye.z > f.z0-.1 && eye.z < f.z1+.1)) continue;
+        } else if (cm.solidAt?.(eye.x, eye.y, eye.z)) continue;
+        shot = this.coneView = { eye, aim, yaw: p.heading, origin: pos.clone(), age: 0, hold: 0 };
+        break;
+      }
+      if (!shot) return;
+    }
+    shot.age += dt;
+    shot.hold = counter.eat ? .58 : shot.hold - dt;
+    if (shot.hold <= 0 || shot.origin.distanceToSquared(p.position) > .02 || Math.abs(angleDiff(p.heading, shot.yaw)) > .12) {
+      this.coneView = null;
+      return;
+    }
+    const settle = THREE.MathUtils.smoothstep(shot.age, 0, .95);
+    this.camera.position.copy(shot.eye).lerp(shot.aim, .055*settle);
+    this.camera.lookAt(shot.aim);
+  }
+
   // Only the actively controlled human follows the lens. A bike or
   // boat can remain in the world with its rider after changing modes.
   directGaze(dt, entity, yaw, pitch) {
@@ -1385,6 +1439,7 @@ class CameraSystem {
     this.camera.userData.sightLine = null;
     if (this.binoculars?.active) {
       this.wasWalking = false;
+      this.coneView = null;
       this.binoculars.view(dt);
       const { player, yaw, pitch } = this.binoculars;
       if (player) this.directGaze(dt,player,yaw-player.heading,-pitch);
@@ -1514,7 +1569,10 @@ class CameraSystem {
 
     if (cut) return;
     if (this.updateFlyover(dt)) return;
-    if (this.updateSwingCam(entity, dt)) return;
+    if (this.updateSwingCam(entity, dt)) {
+      this.coneView = null;
+      return;
+    }
 
     // See the two hands meet over the glass. Keep the user's orbit,
     // zoom, look-back and choice of first person throughout the order.
@@ -2006,6 +2064,7 @@ class CameraSystem {
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);
+    if (order?.eat || this.coneView) this.frameBite(entity, order, dt);
     // A sniff can point the lens deep into a crown. Only clear the
     // path to the player, leaving the squirrel's tree intact.
     if (this.activePresetId === 'chase') {
@@ -2085,9 +2144,11 @@ class CameraSystem {
     this._shake = Math.max((this._shake || 0) * Math.exp(-dt * 10), Math.min(1, cm.jolt || 0));
     cm.jolt = 0;
     // the turn it's making, eased (rad/s)
-    const turn = this._lastHeading === undefined ? 0 : Math.atan2(Math.sin(entity.heading - this._lastHeading), Math.cos(entity.heading - this._lastHeading)) / Math.max(dt, 1e-3);
+    const change = angleDiff(entity.heading, this._lastHeading ?? entity.heading);
+    if (this._turnSubject !== entity || Math.abs(change) > .5) this._turn = 0;
+    else if (dt > 0) this._turn += (change / dt - this._turn) * (1 - Math.exp(-dt * 4));
+    this._turnSubject = entity;
     this._lastHeading = entity.heading;
-    this._turn = (this._turn || 0) + (turn - (this._turn || 0)) * (1 - Math.exp(-dt * 4));
     if (!canFeel) { this._shake = 0; return; }
     // Let the chase camera dip and recover with a fraction of the
     // suspension movement. The cockpit already rides the full motion.

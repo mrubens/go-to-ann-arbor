@@ -1,6 +1,8 @@
 // Exercise the same two walking rigs, solved hands and cone the camera sees.
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { noop } from './offline-scene.mjs';
+window.addEventListener = document.addEventListener = noop;
+const { CameraSystem } = await import('../../Web/js/cameras.js');
 const THREE = await import('three/webgpu');
 const { PersonRig, PERSON_BONES } = await import('../../Web/js/pedestrians.js');
 const { DairyService, selectedTub } = await import('../../Web/js/dairy-service.js');
@@ -12,16 +14,42 @@ const cup = new THREE.Group();
 let open = true;
 const counter = new DairyService(cup, {near:true,sp:{open:()=>open,rooms:[{floor}]}});
 const actor = (s, female=false) => new PersonRig({ seed: 7.13, scale: s, female });
-const guest = { rig: actor(1), position:v(), heading:-Math.PI/2, speed:0 };
-const cm = {activeMode:'person', entities:{person:guest}, keys:{}};
+const guest = { type: 'person', rig: actor(1), position:v(), heading:-Math.PI/2, speed:0 };
+const cm = {activeMode:'person', entities:{person:guest}, keys:{},
+  getActiveEntity:()=>guest, nearColliders:()=>[], walkIns:{counter,roomAt:()=>null,keepIndoors:noop}};
+const lens = new THREE.PerspectiveCamera(56,16/9);
+const chase = new CameraSystem({style:{},addEventListener:noop},cm,lens);
 const cam = {};
 const order = () => counter.action(guest,cam,cm);
+const menu = cases.flatMap(c => c.tubs.map(t => t.flavor));
+assert.deepEqual([...menu].sort((a,b)=>a-b), Object.keys(flavors).map(Number));
+assert(flavors.some(([name]) => name==='Rainbow'));
+const superman = flavors.findIndex(([name]) => name==='Superman');
+assert(superman>=0);
 for (const row of cases) for (const tub of row.tubs) {
+  const r = .205*tub.scale;
+  assert(tub.z-r>=row.a && tub.z+r<=row.b);
+  for (const other of row.tubs) if (other!==tub) {
+    assert(Math.hypot(other.x-tub.x, other.z-tub.z) > r+.205*other.scale);
+  }
   guest.position.set(edge+.48,floor,ORIGIN_Z+tub.z);
   cam.orbitPitchOffset = tub.x > 4 ? .39 : .09;
   assert.equal(selectedTub(guest,cam),tub);
   assert(counter.action(guest,cam).includes(flavors[tub.flavor][0]));
   assert(!counter.waiting, 'reading the prompt placed an order');
+  if (tub.flavor===superman) {
+    assert.equal(order(),'Order Superman');
+    const c = counter.item.cone.children[1].geometry.attributes.color;
+    let red=0, yellow=0, blue=0;
+    for (let i=0;i<c.count;i++) {
+      const r=c.getX(i), g=c.getY(i), b=c.getZ(i);
+      if (r>.45 && g<.16 && b<.16) red++;
+      if (r>.45 && g>.35 && b<.16) yellow++;
+      if (r<.16 && b>.45) blue++;
+    }
+    assert(Math.min(red,yellow,blue)>.1*c.count, 'expected all three ice cream colours');
+    counter.end();
+  }
 }
 open = false;
 assert(!order());
@@ -106,13 +134,52 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
   cm.observing=false;
   for(let bite=1;bite<=4;bite++) {
     counter.bite();
-    for(let i=0;i<fps*1.12;i++) frame();
+    for(let i=0;i<fps*1.12;i++) {
+      frame();
+      chase.update(dt,t);
+      if (counter.eat>.38 && counter.eat<.63) {
+        lens.updateMatrixWorld();
+        const head = p.rig.headTransform(v(),new THREE.Quaternion());
+        const scoop = v().set(0,.088,0).applyQuaternion(cone.quaternion).add(cone.position);
+        for (const point of [head,scoop]) {
+          const ndc = point.clone().project(lens);
+          assert(Math.abs(ndc.x)<.47 && Math.abs(ndc.y)<.67, 'bite out of frame');
+        }
+        assert(lens.position.x < p.position.x-.29, 'bite hidden behind head');
+        assert((lens.position.z-p.position.z)*(counter.hand?-1:1)>.32, 'wrong shoulder');
+        assert.equal(chase.orbitYawOffset,0);
+      }
+    }
+    if (bite===1) {
+      for (let i=0;i<fps*.7;i++) { frame(); chase.update(dt,t); }
+      assert(lens.position.distanceTo(chase.currentPos)<1e-6, 'chase did not resume between bites');
+    }
     assert.equal(counter.bites,bite);
     assert.equal(cone.visible,bite!==4);
   }
   assert(!counter.carrying);
   assert.equal(p.rig.tasting,0);
+  assert(lens.position.distanceTo(chase.currentPos)<1e-6);
 }
+// A deliberate camera change or starting to walk takes precedence.
+counter.carrying=true;
+for (const key of ['drag','walk','look','pov']) {
+  counter.eat=.04;
+  chase.update(1/30,1);
+  assert(chase.coneView);
+  if (key==='drag') chase.isDragging=true;
+  if (key==='walk') guest.speed=1;
+  if (key==='look') cm.keys.lookBack=true;
+  if (key==='pov') chase.setCameraPreset('pov');
+  counter.eat=.22;
+  chase.update(1/30,1.2);
+  assert(!chase.coneView);
+  chase.isDragging=cm.keys.lookBack=false;
+  guest.speed=0;
+  chase.setCameraPreset('chase');
+}
+counter.end();
+chase.release();
 assert(maxGap < .1,'Hands did not meet at the sleeve');
 assert(maxJump < 2.35,'Cone jumped between frames during handoff');
 assert.equal(cup.children.length,1);
@@ -134,4 +201,4 @@ for(const reason of ['close','jump','teleport','vehicle','turn']) {
   guest.jumping=false;
   cm.activeMode='person';
 }
-console.log('All 30 tubs, both hands, four heights, four frame rates, interruptions and cleanup OK.');
+console.log(`All ${menu.length} tubs, both hands, four heights, four frame rates, interruptions and cleanup OK.`);

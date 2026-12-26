@@ -344,13 +344,25 @@ for (const [key,other] of [['KeyG',false],['KeyQ',true]]) {
     p.heading = Math.PI/4;
     step(frames);
     assert(pet.aiming && !f.busy);
-    assert(frames===11 ? pet.range<8 : pet.range>17);
+    assert(frames===11 ? pet.range<8 : pet.range>=17);
     const aim = f.aim.clone();
     assert(Math.abs(aim.x-aim.z)<.01);
     pet.releaseThrow('ignored');
     assert(!f.busy);
     pet.releaseThrow(key);
-    assert(!pet.aiming && f.throwing && f.aim.equals(aim) && !!f.disc===other);
+    if (other) {
+      assert(pet.lining && pet.aiming && !f.busy);
+      const power = pet.power;
+      pet.releaseThrow(key);
+      pet.pressThrow('ignored');
+      step(10); // first pass through the centre at 400 ms
+      assert(pet.lining && f.disc.visible && g.owner.pose.disc);
+      assert(Math.abs(pet.off) < 1e-7 && Math.abs(power-pet.power) < 1e-7);
+      assert(f.aim.distanceTo(aim) < 1e-6);
+      pet.pressThrow(key, other);
+      pet.releaseThrow(key);
+    }
+    assert(!pet.aiming && f.throwing && f.aim.distanceTo(aim)<1e-6 && !!f.disc===other);
     step(280);
     assert(!f.busy);
   }
@@ -364,6 +376,35 @@ for (const [key,other] of [['KeyG',false],['KeyQ',true]]) {
   pet.reset();
   pet.releaseThrow(key);
   assert(!f.busy && !pet.throwKey);
+}
+
+// One release locks the line even when a controller reports the button
+// up every frame. An early second press sends it to the marked side.
+for (const key of ['touchG', 'padG', 'KeyG']) {
+  const {g, p, f, step} = pair();
+  const pet = g.family;
+  pet.profile.toy = 'disc';
+  pet.pressThrow(key);
+  step(29);
+  pet.releaseThrow(key);
+  const reach = pet.range;
+  for (let i=0; i<5; i++) {
+    step();
+    pet.releaseThrow(key);
+    assert(pet.lining && pet.aiming && pet.range===reach && !f.busy);
+  }
+  assert(f.aim.x < p.position.x && pet.off < 0);
+  const aim = f.aim.clone();
+  pet.pressThrow(key);
+  pet.releaseThrow(key);
+  assert(!pet.aiming && f.throwing && f.aim.equals(aim));
+  f.clear(); pet.place();
+  pet.pressThrow(key);
+  step(24);
+  pet.releaseThrow(key);
+  step();
+  pet.cancelThrow(key);
+  assert(!pet.throwKey && !pet.lining && !f.busy && !f.disc && !g.owner.pose.disc);
 }
 
 // Model a gradually sloping bank and a submerged bed. The ball must

@@ -91,9 +91,10 @@ for (const kind of fieldCalls) ANIMAL_REACH[kind] = [3, 48];
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.
 
-class SpatialEmitter {
+export class SpatialEmitter {
   constructor(context, dry, reflections, acoustics, refDistance, height = 0, directional = false) {
     this.height = height;
+    this.level = 1;
     this.acoustics = acoustics;
     this.nextObstruction = 0;
     this.obstruction = 0;
@@ -111,7 +112,10 @@ class SpatialEmitter {
     this.panner.panningModel = PANNING;
     this.panner.distanceModel = 'inverse';
     this.panner.refDistance = refDistance;
-    this.panner.rolloffFactor = 1.15;
+    // Moving the listener can step the PannerNode's inverse-distance
+    // gain at each audio block, especially past close traffic. Keep the
+    // inexpensive spatial updates, but ramp distance in the input gain.
+    this.panner.rolloffFactor = 0;
     this.panner.maxDistance = 500;
     if (directional) {
       this.panner.coneInnerAngle = 120;
@@ -138,13 +142,15 @@ class SpatialEmitter {
       this.obstruction = this.acoustics.obstruction(source, listener, this.height);
       this.nextObstruction = now + 0.28 + (Math.abs(source.seed || 0) % 1) * 0.12;
     }
+    const ref = this.panner.refDistance;
+    const attenuation = ref / (ref + 1.15 * Math.max(0, distance - ref));
     const fade = clamp((range - distance) / (range * 0.3), 0, 1);
     const traffic = source.player === false && source.kind && source.kind !== 'siren';
     // A crossing chirp or a pigeon ten metres away also has to
     // travel through the bus windows. The stop bell is inside.
     const enclosed = this.acoustics.space === 'bus' && !source.cabin;
     const street = traffic || enclosed ? this.acoustics.room?.street ?? 1 : 1;
-    smooth(this.input.gain, street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
+    smooth(this.input.gain, this.level * attenuation * street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
     smooth(this.direct.gain, 1 - this.obstruction * 0.78, now, 0.12, immediate);
     const airCutoff = 1800 + 14000 * Math.exp(-distance / 70);
     const cutoff = enclosed ? Math.min(airCutoff, this.acoustics.room.trafficHz) : airCutoff;
@@ -409,6 +415,14 @@ class CityAudioSystem {
         if (pool.size >= limit) continue;
         const emitter = new SpatialEmitter(this.context, this.mix, this.reflections, this.acoustics,
           siren ? 9 : source.kind === 'helicopter' ? 12 : 4, siren ? 0.9 : 0, siren);
+        // Close to the centre line Chrome's HRTF filter can switch
+        // back and forth as the chase view follows engine vibration.
+        // Pan our own engine in stereo and match the front-centre level.
+        // Passing traffic, horns and sirens keep their spatial cues.
+        if (source.player && !siren && source.kind !== 'helicopter' && PANNING === 'HRTF') {
+          emitter.panner.panningModel = 'equalpower';
+          emitter.level = Math.SQRT2;
+        }
         const voice = motorVoice(this.context, this.resources, kind, emitter.input, source.player, source.pedals);
         slot = { emitter, voice, kind, pedals: source.pedals,
           distance: 0, x: source.x, y: source.y, z: source.z, fresh: true };

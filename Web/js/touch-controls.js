@@ -6,7 +6,7 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
-  'Play disc golf': 'i-disc', 'End round': 'i-get-out', 'Practice putting': 'i-disc', 'End practice': 'i-get-out',
+  'Play golf': 'i-golf', 'Play disc golf': 'i-disc', 'End round': 'i-get-out', 'Practice putting': 'i-disc', 'End practice': 'i-get-out',
   Sled: 'i-sled', 'Sled again': 'i-sled', 'Get off sled': 'i-get-out', 'Back to top': 'i-reset',
   Jump: 'i-jump', Hop: 'i-jump', Wheelie: 'i-wheelie', Handbrake: 'i-handbrake', 'Emergency brake': 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
   'Ride bike': 'i-bike', 'Ride BMX': 'i-bike', 'Ride e-scooter': 'i-bike', 'Ride hoverboard': 'i-bike',
@@ -117,7 +117,8 @@ class TouchControls {
     });
 
     this.tow?.addEventListener('pointerdown', (event) => {
-      if (!this.canInteract() || this.tow.hidden || event.button !== 0) return;
+      if (!this.canInteract() || this.tow.hidden || event.button !== 0 || this.towPointer != null) return;
+      this.towPointer = event.pointerId;
       event.preventDefault();
       event.stopPropagation();
       // (held by this finger wherever it slides, till it's lifted)
@@ -126,7 +127,15 @@ class TouchControls {
       this.onTowHold?.(true);
     });
     // held: the trailer let go at speed (main.js tickTowHold)
-    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) this.tow?.addEventListener(type, () => this.onTowHold?.(false,type !== 'pointerup'));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      this.tow?.addEventListener(type, (event) => {
+        // A normal release also loses capture. It mustn't cancel the
+        // Frisbee's second timing step immediately after starting it.
+        if (event.pointerId !== this.towPointer) return;
+        this.towPointer = null;
+        this.onTowHold?.(false, type !== 'pointerup');
+      });
+    }
 
     window.addEventListener('blur', () => this.reset());
     window.addEventListener('resize', () => this.reset());
@@ -167,9 +176,9 @@ class TouchControls {
     // Getting on and off a route bus can leave the mode unchanged.
     if (this.mode === 'person' && this.up) {
       this.up.hidden = !!p.onBus;
-      if (p.golf?.disc || this.up.getAttribute('aria-label') === 'Throw disc') {
-        this.up.setAttribute('aria-label',p.golf?.disc ? 'Throw disc' : 'Jump');
-        this.setIcon('up',p.golf?.disc ? 'i-disc' : 'i-jump');
+      if (p.golf || ['Throw disc', 'Swing'].includes(this.up.getAttribute('aria-label'))) {
+        this.up.setAttribute('aria-label', p.golf?.disc ? 'Throw disc' : p.golf ? 'Swing' : 'Jump');
+        this.setIcon('up', p.golf?.disc ? 'i-disc' : p.golf ? 'i-golf' : 'i-jump');
       }
     }
     this.getInOut.hidden = (this.mode === 'dog' && !words) || (this.mode === 'person' && !!p.chute);
@@ -342,6 +351,8 @@ class TouchControls {
     }
     this.controller.clearTouchInput();
     // (and the tow button let go of: a hold isn't left running through a blur or a reset)
+    this.towPointer = null;
+    this.controller.dog?.family?.cancelThrow('touchQ');
     this.onTowHold?.(false,true);
   }
 }

@@ -3,16 +3,7 @@
 // until it can rejoin its place. Fans talking on the plaza use the same
 // detour to get back to their group.
 import { PEDESTRIAN_DIVE_DURATION } from './pedestrians.js';
-
-// The segment of relative motion in the vehicle's frame against its
-// padded footprint. Test the two box axes and the segment normal. A
-// quick bike can pass the entire width of a walker in one frame.
-function crossed(x0,z0,x1,z1,w,l) {
-  const dx = x1-x0, dz = z1-z0;
-  return Math.abs(x0+x1) <= 2*w + Math.abs(dx) &&
-    Math.abs(z0+z1) <= 2*l + Math.abs(dz) &&
-    Math.abs(x0*dz-z0*dx) <= w*Math.abs(dz) + l*Math.abs(dx);
-}
+import { crossed, gentleRide } from './pedestrian-contact.js';
 
 export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit, lane = null) {
   const rig = p.rig;
@@ -40,7 +31,7 @@ export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit, lane = nu
   if (!near && !p.detour) return false;
 
   const speed = near ? Math.hypot(b.vx,b.vz) : 0;
-  const fast = speed >= 2.5 && (b.mode==='car' || b.mode==='cyclist') && !b.entity?.dogPassenger && !b.entity?.dogRider;
+  const fast = speed >= 2.5 && (b.mode==='car' || b.mode==='cyclist') && !gentleRide(b.entity);
   let tx = x, tz = z;
   if (near) {
     // Pass a slow obstruction on the nearer side of the walking line.

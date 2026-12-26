@@ -3,6 +3,7 @@
 // swim, paw placement and leash, including turns around a gate post.
 import { Vector3 } from 'three/webgpu';
 import { dogParkAt } from './dog-park-sites.js';
+import { SWING, powerAt, swingAt } from './shot-meter.js';
 
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
@@ -104,10 +105,17 @@ export class FamilyDog {
     } else if (this.canThrow) g.fetch.throwOnWalk((this.profile.toy === 'disc') !== other);
   }
 
-  // A tap keeps the quick toss. Holding uses the fishing cast rhythm,
-  // with a preview of the same safe landing point the throw will use.
+  // A tap still throws right away. Holding a Frisbee uses the same
+  // power release and second press as a short disc golf shot.
   pressThrow(key, other = false) {
-    if (this.throwKey) return;
+    if (this.throwKey) {
+      if (this.lining && this.throwKey === key) {
+        const { range, angle } = this;
+        this.cancelThrow();
+        if (this.canThrow) this.game.fetch.throwOnWalk(true, range, angle, true);
+      }
+      return;
+    }
     if (!this.canThrow) return this.play(other);
     this.throwKey = key;
     this.disc = (this.profile.toy === 'disc') !== other;
@@ -115,28 +123,47 @@ export class FamilyDog {
 
   cancelThrow(key) {
     if (key && this.throwKey !== key) return;
+    const f = this.game.fetch;
+    if (this.aiming && this.disc && !f.busy && f.field === f.walk) f.clear();
     this.throwKey = null;
-    this.heldFor = this.power = this.range = 0;
+    this.lining = false;
+    this.off = this.lineTime = this.heldFor = this.power = this.range = 0;
   }
 
   get aiming() { return this.heldFor >= .24; }
 
   releaseThrow(key) {
-    if (key !== this.throwKey) return;
+    // Unheld controller buttons can call this on every frame.
+    if (key !== this.throwKey || this.lining) return;
+    if (this.disc && this.aiming && this.range && this.canThrow) {
+      this.lining = true;
+      this.bearing = this.game.owner.human.heading;
+      this.aimThrow(0);
+      return;
+    }
     const range = this.aiming ? this.range : undefined;
     this.cancelThrow();
-    if (this.canThrow) this.game.fetch.throwOnWalk(this.disc,range);
+    if (this.canThrow) this.game.fetch.throwOnWalk(this.disc, range);
   }
 
   aimThrow(dt) {
     if (!this.canThrow) return this.cancelThrow();
-    this.heldFor += dt;
-    if (!this.aiming) return;
     const f = this.game.fetch;
-    const cycle = ((this.heldFor-.24)/1.16)%2;
-    this.power = Math.min(cycle,2-cycle);
-    const reach = 4+Math.round((this.disc ? 32 : 28)*this.power)*.5;
-    this.range = f.aimWalk(false,this.disc,reach) ? f.walk.range : 0;
+    if (this.lining) {
+      this.lineTime += dt;
+      this.off = swingAt(this.lineTime, 0);
+      this.angle = this.bearing + this.off * SWING[0].spread;
+    } else {
+      this.heldFor += dt;
+      if (!this.aiming) return;
+      const cycle = ((this.heldFor-.24)/1.16)%2;
+      this.power = this.disc ? powerAt(this.heldFor-.24) : Math.min(cycle,2-cycle);
+      this.reach = 4+Math.round((this.disc ? 32 : 28)*this.power)*.5;
+      this.angle = this.game.owner.human.heading;
+    }
+    // Check the new line against the same fences, banks and walls as
+    // the actual throw. A blocked line has no landing mark.
+    this.range = f.aimWalk(false, this.disc, this.reach, this.angle) ? f.walk.range : 0;
   }
 
   // The dog trots just forward of the leash hand. Offset the goal
@@ -146,7 +173,9 @@ export class FamilyDog {
     const sx = Math.sin(h.heading), sz = Math.cos(h.heading);
     const spread = .61+.34*b.scale;
     const side = o.side*(o.fastening ? .48*h.rig.s : spread+(.435-spread)*g.onSteps);
-    const ahead = o.fastening ? .25*h.rig.s : this.free ? .73 + .12*Math.abs(h.speed) : -.26;
+    // Wait behind the golfer, clear of the club on both sides of a swing.
+    const ahead = o.fastening ? .25*h.rig.s : this.free ? .73 + .12*Math.abs(h.speed) :
+      h.golf && !h.golf.disc ? -1.1 : -.26;
     const beside = h.sitting?.seat?.beside;
     const aim = beside ? this.goal.set(beside[0],p.y,beside[1]) :
       this.goal.set(p.x+sx*ahead+sz*side,p.y,p.z+sz*ahead-sx*side);
@@ -280,7 +309,7 @@ export class FamilyDog {
       o.t += dt;
       o.fasten(distance, free && !h.jumping && Math.abs(h.speed) < 2);
     } else {
-      const apart = g.park || fetching || !free || h.swimming || g.swim ||
+      const apart = g.park || fetching || (this.aiming && this.disc) || !free || h.swimming || g.swim ||
         distance>2.84 || Math.abs(p.y-g.position.y)>1.02 || !o.canReach();
       const next = g.park ? 'park' : fetching ? 'fetch' : apart ? 'loose' : 'led';
       if (o.state !== next) o.change(next,true);

@@ -1,6 +1,6 @@
 // Golf on the city's courses: walk up to a tee on foot and press get-in ("Play golf") to tee off. The player stands
 // at the ball (controllers.js holds them there in `p.golf`'s pose), aims down the hole, holds swing to fill the power
-// meter and lets go to hit; the ball flies, bounces and rolls by the surface it lands on (golf.js's fairways, greens,
+// meter, lets go to lock the distance, then taps to stop the needle. The ball bounces and rolls according to the lie (fairways, greens,
 // tees and bunkers, the rough everywhere else on the course), runs down the ground's slope and drops in the cup when it
 // reaches it slowly enough. Water and out of bounds cost a stroke and are played again from where the shot was hit.
 // After each hole the player goes on to the next number on that course (round to 1 after the last), and the round
@@ -11,7 +11,7 @@
 // each tee to its green as mapped), the tee and pin snapped to the mapped tee box and green nearest each end.
 import * as THREE from 'three/webgpu';
 import { phoneCanvas, uploadOnce } from './device-tier.js';
-import { attribute, float } from 'three/tsl';
+import { ShotMeter, SWING, powerAt, swingAt, turn, lift, change, relative, tapIn } from './shot-meter.js';
 import { hot, log, random, rumble, sound, save, load } from '../lamp-game.js';
 import { setupSceneCulling } from './scene-culling.js';
 import { layOutHoles } from './golf.js';
@@ -48,11 +48,11 @@ const PUTTER = CLUBS.length - 1, CHIP = CLUBS.length - 2, SAND = CLUBS.length - 
 // slows rolling (m/s²): the greens about 10 on the Stimpmeter (a ball let go at 1.83 m/s rolls 3 m), the fairways
 // and tees about 6, the rough far slower
 const SURFACE = {
-  green: { bounce: 0.15, run: 0.7, roll: 0.55, name: 'the green' },
-  fairway: { bounce: 0.32, run: 1, roll: 0.9, name: 'the fairway' },
-  tee: { bounce: 0.3, run: 1, roll: 1.0, name: 'the tee' },
-  rough: { bounce: 0.1, run: 0.2, roll: 4, name: 'the rough' },
-  bunker: { bounce: 0, run: 0, roll: 99, name: 'a bunker' }
+  green: { bounce: 0.15, run: 0.7, roll: 0.55, name: 'Green' },
+  fairway: { bounce: 0.32, run: 1, roll: 0.9, name: 'Fairway' },
+  tee: { bounce: 0.3, run: 1, roll: 1.0, name: 'Tee' },
+  rough: { bounce: 0.1, run: 0.2, roll: 4, name: 'Rough' },
+  bunker: { bounce: 0, run: 0, roll: 99, name: 'Sand' }
 };
 
 // --- the ball in the air -------------------------------------------------------------------------------------------
@@ -261,24 +261,20 @@ export class GolfPlay {
     shaft.castShadow = grip.castShadow = this.head.castShadow = true;
     club.add(shaft, grip, this.head);
     this.shaft = shaft;
-    // the aim: a line of dots along the ground to where a full shot comes down, and a ring there
-    const DOTS = this.DOTS = 28;
-    const dot = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
-    const aimMat = new THREE.MeshBasicNodeMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, depthWrite: false });
-    this.dots = new THREE.InstancedMesh(dot, aimMat, DOTS);
-    this.dots.frustumCulled = false;
-    this.mark = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32).rotateX(-Math.PI / 2), aimMat);
-    // the shot's tracer: a line of bright beads along the way the ball went, so it's easy to follow against the sky
-    g.add(this.ball, club, this.dots, this.mark);
+    g.add(this.ball, club);
     this.scene.add(g);
     this.buildTeeMarks();
-    // the hole, the stroke and the club, in plain words under the place signs; the power meter under it while swinging
-    const line = this.line = document.createElement('div');
-    line.className = 'golf-line';
-    line.innerHTML = '<div class="golf-words"></div><div class="golf-meter"><i></i></div>';
-    document.body.appendChild(line);
-    this.words = line.firstChild;
-    this.meter = line.lastChild.firstChild;
+    this.meter = new ShotMeter();
+    this.hud = document.getElementById('club-hud');
+    this.number = this.hud.querySelector('strong');
+    this.par = this.hud.querySelector('.club-par');
+    this.stroke = this.hud.querySelector('.club-stroke');
+    this.totalScore = this.hud.querySelector('.club-total');
+    this.wind = this.hud.querySelector('.club-wind');
+    this.arrow = this.wind.querySelector('svg');
+    this.mph = this.wind.querySelector('span');
+    this.listening = new AbortController();
+    this.hud.querySelector('.club-exit').addEventListener('click', () => this.quit(), { signal: this.listening.signal });
   }
 
   // Every hole's tee shows where to play from: a pair of blue tee markers either side of where the ball goes down, and
@@ -378,15 +374,13 @@ export class GolfPlay {
     this.teeMarks?.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
     this.group.removeFromParent();
     this.group.traverse((o) => { o.geometry?.dispose(); });
-    this.line.remove();
-    // the round goes with this copy (a live change's new one takes it up from the snapshot): its window listeners and
-    // the pin's pointer go too, or the old ones would keep catching presses and leave a pointer frozen on the screen
+    if (this.on) {
+      this.hud.hidden = true;
+      this.meter.hideMeter();
+    }
     this.on = null;
     this.listening?.abort();
     this.listening = null;
-    this.mouseBound = this.escapeBound = false;
-    this.pinTag?.remove();
-    this.pinTag = null;
     if (this.cameraSystem.override === this.camHook) this.cameraSystem.override = null;
     const p = this.cm.entities.person;
     if (p.golf) p.golf = null;
@@ -408,14 +402,13 @@ export class GolfPlay {
   start(i) {
     const holes = course().holes, h = holes[i];
     if (!h) return;
-    this.on = { course: h.course, played: [], card: [], hole: i, strokes: 0, phase: 'address', power: 0, rising: true, t: 0,
-      ball: { x: h.tee[0], y: 0, z: h.tee[1], vx: 0, vy: 0, vz: 0 }, from: { x: h.tee[0], z: h.tee[1] }, aim: 0, club: 0, held: false, wait: 0 };
-    this.beginHole(i, true);
+    this.on = { course: h.course, played: [], card: [], hole: i, strokes: 0, phase: 'address', power: 0, t: 0,
+      ball: { x: h.tee[0], y: 0, z: h.tee[1], vx: 0, vy: 0, vz: 0 }, from: { x: h.tee[0], z: h.tee[1] }, aim: 0, club: 0, wait: 0 };
+    this.beginHole(i);
     this.group.visible = true;
     this.camHook = this.camHook || ((dt, pos, look) => this.camera(dt, pos, look));
     this.cameraSystem.override = this.camHook;
     log(`[golf] teed off at ${h.course === 'hh' ? 'Huron Hills' : h.course}, hole ${h.ref} (par ${h.par}, ${Math.round(lineLength(h.line) * YD)} yd)`);
-    this.onChange?.();
   }
 
   quit(words) {
@@ -431,7 +424,8 @@ export class GolfPlay {
     this.on = null;
     this.keep();
     this.group.visible = false;
-    this.line.classList.remove('show');
+    this.hud.hidden = true;
+    this.meter.hideMeter();
     if (this.cameraSystem.override === this.camHook) { this.cameraSystem.override = null; this.cameraSystem.followEntity = null; }
     if (words) this.notice(words, 3);
     log('[golf] stopped playing');
@@ -444,7 +438,7 @@ export class GolfPlay {
     return h.ref || this.on.played.length + 1;
   }
 
-  beginHole(i, first) {
+  beginHole(i) {
     const o = this.on, h = course().holes[i];
     o.hole = i;
     o.strokes = 0;
@@ -452,9 +446,6 @@ export class GolfPlay {
     o.ball.y = turf(h.tee[0], h.tee[1]) + BALL_R;
     o.ball.vx = o.ball.vy = o.ball.vz = 0;
     this.address();
-    // the round's last hole says so, so its end comes as no surprise
-    const left = course().holes.filter((x, k) => x.course === h.course && k !== i && !o.played.includes(k)).length;
-    this.notice(`Hole ${this.holeNumber()} · Par ${h.par} · ${Math.round(lineLength(h.line) * YD)} yards${left || first ? '' : ' · last hole'}`, first ? 3 : 2.6);
     this.keep();
   }
 
@@ -470,7 +461,6 @@ export class GolfPlay {
     this.cm.teleportActiveTo(s.ball.x, s.ball.z, this.cm.entities.person.heading);
     this.restore(s);
     if (!this.on) return;
-    this.notice(`Round goes on · Hole ${this.holeNumber()}${this.on.card.length ? ` · ${this.total()}` : ''}`, 3);
     log(`[golf] took up the saved round: hole ${this.holeNumber()}, ${this.on.card.length} played`);
   }
 
@@ -480,27 +470,52 @@ export class GolfPlay {
     o.phase = 'address';
     o.phi = 0;
     o.planted = null;
-    o.frozenR = 0;
+    o.cut = true;
     o.power = 0;
     o.t = 0;
     o.from.x = b.x; o.from.z = b.z;
     const toPin = Math.hypot(h.pin[0] - b.x, h.pin[1] - b.z);
     const lie = o.strokes === 0 || (b.x === h.tee[0] && b.z === h.tee[1]) ? 'tee' : surfaceAt(b.x, b.z); // (teed again after a penalty too)
     o.lie = lie;
-    // putting on the green and its edge; otherwise the reach from this lie, and the shot starts at the pin or the reach
     o.putt = lie === 'green' || (toPin < 16 && lie !== 'bunker' && lie !== 'rough');
+    o.distance = toPin;
+    o.close = o.putt && toPin <= tapIn;
     o.max = o.putt ? 30 : lie === 'tee' ? 205 : lie === 'fairway' ? 185 : lie === 'bunker' ? 90 : 155;
-    o.min = o.putt ? 0.5 : 5;
-    o.dist = Math.max(o.min, Math.min(o.max, toPin));
-    o.club = this.clubFor(o.dist);
-    o.aim = this.aimFor(o.dist);
-    o.pulse = 0;
-    o.held = false;
+    o.aim = this.aimFor(Math.min(o.max, toPin));
+    o.target = null;
+    o.mouse = null;
+    o.pressed = !!this.cm.keys.up;
+    this.cm.entities.person.pullPressed = false;
+    o.selector = change(this.cm.keys);
+    this.chooseClub(this.clubFor(Math.min(o.max, toPin)));
+    this.onChange?.();
+  }
+
+  chooseClub(index) {
+    const o = this.on, club = CLUBS[index];
+    o.club = index;
+    // Short putts get a smaller scale so a frame on the meter is
+    // only a few inches. Sand and rough still limit a full swing.
+    o.range = o.putt ? Math.min(o.max, Math.max(5, o.distance * 1.45)) : Math.min(o.max, club.carry);
+    o.profile = o.putt || o.range <= 55 ? 0 : o.range <= 155 ? 1 : 2;
+    o.off = o.power = 0;
+    o.dist = o.range;
+    o.planted = null;
     this.place();
-    this.drawAim();
-    this.words.textContent = '';
-    this.line.classList.add('show');
-    this.say();
+    this.show();
+  }
+
+  cycleClub(dir) {
+    const o = this.on;
+    let i = o.club;
+    do {
+      i = (i - dir + PUTTER) % PUTTER;
+      if (i === SAND && o.lie !== 'bunker') continue;
+      if (CLUBS[i].tee && o.lie !== 'tee') continue;
+      if (CLUBS[i].carry > o.max && i !== this.clubFor(o.max)) continue;
+      this.chooseClub(i);
+      return;
+    } while (i !== o.club);
   }
 
   // straight at the pin when it's within reach, else at the hole's line where this club comes down (a dogleg's corner)
@@ -534,32 +549,54 @@ export class GolfPlay {
     return o.lie === 'tee' ? 0 : 1;
   }
 
-  // the landing circle's size now: it grows and shrinks while swing is held, and is widest at rest; wider the longer the
-  // shot and from the rough or sand
-  circleR() {
-    const o = this.on, d = o.dist;
-    if (o.frozenR) return o.frozenR;
-    const lieK = o.lie === 'rough' ? 1.5 : o.lie === 'bunker' ? 1.8 : o.lie === 'tee' ? 0.9 : 1;
-    const lo = (o.putt ? 0.06 + d * 0.015 : 0.6 + d * 0.02) * lieK, hi = (o.putt ? 0.3 + d * 0.12 : 2 + d * 0.15) * lieK;
-    const u = o.held ? 0.5 + 0.5 * Math.cos(o.pulse * Math.PI * 2 / 1.1) : 1;
-    return lo + (hi - lo) * u;
+  get hints() {
+    const o = this.on;
+    if (o.phase === 'line') return 'golfLine';
+    if (o.phase !== 'address' && o.phase !== 'back') return 'golfWatch';
+    if (o.close) return 'golfTap';
+    return o.putt ? 'golfPutt' : 'golf';
   }
 
-  say() {
-    const o = this.on, h = this.hole(), b = o.ball;
-    const yd = Math.round(Math.hypot(h.pin[0] - b.x, h.pin[1] - b.z) * YD);
-    const lie = o.strokes && (o.lie === 'rough' || o.lie === 'bunker') ? ` · In ${SURFACE[o.lie]?.name || 'the rough'}` : '';
-    const shot = Math.round((o.dist || 0) * YD);
-    // the wind, as a caddie would put it: how strong, and against, with or across the shot
-    const w = this.cm.golfWind, ws = w ? Math.hypot(w.x, w.z) : 0;
-    let breeze = '';
-    if (!o.putt && ws > 0.9) {
-      const ax = Math.cos(o.aim), az = Math.sin(o.aim), along = (w.x * ax + w.z * az) / ws, across = (w.z * ax - w.x * az) / ws;
-      const way = along > 0.7 ? 'helping' : along < -0.7 ? 'into you' : across > 0 ? 'left to right' : 'right to left';
-      breeze = ` · Wind ${Math.round(ws * 2.237)} mph ${way}`;
-    }
-    const text = `Hole ${this.holeNumber()} · Par ${h.par} · ${yd === 0 ? 'At the pin' : `${yd} yd to the pin`} · Stroke ${o.strokes + 1} · ${o.putt ? `${Math.round((o.dist || 0) * 3.281)} ft` : `${shot} yd`} shot${lie}${breeze}`;
-    if (this.words.textContent !== text) this.words.textContent = text;
+  distance(m) {
+    return this.on.putt || m < 5 ? Math.round(m * 3.281) + ' ft' : Math.round(m * YD) + ' yd';
+  }
+
+  show(message = '') {
+    const o = this.on, h = this.hole();
+    const lining = o.phase === 'line', active = lining || o.phase === 'address' || o.phase === 'back';
+    this.hud.hidden = false;
+    this.number.textContent = 'Hole ' + this.holeNumber();
+    this.par.textContent = 'Par ' + h.par;
+    this.stroke.textContent = 'Stroke ' + (o.strokes + (active || o.phase === 'down' ? 1 : 0));
+    this.totalScore.textContent = o.card.length ? relative(o.card.reduce((s,c) => s + c.strokes - c.par, 0)) : '';
+    const lie = o.lie === 'bunker' || o.lie === 'rough' ? SURFACE[o.lie].name : '';
+    this.meter.showMeter({
+      words: message || (active ? lie : ''), active, close:o.close, lining, clubs:true,
+      label:o.close ? 'Tap to putt' : this.clubLabel(), help:(o.putt ? '' : '↕ Club  ·  ') + 'Hold for power, then release',
+      distance:o.distance, range:o.range, off:o.off, power:o.power
+    });
+    this.breeze();
+  }
+
+  clubLabel() {
+    return CLUBS[this.on.club].name + ' · ' + this.distance(this.on.dist);
+  }
+
+  breeze() {
+    const w = this.cm.golfWind, o = this.on;
+    o.windX = w?.x; o.windZ = w?.z;
+    const speed = w && !o.putt ? Math.hypot(w.x,w.z) : 0;
+    this.wind.hidden = speed < .9;
+    if (this.wind.hidden) return;
+    // Shot bearings increase clockwise, with the pin ahead on screen.
+    const angle = Math.atan2(w.z,w.x) - o.aim;
+    this.arrow.style.transform = 'rotate(' + angle + 'rad)';
+    const mph = Math.round(speed * 2.237) + ' mph';
+    const way = Math.cos(angle) > .7 ? 'tailwind' : Math.cos(angle) < -.7 ? 'headwind' :
+      Math.sin(angle) > 0 ? 'wind to the right' : 'wind to the left';
+    this.mph.textContent = mph;
+    this.wind.setAttribute('aria-label', mph + ' ' + way);
+    this.wind.title = mph + ' ' + way;
   }
 
   // the player beside the ball, the club's head behind it; how far the club is drawn back says the pose
@@ -589,8 +626,8 @@ export class GolfPlay {
     const sn = Math.sin(h), cs = Math.cos(h);
     const rest = this.swingFrame(0).head;
     // local (x, z) → world: x along their left (cos h, -sin h), z ahead (sin h, cos h)
-    // where they stand is set once as they line up; aiming after that only turns them on the spot
-    if (!o.planted) {
+    // Pivot around the ball, keeping the club head on it through a change of aim.
+    if (!o.planted || o.at?.h !== h) {
       const fx = b.x - (rest[0] * cs + rest[2] * sn), fz = b.z - (-rest[0] * sn + rest[2] * cs);
       // on the grass as it's drawn, where the ball is, not sunk into it as people walking are
       o.planted = { x: fx, z: fz, y: Math.max(this.cm.getGroundHeight(fx, fz, 'person'), turf(fx, fz) - 0.02) };
@@ -635,151 +672,152 @@ export class GolfPlay {
     this.club.updateMatrixWorld(true);
   }
 
-  // the dots from the ball to where a full shot with this club would come down (a putt: to the pin, at most its reach)
-  drawAim() {
-    const o = this.on, b = o.ball, reach = o.dist;
-    const cx = Math.cos(o.aim), cz = Math.sin(o.aim), m = new THREE.Matrix4(), sc = new THREE.Vector3(), q = new THREE.Quaternion();
-    const r0 = this.circleR(), n = o.putt ? Math.max(3, Math.min(this.DOTS, Math.round(reach / 0.6))) : Math.min(this.DOTS, Math.max(4, Math.round(reach / 6)));
-    for (let i = 0; i < this.DOTS; i++) {
-      const t = (i + 1) / (n + 1), d = reach * t, x = b.x + cx * d, z = b.z + cz * d;
-      const r = i < n && d > 0.3 && reach - d > 0.4 ? (o.putt ? 0.03 : 0.08 + d * 0.003) : 0;
-      m.compose(sc.set(x, turf(x, z) + 0.05, z), q, _v.set(r, r, r));
-      this.dots.setMatrixAt(i, m);
+  // Project after the camera has moved. The ring and the needle show
+  // the same line the ball will actually leave on, before wind and roll.
+  mark(camera) {
+    const o = this.on, m = this.meter;
+    // Keep a launched ball legible even at the height of its arc. Scale
+    // just the mesh, with the base fixed where it touches the grass.
+    const ball = this.ball, distance = camera.position.distanceTo(ball.position);
+    const px = o.phase === 'flight' ? 3.8 : 2.5;
+    const radius = Math.max(BALL_R, px * 2 * distance / (camera.projectionMatrix.elements[5] * window.innerHeight));
+    ball.scale.setScalar(radius / BALL_R);
+    ball.position.y = o.ball.y + radius - BALL_R;
+    // The scene only updates registered dynamic roots. The golf ball moves independently.
+    ball.updateMatrixWorld(true);
+    if (o.phase !== 'address' && o.phase !== 'back' && o.phase !== 'line') {
+      m.aim.hidden = m.tag.hidden = true;
+      return;
     }
-    this.dots.instanceMatrix.needsUpdate = true;
-    this.dots.visible = false;
-    this.mark.visible = false;
-    const t = this.circle?.userData.v === 5 ? this.circle : this.makeTarget(), ex = b.x + cx * reach, ez = b.z + cz * reach;
-    // a smooth band round the edge, laid on the ground where it is so it follows the slopes, its edges fading out
-    const N = this.CIRCLE_N, P = t.geometry.attributes.position.array;
-    const w = Math.max(0.05, r0 * 0.035) / 2, f = Math.max(0.05, w * 1.2), rad = [r0 - w - f, r0 - w, r0 + w, r0 + w + f];
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a), y = turf(ex + c * r0, ez + sn * r0) + 0.04;
-      for (let k = 0; k < 4; k++) { const j = (i * 4 + k) * 3; P[j] = ex + c * rad[k]; P[j + 1] = y; P[j + 2] = ez + sn * rad[k]; }
-    }
-    t.geometry.attributes.position.needsUpdate = true;
-    t.visible = !!o.held;
+    const [x,z] = this.hole().pin;
+    m.project(m.tag,camera,x,turf(x,z)+(o.putt ? .36 : 2.6),z);
+    const label = this.distance(o.distance);
+    if (m.tag.textContent !== label) m.tag.textContent = label;
+    if (o.close) { m.aim.hidden = true; return; }
+    const a = this.lineAngle(), r = Math.min(o.distance,o.range);
+    const ax = o.ball.x + r*Math.cos(a), az = o.ball.z + r*Math.sin(a);
+    m.project(m.aim,camera,ax,turf(ax,az)+.06,az);
   }
 
-  // the hole shown over the view wherever it is, trees or hills in the way: a marker on the pin with how far it is
-  tagPin() {
-    if (!this.on) return;
-    const o = this.on, h = this.hole(), cam = this.cameraSystem.camera, el = this.cameraSystem.domElement;
-    let t = this.pinTag;
-    if (!t) {
-      t = this.pinTag = document.createElement('div');
-      t.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:5;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;font:700 15px system-ui,-apple-system,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8),0 0 8px rgba(0,0,0,.5);white-space:nowrap';
-      t.innerHTML = '<span></span><svg width="18" height="12" viewBox="0 0 18 12" style="margin-top:2px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))"><path d="M1 1h16L9 11z" fill="#fff"/></svg>';
-      document.body.appendChild(t);
-    }
-    const px = h.pin[0], pz = h.pin[1];
-    _v.set(px, turf(px, pz) + 2.6, pz).project(cam);
-    const shown = o.phase !== 'holed' && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && el;
-    if (!shown) { t.style.display = 'none'; return; }
-    const r = this.view();
-    t.style.display = 'flex';
-    t.style.left = `${r.left + (_v.x + 1) / 2 * r.width}px`;
-    t.style.top = `${r.top + (1 - _v.y) / 2 * r.height}px`;
-    const yd = Math.round(Math.hypot(px - o.ball.x, pz - o.ball.z) * YD), words = yd < 1 ? 'Hole' : `${yd} yd`;
-    if (t.firstChild.textContent !== words) t.firstChild.textContent = words;
+  lineAngle() {
+    const o = this.on;
+    return o.aim - o.off * SWING[o.profile].spread;
   }
 
-  // the landing circle: a smooth white band on the ground, four rings of points round it (the outer two fading out,
-  // so its edges are soft rather than stepped), moved each frame by drawAim
-  makeTarget() {
-    this.target?.removeFromParent();
-    this.circle?.removeFromParent();
-    this.circle?.geometry.dispose();
-    this.target = null;
-    const N = this.CIRCLE_N = 256;
-    const pos = new Float32Array(N * 4 * 3), fade = new Float32Array(N * 4), idx = [];
-    for (let i = 0; i < N; i++) {
-      fade.set([0, 1, 1, 0], i * 4);
-      const a = i * 4, b = ((i + 1) % N) * 4;
-      for (let k = 0; k < 3; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('fade', new THREE.BufferAttribute(fade, 1));
-    g.setIndex(idx);
-    const mat = new THREE.MeshBasicNodeMaterial({ color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-    mat.opacityNode = attribute('fade', 'float').mul(float(0.92));
-    const t = this.circle = new THREE.Mesh(g, mat);
-    t.frustumCulled = false;
-    t.renderOrder = 2;
-    t.userData.v = 5;
-    this.group.add(t);
-    return t;
-  }
-
-  // the mouse: press on the view while lined up, pull back behind the golfer like a slingshot, let go to hit
-  // The window's listeners, on one signal so dispose takes them all away (a live change makes a new GolfPlay, and the old
-  // one's would otherwise go on catching presses on the view)
+  // A primary press over the canvas works like the swing button.
+  // Horizontal drag still lets a mouse player adjust the starting line.
   bindMouse() {
     this.mouseBound = true;
-    this.listening ??= new AbortController();
-    const opts = { capture: true, signal: this.listening.signal };
-    const el = this.cameraSystem.domElement;
-    const lined = () => this.on && this.on.phase === 'address' && !this.on.held;
-    window.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !lined() || (el && e.target !== el)) return;
-      e.stopPropagation(); e.preventDefault();
+    const opts = { capture:true, signal:this.listening.signal };
+    window.addEventListener('pointerdown', e => {
       const o = this.on;
-      o.mouse = { id: e.pointerId, down: true, aim0: o.aim, d0: o.dist, x0: e.clientX, y0: e.clientY };
-      this.mouseAt(e);
-    }, opts);
-    window.addEventListener('pointermove', (e) => {
-      const m = this.on?.mouse;
-      if (!m || !m.down || e.pointerId !== m.id) return;
+      if (!o || e.button !== 0 || this.cm.keysSuspended || e.target !== this.cameraSystem.domElement ||
+          o.mouse?.down || (o.phase !== 'address' && o.phase !== 'line')) return;
       e.stopPropagation();
-      this.mouseAt(e);
+      e.preventDefault();
+      o.mouse = { id:e.pointerId, down:true, tap:true, start:e.clientX, aim:o.aim };
     }, opts);
-    const up = (e) => {
+    window.addEventListener('pointermove', e => {
+      const o = this.on, m = o?.mouse;
+      if (!m?.down || m.id !== e.pointerId || o.phase === 'line' || o.close) return;
+      e.stopPropagation();
+      o.aim = m.aim + (e.clientX-m.start) * (o.putt ? .00065 : .00155);
+      this.place();
+      this.breeze();
+    }, opts);
+    window.addEventListener('pointerup', e => {
       const m = this.on?.mouse;
-      if (!m || !m.down || e.pointerId !== m.id) return;
+      if (!m?.down || m.id !== e.pointerId) return;
       e.stopPropagation();
       m.down = false;
-      // let go where it was pressed (never pulled, or brought back there): no shot
-      if (!m.pulled || !(m.px > 8)) m.cancel = true;
-    };
-    window.addEventListener('pointerup', up, opts);
-    window.addEventListener('pointercancel', up, opts);
+    }, opts);
+    window.addEventListener('pointercancel', e => {
+      if (this.on?.mouse?.id === e.pointerId) this.cancelSwing();
+    }, opts);
+    window.addEventListener('blur', () => this.cancelSwing(), opts);
+    window.addEventListener('keydown', e => {
+      if (e.code !== 'Escape' || !this.cancelSwing()) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }, opts);
   }
 
-  bindEscape() {
-    this.escapeBound = true;
-    this.listening ??= new AbortController();
-    // Escape while pulling back puts the shot down: nothing is hit, and the aim goes back to where it was
-    window.addEventListener('keydown', (e) => {
-      const m = this.on?.mouse;
-      if (e.code !== 'Escape' || !m || !m.down) return;
-      e.stopImmediatePropagation(); e.preventDefault();
-      m.down = false; m.cancel = true;
-    }, { capture: true, signal: this.listening.signal });
+  cancelSwing() {
+    const o = this.on;
+    if (!o || (o.phase !== 'back' && o.phase !== 'line' && !o.mouse)) return false;
+    if (o.mouse) o.aim = o.mouse.aim;
+    o.mouse = null;
+    o.pressed = true;
+    o.t = o.phi = o.power = o.off = 0;
+    o.dist = o.range;
+    o.phase = 'address';
+    this.cm.entities.person.pullPressed = false;
+    this.place();
+    this.show();
+    this.onChange?.();
+    return true;
   }
 
-  // the player's view on the screen: the whole canvas
-  view() {
-    return this.cameraSystem.domElement.getBoundingClientRect();
+  aim(dt, p, k) {
+    const o = this.on, button = !!k.up || !!o.mouse?.down;
+    const pressed = (button && !o.pressed) || p.pullPressed || o.mouse?.tap;
+    if (o.mouse) {
+      o.mouse.tap = false;
+      if (!o.mouse.down) o.mouse = null;
+    }
+    if (o.phase === 'line') {
+      o.t += dt;
+      o.off = swingAt(o.t, o.profile);
+      this.meter.swing(o.off);
+      if (pressed) this.release();
+    } else if (o.close) {
+      if (pressed) {
+        o.dist = o.distance;
+        o.power = Math.min(1, o.dist / o.range);
+        this.release();
+      }
+    } else {
+      const dir = change(k);
+      if (dir && !o.selector && o.phase === 'address' && !o.putt) this.cycleClub(dir);
+      if (dir || Math.abs(lift(k)) < .35) o.selector = dir;
+      const steer = turn(k);
+      if (steer) {
+        o.aim -= steer * dt * (o.phase === 'back' ? .22 : o.putt ? .3 : .38);
+        this.place();
+        this.breeze();
+      }
+      if (button && (!o.pressed || o.phase === 'back')) {
+        o.phase = 'back';
+        o.t += dt;
+        o.power = powerAt(o.t);
+        o.dist = Math.max(o.putt ? .15 : 1.4, o.power * o.range);
+        const top = o.putt ? .15 + .4 * Math.sqrt(o.power) : .9 + 1.45 * o.power;
+        o.phi += (top - o.phi) * (1 - Math.exp(-dt * 12));
+        this.pose(o.phi);
+        this.meter.charge(o.power);
+        const label = this.clubLabel();
+        if (this.meter.choice.textContent !== label) this.meter.choice.textContent = label;
+      } else if (!button && o.phase === 'back') {
+        o.phase = 'line';
+        o.t = 0;
+        o.off = swingAt(0, o.profile);
+        this.show();
+        this.onChange?.();
+      }
+    }
+    o.pressed = button;
   }
 
-  // where the pointer is on the ground at the ball's height, and how far it's been pulled from where it was pressed
-  mouseAt(e) {
-    const o = this.on, m = o?.mouse;
-    if (!m || !this.cameraSystem.domElement) return;
-    const r = this.view(), cam = this.cameraSystem.camera;
-    _v.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1, 0.5).unproject(cam).sub(cam.position);
-    if (_v.y >= -1e-4) return;
-    const t = (o.ball.y - cam.position.y) / _v.y;
-    m.gx = cam.position.x + _v.x * t; m.gz = cam.position.z + _v.z * t;
-    // the slingshot's anchor: the first spot on the ground the press found
-    if (m.ax === undefined) { m.ax = m.gx; m.az = m.gz; m.x0 = e.clientX; m.y0 = e.clientY; }
-    // the pull on the screen, from the press, as a share of the view's height: what sets the power
-    m.px = Math.hypot(e.clientX - m.x0, e.clientY - m.y0);
-    m.pull = m.px / r.height;
+  release() {
+    const o = this.on, a = this.lineAngle();
+    o.target = { x:o.ball.x + Math.cos(a) * o.dist, z:o.ball.z + Math.sin(a) * o.dist };
+    o.top = o.close ? .21 : o.phi;
+    o.phase = 'down';
+    o.t = 0;
+    o.mouse = null;
+    this.show();
+    this.onChange?.();
   }
-
-  aimShown(on) { this.dots.visible = false; this.mark.visible = false; (this.circle?.userData.v === 5 ? this.circle : this.makeTarget()).visible = on && !!this.on?.held; }
 
   update(dt) {
     if (this.teeMarksV !== TEE_MARKS_V) {
@@ -788,7 +826,7 @@ export class GolfPlay {
       this.buildTeeMarks();
     }
     const o = this.on;
-    if (!o) { if (this.pinTag) this.pinTag.style.display = 'none'; return; }
+    if (!o) return;
     const cm = this.cm, p = cm.entities.person, k = cm.keys;
     // another way of getting about, a teleport or a fall ends the round
     if (cm.activeMode !== 'person' || p.fallen || p.onBus || p.chute) return this.quit();
@@ -799,67 +837,16 @@ export class GolfPlay {
       if (off > 0.05 && o.planted) { p.position.set(o.planted.x, o.planted.y, o.planted.z); p.heading = o.at.h; p.speed = p.verticalVel = 0; }
     }
     if (!this.mouseBound) this.bindMouse();
-    if (!this.escapeBound) this.bindEscape();
-    const swing = !!k.up || !!o.mouse?.down, b = o.ball;
-    const club = CLUBS[o.club];
-    if ((o.phase === 'address' || o.phase === 'back') && !Number.isFinite(o.dist)) { this.address(); this.aimShown(true); }
-    if (o.phase === 'address' || o.phase === 'back') {
-      // aim with the stick or the turn keys (finer on the green), farther or nearer with a push forward or back,
-      // held or not
-      const turn = (Number(k.left) || 0) - (Number(k.right) || 0);
-      const fwd = (Number(k.forward) || 0) - (Number(k.backward) || 0);
-      let moved = false;
-      if (turn) { o.aim -= turn * dt * (o.putt ? 0.3 : 0.6); moved = true; }
-      if (fwd) {
-        const was = o.dist;
-        o.dist = Math.max(o.min, Math.min(o.max, o.dist + fwd * dt * (o.putt ? 4 : Math.max(10, o.max * 0.4))));
-        if (o.dist !== was) { o.club = this.clubFor(o.dist); moved = true; }
-      }
-      // pulled back from where it was pressed, like a slingshot: the shot goes the other way, farther the more it's
-      // pulled on the screen (a quarter of the view's height is the longest shot). Until it's moved a few pixels it's
-      // only a press, and letting go then hits nothing
-      const ms = o.mouse;
-      if (ms && ms.ax !== undefined && (ms.pulled || ms.px > 8)) {
-        const px = ms.ax - ms.gx, pz = ms.az - ms.gz, len = Math.hypot(px, pz);
-        if (len > 0.05) {
-          const was = o.dist, wasAim = o.aim;
-          const frac = Math.max(0, Math.min(1, ((ms.pull ?? 0) - 0.01) / 0.22));
-          o.dist = o.min + (o.max - o.min) * frac;
-          o.aim = Math.atan2(pz, px);
-          if (o.dist !== was) o.club = this.clubFor(o.dist);
-          if (o.dist !== was || o.aim !== wasAim) moved = true;
-          ms.pulled = true;
-        }
-      }
-      if (moved) { this.place(); this.say(); }
-      // holding swing draws the club back and sets the circle growing and shrinking; letting go hits, the ball
-      // coming down somewhere in the circle as it is then
-      const frac = (o.dist - o.min) / (o.max - o.min || 1);
-      if (swing && !o.held && o.phase === 'address') { o.held = true; o.phase = 'back'; o.pulse = 0; }
-      if (o.phase === 'back') {
-        o.pulse += dt;
-        const top = (o.putt ? 0.15 + 0.4 * Math.sqrt(frac) : 0.9 + 1.45 * frac);
-        // A round already underway when this code loads may have no starting angle.
-        const phi = o.phi || 0;
-        o.phi = phi + (top - phi) * Math.min(1, dt * 7);
-        this.pose(o.phi);
-        if (!swing && o.mouse?.cancel) {
-          // a click without a pull back, or Escape: no shot, and the aim as it was before the press
-          const m = o.mouse;
-          o.held = false; o.phase = 'address'; o.mouse = null;
-          if (m.pulled) { o.aim = m.aim0; o.dist = m.d0; o.club = this.clubFor(o.dist); this.place(); this.say(); }
-          this.aimShown(false); o.phi = 0; this.pose(0);
-        } else if (!swing) {
-          o.mouse = null;
-          const r = o.frozenR = this.circleR(), a = random() * Math.PI * 2, rr = r * Math.sqrt(random());
-          const ex = o.ball.x + Math.cos(o.aim) * o.dist + Math.cos(a) * rr, ez = o.ball.z + Math.sin(o.aim) * o.dist + Math.sin(a) * rr;
-          o.target = { x: ex, z: ez };
-          o.power = 0.35 + 0.65 * frac;
-          o.held = false;
-          o.phase = 'down'; o.t = 0; o.top = o.phi;
-        }
-      } else this.pose(0);
-      this.drawAim();
+    if (cm.keysSuspended) {
+      this.cancelSwing();
+      o.pressed = !!k.up;
+      p.pullPressed = false;
+      return;
+    }
+    const b = o.ball, club = CLUBS[o.club];
+    if (o.phase === 'address' || o.phase === 'back' || o.phase === 'line') {
+      if (this.cm.golfWind?.x !== o.windX || this.cm.golfWind?.z !== o.windZ) this.breeze();
+      this.aim(dt, p, k);
     } else if (o.phase === 'down') {
       o.t += dt;
       const T = club.putt ? 0.32 : 0.2, u = Math.min(1, o.t / T);
@@ -876,26 +863,8 @@ export class GolfPlay {
       if (o.phase === 'flight') this.fly(dt);
       else if ((o.wait -= dt) <= 0) { this.next(); if (this.on !== o) return; }
     }
-    this.line.classList.remove('swinging');
-    // the ball, kept a few pixels across however far the camera is
     this.ball.position.set(b.x, b.y, b.z);
-    const cd = this.cameraSystem.camera.position.distanceTo(this.ball.position);
-    // the ball as it's seen: a lit white golf ball sitting on the grass, its true size up close and only a little
-    // bigger far off so it can still be followed
-    if (!this.ballSeen || !this.ballSeen.v2) {
-      if (this.ballSeen) { this.ballSeen.face.removeFromParent(); this.ballSeen.rim?.removeFromParent(); }
-      const face = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.45, emissive: 0x5a5a5a, flatShading: true }), 1);
-      face.frustumCulled = false;
-      this.ballSeen = { face, v2: true };
-      this.group.add(face);
-    }
-    const br = BALL_R * Math.max(1, Math.min(3, cd / 15)), mm = new THREE.Matrix4();
-    mm.makeScale(br, br, br).setPosition(b.x, b.y - BALL_R + br, b.z);
-    this.ballSeen.face.setMatrixAt(0, mm); this.ballSeen.face.instanceMatrix.needsUpdate = true;
-    this.ballSeen.face.visible = o.phase !== 'holed';
-    this.ball.visible = false;
-    this.tagPin();
-    if (this.trail) { this.trail.removeFromParent(); this.trail.geometry.dispose(); this.trail = null; }
+    this.ball.visible = o.phase !== 'holed';
   }
 
   strike() {
@@ -908,7 +877,7 @@ export class GolfPlay {
     const dx = t.x - b.x, dz = t.z - b.z, d = Math.max(0.05, Math.hypot(dx, dz)), cx = dx / d, cz = dz / d;
     if (club.putt) {
       // a putt rolls to the spot: the speed the grass (here and there) takes off over that far
-      const roll = (SURFACE[surfaceAt(b.x, b.z)].roll + SURFACE[surfaceAt(t.x, t.z)].roll) / 2;
+      const roll = o.close ? SURFACE.green.roll : (SURFACE[surfaceAt(b.x, b.z)].roll + SURFACE[surfaceAt(t.x, t.z)].roll) / 2;
       const v = Math.sqrt(2 * roll * d);
       b.vx = cx * v; b.vz = cz * v; b.vy = 0;
       b.spin = 0;
@@ -927,14 +896,12 @@ export class GolfPlay {
       b.y += 0.01;
       o.rolling = false;
     }
-    this.dots.visible = false;
-    if (this.circle) this.circle.visible = false;
     if (this.sounds.v !== 2) this.sounds = { v: 2, club: strikeSound(false), putt: strikeSound(true), cup: this.sounds.cup };
     if (this.soundOn()) sound.play(club.putt ? this.sounds.putt : this.sounds.club, { volume: club.putt ? 0.35 + 0.4 * p : 0.55 + 0.4 * p, pitch: 0.95 + random() * 0.1 });
     if (!club.putt) rumble(0, 0.25 + 0.4 * p, 0.5 * p, 0.12);
     o.hangTime = 0;
     log(`[golf] stroke ${o.strokes} with the ${club.name}, ${Math.round(d * YD)} yd of ${Math.round(o.dist * YD)} aimed, from ${o.lie}`);
-    this.say();
+    this.show();
   }
 
   // the ball through the air, bouncing and rolling, in small steps
@@ -955,7 +922,6 @@ export class GolfPlay {
         const g = turf(b.x, b.z) + BALL_R;
         if (b.y > g) continue;
         b.y = g;
-        if (this.circle) this.circle.visible = false;
         if (inWater(b.x, b.z)) return this.penalty('In the water');
         const surf = SURFACE[surfaceAt(b.x, b.z)];
         // straight in the cup on the fly, or close enough to drop off the bounce
@@ -977,10 +943,10 @@ export class GolfPlay {
         if (b.vy < 1.2) { b.vy = 0; o.rolling = true; }
       } else {
         const sp = Math.hypot(b.vx, b.vz);
-        const lie = surfaceAt(b.x, b.z), surf = SURFACE[lie];
+        const surf = o.close ? SURFACE.green : SURFACE[surfaceAt(b.x, b.z)];
         // down the slope (a rolling ball takes 5/7 of it), and slowed by the grass
         const e = 0.25, gx = (turf(b.x + e, b.z) - turf(b.x - e, b.z)) / (2 * e), gz = (turf(b.x, b.z + e) - turf(b.x, b.z - e)) / (2 * e);
-        b.vx -= 7 * gx * step; b.vz -= 7 * gz * step;
+        if (!o.close) { b.vx -= 7 * gx * step; b.vz -= 7 * gz * step; }
         const slow = surf.roll * step;
         const sp2 = Math.hypot(b.vx, b.vz);
         if (sp2 <= slow) { b.vx = b.vz = 0; } else { b.vx *= 1 - slow / sp2; b.vz *= 1 - slow / sp2; }
@@ -1067,14 +1033,16 @@ export class GolfPlay {
     const lie = surfaceAt(b.x, b.z);
     if (off > 85 && (lie === 'rough' || off > 160)) return this.penalty('Out of bounds');
     o.phase = 'rest';
-    if (this.circle) this.circle.visible = false;
     o.wait = 1.4;
     o.lie = lie;
     const yd = Math.round(Math.hypot(h.pin[0] - b.x, h.pin[1] - b.z) * YD);
     log(`[golf] at rest on ${lie}, ${yd} yd from the pin`);
     // a hole that's got away: picked up at five over par, counted as one more, and on to the next
     if (o.strokes >= h.par + 5) this.pickUp();
-    else this.keep();
+    else {
+      this.show(this.distance(Math.hypot(b.x - o.from.x, b.z - o.from.z)) + ' · ' + SURFACE[lie].name);
+      this.keep();
+    }
   }
 
   pickUp() {
@@ -1086,9 +1054,8 @@ export class GolfPlay {
     const n = this.holeNumber();
     o.card.push({ ref: n, par: h.par, strokes: o.strokes });
     o.played.push(o.hole);
-    this.notice(`Picked up · ${o.strokes}`, 2.4);
     log(`[golf] picked up on ${n} at ${o.strokes} (par ${h.par})`);
-    this.words.textContent = `Hole ${n} · ${o.strokes} · ${this.total()}`;
+    this.show('Picked up · ' + this.total());
   }
 
   penalty(words) {
@@ -1098,16 +1065,14 @@ export class GolfPlay {
     b.y = turf(b.x, b.z) + BALL_R;
     b.vx = b.vy = b.vz = 0;
     o.phase = 'rest';
-    if (this.circle) this.circle.visible = false;
     o.wait = 1.6;
     o.again = true;
-    this.notice(`${words} · one stroke penalty`, 2.4);
+    this.show(words + ' · one stroke penalty');
     this.keep();
     log(`[golf] ${words.toLowerCase()}: a stroke and the shot again`);
   }
 
   holed() {
-    if (this.circle) this.circle.visible = false;
     const o = this.on, h = this.hole(), b = o.ball;
     b.x = h.pin[0]; b.z = h.pin[1]; b.y = turf(b.x, b.z) - 0.05;
     b.vx = b.vy = b.vz = 0;
@@ -1118,11 +1083,10 @@ export class GolfPlay {
     const n = this.holeNumber();
     o.card.push({ ref: n, par: h.par, strokes: o.strokes });
     o.played.push(o.hole);
-    this.notice(words, 2.8);
     if (this.soundOn()) sound.play(this.sounds.cup, { volume: 0.8 });
     rumble(0, 0.2, 0.35, 0.15);
     log(`[golf] holed out on ${n} in ${o.strokes} (par ${h.par}): ${words}`);
-    this.words.textContent = `Hole ${n} · ${o.strokes} · ${this.total()}`;
+    this.show(words + ' · ' + this.total());
   }
 
   total() {
@@ -1134,7 +1098,7 @@ export class GolfPlay {
   // after a shot: up to the ball; after holing out: on to the next tee, or the round's done
   next() {
     const o = this.on;
-    if (o.phase === 'rest') { o.again = false; o.phi = 0; this.address(); this.aimShown(true); return; }
+    if (o.phase === 'rest') { o.again = false; o.phi = 0; this.address(); return; }
     const holes = course().holes, h = this.hole();
     // the next hole by number on this course, round to 1 after the last, till every one's been played
     const same = holes.map((x, i) => i).filter((i) => holes[i].course === h.course).sort((a, b) => holes[a].ref - holes[b].ref);
@@ -1152,8 +1116,7 @@ export class GolfPlay {
       return this.quit(`Round over · ${this.total()}${best}`);
     }
     o.phi = 0;
-    this.beginHole(n, false);
-    this.aimShown(true);
+    this.beginHole(n);
   }
 
   // the camera: behind the ball down the line while the player lines up, then after the ball as it flies and rolls
@@ -1161,17 +1124,21 @@ export class GolfPlay {
     const o = this.on;
     if (!o) return false;
     const b = o.ball, club = CLUBS[o.club];
-    if (o.phase === 'address' || o.phase === 'back' || o.phase === 'down' || (o.phase === 'rest' && o.again)) {
-      // a little to the side away from where the golfer stands, so they're beside the view and never in front of it
-      // up and back far enough that the golfer and the landing circle are both in view
-      const ms = o.mouse, held = ms && (ms.down || o.phase === 'back');
-      const d = held && Number.isFinite(ms.d0) ? ms.d0 : Number.isFinite(o.dist) ? o.dist : 30, aim = held ? ms.aim0 : o.aim;
-      const cx = Math.cos(aim), cz = Math.sin(aim), back = club.putt ? 4 + Math.min(d, 15) * 0.15 : 9, side = 0;
-      const px = b.x - cx * back - cz * side, pz = b.z - cz * back + cx * side;
-      pos.set(px, Math.max(turf(px, pz), b.y) + (club.putt ? 2.2 + Math.min(d, 15) * 0.12 : 4.5), pz);
-      const ahead = club.putt ? Math.min(d * 0.5, 4) : 6, lx = b.x + cx * ahead, lz = b.z + cz * ahead;
-      look.set(lx, Math.max(turf(lx, lz), b.y) + 0.4, lz);
-      return 4;
+    if (o.phase === 'address' || o.phase === 'back' || o.phase === 'line' || o.phase === 'down' || (o.phase === 'rest' && o.again)) {
+      // Keep the eye fixed while the power and line gauges move.
+      const d = o.distance;
+      const cx = Math.cos(o.aim), cz = Math.sin(o.aim);
+      const back = club.putt ? 3.35 + Math.min(d, 24) * .11 : 5.8;
+      const px = b.x - cx * back, pz = b.z - cz * back;
+      const height = club.putt ? 2.4 + Math.min(d, 20) * .09 : 2.75;
+      pos.set(px, Math.max(turf(px, pz), b.y) + height, pz);
+      // On a phone the controls sit a thumb's width below the club. Keep the
+      // near end of a putt in view as well as the hole at the far end.
+      const ahead = club.putt ? Math.min(d * .42, back * .46) : 5;
+      const lx = b.x + cx * ahead, lz = b.z + cz * ahead;
+      look.set(lx, Math.max(turf(lx, lz), b.y) + (club.putt ? 0 : .34), lz);
+      if (o.cut) { o.cut = false; return 'cut'; }
+      return 12;
     }
     // following: behind the ball the way it's going, higher the farther it is from where it was hit
     const sp = Math.hypot(b.vx, b.vz);
@@ -1188,8 +1155,11 @@ export class GolfPlay {
     if (!o) return null;
     // the holes by course and number, not by place in the list, which a change to the course data can reorder
     const holes = course().holes, h = holes[o.hole];
-    return { course: h.course, ref: h.ref, playedRefs: o.played.map((i) => holes[i]?.ref), strokes: o.strokes, card: o.card,
-      ball: { x: o.ball.x, z: o.ball.z }, aim: o.aim, dist: o.dist };
+    // A reload during flight replays from the last lie, never midair.
+    const flight = o.phase === 'flight', b = flight ? o.from : o.ball;
+    const aiming = o.phase !== 'rest' && o.phase !== 'holed';
+    return { course: h.course, ref: h.ref, playedRefs: o.played.map((i) => holes[i]?.ref), strokes: o.strokes - Number(flight),
+      card: o.card, ball: { x: b.x, z: b.z }, aim: aiming ? o.aim : undefined, club: aiming ? o.club : undefined };
   }
   restore(s) {
     if (!s) return;
@@ -1204,12 +1174,11 @@ export class GolfPlay {
     o.played = Array.isArray(s.playedRefs) ? s.playedRefs.map(at).filter((k) => k >= 0) : Array.isArray(s.played) ? s.played : [];
     if (Number.isFinite(s.ball?.x) && Number.isFinite(s.ball?.z)) { o.ball.x = s.ball.x; o.ball.z = s.ball.z; o.ball.y = turf(s.ball.x, s.ball.z) + BALL_R; }
     this.address();
-    if (Number.isFinite(s.dist)) { o.dist = Math.max(o.min, Math.min(o.max, s.dist)); o.club = this.clubFor(o.dist); }
-    if (Number.isFinite(s.aim)) o.aim = s.aim;
-    o.planted = null;
-    this.place();
-    this.drawAim();
-    this.say();
+    if (o.played.includes(i)) { this.next(); return; }
+    if (!o.close && Number.isFinite(s.aim)) o.aim = s.aim;
+    if (!o.putt && Number.isInteger(s.club) && s.club >= 0 && s.club < PUTTER &&
+        (!CLUBS[s.club].tee || o.lie === 'tee')) this.chooseClub(s.club);
+    else this.place();
     this.keep();
   }
 }
