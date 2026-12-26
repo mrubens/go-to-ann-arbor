@@ -5,7 +5,8 @@
 import { waterLevel } from './terrain.js';
 import { paddlePhase } from './bird-steps.js';
 
-export function waterfowlTrail(ripples, drop, ring, random) {
+const empty = [];
+export function waterfowlTrail(ripples, drop, ring, random, crossings = []) {
   const slots = ripples.map(() => ({ age: Infinity, held: false }));
   const tracks = new WeakMap();
 
@@ -57,7 +58,14 @@ export function waterfowlTrail(ripples, drop, ring, random) {
       slot.held = strokes?.[i]?.age < 4;
       slot.age = slot.held ? Infinity : slot.age + dt;
     }
-    for (const b of birds) {
+    // Kayakers and the Gallup fleet use whatever slots are left after
+    // the player's stroke. Drain even when the birds aren't loaded.
+    for (let i = 0; i < crossings.length; i += 3) {
+      const x = crossings[i], z = crossings[i + 1];
+      disturb(x, z, crossings[i + 2], (camera.x - x) ** 2 + (camera.z - z) ** 2);
+    }
+    crossings.length = 0;
+    for (const b of birds ?? empty) {
       const d2 = (camera.x - b.x) ** 2 + (camera.z - b.z) ** 2;
       if (d2 > 38 ** 2 || (b.mode !== 'water' && b.mode !== 'air')) {
         tracks.delete(b);

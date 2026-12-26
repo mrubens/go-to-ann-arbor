@@ -704,8 +704,8 @@ async function initApp() {
   // Snowplows and tow trucks at the curb, trail buggies at the trailheads (special-vehicles.js): before the parked cars,
   // which keep off them
   const specialsPart = await live.keep('specials', () => cityPart((g) => buildSpecialVehicles(g, railways.nearTrack, allColliders, truckRigs.rollbacks,
-    { ...curbKeep, trees: details.made.canopy })),
-    { inputs: [heights, railPart, rigsPart, details], from: ['js/special-vehicles.js', ...busFiles, 'js/city-config.js'] });
+    { ...curbKeep, trees: details.made.canopy, paved, mtb: mtbPart.made })),
+    { inputs: [heights, railPart, rigsPart, details, mtbPart], from: ['js/special-vehicles.js', 'js/wheel-support.js', ...busFiles, 'js/city-config.js'] });
   const specials = specialsPart.made;
   // The heaps of snow the plows leave in the parking lots' corners, shown on a snowy day and driven up like ramps
   // (snow-banks.js); the lots' parked cars keep off them
@@ -721,7 +721,7 @@ async function initApp() {
   const kayakLaunches = launchesPart.made;
   log(`[kayaks] ${kayakLaunches.count} on the banks`);
   // The Gallup Park canoe livery: its docks, racks, rental kayaks and pedal boats, and people out on its pond (gallup-livery.js)
-  const liveryPart = live.keep('gallupLivery', () => cityPart((g) => buildLivery(g)), { inputs: [heights], from: ['js/gallup-livery.js', 'js/gallup-docks.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js'] });
+  const liveryPart = live.keep('gallupLivery', () => cityPart((g) => buildLivery(g)), { inputs: [heights], from: ['js/gallup-livery.js', 'js/gallup-docks.js', 'js/livery-lines.js', 'js/pedal-boat.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js'] });
   for (const c of parkedCars.colliders) allColliders.push(c);
   // The boxes that come and go as the city streams (parked cars, trees) and the cars the player leaves, patched into
   // the player's 48 m cells in place (controllers.js nearColliders): dropping the cells rebuilt them over every collider
@@ -4437,7 +4437,6 @@ async function initApp() {
       const stroke = waterSplash.swim(cm, dt);
       if (stroke) audioSystem.cue('splash', stroke, stroke.intensity);
       waterSplash.dogSplash(cm.activeMode === 'dog' || dog.following ? dog : null, dt);
-      waterSplash.update(dt, cameraSystem.camera, lensDepth);
     }
     tickRecording(rawDt);
     // A small transition at the lens keeps ripples from switching the
@@ -4490,9 +4489,12 @@ async function initApp() {
     // (the camera, so the work zones' town-wide meshes are hidden while the player isn't near one: road-work.js cull)
     roadWork.update(dt, controllerManager.getActiveEntity(), controllerManager.activeMode, trafficSystem.cars, trafficSystem.buses,
       cameraSystem.camera);
-    riverPeoplePart.made.update(dt, elapsed, cameraSystem.currentPos);
+    // Size the paddlers by their apparent distance. Through binoculars
+    // the near pose includes the fingers closed around the paddle.
+    const lens = Math.min(1, Math.tan(cameraSystem.camera.fov * Math.PI / 360) * Math.sqrt(3));
+    riverPeoplePart.made.update(dt, elapsed, cameraSystem.currentPos, waterSplash, lens);
     liveryPart.made.update(dt, elapsed, cameraSystem.currentPos,
-      controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null);
+      controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null, waterSplash, lens);
     planesPart.made.update(dt, lightingSystem.lookId);
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, controllerManager, trafficSystem);
     { const pp = controllerManager.getActiveEntity().position; walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person', audioSystem.town.onOpen); }
@@ -4520,11 +4522,9 @@ async function initApp() {
     animalCtx.evening = lightingSystem.activePresetId !== 'now' || LIFE.hour >= 12;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
-    if (!NO_ANIMALS) {
-      animalsPart.made.update(dt, elapsed, animalCtx);
-      const birds = animalsPart.made.riverBirds?.birds;
-      if (birds) waterSplash.flock(birds, animalCtx.camera.position, dt, controllerManager.entities.kayak?.ripples);
-    }
+    if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
+    const birds = NO_ANIMALS ? null : animalsPart.made.riverBirds?.birds;
+    waterSplash.flock(birds, animalCtx.camera.position, dt, controllerManager.entities.kayak?.ripples);
     birding?.observe(rawDt);
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
@@ -4548,6 +4548,8 @@ async function initApp() {
       waterSplash.spray(s.x, s.y, s.z, s.vx, s.vz, s.strength, s.dry);
       if (s.strength > 0.5) audioSystem.cue('splash', s, Math.min(1, s.strength));
     }
+    // Update the shared pool after the fleet, birds and cascades emit.
+    waterSplash.update(dt, cameraSystem.camera, lensDepth);
     if (!document.hidden && now >= nextPlayerSave) {
       savePlayerState();
       nextPlayerSave = now + 5000;
@@ -4623,11 +4625,13 @@ async function initApp() {
     const warmupFrame = !warmedUp && !warmStart && QUALITY.shadows && !XBOX;
     if (!warmupFrame && !mapCovers && (!warmedUp || !XBOX || leapt || checkTick % 3 === 0)) {
       updateSceneCulling(camAt);
-      // Parked heavy vehicles keep their colliders when out of draw range.
-      if (mobile) {
-        for (const v of specials.parked) {
-          v.group.visible = !v.gone && (v.x - camAt.x) ** 2 + (v.z - camAt.z) ** 2 < 240 ** 2;
-        }
+      // Big rigs and trail buggies have whole undercarriages. Keep
+      // them about twice as far as parked cars, and through binoculars.
+      // The parking spot and its collider stay live at every distance.
+      const reach = birding?.active ? Infinity : mobile ? 240 : 720 * TIER.farCut;
+      for (const v of specials.parked) {
+        const edge = reach + (v.group.visible ? 30 : 0);
+        v.group.visible = !v.gone && (v.x - camAt.x) ** 2 + (v.z - camAt.z) ** 2 < edge ** 2;
       }
       lastChecked.copy(camAt);
     }

@@ -110,6 +110,12 @@ export class DairyService {
       }
     }
     if (p.rig) p.rig.tasting = 0;
+    // Restore any ordinary glance on the next frame, even after a mode
+    // change or the last bite. The held expression only lasts for one draw.
+    if (this.biteSmile) {
+      this.biteSmile.showSmile(this.biteSmile.smile);
+      this.biteSmile = null;
+    }
     const focus = this.waiting || (this.carrying && this.t < handoff+.64);
     if (cm.activeMode!=='person' || cm.visitSerial!==this.visit) this.focus = 0;
     this.focus = clamp(this.focus + dt*(focus ? 1.6 : -1.25), 0, 1);
@@ -151,6 +157,11 @@ export class DairyService {
     if (t<=.98 && !this.carrying) return;
     const take = ease(t,.98,1.62), draw = ease(t,handoff,handoff+.52);
     rig.tasting = .82*ease(this.eat,.29,.48)*(1-ease(this.eat,.56,.74));
+    if (this.eat > .61 && this.eat < 1.07) {
+      const smile = .69 * ease(this.eat,.61,.82) * (1-ease(this.eat,.88,1.07));
+      rig.showSmile(Math.max(smile, rig.smile));
+      this.biteSmile = rig;
+    }
     const taste = ease(this.eat,0,.43) * (1-ease(this.eat,.65,1.08));
     const side = this.hand ? -1 : 1;
     const s = rig.s;

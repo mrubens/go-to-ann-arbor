@@ -137,7 +137,7 @@ function buildRiverPeople(group) {
     group.add(m);
   }
   const vests = fleetVests(group, hulls.name, KAYAKS, PERSON_BONES.CHEST);
-  const crowd = new PersonCrowd(KAYAKS + TUBES, { weather: LIFE });
+  const crowd = new PersonCrowd(KAYAKS + TUBES, { weather: LIFE, packs: false });
   crowd.meshes.forEach((m) => group.add(m));
 
   const HULL_COLORS = [0xd8452e, 0xf2a71b, 0x2f8fd8, 0x3fae5a, 0xe6d23a, 0x8a4fc9, 0xe0533a, 0x1fa3a0, 0xf07a2a];
@@ -198,7 +198,7 @@ function buildRiverPeople(group) {
   // tubes late May to early September (the liveries' tubing season), none in the cold months
   let kayakSeason = true, tubeSeason = true;
   onSeason((d) => { kayakSeason = d >= 105 && d <= 290; tubeSeason = d >= 140 && d <= 250; });
-  function update(dt, elapsed, focus) {
+  function update(dt, elapsed, focus, water, lens = 1) {
     if (dt <= 0) return;
     time = elapsed;
     frame++;
@@ -267,6 +267,7 @@ function buildRiverPeople(group) {
         const pr = 0.84 * Math.sign(s) * deep, py = 0.55 * Math.cos(p.stroke);
         local.compose(PADDLE_AT, q.setFromEuler(e.set(0, py, pr, 'YZX')), one);
         paddles.setMatrixAt(p.slot, held.multiplyMatrices(m, local));
+        if (far < 38) water?.fleetStroke(p, held, dt, time);
         const dx = Math.cos(pr) * Math.cos(py), dy = Math.sin(pr), dz = -Math.cos(pr) * Math.sin(py);
         p.hands[0].set(PADDLE_AT.x + dx * 0.34, PADDLE_AT.y + dy * 0.34, PADDLE_AT.z + dz * 0.34);
         p.hands[1].set(PADDLE_AT.x - dx * 0.34, PADDLE_AT.y - dy * 0.34, PADDLE_AT.z - dz * 0.34);
@@ -285,7 +286,7 @@ function buildRiverPeople(group) {
         p.rig.paddle(p.root, p.kayak ? KAYAK_SEAT : TUBE_SEAT, p.hands, p.twist, p.kayak ? 'kayak' : 'tube');
         p.posedAt = frame;
       }
-      crowd.add(p.rig, far);
+      crowd.add(p.rig, far * lens);
       if (p.kayak) vests.add(p.rig);
     }
     crowd.end(); vests.end();

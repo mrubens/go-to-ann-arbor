@@ -137,6 +137,10 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
     for(let i=0;i<fps*1.12;i++) {
       frame();
       chase.update(dt,t);
+      if (counter.eat > .81 && counter.eat < .89) {
+        assert.equal(counter.biteSmile, p.rig);
+        assert.equal(p.rig.tasting, 0, 'the mouth closes before the cone drops');
+      }
       if (counter.eat>.38 && counter.eat<.63) {
         lens.updateMatrixWorld();
         const head = p.rig.headTransform(v(),new THREE.Quaternion());
@@ -154,6 +158,7 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
       for (let i=0;i<fps*.7;i++) { frame(); chase.update(dt,t); }
       assert(lens.position.distanceTo(chase.currentPos)<1e-6, 'chase did not resume between bites');
     }
+    assert.equal(counter.biteSmile, null, 'bite expression released');
     assert.equal(counter.bites,bite);
     assert.equal(cone.visible,bite!==4);
   }

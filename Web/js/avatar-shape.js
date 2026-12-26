@@ -40,6 +40,9 @@ function facePoint(dst, i, x, y, z, r, fit) {
   const cheekMM = face.cheek * .6 + look.cheeks * .126 + 1.4 * young - 1.6 * age;
   const width = jawMM * jaw + cheekMM * cheek + 4 * broad * chin;
   const ear = smooth(.003, -.008, z) * smooth(.080, .09, ax) * smooth(1.657, 1.63, y);
+  // Carry cheek and jaw width around the front of the head only. Without
+  // the taper a round cheek can pass through the folded centre of the ear.
+  const temple = smooth(1.55, 1.59, y) * smooth(.052, -.008, z);
   const throat = smooth(.084, .034, z) * smooth(1.559, 1.503, y);
   const nape = smooth(-.015, -.081, z) * smooth(1.617, 1.55, y);
   const contour = gauss((ax - .045) / .031) * gauss((y - 1.525) / .028) * smooth(-.036, .022, z);
@@ -50,7 +53,7 @@ function facePoint(dst, i, x, y, z, r, fit) {
   const brow = smooth(1.634, 1.644, y) * smooth(1.67, 1.646, y) * gauss((ax - .031) / .032) * front;
   const tip = smooth(1.554, 1.579, y) * smooth(1.628, 1.593, y) * smooth(.035, .011, ax) * front;
   const lipWing = gauss((ax - .021) / .016) * gauss((y - 1.552) / .014) * front;
-  let dx = Math.sign(x) * (width * .001 * side * (1 - ear) - ear * .0035 + space + .004 * square +
+  let dx = Math.sign(x) * (width * .001 * side * (1 - temple) * (1 - ear) - ear * .0016 + space + .004 * square +
     .000092 * look.mouth * lipWing * smooth(.0, .016, ax)) + x * nose * look.nose * .008;
   const dy = .001 * (8 - face.chin * .58 + 5.6 * young + 2.1 * feminine) * lower
     - .00017 * look.chin * chin * smooth(-.005, .05, z) * smooth(1.55, 1.518, y)
@@ -73,12 +76,17 @@ function facePoint(dst, i, x, y, z, r, fit) {
   // on the pupil, with the outer corner curving back toward the temple.
   // Blend into the brow and cheek outside the lids so changes to age or
   // cheek fullness cannot tip the eye down the slope of the cheekbone.
-  const socket = front * orbit * smooth(1.596, 1.621, y) * smooth(1.647, 1.635, y);
+  const socket = front * orbit * smooth(1.590, 1.620, y) * smooth(1.649, 1.635, y);
   if (socket > 0) {
     const u = (ax - .0316) / .014, v = (y - 1.6275) / .008;
-    const depth = .0814 + .0004 * young - .0015 * older - .0007 * feminine + .0001 * cheekMM - .23 * space;
-    const dome = depth - (u > 0 ? .0046 : .0016) * u * u - .0011 * (1 - gauss(v)) + .00036 * v;
-    dz += socket * (dome - (z + dz));
+    const depth = .0826 + .0006 * young - .0013 * older - .0007 * feminine + .00016 * cheekMM - .21 * space;
+    const dome = depth - (u > 0 ? .0047 : .0016) * u * u - .00128 * (1 - gauss(v)) + .00014 * v;
+    // Roll the lower lid into the cheek. Keep the inner corner shallower
+    // than the outer corner so there is no sharply lit hollow by the nose.
+    const inner = smooth(.034, .011, ax) * smooth(1.624, 1.6, y);
+    const liner = gauss((v + 1.07 - .41 * u * u) / .45) * gauss(u / 1.1);
+    const wrap = 1 - .65 * inner;
+    dz += socket * wrap * (dome + .00082 * liner - z - dz);
   }
   if (look.facial === 'beard' || look.facial === 'goatee') {
     const beard = smooth(1.548, 1.514, y) * smooth(-.022, .048, z);
@@ -119,15 +127,18 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   const swept = id === 'part' || id === 'sweep';
   const raised = id === 'receding';
   const part = open ? open.part : id === 'part' ? .425 : id === 'sweep' ? -.49 : .065;
-  const groove = gauss((c - part) * 12) * front;
+  const groove = gauss((c - part) * (swept ? 8.6 : 10.4)) * front;
   const ripple = Math.sin(16 * a - 3.7 * along) + .54 * Math.sin(26 * a + 4 * along);
   const lock = smooth(.62, .34, s) * (drape ? 1 : 0);
   const wave = open ? open.wave : ringlets ? 1.22 : id === 'wavy' ? 1 : id === 'fringe' ? .42 : id === 'bob' ? .12 : 0;
   const bend = along + fall * 2.25;
   const curl = Math.sin(6 * bend + 4 * a) * wave;
   const streak = .0023 * Math.sin(19 * a - 2.6 * bend + curl) + .0016 * Math.cos(29 * a + bend);
-  let edge = 1.612 + .077 * s + .022 * side - .022 * gauss((s - .275) / .151)
-    + .00095 * ripple + .003 * Math.cos(6 * a) + .035 * smooth(-.14, -.96, s);
+  // Turn the hair back in over the nape before it reaches the underside
+  // of the skull. The shorter heads have more space between neck and crown.
+  const nape = smooth(-.12, -.92, s);
+  let edge = 1.612 + .077 * s + .02 * side - .018 * gauss((s - .263) / .164)
+    + .00128 * ripple + .0025 * Math.cos(6 * a) + (.044 + .013 * r.young) * nape;
   if (id === 'fringe') edge -= (.034 + .004 * Math.sin(7 * c) + .002 * ripple) * front;
   if (pixie) edge -= .036 * gauss((c + .42) / .52) * front + .012 * side + .003 * ripple;
   if (id === 'short') edge -= front * (.003 + .002 * ripple + .005 * gauss((c + .4) * 4));
@@ -138,7 +149,7 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
     edge += (hairline - edge) * smooth(.34, .7, s);
   } else if (drape && id !== 'fringe') edge += .007 * groove - front * (.009 + .014 * gauss((Math.abs(c) - .65) * 6));
   if (raised) edge += .033 * front + .026 * gauss((s - .66) / .25);
-  if (swept) edge += .01 * groove - .014 * front * gauss((c + part) / .53);
+  if (swept) edge += .008 * groove - .011 * front * gauss((c + part) / .53);
   if (buzz) edge += .011 * side + .002 * front;
   if (id === 'bun' || id === 'ponytail') edge += .009 * front;
   // Keep the nape and the parting behind the ear anchored while raising the forehead.
@@ -154,7 +165,8 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
   if (buzz || raised) volume = id === 'fade' ? .019 * smooth(.95, .63, along) * smooth(1.657, 1.704, y) : .0009;
   if (pixie) volume = .004 + .0027 * ripple + .022 * gauss((c - .07) * 1.6) * front;
   if (id === 'short') volume = .005 + .009 * front + .002 * ripple + front * .003 * Math.cos(a * 11 + 4 * along);
-  if (swept) volume = .009 + front * (.02 - .019 * groove + .005 * Math.sin(8 * a - 4 * along)) + .0016 * ripple;
+  if (swept) volume = .006 + front * (.017 - .016 * groove + .005 * Math.sin(8 * a - 4 * along))
+    + .0019 * ripple + .0013 * Math.cos(9 * a - 7 * along);
   if (drape) volume = .008 + .005 * wave + streak + .003 * curl - .012 * groove;
   if (open) {
     const sweep = id === 'sidewaves' ? .008 * gauss((c + .26) / .39) : 0;
@@ -170,10 +182,13 @@ function haircut(dst, i, u, v, long, r, fit, skull, section) {
     volume = (id === 'coils' ? .036 : ringlets ? .017 : .021) + .0065 * rings + .002 * ripple
       + .004 * Math.cos(7 * a + 9 * along) + .0025 * Math.sin(a * 21 + 16 * along);
   }
-  const roots = smooth(curls ? .79 : .83, 1, along) * (1 - lock);
+  const roots = smooth(curls ? .8 : .824, 1, along) * (1 - lock);
   const tuft = id === 'fade' ? .017 : buzz || raised ? 0 : id === 'coils' ? .038 : curls ? .021 : swept ? .015 : .009;
   let lift = .003 + (.002 + (tuft + (volume - tuft) * crown) * (1 - covered)) * (.8 + .2 * crown) * (1 - roots)
-    - roots ** 5 * (.006 + .013 * smooth(-.24, -.93, s));
+    - roots ** 4 * (.0056 + .009 * nape);
+  // A few small neighbouring locks break up the silhouette along the temples.
+  if (!buzz && !raised) lift += (1 - covered) * (1 - roots) * crown *
+    (.00083 * Math.sin(33 * a + 2 * bend) + .00064 * Math.sin(17 * a - 5 * bend));
   if (covered === 1) lift -= .004 * smooth(1.648, 1.68, y);
   if (r.headwear === 'headband') {
     const distance = Math.abs(center + s * (s > 0 ? rz : back) - (y - 1.699) * .2);
@@ -318,7 +333,7 @@ export function prepareShape(geo, skull, section) {
   surface.setAttribute('position', sculpt);
   surface.setAttribute('normal', normals);
   const triangles = [];
-  const seam = [], locks = [], pole = [], byVertex = new Map(), hairline = [];
+  const seam = [], locks = [], pole = [], roots = [], byVertex = new Map(), hairline = [];
   for (let i = 0; i < geo.index.count; i += 3) {
     const part = skin.getW(geo.index.getX(i));
     if (part >= 5 && part <= 7) triangles.push(geo.index.getX(i), geo.index.getX(i+1), geo.index.getX(i+2));
@@ -328,6 +343,7 @@ export function prepareShape(geo, skull, section) {
     const part = skin.getW(i);
     if (part < 5 || part > 7) continue;
     if (part === 6 && extra.getZ(i) === 0) pole.push(i);
+    if (part === 6 && extra.getZ(i) > .85) roots.push(i);
     if (part === 6 && extra.getZ(i) === 1) hairline[Math.round(extra.getX(i) * HAIR_SLICES)] = i;
     if (part === 7 && extra.getZ(i) === 0 && extra.getX(i) <= .5) {
       locks.push(i, hairline[(5 * HAIR_SLICES / 12 + Math.round(extra.getX(i) * DRAPE_SLICES)) % HAIR_SLICES]);
@@ -338,13 +354,13 @@ export function prepareShape(geo, skull, section) {
     if (byVertex.has(key)) seam.push(i, byVertex.get(key));
     else byVertex.set(key, i);
   }
-  const shape = { position, skin, extra, sculpt, normals, surface, seam, locks, pole, skull, section };
+  const shape = { position, skin, extra, sculpt, normals, surface, seam, locks, pole, roots, skull, section };
   shapes.set(geo, shape);
   if (current) updateShape(shape, current);
 }
 
 function updateShape(shape, r) {
-  const { position, skin, extra, sculpt, normals, surface, seam, locks, pole, skull, section } = shape;
+  const { position, skin, extra, sculpt, normals, surface, seam, locks, pole, roots, skull, section } = shape;
   const n = r.look;
   const fit = headFit(r);
   const faceKey = [n.face, n.shape, r.young, r.age, n.cheeks, n.jaw, n.chin, n.mouth, n.eyeSpacing,
@@ -368,6 +384,23 @@ function updateShape(shape, r) {
     // All meridians meet at the same vertex here, so the top triangle
     // fans can have zero area. Give the entire pole one stable normal.
     for (const i of pole) normals.setXYZ(i, 0, 1, 0);
+    // The last few rings curl back into the scalp. Keep them in the
+    // same light as the forehead, even below a tall sweep of hair.
+    const normal = new THREE.Vector3(), scalp = new THREE.Vector3();
+    const falls = drape || !!openCuts[n.hairStyle];
+    for (const i of roots) {
+      const front = Math.sin(tau * extra.getX(i));
+      const edge = smooth(.855, .965, extra.getZ(i)) * (falls ? smooth(.5, .715, front) : 1);
+      if (!edge) continue;
+      scalp.fromBufferAttribute(sculpt, i);
+      // The forehead is flatter than the dome above it. A radial normal
+      // here tips back too far, leaving a bright line in midday sun.
+      const rise = scalp.y - 1.52 - .121 * fit;
+      scalp.y = rise * (.4 + .53 * smooth(.055, .088, rise / fit));
+      scalp.z = (scalp.z + .012) * .89;
+      normal.fromBufferAttribute(normals, i).lerp(scalp.normalize(), edge).normalize();
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
+    }
     weld(normals, seam);
     if (drapes.has(n.hairStyle)) weld(normals, locks);
     normals.needsUpdate = true;

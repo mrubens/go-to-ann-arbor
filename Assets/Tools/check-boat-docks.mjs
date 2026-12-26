@@ -9,6 +9,7 @@ const THREE = await import('three/webgpu');
 const { loadTerrain, groundHeight, waterColumn, waterLevel, riverFlow, riverDepth } =
   await import('../../Web/js/terrain.js');
 const { buildBoatDocks } = await import('../../Web/js/boat-docks.js');
+const { PEDAL_GRIP } = await import('../../Web/js/pedal-boat.js');
 const { buildLivery } = await import('../../Web/js/gallup-livery.js');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
 const { parkedLift } = await import('../../Web/js/camera-traffic.js');
@@ -18,7 +19,11 @@ const data = JSON.parse(readFileSync(new URL('../../Web/data/boat-docks.json', i
   BARTON_DOCK
 );
 const runs = fitDocks(data, 2.4, groundHeight, waterLevel);
-const docks = await buildBoatDocks(new THREE.Group());
+const { setupSceneCulling, updateSceneCulling, SHADOW_PROXY_LAYER } = await import('../../Web/js/scene-culling.js');
+const world = new THREE.Scene(), dockGroup = new THREE.Group();
+world.add(dockGroup);
+const docks = await buildBoatDocks(dockGroup);
+setupSceneCulling(world, [dockGroup], true);
 assert.equal(runs.length, 50);
 assert.equal(docks.count, runs.length);
 
@@ -115,6 +120,24 @@ for (const [kind, length] of Object.entries({
   assert(Math.abs(hit.x * nx + hit.z * nz - 0.45) < 0.03, kind + ' stops at the edge');
   assert(Math.abs(hit.x * nz - hit.z * nx) < 0.005, kind + ' catches on join');
 }
+// Count the visible hull and fittings and the geometry sent to the
+// shadow camera. Taking a kayak used to leave both shadow copies here.
+function atMooring({ x, y, z }) {
+  updateSceneCulling(new THREE.Vector3(x, y + 2, z));
+  let drawn = 0, casting = 0;
+  world.traverseVisible(mesh => {
+    if (!mesh.isInstancedMesh) return;
+    const t = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count * 16; i += 16) {
+      if (Math.abs(t[i + 12] - x) > .01 || Math.abs(t[i + 14] - z) > .01) continue;
+      if (Math.hypot(t[i], t[i + 1], t[i + 2]) < .01) continue;
+      if (!mesh.layers.isEnabled(SHADOW_PROXY_LAYER)) drawn++;
+      if (mesh.castShadow) casting++;
+    }
+  });
+  return [drawn, casting];
+}
+
 let launches = 0;
 for (let i = 0; ; i++) {
   const rental = docks.take(i);
@@ -122,7 +145,9 @@ for (let i = 0; ; i++) {
   const { x, z, heading, kind } = rental;
   assert(keelClearance(waterColumn, x, z, heading, kind) > 0.03, 'grounded boat ' + i);
   assert.equal(docks.collide(x, z, heading, kind), null, 'took overlapping boat ' + i);
+  assert.deepEqual(atMooring(rental), [0, 0], kind + ' still at empty mooring ' + i);
   docks.release();
+  assert.deepEqual(atMooring(rental), [2, 2], kind + ' missing at mooring ' + i);
   assert(docks.collide(x, z, heading, kind), 'no returned boat ' + i);
   launches++;
 }
@@ -167,8 +192,76 @@ assert.equal(livery.colliders.length, 2);
   assert(eye.y + lift > first.maxY + 0.1, 'canoe in the camera');
 }
 assert.equal(livery.count, 16);
+const lightPass = ['LiveryKayaks', 'PedalBoats'].map((name) => {
+  const boat = liveryGroup.getObjectByName(name);
+  const shadow = liveryGroup.getObjectByName(name + 'Shadow');
+  assert(!boat.castShadow && shadow.castShadow && !shadow.receiveShadow);
+  assert(shadow.layers.isEnabled(SHADOW_PROXY_LAYER) && !shadow.layers.isEnabled(0));
+  const triangles = (shadow.geometry.index ?? shadow.geometry.attributes.position).count / 3;
+  assert(triangles > 0 && triangles <= 512, name + ' caster');
+  return { boat, shadow };
+});
+function checkShadows() {
+  for (const { boat, shadow } of lightPass) {
+    assert.equal(shadow.count, boat.count);
+    assert.deepEqual(shadow.instanceMatrix.array, boat.instanceMatrix.array);
+  }
+}
+const eye = new THREE.Vector3(3980, 3, 317);
+// One line per pedal rental. The end at the piling must stay put
+// while the other end moves with the side rail, even under full roll.
+const lines = liveryGroup.getObjectByName('LiveryMoorings');
+const locations = lines.geometry.attributes.position;
+const nSlips = 10,
+  perSlip = locations.count / nSlips;
+assert(Number.isInteger(perSlip) && perSlip > 0);
+const point = (i) => new THREE.Vector3().fromBufferAttribute(locations, i);
+const starts = Array.from({ length: nSlips }, (_, i) => point(i * perSlip));
+const pedals = liveryGroup.getObjectByName('PedalBoats');
+const mount = new THREE.Matrix4();
+const slips = new Map();
+for (let i = 0; i < nSlips; i++) {
+  pedals.getMatrixAt(i, mount);
+  const p = new THREE.Vector3().setFromMatrixPosition(mount);
+  const rental = livery.nearest(p.x, p.z, 0.5, 'pedal');
+  assert(rental && rental.i < livery.count);
+  slips.set(rental.i, i);
+}
+assert.equal(slips.size, nSlips);
+function checkLines(taken) {
+  assert(lines.visible);
+  for (let i = 0; i < nSlips; i++) {
+    const start = i * perSlip;
+    assert(point(start).equals(starts[i]), 'mooring slipped on piling');
+    if (i === taken) {
+      for (let j = start; j < start + perSlip; j++)
+        assert(point(j).distanceTo(starts[i]) < 0.29, 'loose line over open water');
+      continue;
+    }
+    pedals.getMatrixAt(i, mount);
+    const grips = [-1, 1].map((s) =>
+      new THREE.Vector3(s * PEDAL_GRIP.x, PEDAL_GRIP.y, PEDAL_GRIP.z).applyMatrix4(mount)
+    );
+    let nearest = Infinity;
+    for (let j = start; j < start + perSlip; j++) {
+      const p = point(j);
+      assert(Number.isFinite(p.lengthSq()));
+      nearest = Math.min(nearest, p.distanceTo(grips[0]), p.distanceTo(grips[1]));
+    }
+    assert(nearest < 0.028 && nearest > 0.014, 'line drifting off or through grip at slip ' + i);
+  }
+}
+livery.update(1 / 30, 0, { x: 0, z: 0 });
+assert(!lines.visible);
+for (let step = 0; step < 48; step++) {
+  livery.update(1 / 30, 1 + step * 0.21, eye);
+  checkLines();
+}
+checkShadows();
 for (let i = 0; i < livery.count; i++) {
   const { x, z, heading, kind, hex } = livery.take(i, true);
+  checkShadows();
+  checkLines(slips.get(i));
   assert(Number.isInteger(hex), 'missing hull paint for ' + i);
   const flow = {};
   const h = heading ?? (riverFlow(x, z, flow) && Math.atan2(flow.x, flow.z));
@@ -183,6 +276,8 @@ for (let i = 0; i < livery.count; i++) {
     assert.equal(livery.collide(px, pz, h, kind), null, 'blocked exit ' + i + ' at ' + d);
   }
   livery.release();
+  checkLines();
+  checkShadows();
   if (kind === 'paddleboat') {
     // The player must be able to board from a finger dock,
     // even with another boat on the opposite side.

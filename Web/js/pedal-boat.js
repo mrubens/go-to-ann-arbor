@@ -5,6 +5,8 @@ import { uniform } from 'three/tsl';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { line, pad, ringPoints, shape, coating } from './watercraft.js';
 
+export const PEDAL_WHEEL = { blades: 8, radius: 0.329, halfWidth: 0.365 };
+export const PEDAL_GRIP = { x: 0.647, y: 0.42, z: -0.072 };
 const IVORY = 0xece9da,
   RIM = 0xb0b7b5,
   INK = 0x202c34,
@@ -28,9 +30,9 @@ export const PEDAL_SEAT = [0.32, 0.35, -0.205];
 const signed = (v, e) => Math.sign(v) * Math.abs(v) ** e;
 const edge = (x, z, y) => [0.8 * x * (1 - 0.22 * Math.max(0, z) ** 2), y + 0.05 * Math.max(0, z) ** 3, 1.35 * z];
 
-function shell(b) {
+function shell(b, around = 64, rows = 10) {
   for (const top of [false, true]) {
-    const g = new THREE.SphereGeometry(1, 64, 10, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2);
+    const g = new THREE.SphereGeometry(1, around, rows, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = signed(p.getX(i), 0.45),
@@ -78,7 +80,7 @@ function outfit(b) {
     back(0.32, 0.031, 0.016, 0.651, -0.08, NAVY, 0.008);
     back(0.32, 0.012, 0.014, 0.626, -0.08, STRIPE, 0.005);
     // Raised grip on the outer edge, and crank bearing between the shoes.
-    const grip = s * 0.647;
+    const grip = s * PEDAL_GRIP.x;
     for (const z of [-0.24, 0.054]) {
       pad(b, 0.094, 0.071, 0.135, grip, 0.24, z, IVORY, clad, 0.03);
       b.tube([grip, 0.267, z], [grip, 0.416, z], 0.018, STEEL, metal);
@@ -88,7 +90,7 @@ function outfit(b) {
       [
         [grip, 0.344, -0.24],
         [grip, 0.415, -0.231],
-        [grip, 0.42, -0.072],
+        [grip, PEDAL_GRIP.y, PEDAL_GRIP.z],
         [grip, 0.415, 0.052],
         [grip, 0.344, 0.054]
       ],
@@ -151,8 +153,11 @@ function backPost(b, x) {
 }
 function wheel(b) {
   b.tube([-0.41, 0, 0], [0.41, 0, 0], 0.041, STEEL, metal);
-  for (let k = 0; k < 8; k++)
-    b.add(new THREE.BoxGeometry(0.73, 0.292, 0.023).translate(0, 0.183, 0).rotateX((k * Math.PI) / 4), IVORY, clad);
+  const { blades, radius, halfWidth } = PEDAL_WHEEL;
+  const hub = 0.037;
+  for (let k = 0; k < blades; k++)
+    b.add(new THREE.BoxGeometry(2 * halfWidth, radius - hub, 0.023)
+      .translate(0, (radius + hub) / 2, 0).rotateX((k * 2 * Math.PI) / blades), IVORY, clad);
 }
 function crank(b) {
   for (const s of BOTH) {
@@ -178,6 +183,24 @@ function tiller(b) {
   b.tube([0, 0.292, 0], [0, LEVER, 0], 0.025, GRIP, rubber);
   b.add(new THREE.SphereGeometry(0.043, 12, 8).translate(0, LEVER, 0), INK, rubber);
   b.tube([0, 0.34, 0], [0, 0.357, 0], 0.026, STRIPE, clad);
+}
+
+// The entire rental boat casts together. Keep both raised seat backs,
+// the crank bearings and the curved wheel cover in the sun silhouette
+// without processing every rib, bolt and bevel in both cascades.
+export function pedalBoatShadow() {
+  return shape((b) => {
+    shell(b, 24, 4);
+    b.box(1.22, 0.105, 1.53, 0, 0.18, 0.045, IVORY);
+    for (const side of BOTH) {
+      const x = side * PEDAL_SEAT[0];
+      b.box(0.497, 0.105, 0.486, x, 0.298, -0.256, IVORY);
+      b.box(0.508, 0.55, 0.103, x, 0.609, -0.522, IVORY, clad, -0.2);
+      b.box(0.09, 0.29, 0.24, x, 0.38, AXLE_Z, IVORY);
+      b.box(0.38, 0.035, 0.04, x, AXLE_Y, AXLE_Z, STEEL);
+    }
+    b.add(new THREE.CylinderGeometry(0.36, 0.36, 0.89, 12).rotateZ(Math.PI / 2).translate(0, 0.14, -1), INK);
+  }, 'Pedal boat shadow');
 }
 
 export function pedalBoatGeometry() {

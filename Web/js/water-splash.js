@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { gravel } from './surface-tile.js';
+import { paddleTrail } from './paddle-trail.js';
 import { swimmerTrail } from './swimmer-trail.js';
 import { waterfowlTrail } from './waterfowl-trail.js';
 import { createRiverBubbles } from './river-bubbles.js';
@@ -239,13 +240,6 @@ function createWaterSplash(scene, night) {
     if (!dry) ring(x, level, z, 0.5, 0.8 + s, 2.2, 0.5 + 0.3 * Math.min(1, s));
   }
 
-  // Sample each blade tip in world space. With a little hysteresis,
-  // each crossing sheds a fan, then a rapidly dwindling line of drops
-  // leaving the lifted blade. Use the same pool as the rapids.
-  const tips = Array.from({ length: 2 }, () => ({
-    last: new THREE.Vector3(), pole: null, ready: false, wet: false, film: 0, carry: 0
-  }));
-  const tip = new THREE.Vector3(), speed = new THREE.Vector3();
   let seed = 7948;
   const toss = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   // Wake at the shoulders, then a travelling fan of fine droplets from
@@ -281,59 +275,6 @@ function createWaterSplash(scene, night) {
       d.vy = swim ? 1.1+toss()*1.24 : (toss()-.29)*3.25;
       d.floor = p.y; d.r = (.004+toss()*.007)*scale;
       d.age = 0; d.life = .79; d.streak = .013;
-    }
-  }
-
-  function paddle(k, dt) {
-    if (dt <= 0) return;
-    const moving = k && !k.beached && k.strokeAmp > .02;
-    const shaft = moving && k.boat === 'kayak' ? k.paddle : null;
-    if (shaft) shaft.updateWorldMatrix(true, false);
-    for (let i = 0; i < 2; i++) {
-      const a = tips[i];
-      const blade = moving && k.open?.blades?.[i];
-      const pole = shaft || blade?.object;
-      if (pole !== a.pole) { a.pole = pole; a.ready = false; }
-      if (!pole) continue;
-      if (shaft) tip.set(i ? 1.24 : -1.24, 0, .01).applyMatrix4(shaft.matrixWorld);
-      else pole.localToWorld(tip.copy(blade.tip));
-      speed.subVectors(tip, a.last).multiplyScalar(1 / dt);
-      a.last.copy(tip);
-      const level = waterLevel(tip.x, tip.z);
-      if (level == null || riverDepth(tip.x, tip.z) < .025) { a.ready = false; continue; }
-      const wet = tip.y < level + (a.wet ? .012 : -.012);
-      if (!a.ready || dt > .12 || speed.lengthSq() > 24 * 24) {
-        a.ready = true; a.wet = tip.y < level; a.film = a.carry = 0;
-        continue;
-      }
-      const crossing = a.wet !== wet;
-      a.wet = wet;
-      if (crossing) {
-        const power = Math.min(1, Math.abs(speed.y) * .24);
-        a.film = wet ? 0 : power;
-        if (power > .1) {
-          a.carry = power * (wet ? 23 : 14);
-          ring(tip.x, level, tip.z, .05, .235, .62, .23 * power);
-        }
-      } else if (a.film > .02) {
-        const next = a.film * Math.exp(-dt * 9);
-        a.carry += (a.film - next) * 20;
-        a.film = next;
-      } else continue;
-      while (a.carry >= 1) {
-        a.carry--;
-        const d = drop(), spread = crossing ? .066 : .033;
-        const f = crossing ? .12 : .11 + toss() * .25;
-        d.x = tip.x + (toss() - .5) * spread * 2;
-        d.y = crossing ? level + .024 : tip.y;
-        d.z = tip.z + (toss() - .5) * spread * 2;
-        d.vx = speed.x * f + (toss() - .5) * spread * 28;
-        d.vz = speed.z * f + (toss() - .5) * spread * 28;
-        d.vy = crossing ? .46 + toss() * 1.75 : speed.y * f * .5 - .28;
-        d.r = .0023 + toss() * (crossing ? .006 : .0034);
-        d.streak = .007 + toss() * .007;
-        d.age = 0; d.life = 1.1; d.floor = level;
-      }
     }
   }
 
@@ -464,8 +405,9 @@ function createWaterSplash(scene, night) {
     ringFade.needsUpdate = true;
   }
 
-  return { group, update, track, spray, paddle, dogSplash, swim: swimmerTrail(drop, toss),
-    flock: waterfowlTrail(waterDisturb.ripples, drop, ring, toss) };
+  const crossings = [];
+  return { group, update, track, spray, ...paddleTrail(drop, ring, toss, crossings), dogSplash, swim: swimmerTrail(drop, toss),
+    flock: waterfowlTrail(waterDisturb.ripples, drop, ring, toss, crossings) };
 }
 
 export { createWaterSplash };

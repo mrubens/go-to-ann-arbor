@@ -41,11 +41,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { outdoorClothes, OUTFIT, OUTFIT_UNIT } from './outdoor-clothes.js';
 import { prepareShape, sculptAvatar, HAIR_SLICES, DRAPE_SLICES } from './avatar-shape.js';
-import { paintPortrait, avatarPortrait } from './avatar-skin.js';
-import { eyeMotion, portrait, roundHead, sculptHead, partLips } from './portrait.js';
+import { paintPortrait, avatarPortrait, eyeFit } from './avatar-skin.js';
+import { eyeMotion, portrait, roundHead, sculptHead, smileDelta, partLips } from './portrait.js';
 import { drivingHand } from './driving-hands.js';
 import { bumpNormal } from './surface-tile.js';
-import { hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
+import { HAIR_JOIN, hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
 import { addCollar, addStraps, jacketFold, trouserFold, trouserRise, sleeveFold } from './tailoring.js';
 
 // Skinned characters for pedestrian-system.js and the player controllers.
@@ -320,10 +320,13 @@ class BodyBuilder {
         extra[v * 3] = lo.uvs[v * 2 + 1];
         if (part === PART.HAIR) {
           const fore = Math.max(0, Math.sin(angle));
-          extra[v * 3 + 1] = lo.uvs[v * 2] ** 2 * fore * (.018 - .012 * Math.cos(angle * 4) + .008 * Math.cos(angle));
+          extra[v * 3 + 1] = lo.uvs[v * 2] ** 2 * fore * (.012 - .004 * Math.cos(angle * 4) + .006 * Math.cos(angle));
         }
       }
-      extra[v * 3 + 2] = row.strand ?? lo.uvs[v * 2];
+      // The head also ignores girth. Its three spare channels hold the
+      // smile morph in bind space, shared by all poses and instances.
+      if (part === PART.HEAD) smileDelta(extra, v * 3, pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+      else extra[v * 3 + 2] = row.strand ?? lo.uvs[v * 2];
       for (let k = 0; k < 3; k++) {
         if (fem) femaleDelta[v * 3 + k] = fem[v * 3 + k] - pos[v * 3 + k];
         if (hair) hairDelta[v * 3 + k] = hair[v * 3 + k] - pos[v * 3 + k];
@@ -334,6 +337,7 @@ class BodyBuilder {
     geo.setAttribute('femaleDelta', new THREE.BufferAttribute(femaleDelta, 3));
     geo.setAttribute('hairDelta', new THREE.BufferAttribute(hairDelta, 3));
     this.geometries.push(geo);
+    return geo;
   }
 
   build() {
@@ -554,8 +558,8 @@ function headAt(table, y) {
 function hairlineY(a) {
   const s = Math.sin(a);
   const side = Math.asin(s);
-  return 1.615 + .066 * s + .001 * Math.cos(a * 4) + .0025 * Math.cos(a * 7)
-    + .019 * lobe(side, -.09, .32) - .033 * lobe(side, .22, .13);
+  return 1.614 + .073 * s + .002 * Math.cos(a * 5) + .001 * Math.cos(a * 9)
+    + .036 * smooth(.1, .96, -s) + .021 * lobe(side, .02, .31) - .016 * lobe(side, .25, .18);
 }
 
 // Hair shell over the scalp, from the crown to the hairline, `t` thick (thinning to a soft edge at the hairline)
@@ -565,31 +569,53 @@ function hairShellRing(table, f, t, n) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const y = crown + (hairlineY(a) - crown) * f;
-    const [, rx, rzF, rzB, cz] = headAt(table, y);
+    const [, rx, rzF, rzB, cz] = roundHead(table, y);
     const p = new THREE.Vector3(Math.cos(a) * rx, y, cz + Math.sin(a) * (Math.sin(a) >= 0 ? rzF : rzB));
     const fore = Math.max(0, Math.sin(a));
     const quiff = fore ** 2 * Math.sin(f * Math.PI) ** 2;
-    const bands = Math.sin(a * 13 - f * 8) + .63 * Math.cos(a * 8 - f * 5);
-    const k = t * (1.1 - .87 * f * f) + (.007 + t * .59) * quiff
-      + (t * .16 + .001) * bands * Math.sin(f * 2.7);
-    p.x += (.006 + t * .22) * quiff;
-    p.y += Math.sin(16 * a) * f ** 4 * .0019;
-    p.y += (.004 + t * .4) * quiff;
+    const bands = Math.sin(a * 13 - f * 6) + .63 * Math.cos(a * 8 - f * 5);
+    const groove = lobe(a, 1.21, .115) * fore;
+    // Tuck the ends into the forehead so a side view cannot see
+    // the sky between a swept lock and the skin.
+    const tuck = smooth(.92, 1, f) * smooth(.38, .7, fore) * (.003 + t * .09);
+    const k = t * (.96 - .87 * f * f) - tuck + (.004 + t * .23) * quiff
+      + ((t * .11 + .0004) * bands - t * .37 * groove) * Math.sin(f * Math.PI);
+    p.x += (.004 + t * .23) * quiff;
+    p.y += Math.sin(11 * a) * f ** 4 * .00095;
+    p.y += (.002 + t * .18) * quiff;
     const c = new THREE.Vector3(0, 1.635, -0.012);
     out.push(p.sub(c).multiplyScalar(1 + k / Math.max(0.05, p.length())).add(c));
   }
   return out;
 }
 
+// The last rings turn into the head. Match their lighting to the
+// forehead behind them, especially when the sun is high.
+function blendHairline(cap) {
+  const { position, normal, extra } = cap.attributes;
+  const scalp = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    if (extra.getZ(i) < .84) continue;
+    const a = extra.getX(i) * 2 * Math.PI;
+    const edge = smooth(.84, .93, extra.getZ(i)) * smooth(.48, .72, Math.sin(a));
+    if (!edge) continue;
+    scalp.fromBufferAttribute(position, i);
+    scalp.y = (scalp.y - 1.631) * .46;
+    scalp.z = (scalp.z + .011) * .96;
+    n.fromBufferAttribute(normal, i).lerp(scalp.normalize(), edge).normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+}
+
 // Long hair falling behind the shoulders: [y, rx, rzFront, rzBack, centreZ]
 const LONG_HAIR = [
-  [1.635, 0.094, 0.045, 0.108, -0.01],
-  [1.59, 0.098, 0.034, 0.107, -0.015],
-  [1.55, 0.097, 0.03, 0.101, -0.022],
-  [1.5, 0.093, 0.028, 0.09, -0.036],
-  [1.45, 0.096, 0.028, 0.08, -0.05],
-  [1.4, 0.091, 0.026, 0.07, -0.06],
-  [1.36, 0.066, 0.02, 0.052, -0.068]
+  [1.654, .079, .035, .095, -.018],
+  [1.611, .097, .039, .103, -.022],
+  [1.572, .098, .041, .092, -.036],
+  [1.522, .092, .045, .080, -.058],
+  [1.475, .100, .044, .078, -.071],
+  [1.431, .094, .035, .067, -.086],
+  [1.380, .086, .029, .048, -.106]
 ];
 
 // [z from the ankle, half width, top, sole, keepInFarLod] (relative to the ankle joint)
@@ -756,36 +782,68 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
   }
 
   // Hair shell (volume morph) & long hair (length morph, folded away inside the head when short)
-  const shell = (personal ? Array.from({ length: 33 }, (_, i) => i / 32) : close ? [.01, .11, .23, .37, .51, .64, .75, .84, .93, 1] : hi ? [.01, .26, .55, .79, 1] : [.04, .45, 1]).map((f) => ({
-    strand: personal ? f : undefined,
+  const shell = (personal ? Array.from({ length: 33 }, (_, i) => i / 32) : close ? [.01, .11, .23, .37, .51, HAIR_JOIN, .75, .84, .93, 1] : hi ? [.01, .26, .55, .79, 1] : [.04, .45, 1]).map((f) => ({
+    strand: f,
     pts: hairShellRing(HEAD.m, f, 0.006, nHead),
     ptsF: hairShellRing(HEAD.f, f, 0.006, nHead),
     ptsH: hairShellRing(HEAD.m, f, 0.022, nHead),
     skin: [BONE.HEAD, BONE.HEAD, 0],
     axis: null
   }));
-  B.loft(shell, PART.HAIR, { capStart: true });
-  const nLong = personal ? DRAPE_SLICES : close ? 32 : hi ? 12 : 6;
+  const cap = B.loft(shell, PART.HAIR, { capStart: true });
+  if (hi) blendHairline(cap);
+  const nLong = personal ? DRAPE_SLICES : close ? nHead : hi ? 12 : 6;
   const locks = (y, rx, rzF, rzB, cz) => {
     if (!close) return ringY(y, rx, rzF, rzB, cz, nLong, 2.2);
-    const end = (1.635 - y) / .275;
-    const drape = a => .006 * Math.sin(9 * a + end) + .003 * Math.cos(14 * a + end * 3);
+    const end = (1.654 - y) / .274;
+    const drape = a => .005 * Math.sin(9 * a + 3 * end) + .003 * Math.cos(14 * a + end * 4);
     return ringY(y, rx, rzF, rzB, cz, nLong, 2.2, drape).map((p, i) => {
-      p.y += (.017 * Math.sin(i * 1.6) + .023 * Math.cos(i * 2.3)) * end ** 5;
+      p.y += (.008 * Math.sin(i * 1.6) + .009 * Math.cos(i * 2.3)) * end ** 4;
       return p;
     });
   };
-  const sections = personal ? Array.from({ length: 25 }, (_, i) => headAt(LONG_HAIR, 1.635 - .275 * i / 24))
+  const sections = personal ? Array.from({ length: 25 }, (_, i) => headAt(LONG_HAIR, 1.654 - .274 * i / 24))
     : close ? LONG_HAIR : LONG_HAIR.filter((r, i) => i % 2 === 0);
   const longRows = sections.map(([y, rx, rzF, rzB, cz], i) => ({
-    strand: personal ? i / 24 : undefined,
+    // The folded rings collapse inside the skull. Use the row's
+    // position along the hanging locks to map strands from root to tip.
+    strand: i / (sections.length - 1),
     pts: ringY(1.64, 0.02, 0.02, 0.02, -0.03, nLong),
     ptsL: locks(y, rx, rzF, rzB, cz),
     skin: personal ? [BONE.HEAD, BONE.CHEST, smooth(.18, .91, i / 24) * .8]
       : y > 1.56 ? [BONE.HEAD, BONE.HEAD, 0] : y > 1.47 ? [BONE.HEAD, BONE.CHEST, 0.4] : [BONE.HEAD, BONE.CHEST, 0.8],
     axis: null
   }));
-  B.loft(longRows, PART.LONG_HAIR, { capEnd: !personal });
+  const join = close && !personal ? shell.findIndex(row => row.strand === HAIR_JOIN) : -1;
+  if (join >= 0) {
+    // Start the hanging locks on the full-volume crown where they turn
+    // down behind the ear. Keep both shapes joined as the head narrows.
+    const root = longRows[0], crown = shell[join];
+    root.ptsF = root.pts.map(p => p.clone());
+    for (let i = nHead / 2; i <= nHead; ++i) {
+      const k = i % nHead;
+      const at = crown.ptsH[k];
+      root.ptsL[k] = at;
+      root.pts[k].lerp(crown.pts[k], .92);
+      root.ptsF[k].copy(root.pts[k]).add(crown.ptsF[k]).sub(crown.pts[k]);
+      // Follow the slope of the crown for a few centimetres before
+      // the weight of the locks takes over below the ear.
+      const next = longRows[1].ptsL[k];
+      next.x = .39 * next.x + .61 * at.x;
+      next.z = .39 * next.z + .61 * at.z - .003;
+    }
+    // Let the lobe sit entirely in front of the hair, even in profile.
+    for (const row of longRows.slice(1, 3)) for (const p of row.ptsL) {
+      p.x *= 1 - .254 * smooth(-.054, -.021, p.z);
+    }
+  }
+  const drape = B.loft(longRows, PART.LONG_HAIR, { capEnd: !personal });
+  if (join >= 0) {
+    const start = join * (nHead + 1);
+    const normals = drape.attributes.normal;
+    for (let k = nHead / 2; k <= nHead; ++k) normals.copyAt(k, cap.attributes.normal, start + k);
+    normals.copyAt(0, normals, nHead);
+  }
 
   // A backpack on the upper back, rounded and boxy; folded away inside the chest on those without one
   const nPack = hi ? 10 : 6;
@@ -926,13 +984,15 @@ const qrot = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2
  * the near LOD (`detail = 1`) adds fine procedural facial/jacket/shoe detail per body part in the fragment stage,
  * while the far LOD (`detail = 0`) shades its part colours directly in the vertex stage.
  */
-function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vector4(0, 0, 0, -1)), leftOpen = uniform(0), personal = false, festive = false, soak = null) {
+function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vector4(0, 0, 0, -1)), leftOpen = uniform(0), personal = false, festive = false, soak = null, packs = true) {
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   const base = int(instanceIndex).mul(STRIDE);
   const info = pose.element(base.add(STRIDE - 1)); // seed, female (+ style flags: STYLE), girth, hair
   // Lamp: female is the 1s bit of info.y, wearing maize or Michigan blue the 2s, dressed casually (no tailored jacket
   // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out
   const femaleOf = fract(info.y.mul(0.5)).mul(2.0);
+  // Bits 3–7 hold a short smile. The mouth is free to open while talking.
+  const smile = fract(info.y.div(OUTFIT_UNIT)).mul(32).floor().mul(.0625);
   const jaw = detail === 1 ? info.y.div(EXPRESSION_UNIT * 64).floor().div(31) : float(0);
   // Detailed hands have a grip as their primary bone. Store
   // their skin shading in the unused body-shape channel.
@@ -952,7 +1012,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const headShape = mix(hairAmount, lane(11).mul(1.6).sub(.51), isHead);
     const variant = attribute('hairDelta', 'vec3');
     const p = attribute('position', 'vec3')
-      .add(vec3(extra.x, 0.0, extra.y).mul(info.z.sub(1.0).mul(hair.add(fitted).oneMinus())))
+      .add(vec3(extra.x, 0.0, extra.y).mul(info.z.sub(1.0).mul(hair.add(fitted).add(isHead).oneMinus())))
       .add(attribute('femaleDelta', 'vec3').mul(femaleOf).mul(fitted.oneMinus()))
       .add(variant.mul(detail ? mix(headShape, hood, isCollar).mul(fitted.oneMinus()) : hairAmount))
       .toVar();
@@ -962,6 +1022,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     if (personal) {
       p.assign(p.mul(portraitPart.oneMinus()).add(attribute('avatarShape', 'vec3').mul(isCustom)));
     }
+    if (detail) p.addAssign(extra.mul(isHead).mul(smile).mul(jaw.oneMinus()));
     if (detail === 1) {
       // Drop the chin around the hinge by the ear. Keep the upper lip
       // fixed to the face, even when the avatar's chin is shorter.
@@ -1076,14 +1137,13 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
 
   const female = femaleOf;
   const maizeBlue = av(fract(info.y.mul(0.5).floor().mul(0.5)).mul(2.0), avatarLook.wear.x);
-  // Bits 3–7 carry a short smile. The outfit is written only into the
-  // crowd's copy, so a rig keeps its expression and appearance indoors.
+  // The outfit is written only into the crowd's copy, so a rig keeps
+  // its expression and appearance indoors.
   // A dedicated winter crowd uses the outfit byte for the same trim codes
   // as avatar-looks (0 ordinary coat, 1 Santa, 2 elf). Keep the costume
   // shader out of the everyday pedestrian draw.
   const code = fract(info.y.div(EXPRESSION_UNIT)).mul(8).floor();
   const outfit = festive ? float(OUTFIT.COAT) : code;
-  const smile = fract(info.y.div(OUTFIT_UNIT)).mul(32).floor().mul(.0625);
   const tee = step(.5, outfit).mul(step(outfit, OUTFIT.SHORTS));
   const shorts = step(abs(outfit.sub(OUTFIT.SHORTS)), .25);
   const shellOn = step(abs(outfit.sub(OUTFIT.SHELL)), .25);
@@ -1131,7 +1191,10 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   )).toVar();
   const soleCol = vertexStage(av(mix(color(0x191816), color(0xd5d1c8), sneaker), avatarLook.sole)).toVar();
   // Lamp: backpacks (their straps over the shoulders, front and back)
-  const hasPack = festive ? float(0) : vertexStage(av(step(lane(83.0), PACK_SHARE), avatarLook.wear.z)).toVar();
+  // A seated paddler stows the bag. Keep this a uniform so boats and
+  // street crowds can use the same compiled material on each LOD.
+  const hasPack = festive ? float(0) : vertexStage(av(step(lane(83.0), PACK_SHARE), avatarLook.wear.z)
+    .mul(uniform(packs ? 1 : 0))).toVar();
   const packCol = vertexStage(av(pickColorFromPalette(PACK_COLORS, lane(59.0)), avatarLook.pack)).toVar();
   const cuffCol = vertexStage(mix(coatCol.mul(0.72), shirtCol, tailored)).toVar();
   const roughnessVal = vertexStage(
@@ -1308,10 +1371,10 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       .ElseIf(pId.greaterThan(4.5), () => {
         const custom = step(1.5, param0);
         const traits = vec2(vPartC.x, param0.sub(custom.mul(2)));
-        const eye = eyeMotion(q, vPartC.y, vPartC.z);
-        const grin = max(0, vPartB.w);
-        const regular = portrait(q, colA, colB, traits, dx.xy, dy.xy, grin, eye);
-        outCol.assign(personal ? mix(regular, avatarPortrait(q, colA, eye, dx.xy, dy.xy, grin), custom) : regular);
+        const fit = personal ? mix(vec4(1, 1, .065, 4.55), eyeFit, custom) : null;
+        const eye = eyeMotion(q, vPartC.y, vPartC.z, fit);
+        const regular = portrait(q, colA, colB, traits, dx.xy, dy.xy, eye);
+        outCol.assign(personal ? mix(regular, avatarPortrait(q, colA, eye, dx.xy, dy.xy, vPartC.y), custom) : regular);
         if (detail === 1) partLips(q, vPartB.w, outCol, px);
       });
     return vec4(outCol, height);
@@ -1380,9 +1443,9 @@ function relaxHands(rig, data, offset, grasp) {
 class PersonCrowd {
   /**
    * @param {number} maxCount - most people drawn at once
-   * @param {{ farDistance?: number, castShadow?: boolean | 'silhouette', player?: boolean, weather?: object, festive?: boolean, contacts?: boolean }} options - beyond farDistance (m) people use the far LOD
+   * @param {{ farDistance?: number, castShadow?: boolean | 'silhouette', player?: boolean, weather?: object, festive?: boolean, contacts?: boolean, packs?: boolean }} options - beyond farDistance (m) people use the far LOD
    */
-  constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null, festive = false, contacts = false } = {}) {
+  constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null, festive = false, contacts = false, packs = true } = {}) {
     this.player = player;
     this.festive = festive;
     this.weather = player ? null : weather;
@@ -1401,7 +1464,7 @@ class PersonCrowd {
       const leftOpen = uniform(0);
       const personal = player && detail === 1;
       const soak = personal ? uniform(new THREE.Vector4(0, 0, 0, 0)) : null;
-      const mesh = new THREE.Mesh(buildPersonGeometry(detail, false, personal), createPersonMaterial(pose, detail, driver, leftOpen, personal, festive, soak));
+      const mesh = new THREE.Mesh(buildPersonGeometry(detail, false, personal), createPersonMaterial(pose, detail, driver, leftOpen, personal, festive, soak, packs));
       mesh.name = detail === 1 ? 'PeopleNear' : detail ? 'PeopleMiddle' : 'PeopleFar';
       mesh.count = 1; // one (degenerate) person until warm-up finishes, so the pipelines compile up front
       mesh.frustumCulled = false;
@@ -1418,7 +1481,7 @@ class PersonCrowd {
     if (castShadow === 'silhouette' && levels.length > 1) {
       for (const l of this.lods) if (l.mesh.castShadow) {
         const shape = this.lods.at(-1).mesh.geometry;
-        const caster = new THREE.Mesh(shape, createPersonMaterial(l.pose, 0, l.driver, l.leftOpen, false, festive));
+        const caster = new THREE.Mesh(shape, createPersonMaterial(l.pose, 0, l.driver, l.leftOpen, false, festive, null, packs));
         caster.name = 'CrowdShadows';
         caster.count = 1;
         caster.layers.set(SHADOW_PROXY_LAYER);

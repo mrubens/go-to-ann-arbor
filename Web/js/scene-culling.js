@@ -439,6 +439,10 @@ function setupSceneCulling(scene, roots, shadow = null) {
       root.traverse((o) => {
         if (!o.castShadow || !isStaticMesh(o) || !proxyableMaterial(o.material, o.userData.shadowStandIn)) return;
         if (o.userData.streamed) return; // ground drawn only near the player comes and goes (terrain.js)
+        // A single nearby batch already has the right shape and range.
+        // A static shadow copy would keep casting from withdrawn boats
+        // and draw thousands of river stones beyond their visible bank.
+        if (o.userData.detailRange && !o.userData.shadowStandIn) return;
         if (o.isInstancedMesh && o.count !== o.instanceMatrix.count && !o.userData.fixedCount) return;
         // Opt-ins (userData.shadowStandIn: true, or a coarser BufferGeometry to cast with): pre-chunked casters
         // (building-footprints.js) are big together, but each chunk falls under the size limits; and thin props

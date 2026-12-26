@@ -23,7 +23,7 @@ const INFO = 34 * 4; // the look vec4 at the end of a rig's pose (STRIDE - 1)
 // Editing a custom swatch can leave the name of its preset untouched.
 // The face needs the same new tint as the ears, neck, hair and hands.
 {
-  const { paintPortrait } = await import('../../Web/js/avatar-skin.js');
+  const { paintPortrait, eyeFit } = await import('../../Web/js/avatar-skin.js');
   const look = { ...L.DEFAULT_LOOK };
   const tile = paintPortrait(L.resolveLook(look));
   for (const key of ['irisHex','hairColorHex','skinHex']) {
@@ -33,6 +33,21 @@ const INFO = 34 * 4; // the look vec4 at the end of a rig's pose (STRIDE - 1)
     assert.equal(tile.version, before+1, key);
     paintPortrait(L.resolveLook(look));
     assert.equal(tile.version, before+1, 'reused tile');
+  }
+  // Check the lid sweep against the artwork at the two extremes. The
+  // painted iris and closed eyelids occupy disjoint parts of one tile.
+  const fit = fields => {
+    assert.equal(paintPortrait(L.resolveLook({ ...look, ...fields })), tile);
+    return eyeFit.value.clone();
+  };
+  const small = fit({ age: 81, eyes: 'hooded', eyeSize: -50 });
+  const big = fit({ age: 8, eyes: 'round', eyeSize: 50 });
+  const tilt = fit({ age: 8, eyes: 'upturned', eyeSize: 50 });
+  assert.ok(small.x < 1 && small.y < small.x && big.x > 1 && big.y > big.x);
+  assert.ok(big.w > small.w && tilt.z > big.z);
+  for (const eye of [small, big, tilt]) {
+    assert.ok(eye.x * 19 + 32.3 < 80 - 14, 'blink strip stays clear of iris');
+    assert.ok(eye.y * (8.1 + 19 * eye.z) < 16, 'tilted lid stays within the closed eye strip');
   }
 }
 
@@ -675,6 +690,82 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   assert.equal(set.headwear.quaternion, quat);
 }
 
+// The two detailed crowd meshes should agree on the underside of the
+// jaw. Check the full range of the shader's independent morphs. A narrow
+// chin used to come to a sharp point and drop away at the LOD change.
+for (const female of [0, 1]) for (const breadth of [-.51, 1.09]) {
+  const chins = [1, 2].map(detail => {
+    const { skin, position: p, femaleDelta: f, hairDelta: h } = buildPersonGeometry(detail).attributes;
+    let chin = Infinity, jaw = Infinity;
+    for (let i = 0; i < skin.count; ++i) {
+      if (skin.getW(i) !== 5) continue;
+      const x = p.getX(i) + f.getX(i) * female + h.getX(i) * breadth;
+      const y = p.getY(i) + f.getY(i) * female + h.getY(i) * breadth;
+      const z = p.getZ(i) + f.getZ(i) * female + h.getZ(i) * breadth;
+      if (z > .044) chin = Math.min(chin, y);
+      if (z > .014 && Math.abs(x) > .027) jaw = Math.min(jaw, y);
+    }
+    assert.ok(jaw >= chin && jaw - chin < .008, 'rounded turn under the chin');
+    return chin;
+  });
+  near(chins[0], chins[1], .002, 'chin height across the crowd distance change');
+}
+
+// A hairline viewed against the sky should close into the forehead.
+// Compare the last ring to the actual triangle behind it. A sharp
+// difference in normals leaves a line that travels with the sunlight.
+for (const detail of [1, .5]) {
+  const geo = buildPersonGeometry(detail);
+  const { skin, position, normal, extra, hairDelta } = geo.attributes;
+  const head = new THREE.BufferGeometry();
+  head.setAttribute('position', position);
+  head.setAttribute('normal', normal);
+  head.setIndex(Array.from(geo.index.array).filter(i => skin.getW(i) === 5));
+  const mesh = new THREE.Mesh(head, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  const ray = new THREE.Raycaster();
+  let checked = 0;
+  for (let i = 0; i < skin.count; i++) {
+    if (skin.getW(i) !== 6 || extra.getZ(i) !== 1 || Math.abs(extra.getX(i) - .25) > .14) continue;
+    const root = new THREE.Vector3().fromBufferAttribute(position, i);
+    root.add(new THREE.Vector3().fromBufferAttribute(hairDelta, i));
+    const inward = new THREE.Vector3(-root.x, 0, -.012 - root.z).normalize();
+    ray.set(root.clone().addScaledVector(inward, -.1), inward);
+    const hit = ray.intersectObject(mesh)[0];
+    assert.ok(hit && hit.distance < .1, 'exposed edge of the hair shell');
+    const light = new THREE.Vector3().fromBufferAttribute(normal, i);
+    assert.ok(light.angleTo(hit.normal) < (detail === 1 ? .12 : .28), 'abrupt change in light at the hairline');
+    checked++;
+  }
+  assert.ok(checked >= 5, 'missing fringe');
+  mesh.material.dispose();
+  head.dispose();
+}
+
+// The back of a full-length cut must meet the scalp at exactly the
+// same vertices, shading and strand angles, on both body shapes.
+{
+  const { HAIR_JOIN } = await import('../../Web/js/wardrobe.js');
+  const { skin, position, extra, normal, femaleDelta, hairDelta } = buildPersonGeometry(1).attributes;
+  const crown = new Map(), locks = [], lengths = new Set();
+  for (let i = 0; i < skin.count; ++i) {
+    const angle = extra.getX(i), along = extra.getZ(i);
+    if (skin.getW(i) === 6 && Math.abs(along - HAIR_JOIN) < 1e-6) crown.set(angle, i);
+    if (skin.getW(i) !== 7) continue;
+    lengths.add(along);
+    if (along === 0 && angle >= .5) locks.push(i);
+  }
+  assert.ok(lengths.size > 2 && locks.length > 2, 'strands run the length of each lock');
+  for (const i of locks) {
+    const j = crown.get(extra.getX(i));
+    assert.ok(j != null);
+    for (const axis of ['getX', 'getY', 'getZ']) {
+      near(position[axis](i) + hairDelta[axis](i), position[axis](j) + hairDelta[axis](j), 1e-6, 'hair join');
+      near(femaleDelta[axis](i), femaleDelta[axis](j), 1e-6, 'narrow cut');
+      near(normal[axis](i), normal[axis](j), 1e-6, 'continuous light over the crown');
+    }
+  }
+}
+
 // 6. An edit has to reach the actual vertices, including a driver created after
 // the edit. Keep the same buffers and leave unrelated parts and the crowd alone.
 {
@@ -749,24 +840,61 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
     assert.deepEqual(part(walking, 0), torso);
   }
   apply({});
+  const { position, skin } = walking.attributes;
+  // The smile should move flesh and carry the ink with it. It cannot
+  // deform the bridge, ears, forehead or the upper edge of the eyelid.
+  const delta = walking.attributes.extra;
+  const corners = [], pads = [], lids = [];
+  for (let i = 0; i < position.count; ++i) {
+    if (skin.getW(i) !== 5) continue;
+    const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
+    if (z < .023 || y > 1.633) assert.equal(delta.getY(i), 0);
+    if (z < .06) continue;
+    if (Math.abs(x - .023) < .003 && Math.abs(y - 1.553) < .004) corners.push(i);
+    if (Math.abs(x - .04) < .004 && Math.abs(y - 1.597) < .004) pads.push(i);
+    if (Math.abs(x - .032) < .003 && Math.abs(y - 1.621) < .002) lids.push(i);
+  }
+  for (const group of [corners, pads, lids]) assert.ok(group.length >= 2);
+  for (const i of corners) assert.ok(delta.getX(i) * Math.sign(position.getX(i)) > .002 && delta.getY(i) > .0035);
+  for (const i of pads) assert.ok(delta.getY(i) > .003 && delta.getZ(i) > .001);
+  for (const i of lids) assert.ok(delta.getY(i) > .0009 && delta.getY(i) < .0024);
+
   // The iris uses the original texture coordinates. Track its real surface
   // at both lids as well as its normal, including under a full child's cheek.
-  const { position, skin } = walking.attributes;
-  const irises = [];
+  const irises = [], cheeks = [];
   for (let i = 0; i < position.count; ++i) {
+    // Check the slope below the lower lids on both sides. A steep shelf
+    // here used to catch the sky as a round white mark on a shaded face.
+    const x = Math.abs(position.getX(i)), y = position.getY(i);
+    if (skin.getW(i) === 5 && position.getZ(i) > .056 && x > .021 && x < .042
+      && y > 1.599 && y < 1.615) cheeks.push(i);
     if (skin.getW(i) === 5 && position.getZ(i) > .06 && Math.abs(Math.abs(position.getX(i)) - .0316) < .001
       && Math.abs(position.getY(i) - 1.6275) < .0067) irises.push(i);
   }
   assert.ok(irises.length >= 10);
+  assert.ok(cheeks.length >= 30);
+  for (const i of cheeks) assert.ok(normal.getY(i) < .26, 'no highlight shelf below the default eyes');
   for (const face of L.FACES) for (const age of [8, 13, 36, 85]) for (const shift of [-50, 0, 50]) {
     apply({ face: face.id, shape: age < 12 ? 'narrow' : 'classic', age,
       eyeSpacing: shift, cheeks: shift, browHeight: -shift, bridge: -shift });
+    for (const i of cheeks) assert.ok(normal.getY(i) < .44 && normal.getZ(i) > .65, 'continuous cheek under eye');
     const depth = irises.map(i => shape.getZ(i));
     assert.ok(Math.max(...depth) - Math.min(...depth) < .0016, 'iris tilts from one lid to the other');
     for (const i of irises) assert.ok(normal.getZ(i) > .91, 'iris should face forward in three-quarter views');
   }
   apply({});
   const scalp = part(walking, 6);
+  // The outer temple rolls back into the forehead. If its normals turn
+  // inward at the root, sunlight draws a dark line through the fringe.
+  const roots = [];
+  for (let i = 0; i < skin.count; i++) {
+    if (skin.getW(i) === 6 && Math.abs(delta.getX(i) - .25) < .05 && delta.getZ(i) === 1) roots.push(i);
+  }
+  assert.ok(roots.length > 4);
+  for (const hairStyle of ['short', 'part', 'sweep', 'center', 'ringlets']) {
+    apply({ hairStyle });
+    for (const i of roots) assert.ok(normal.getZ(i) > .5, hairStyle + ' root follows the forehead');
+  }
   const frontEdge = hairStyle => {
     apply({ hairStyle, shape: 'narrow' });
     const crown = part(walking, 6);

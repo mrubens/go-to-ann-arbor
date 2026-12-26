@@ -54,7 +54,7 @@ import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION, PERSON_BONES, setAvat
 import { PLAYER_LOOK, rigLook, resolveLook, isCustom } from './avatar-looks.js';
 import { makeAccessories, wear, place as placeAccessories, hideAccessories, setTints } from './avatar-accessories.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
-import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
+import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, poseBuggy, liftAction, liftStep, reseatLift, bladeShove, specialsToPrepare } from './special-vehicles.js';
 import { bryantParkLawn } from './landmarks.js';
 import { b2bTop } from './b2b-trail.js';
 import { islandTop, islandAt } from './roundabouts.js';
@@ -2358,7 +2358,7 @@ class ThirdPersonControllerManager {
 
     const touring = touringKayak();
     const paddle = touring.paddle;
-    tiltPivot.add(touring.group);
+    tiltPivot.add(touring.group, touring.jacket);
 
     // A pedal boat from the Gallup Park livery (gallup-livery.js), worn instead of the kayak when one's taken there
     const pedalBoat = playerPedalBoat();
@@ -2366,7 +2366,7 @@ class ThirdPersonControllerManager {
     tiltPivot.add(pedalBoat.group);
 
     // The paddler (see pedestrians.js), sitting in the cockpit with their hands on the shaft
-    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity, player: true });
+    const paddlerCrowd = new PersonCrowd(1, { farDistance: Infinity, player: true, packs: false });
     paddlerCrowd.meshes.forEach((m) => this.scene.add(m));
     const paddlerRig = new PersonRig(PLAYER_LOOK);
 
@@ -4298,12 +4298,14 @@ class ThirdPersonControllerManager {
         // the steady view, not the head bobbing over each chute.
         const eye = boatEye(k, k._eye ??= new THREE.Vector3());
         k.paddlerCrowd.begin(null, eye);
-        if (k.boat === 'kayak') k.touring.fit(k.paddlerRig.pose, PERSON_BONES.CHEST);
-        const observing=this.observing && this.activeMode==='kayak';
-        if (!observing) k.paddlerCrowd.add(k.paddlerRig, 0);
+        const observing = this.observing && this.activeMode === 'kayak';
+        if (!observing) {
+          if (k.boat === 'kayak' || k.boat === 'paddleboat') k.touring.fit(k.paddlerRig.pose, PERSON_BONES.CHEST);
+          k.paddlerCrowd.add(k.paddlerRig, 0);
+        }
         k.paddlerCrowd.end();
         placeEarbuds(k.earbuds, k.paddlerRig, !observing && this.earbuds && this.activeMode === 'kayak');
-        placeAccessories(k.avatar, k.paddlerRig, !(this.viewInside && this.activeMode === 'kayak'));
+        placeAccessories(k.avatar, k.paddlerRig, !observing && !(this.viewInside && this.activeMode === 'kayak'));
         if (k.cap) { k.cap.removeFromParent(); k.cap = null; }
       } else if (!k._paddlerHidden) {
         if (k.cap) { k.cap.removeFromParent(); k.cap = null; }
@@ -4416,7 +4418,7 @@ class ThirdPersonControllerManager {
         // standing just where it stood last frame (the car and bike left parked, mostly): the same tilt as then
         const t = e._tilt ??= { x: NaN, y: NaN, z: NaN, h: NaN, pitch: 0, roll: 0 };
         const size = e.type === 'cyclist' ? sizeTouringBike(e) : 1;
-        if (!e.airborne && !e.tumble && !e.logs?.length && t.size === size && t.x === e.position.x && t.y === e.position.y && t.z === e.position.z && t.h === e.heading) {
+        if (!e.airborne && !e.tumble && !e.corners && !e.logs?.length && t.size === size && t.x === e.position.x && t.y === e.position.y && t.z === e.position.z && t.h === e.heading) {
           if (e.type === 'cyclist' || e.axles || e.bike) e.mesh.position.y += t.rise;
           e.mesh.rotation.set(-t.pitch, e.heading, e.type === 'car' ? -t.roll : 0, 'YXZ');
           continue;
@@ -4464,7 +4466,13 @@ class ThirdPersonControllerManager {
           // Pose just the visible body, its wheels and their shadow.
           // Leave jump, towing and crash physics on the road plane.
           const axles = e.axles;
-          if (axles) {
+          if (e.corners) {
+            if (poseBuggy(e, dt, this, t)) {
+              pitch = t.pitch;
+              roll = t.roll;
+              e.mesh.position.y += t.rise;
+            }
+          } else if (axles) {
             t.rise = 0;
             const pavingOnly = !!e.tumble?.paving;
             if ((ordinaryRoad || pavingOnly) && !e.trailer && sampleTyres(axles, e.position, e.heading, groundHeight, this.paved, pitch, roll, pavingOnly)) {

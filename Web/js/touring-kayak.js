@@ -287,7 +287,9 @@ export function touringKayak() {
   jacket.matrixAutoUpdate = false;
   const local = new THREE.Matrix4();
   paddle.position.copy(PADDLE_AT);
-  group.add(boat, paddle, sprayDeck, jacket);
+  // The same jacket follows either rental. The controller mounts it
+  // alongside the hull so switching boats can't hide the jacket.
+  group.add(boat, paddle, sprayDeck);
   function occupied(on) {
     sprayDeck.visible = paddle.visible = on;
     jacket.visible = false;
@@ -300,25 +302,34 @@ export function touringKayak() {
     jacket.quaternion.fromArray(pose, i);
     jacket.scale.setScalar(pose[i + 7]);
     jacket.updateMatrix();
-    jacket.matrix.premultiply(local.copy(group.parent.matrixWorld).invert());
+    jacket.matrix.premultiply(local.copy(jacket.parent.matrixWorld).invert());
     jacket.visible = true;
   }
   occupied(false);
-  return { group, paddle, occupied, fit, recolor(hex) { paint.value.setHex(hex ?? 0xec4025); } };
+  return { group, paddle, jacket, occupied, fit, recolor(hex) { paint.value.setHex(hex ?? 0xec4025); } };
 }
 
 // Lower tessellation and two draws for the entire fleet, using the same
 // hull lines. Only the shell takes the per-instance paint colour.
-function clubHull(b) {
+function clubHull(b, shadow = false) {
   const stations = [-1.85, -1.71, -1.52, -1.34, -1.12, -.92, -.72];
   for (let i = 0; i <= 10; i++) stations.push(WELL - OPEN * Math.cos(Math.PI * i / 10));
   stations.push(.48, .61, .77, .92, 1.11, 1.29, 1.5, 1.65, 1.77, LENGTH);
   for (const side of [-1, 1]) {
-    b.add(grid(5, 20, (u, v) => {
+    b.add(grid(shadow ? 2 : 5, shadow ? 12 : 20, (u, v) => {
       const z = (v * 2 - 1) * LENGTH, t = z / LENGTH;
       const y = -.157 + .192 * t ** 2 + .129 * t ** 8;
       return [side * width(z) * Math.sin(u * 1.46), y + (edge(z) - y) * u ** 1.63, z];
     }, side > 0), 0xc9c9c9);
+    if (shadow) {
+      // The dark well closes the opening in the deck. Keep the same
+      // sheer and tapered ends when sun falls across the shallow water.
+      b.add(grid(2, 12, (u, v) => {
+        const z = (v * 2 - 1) * LENGTH;
+        return onDeck(side * width(z) * u, z, 0);
+      }, side < 0), 0xffffff);
+      continue;
+    }
     b.add(grid(5, stations.length - 1, (u, v, i, j) => {
       const z = stations[j], hole = lipWidth((z - WELL) / OPEN);
       const x = side * (hole + (width(z) - hole) * u);
@@ -357,6 +368,8 @@ function clubTrim(b) {
     }
   }
 }
+
+export const kayakShadow = () => shape(b => clubHull(b, true), 'Club kayak shadow');
 
 export function kayakGeometry() {
   return { hull: shape(clubHull, 'Club hull'), cockpit: shape(clubTrim, 'Club trim') };

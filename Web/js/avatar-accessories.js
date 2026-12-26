@@ -380,55 +380,86 @@ const BUILD = {
     return { geo: piece(glasses(false, true)), mat: CLOTH };
   },
   bun() {
-    const coil = new THREE.SphereGeometry(.043, 48, 26);
+    // Wind the hair around a shallow hollow, hiding the tie under the
+    // lowest turn. Let the ridges and the strand shading turn together.
+    const coil = new THREE.SphereGeometry(.044, 64, 40);
     const pos = coil.attributes.position;
+    const curl = (a, z) => a * 9 + z * 138 + .42 * Math.cos(4 * a - z * 49);
     for (let i = 0; i < pos.count; ++i) {
-      const a = Math.atan2(pos.getY(i), pos.getX(i)), z = pos.getZ(i);
-      const radius = Math.hypot(pos.getX(i), pos.getY(i)) / .043;
-      const d = .96 + .075 * radius * Math.sin(a * 8 + 94 * z) - .2 * (1 - radius) ** 3;
-      pos.setXYZ(i, pos.getX(i) * d * 1.16, 1.749 + pos.getY(i) * d, -.081 + pos.getZ(i) * d);
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const radius = Math.hypot(x, y) / .044;
+      const a = Math.atan2(y, x);
+      const d = .98 + radius * (.049 * Math.sin(curl(a, z)) + .026 * Math.cos(5 * a + z * 87));
+      const tuck = .018 * (1 - radius) ** 3;
+      pos.setXYZ(i, x * d * 1.16, 1.749 + y * d, -.082 + z * d + tuck);
     }
     coil.computeVertexNormals();
     const tie = new THREE.TorusGeometry(.027, .004, 6, 22).rotateX(.65).translate(0, 1.722, -.071);
     return { geo: piece([part(coil, SLOT.HAIR, 0, v => {
-        const a = Math.atan2(v.y - 1.749, v.x / 1.16), z = v.z + .081;
-        return .81 + .25 * Math.sin(8 * a + 94 * z) + .09 * Math.sin(19 * a + 142 * z);
-      }),
-      part(tie, SLOT.FIXED, 0x211d21)]), mat: CLOTH };
+      const x = v.x / 1.16, y = v.y - 1.749, z = v.z + .082;
+      const a = Math.atan2(y, x), wave = curl(a, z);
+      const light = .52 + .49 * Math.min(1, Math.hypot(x, y) / .021);
+      return light * (1.04 + .36 * Math.sin(wave) + .22 * Math.sin(wave * 3 + z * 79));
+    }), part(tie, SLOT.FIXED, 0x211d21)]), mat: CLOTH };
   },
   shades() {
     return { geo: piece(glasses(true)), mat: GLOSS };
   },
   ponytail() {
-    // gathered at the back of the head, through a dark tie, falling to between the shoulder blades
-    const tail = loft([[0, 1.655, -0.112], [0, 1.64, -0.135], [0, 1.585, -0.15], [0, 1.52, -0.152], [0, 1.46, -0.142]],
-      (t, a) => {
-        const r = .018 + .014 * Math.sin(Math.min(1, t * 1.6) * Math.PI * .8) - .024 * t ** 4;
-        return r * (1 + (.035 + .085 * t) * Math.sin(7 * a + 3 * t) + .046 * Math.cos(4 * a + 5 * t));
-      }, { segments: 26, radial: 32 });
-    const tie = new THREE.TorusGeometry(0.0175, 0.0045, 6, 14);
-    tie.rotateX(Math.PI / 2 - 0.5);
-    tie.translate(0, 1.651, -0.118);
-    const strands = v => {
-      const a = Math.atan2(v.x, v.z + .15);
-      return .81 + .21 * Math.sin(a * 7 + 19 * v.y) + .09 * Math.sin(a * 13 + 37 * v.y);
-    };
-    return { geo: piece([part(tail, SLOT.HAIR, 0, strands), part(tie, SLOT.FIXED, 0x1e1c1c)]), mat: CLOTH };
+    // Sweep a single continuous surface through the tie. The same
+    // strand angles drive the relief, highlights and uneven cut ends.
+    const segments = 27, radial = 96;
+    const wave = (a, t) => a - .49 * t + .14 * Math.sin(5 * t + a);
+    const tail = loft([[0, 1.658, -.105], [0, 1.641, -.133], [.004, 1.586, -.164],
+      [-.003, 1.52, -.168], [-.001, 1.464, -.157]], (t, a) => {
+      const r = .016 + .017 * Math.sin(Math.PI * Math.min(1, t * 1.32) * .79) - .015 * t ** 3;
+      const phi = wave(a, t);
+      const gather = 1 - .15 * Math.exp(-(((t - .122) / .041) ** 2));
+      return r * gather * (1 + .065 * Math.sin(phi * 6 + 3 * t) + .05 * Math.sin(phi * 11)
+        + .018 * Math.cos(phi * 24 + 4 * t));
+    }, { segments, radial });
+    const pos = tail.attributes.position;
+    const shades = new Float32Array(pos.count).fill(.74);
+    for (let i = 0; i <= segments; ++i) {
+      const t = i / segments;
+      for (let j = 0; j < radial; ++j) {
+        const k = i * radial + j, a = j * Math.PI * 2 / radial, phi = wave(a, t);
+        const cut = .008 * Math.sin(a * 8) + .004 * Math.sin(21 * a) + .003 * Math.cos(6 * a);
+        pos.setY(k, pos.getY(k) + cut * t ** 7);
+        shades[k] = 1.08 + .21 * Math.sin(6 * phi + 3 * t) + .23 * Math.sin(11 * phi)
+          + .29 * Math.cos(31 * phi - 2 * t) + .17 * Math.sin(42 * phi + a);
+      }
+    }
+    tail.computeVertexNormals();
+    const locks = part(tail, SLOT.HAIR);
+    for (let i = 0; i < tail.index.count; ++i) locks.userData.shades[i] = shades[tail.index.getX(i)];
+    const tie = new THREE.TorusGeometry(.0215, .0045, 8, 26);
+    tie.rotateX(-.72);
+    tie.translate(0, 1.644, -.128);
+    return { geo: piece([locks, part(tie, SLOT.FIXED, 0x1e1c1c)]), mat: CLOTH };
   },
   puffs() {
-    // two round puffs high on the sides of the head, lumpy with curls
+    // Smaller coils on the two outer silhouettes catch rim light.
     const parts = [];
     for (const side of [-1, 1]) {
-      const puff = new THREE.SphereGeometry(0.047, 32, 22);
-      const p = puff.attributes.position, v = new THREE.Vector3();
+      const puff = new THREE.SphereGeometry(.047, 52, 34);
+      const p = puff.attributes.position;
+      function wave(x, y, z) {
+        return Math.sin(x * 260 + side) * Math.sin(y * 233 + .4) * Math.sin(z * 255 + 2)
+          + .45 * Math.sin(x * 525 + y * 320) * Math.cos(y * 453 - z * 324);
+      }
       for (let i = 0; i < p.count; i++) {
-        v.fromBufferAttribute(p, i);
-        const k = 1 + .11 * Math.sin(v.x * 254) * Math.sin(v.y * 220 + 1) * Math.sin(v.z * 255 + 2)
-          + .05 * Math.sin(v.x * 470 + v.y * 310) * Math.cos(v.y * 440 + v.z * 320);
-        p.setXYZ(i, side * 0.074 + v.x * k, 1.72 + v.y * k * 0.94, -0.025 + v.z * k);
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const k = 1 + .092 * wave(x, y, z)
+          + .038 * Math.sin(x * 749 + z * 296) * Math.cos(y * 676 + z * 501);
+        p.setXYZ(i, side * .074 + x * k, 1.72 + y * k * .94, -.025 + z * k);
       }
       puff.computeVertexNormals();
-      parts.push(part(puff, SLOT.HAIR, 0, (q) => .79 + .27 * Math.sin(q.x * 302 + q.y * 280) * Math.cos(q.z * 248 - q.y * 169)));
+      parts.push(part(puff, SLOT.HAIR, 0, v => {
+        const x = v.x - side * .074, y = (v.y - 1.72) / .94, z = v.z + .025;
+        const ring = Math.sin(x * 894 + y * 556) * Math.cos(z * 850 - y * 623);
+        return 1.13 + .43 * wave(x, y, z) + .41 * ring;
+      }));
     }
     return { geo: piece(parts), mat: CLOTH };
   }

@@ -221,7 +221,7 @@ function createBoatDocks(group, data) {
   const hullMat = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.45, side: THREE.DoubleSide });
   const seatMat = new THREE.MeshStandardNodeMaterial({ color: 0xbc8956, roughness: .57 });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YZX'), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
-  const inst = (geo, mat, list, cull, colored) => {
+  const inst = (geo, mat, list, colored) => {
     if (!list.length) return null;
     const m = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((it, k) => {
@@ -230,29 +230,30 @@ function createBoatDocks(group, data) {
       if (colored) m.setColorAt(k, col.setHex(it.color));
     });
     m.castShadow = m.receiveShadow = true;
-    // A single batch spans the entire river. Use nearby copies on phones,
-    // retaining the mooring index for taking and returning individual boats.
-    m.userData.cullDistance = MOBILE ? Math.max(700, cull) : cull;
-    if (MOBILE) detailRange(m);
+    // The batches span the river. Compact nearby copies from the live
+    // mooring indices so taking a boat also removes its shadow.
+    // Keep the deck, its pilings and the boat beside it together.
+    m.userData.cullDistance = MOBILE ? 700 : 480;
+    detailRange(m);
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
     group.add(m);
     return m;
   };
-  inst(deckGeometry(decks, wood), wood, decks, 380);
-  inst(postGeometry(), piling, posts, 240);
-  inst(rampGeometry(), concrete, ramps, 420);
+  inst(deckGeometry(decks, wood), wood, decks);
+  inst(postGeometry(), piling, posts);
+  inst(rampGeometry(), concrete, ramps);
   const boatMeshes = {};
   for (const [kind, b] of Object.entries(BOATS)) {
     if (kind === 'kayak') {
       const kit = kayakGeometry();
       const gel = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .325 });
       const trim = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .63, side: THREE.DoubleSide });
-      boatMeshes[kind] = [inst(kit.hull, gel, boats[kind], 300, true), inst(kit.cockpit, trim, boats[kind], 300)];
+      boatMeshes[kind] = [inst(kit.hull, gel, boats[kind], true), inst(kit.cockpit, trim, boats[kind])];
       continue;
     }
-    boatMeshes[kind] = [inst(hullShape(b.L, b.B, b.H, b.open, 36, 8), hullMat, boats[kind], 300, true)];
-    if (b.seats) boatMeshes[kind].push(inst(seatsGeometry(b.L, b.B, b.H, b.seats, b.benches), seatMat, boats[kind], 160));
+    boatMeshes[kind] = [inst(hullShape(b.L, b.B, b.H, b.open, 36, 8), hullMat, boats[kind], true)];
+    if (b.seats) boatMeshes[kind].push(inst(seatsGeometry(b.L, b.B, b.H, b.seats, b.benches), seatMat, boats[kind]));
   }
   // a boat taken off its dock is gone from its spot until it's put back
   let taken = -1;

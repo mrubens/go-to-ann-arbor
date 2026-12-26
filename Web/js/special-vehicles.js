@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { log } from '../lamp-game.js';
 import { HIKES, alongPath } from './city-config.js';
 import { groundHeight, groundTilt, riverDepth } from './terrain.js';
+import { blockLift } from './wheel-support.js';
+import { footprint } from './axle-contact.js';
 import { GEO as CITY } from './city-geodata.js';
 import { MOTO_SPECS } from './motorcycles.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
@@ -438,6 +440,22 @@ function busParts(hex, body, wheelsTo = body, wheels = null, number = 0) {
   return state;
 }
 
+// The same soft tyre contacts remain on the grass as the player climbs
+// in. The buggy's wheels sit well outside the cage.
+let buggyShade;
+function buggyShadow() {
+  if (!buggyShade) {
+    const axles = footprint({ wheelX: BUGGY.track / 2, wheelZ: BUGGY.wb / 2,
+      wheelRadius: BUGGY.r, zFront: 2.15, zRear: -2.15 });
+    axles.bodyWeight = .63;
+    buggyShade = new THREE.Mesh(new THREE.PlaneGeometry(axles.w * 2, axles.l * 2).rotateX(-Math.PI / 2),
+      createContactShadowMaterial({ axles }));
+    buggyShade.position.y = .026;
+    buggyShade.renderOrder = 998;
+  }
+  return buggyShade.clone();
+}
+
 function createSpecialEntity(look, root, reuseLights, roadWorkMat) {
   const kind = look.kind, spec = SPECIALS[kind], mat = rigMaterial(), hex = look.hex ?? PAINTS[kind][0];
   root.name = 'PlayerCar';
@@ -534,11 +552,16 @@ function createSpecialEntity(look, root, reuseLights, roadWorkMat) {
       } } };
   }
   const [hw, hl] = spec.box;
-  const shadowGeo = new THREE.PlaneGeometry(hw * 2 + 0.3, hl * 2 + 0.4);
-  shadowGeo.rotateX(-Math.PI * 0.5);
-  const shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
-  shadow.position.set(0, 0.02, 0);
-  shadow.renderOrder = 998;
+  let shadow;
+  if (kind === 'buggy') shadow = buggyShadow();
+  else {
+    const shadowGeo = new THREE.PlaneGeometry(hw * 2 + 0.3, hl * 2 + 0.4);
+    shadowGeo.rotateX(-Math.PI * 0.5);
+    shadow = new THREE.Mesh(shadowGeo, createContactShadowMaterial());
+    shadow.geometry.userData.carOwned = shadow.material.userData.carOwned = true;
+    shadow.position.y = .02;
+    shadow.renderOrder = 998;
+  }
   root.add(shadow);
   if (lightbar) { lightbar.lit.visible = false; }
   const headLights = [];
@@ -557,7 +580,7 @@ function createSpecialEntity(look, root, reuseLights, roadWorkMat) {
     boxW: hw, boxL: hl, wheelRadius: kind === 'buggy' ? BUGGY.r : kind === 'wrecker' || kind === 'rollback' ? ROLLBACK.tyre : bus ? BUS_SPEC.wheelRadius : 0.54,
     label: bus && hex === BUS_PAINT.um ? 'Blue Bus' : spec.label,
     gears: true,
-    mesh: root, chassisPivot, carState: null, headLights, wheels,
+    mesh: root, chassisPivot, carState: null, headLights, wheels, contactShadow: shadow,
     sirenKind: lightbar ? 'beacon' : undefined, lightbar, siren: false,
     position: new THREE.Vector3(), prevX: 0, prevZ: 0,
     heading: 0, speed: 0, vx: 0, vz: 0, angularVel: 0, pitchVel: 0, rollVel: 0, heaveY: 0, heaveVel: 0,
@@ -581,7 +604,7 @@ function stepSpecial(c, dt, cm) {
   }
   if (c.special === 'snowplow') plowStep(c, dt, cm);
   else if (c.special === 'wrecker') liftStep(c, dt, cm);
-  else if (c.special === 'buggy') buggyStep(c, dt, cm);
+  else if (c.special === 'buggy') buggyStep(c, cm);
   else if (c.special === 'bus') busStep(c, dt);
 }
 // The bus's brake lamps: lit braking or standing, as traffic.js lights a bus's
@@ -722,23 +745,40 @@ function reseatLift(c, cm) {
   t.vx = t.vz = t.w = 0;
 }
 
-// The buggy's corners: each wheel down on the ground under it, its arm and coilover following, the travel taking up
-// a curb or a root as it's met; in the air the wheels hang at full droop. Off a lip it flies high (the long travel's
-// rebound), and it comes down softly, keeping its way
-function buggyStep(c, dt, cm) {
-  const B = BUGGY, sn = Math.sin(c.heading), cs = Math.cos(c.heading);
-  const y0 = c.position.y;
+// The survey is below the drawn lawn. Fit the chassis to the four
+// contact points, using the same grass and trail layers as bike tyres.
+// Only the difference between diagonals goes into the springs. Giving
+// each wheel the whole slope again buried the downhill pair.
+function buggyFooting(pose, x, z, yaw, y, paved, mtb, cm) {
+  const B = BUGGY, sn = Math.sin(yaw), cs = Math.cos(yaw);
+  const tyre = (side, fore) => {
+    const wx = x + cs * side + sn * fore, wz = z - sn * side + cs * fore;
+    const base = groundHeight(wx, wz);
+    const surface = cm ? cm.getGroundHeight(wx, wz, 'car', y) : mtb?.top(wx, wz) ?? -Infinity;
+    // Under a bridge the street overhead isn't part of the trail.
+    return base > y + 1 && cm ? surface : Math.max(surface, base + blockLift(wx, wz, paved));
+  };
+  const w = B.track / 2, l = B.wb / 2;
+  const a = tyre(-w, l), b = tyre(w, l), d = tyre(-w, -l), e = tyre(w, -l);
+  if (Math.max(a, b, d, e) > y + 1.2 || Math.min(a, b, d, e) < y - 1.2) return false;
+  pose.pitch = Math.atan2(a + b - d - e, B.wb * 2);
+  pose.roll = Math.atan2(a + d - b - e, B.track * 2);
+  pose.rise = (a + b + d + e) * .25 - y;
+  pose.twist = (a - b - d + e) * .25;
+  return true;
+}
+
+function poseBuggy(c, dt, cm, pose) {
+  const B = BUGGY, p = c.position;
+  pose.rise = 0;
+  const fitted = !c.airborne && !c.tumble && !c.roofSupport &&
+    buggyFooting(pose, p.x, p.z, c.heading, p.y, cm.paved, null, cm);
   // (the chassis' heave, pitch and roll undone, to set the arms in its own frame)
   const pivot = c.chassisPivot;
   _inv.makeRotationFromEuler(pivot.rotation).transpose();
   for (const w of c.corners) {
-    const wx = c.position.x + cs * w.sx * B.track / 2 + sn * w.z, wz = c.position.z - sn * w.sx * B.track / 2 + cs * w.z;
-    let want;
-    if (c.airborne) want = B.rest - B.travel * 0.75;
-    else {
-      const g = cm.getGroundHeight(wx, wz, 'car', y0 + 1.5);
-      want = B.rest + Math.max(-B.travel, Math.min(B.travel, (g - y0)));
-    }
+    const lift = fitted ? (w.isFront ? -w.sx : w.sx) * pose.twist : 0;
+    const want = B.rest + (c.airborne ? -B.travel * .75 : THREE.MathUtils.clamp(lift, -B.travel, B.travel));
     // a stiff spring and soft damping: quick up over a bump, settling back (in steps short enough to stay steady at a
     // slow frame's 50 ms)
     const h = dt / 4;
@@ -752,6 +792,11 @@ function buggyStep(c, dt, cm) {
     _hub.set(w.sx * B.track / 2, w.y - pivot.position.y, w.z).applyMatrix4(_inv);
     poseCorner(w, w.sx, w.z, w.isFront, _hub.x, _hub.y);
   }
+  return fitted;
+}
+
+function buggyStep(c, cm) {
+  const sn = Math.sin(c.heading), cs = Math.cos(c.heading);
   // take off: the rebound throws it higher, off a mountain bike trail's tabletop or jump (mtb-trails.js), not a curb or
   // the crest of a street; landing: the travel soaks it up and it keeps its way, unless it came down into a wall
   if (c.airborne && !c._wasAir) {
@@ -848,7 +893,10 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
   let held = null; // (the one the player's in)
   // one stood at (x, z) facing `yaw`: its body, where it's drawn, and its box
   const stand = (v, x, z, yaw) => {
-    const y = groundHeight(x, z), [pitch, roll] = groundTilt(x, z, yaw, v.kind === 'buggy' ? 2.8 : 8, 2);
+    const base = groundHeight(x, z), stance = {};
+    const fitted = v.kind === 'buggy' && buggyFooting(stance, x, z, yaw, base, keep?.paved, keep?.mtb);
+    const y = fitted ? base + stance.rise : base;
+    const [pitch, roll] = fitted ? [stance.pitch, stance.roll] : groundTilt(x, z, yaw, v.kind === 'buggy' ? 2.8 : 8, 2);
     Object.assign(v, { x, z, yaw, gone: false });
     v.group.position.set(x, y, z);
     v.group.rotation.set(-pitch, yaw, -roll, 'YXZ');
@@ -879,6 +927,7 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
     const col = { solid: true, obb: {}, special: kind };
     colliders.push(col);
     const v = { kind, hex, home: home ? [x, z, yaw] : null, group: g, dump, collider: col, gone: false };
+    if (kind === 'buggy') g.add(buggyShadow());
     stand(v, x, z, yaw);
     parked.push(v);
     return v;
@@ -920,6 +969,14 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
       const px = x + sn * d + cs * s, pz = z + cs * d - sn * s;
       if (riverDepth(px, pz) > 0.02 || onRoad(px, pz)) return false;
     }
+    // Leave the banked corners and jumps free at the Olson trailhead.
+    // The outside of a turn can run directly under a parking spot.
+    if (keep?.mtb) {
+      if (!keep.mtb.clearOfRocks(x, z, yaw, 1.22, 2.15)) return false;
+      for (let d = -2; d <= 2; d += .25) for (const s of [-1.15, 0, 1.15]) {
+        if (keep.mtb.top(x + sn * d + cs * s, z + cs * d - sn * s) > -Infinity) return false;
+      }
+    }
     for (const o of posts) if (Math.abs(o.x - x) < 4 && Math.abs(o.z - z) < 4 && Math.hypot(o.x - x, o.z - z) < (o.r || 0.3) + 2.6) return false;
     const y = groundHeight(x, z) + 1;
     for (const c of solids) {
@@ -953,14 +1010,21 @@ async function buildSpecialVehicles(group, nearTrack = null, solids = [], avoid 
       }
       return true;
     };
-    for (const ahead of [16, 13, 19, 22, 11, 25]) for (const side of [2.4, -2.4, 3.2, -3.2]) {
+    // A parked model has fixed suspension. Prefer a site where all
+    // four tyres can touch without needing travel on one diagonal.
+    let best = null;
+    const trial = {};
+    spots: for (const ahead of [16, 13, 19, 22, 11, 25, 15, 18, 21, 24, 10, 12]) for (const side of [2.4, -2.4, 3.2, -3.2, 4, -4]) {
       const p = alongPath(h.path, h.at + ahead), yaw = Math.atan2(p.tx, p.tz);
       const x = p.x + p.tz * side, z = p.z - p.tx * side;
       if (!clearFor(x, z, yaw) || !offTrees(x, z, yaw)) continue;
-      place('buggy', x, z, yaw, k === 0 ? 0xd3601d : trailPaints[(k - 1) % trailPaints.length]);
-      return;
+      if (!buggyFooting(trial, x, z, yaw, groundHeight(x, z), keep?.paved, keep?.mtb)) continue;
+      const twist = Math.abs(trial.twist);
+      if (!best || twist < best.twist) best = { x, z, yaw, twist };
+      if (twist < .012) break spots;
     }
-    log(`[specials] no room for a trail buggy at ${h.name}`);
+    if (best) place('buggy', best.x, best.z, best.yaw, k === 0 ? 0xd3601d : trailPaints[(k - 1) % trailPaints.length]);
+    else log(`[specials] no room for a trail buggy at ${h.name}`);
   });
   log(`[specials] ${parked.filter((v) => v.kind === 'snowplow').length} snowplows and ${parked.filter((v) => v.kind === 'wrecker').length} tow trucks at the curb, ${parked.filter((v) => v.kind === 'buggy').length} trail buggies at the trailheads`);
 
@@ -1153,7 +1217,7 @@ function dropLifted(t) {
 }
 
 export {
-  SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, buildSpecialVehicles,
+  SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepSpecial, poseBuggy, buildSpecialVehicles,
   liftAction, liftCar, lowerCar, liftStep, reseatLift, bladeShove, specialsToPrepare, plowGeo, wreckerGeo, buggyGeo, knobbyGeo,
   BLADE
 };

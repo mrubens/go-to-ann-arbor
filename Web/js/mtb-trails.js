@@ -240,6 +240,16 @@ function createMtbTrails(group, data) {
   log(`[mtb] ${T.length} trails: ${rocks.length} rocks, ${roots.length} roots, ${logs.length} logs, ${jumps.length} tabletops, ${berms.length} berms, ${posts.length} trail posts`);
   return {
     count: T.length,
+    // Only used when choosing a place for a parked trail buggy.
+    clearOfRocks(x, z, yaw, halfWidth, halfLength) {
+      const sn = Math.sin(yaw), cs = Math.cos(yaw);
+      for (const r of rocks) {
+        const dx = r.x - x, dz = r.z - z;
+        if (Math.abs(dx * sn + dz * cs) < halfLength + r.sx * 1.15 &&
+            Math.abs(dx * cs - dz * sn) < halfWidth + r.sx * 1.15) return false;
+      }
+      return true;
+    },
     // over a berm, a log or a tabletop at (x, z): its top, else -Infinity
     top(x, z) {
       const set = buckets.get(key(x, z));
