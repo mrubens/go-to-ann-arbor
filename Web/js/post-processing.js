@@ -21,6 +21,7 @@ import {
   abs
 } from 'three/tsl';
 import { throughWater } from './river-optics.js';
+import { vehicleSpill } from './vehicle-spill.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 
 // Filter the half-size GTAO texture directly. Passing the node itself to
@@ -104,14 +105,17 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     bloomPass.setResolutionScale(0.35);
   }
 
+  const lamps = vehicleSpill(options.camera, options.depth, options.clustered, options.phone);
   const outputNode = Fn(() => {
     // Trace only in the final pass. The bloom prefilter sees the original
     // light sources, so their wet reflections don't bloom a second time.
     const wet = options.wetStreet;
     const surface = wet ? mix(exposed, wet.rgb.mul(exposure).mul(balance), wet.a) : exposed;
     const sun = options.sunlight;
-    const shaded = sun ? surface.mul(sun.shade).add(sun.rays.mul(exposure).mul(balance)) : surface;
+    const air = sun?.air.toVar();
+    const shaded = sun ? surface.mul(sun.shade).mul(air.a).add(air.rgb.mul(exposure).mul(balance)) : surface;
     const color = (bloomPass ? shaded.add(bloomPass.rgb) : shaded).toVar();
+    lamps.illuminate(color);
     const luma = dot(color, vec3(0.2126, 0.7152, 0.0722)).toVar();
 
     // Gentle cool shadow / warm highlight separation; multiply rather than lifting the black level.
@@ -180,6 +184,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
     show(shown);
   }
   function update(dogView = false) {
+    options.sunlight?.update();
     dogEye.value = dogView ? 1 : 0;
     if (!to) return;
     const t = Math.min(1, (performance.now() - start) / duration), e = t * t * (3 - 2 * t);
@@ -190,7 +195,7 @@ function createPostProcessing(renderer, sceneColor, reflections, options = {}) {
   }
 
   applyPreset('golden');
-  return { outputNode, applyPreset, update, dispose() { bloomPass?.dispose(); options.sunlight?.dispose(); } };
+  return { outputNode, applyPreset, update, lamps, dispose() { lamps.dispose(); bloomPass?.dispose(); options.sunlight?.dispose(); } };
 }
 
 export { createPostProcessing };

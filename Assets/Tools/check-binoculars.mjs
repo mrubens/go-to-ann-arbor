@@ -27,7 +27,8 @@ cm.bindKeyboard();
 const camera=new THREE.PerspectiveCamera(56,16/9);
 const cs=new CameraSystem(node(),cm,camera);
 const birds=[], scene=new THREE.Scene();
-const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true,scene);
+const moon={disc:null,minOpening:.65};
+const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true,scene,moon);
 let elapsed=0;
 glass.focus.now=()=>elapsed;
 const tick=dt=>{
@@ -268,6 +269,63 @@ assert(!glass.name.textContent && !stroke.visible && !glass.houses.target);
 birds.length=0;
 glass.lower();
 assert(!stroke.visible);
+// Hold a real sightline through the city. A roof, an old readback,
+// or an animal in front of the Moon must prevent a lunar identification.
+const { lunarOrbit } = await import('../../Web/js/lunar-orbit.js');
+cm.nearColliders=()=>[];
+const views = [
+  ['2026-12-24T05:00Z','Full Moon'],
+  ['2026-10-04T09:00Z','Waning crescent'],
+  ['2026-11-20T00:00Z','Waxing gibbous'],
+  ['2026-06-21T21:00Z','First quarter'],
+];
+for (const [time,name] of views) {
+  const {dir} = moon.disc=lunarOrbit(Date.parse(time));
+  cs.resetForTeleport();
+  cs.setCameraPreset('chase',true);
+  tick(1/60);
+  assert(glass.start('key'));
+  glass.pan(glass.yaw-Math.atan2(dir.x,dir.z),glass.pitch-Math.asin(dir.y)+.009);
+  glass.probe.checkPoint=(_,h,p,size,done,sky)=>{
+    assert.equal(sky,dir);
+    assert(p.distanceTo(glass.eye)>.5*camera.far && size>1);
+    answer=done;
+  };
+  for(let i=0;i<60;i++) tick(1/60);
+  glass.checkDepth();
+  answer(false);
+  for(let i=0;i<30;i++) tick(1/60);
+  assert(!glass.name.textContent && glass.field>17);
+  glass.checkDepth();
+  answer(true,.24);
+  assert(!glass.lunar.visible,'a cloud should hide the disc even without a roof');
+  glass.checkDepth();
+  answer(true);
+  for(let i=0;i<120;i++) tick(1/60);
+  assert.equal(glass.name.textContent,name);
+  assert(!glass.sighting && !glass.focus.subject && !glass.tracked);
+  near(glass.field,2.4,.01);
+  assert(glass.direction.angleTo(dir)<1e-5);
+  glass.checkDepth();
+  glass.lower();
+  tick(1/60);
+  assert(camera.getWorldDirection(v()).angleTo(dir)<.0003);
+  assert(glass.start('key'));
+  for(let i=0;i<20;i++) tick(1/60);
+  answer(true);
+  assert(!glass.lunar.visible);
+  glass.checkDepth();
+  answer(true);
+  for(let i=0;i<90;i++) tick(1/60);
+  assert.equal(glass.name.textContent,name);
+  const {x,y,z}=glass.eye.clone().addScaledVector(dir,20);
+  birds.push({...finch,x,y:y-.1,z});
+  tick(1/60);
+  assert.equal(glass.focus.subject,birds[0]);
+  assert(!glass.lunar.target && !glass.name.textContent);
+  birds.length=0;
+  glass.stop();
+}
 glass.dispose();
 assert(!stroke.parent);
 cs.release();

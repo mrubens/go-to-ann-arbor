@@ -18,9 +18,24 @@ function clearance(u, v, angle, planted, index) {
 }
 
 export function benchMove(cm, p, st, from = st.from) {
-  const { seat, hipY } = st;
-  if (seat.kind !== 'bench' || !st.footOffsets || !p.rig || !seat.box?.obb ||
+  if (st.seat.kind !== 'bench' || !st.footOffsets || !p.rig || !st.seat.box?.obb ||
       globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
+  return transfer(cm, st, from);
+}
+
+// For a straight step away the sitter has already turned to face a
+// clear opening. No armrest detour, even on an unboxed café chair.
+export function stepOut(cm, st, at) {
+  const motion = transfer(cm, st, at);
+  if (motion) {
+    motion.leaving = true;
+    motion.t = motion.duration;
+  }
+  return motion;
+}
+
+function transfer(cm, st, from) {
+  const { seat, hipY } = st;
   const c = Math.cos(seat.yaw), s = Math.sin(seat.yaw);
   const point = (u, v) => ({ x: seat.x + c * u + s * v, z: seat.z - s * u + c * v });
   const x = from.x - seat.x, z = from.z - seat.z;
@@ -30,7 +45,7 @@ export function benchMove(cm, p, st, from = st.from) {
   const end = { u: 0, v: reach, a: 0 };
   const routes = [];
   if (front > .39 && (front > .66 || Math.abs(across) < .48)) routes.push([end]);
-  else if (!seat.covered) {
+  else if (!seat.covered && seat.box?.obb) {
     // Approach the front around a free armrest. Leave room for the
     // swinging foot at the corner, even from the centre of the back.
     const b = seat.box.obb;

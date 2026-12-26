@@ -1,4 +1,6 @@
+import { boatEye } from './boat-seat.js';
 import * as THREE from 'three/webgpu';
+import { nearHull } from './hull-contact.js';
 import { driverView } from './cockpit-layout.js';
 import { transferView } from './door-transfer.js';
 import { coachView } from './bus-layout.js';
@@ -6,6 +8,7 @@ import { TIER, XBOX } from './device-tier.js';
 import { footbridgeTop, groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth, submergedDepth } from './terrain.js';
 import { hot, log } from '../lamp-game.js';
 import { polygonContains } from './building-collision.js';
+import { parkedLift, trafficLift } from './camera-traffic.js';
 
 // Lamp: the camera systems made, kept through a change of this file (lamp-game.js, "Changes while it's played"), so a
 // changed preset is put on the camera in use at once (the end of this file).
@@ -21,10 +24,53 @@ const floorUnder = (x, z, y) => {
   return g > y + UNDER_DECK ? Math.min(g, riverbedHeight(x, z)) : g;
 };
 
+// On a long jump a fixed camera can be hundreds of metres away at
+// takeoff, then have to whip round at the top of the arc. Travel beside
+// the flight and let the car overtake the camera by about 70 m. Use the
+// stationary shot whenever the moving view would cross a tree or a roof.
+function jumpRail(pos, start, vx, vz, reach, end, near, above, sees, at) {
+  const speed = Math.hypot(vx, vz);
+  const length = speed * end;
+  const gain = THREE.MathUtils.smoothstep(length, 125, 205) * (1 - 70 / length);
+  if (!(gain > .025)) return null;
+  const tx = vx / speed, tz = vz / speed;
+  const ahead = reach * speed;
+  const x = pos.x - tx * ahead * gain, z = pos.z - tz * ahead * gain;
+  let y = pos.y;
+  for (const k of near) {
+    const tree = k.knock?.kind === 'tree' ? k.knock : null;
+    const top = tree ? tree.g + (tree.height || 8) : k.maxY;
+    if (top < y - .7) continue;
+    const dx = (tree ? tree.x : (k.minX + k.maxX) * .5) - x;
+    const dz = (tree ? tree.z : (k.minZ + k.maxZ) * .5) - z;
+    const along = Math.max(0, Math.min(length * gain, tx * dx + tz * dz));
+    const radius = tree ? Math.max(1.5, (tree.height || 8) * .28) : .5 * Math.hypot(k.maxX - k.minX, k.maxZ - k.minZ);
+    if ((dx - tx * along) ** 2 + (dz - tz * along) ** 2 < (radius + .7) ** 2) {
+      y = Math.max(y, top + .7);
+      if (!(y <= pos.y + 9)) return null;
+    }
+  }
+  const steps = Math.ceil(length * gain / 3);
+  for (let i = 0; i <= steps; i++) {
+    const d = length * gain * (i / steps);
+    y = Math.max(y, above(x + tx * d, z + tz * d) + 1);
+    if (y > pos.y + 9) return null;
+  }
+  for (let i = 0; i <= 10; i++) {
+    const d = length * gain * (i / 10);
+    if (!sees(x + tx * d, y, z + tz * d, at(end * i / 10))) return null;
+  }
+  pos.y = y;
+  return { x, z, tx, tz, origin: start.x * tx + start.z * tz, length, gain };
+}
+
 // Lamp: scenic views placed at street level, which stand on the ground where they are
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const ease = (t) => t * t * (3 - 2 * t);
+const NO_COLLIDERS = [];
+const roadView = e => !e.fall && !e.dogRider && !e.trailer?.placed &&
+  (e.type === 'cyclist' || (e.type === 'car' && (e.bodySpec || e.bike)));
 
 // The follow views' feel of speed and of a hit (CameraSystem.feel): the view widens with speed, up to this many degrees
 // (less on the Xbox, whose drawing budget a wider view strains); a hit shakes it briefly, a fast car hums it faintly
@@ -88,6 +134,7 @@ class CameraSystem {
     this.isDragging = false;
     this.userOrbitTimer = 0;
 
+    this._roofRay = new THREE.Vector3();
     this.currentPos = new THREE.Vector3(0, 10, 380);
     this.currentLookAt = new THREE.Vector3(0, 8, 440);
     this.initialized = false;
@@ -100,6 +147,10 @@ class CameraSystem {
     this.smoothedSpeed = 0;
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
+    this._swimEye = new THREE.Vector3();
+    this._swimQ = new THREE.Quaternion();
+    this._doorEye = new THREE.Vector3();
+    this._doorAim = new THREE.Vector3();
     this.seat = { pivot: null, forward: 0, side: 0, height: 0 };
 
     this.bindPointerControls();
@@ -213,15 +264,30 @@ class CameraSystem {
     this.lookUp = 0;
   }
 
-  resetForTeleport() {
+  resetForTeleport(entry = null) {
+    // Entering through an open door also resets the view, but the
+    // walking camera still has a continuous path to the driver's seat.
+    const car = this.controllerManager.entities?.car;
+    const glide = entry && car && !car.dogPassenger && !reducedMotion?.matches &&
+      this.activePresetId === 'chase' && this.initialized && !this.flyover && !this.jumpCam;
+    if (glide) {
+      entry.approach = {
+        bearing: angleDiff(entry.heading + this.orbitYawOffset, car.heading),
+        pitch: this.orbitPitchOffset,
+        zoom: this.zoomMultiplier
+      };
+    }
     this.binoculars?.stop();
     this.directGaze(0,null);
     this._pickup = null;
+    this._coneSpace = this._counterLean = 0;
     // Arrive with a fresh chase view, without carrying a previous drive or gesture into the destination.
     this._clearPointers();
     this.isDragging = false;
     this.resetOrbit();
     this.smoothedSpeed = 0;
+    this._turn = 0;
+    this._lastHeading = undefined;
     this.followEntity = null;
     this.followOffset.set(0, 0, 0);
     this.followLookOffset.set(0, 0, 0);
@@ -231,8 +297,9 @@ class CameraSystem {
     this.flyover = null;
     this.jumpCam = null;
     this.swingCam = null;
+    this._jumpCarry = null;
     this._jumpLooked = false;
-    this.setCameraPreset('chase', true);
+    this.setCameraPreset('chase', !glide);
   }
 
   // A real jump in the car cuts to a camera set down low beside where it will come down, which turns to follow it
@@ -255,17 +322,24 @@ class CameraSystem {
     // where to watch: the car, or the thrown body's pelvis (the player's own position stays on the ground meanwhile)
     const at = (out) => (rag ? out.set(rag.p[0], rag.p[1] - 0.4, rag.p[2]) : out.copy(entity.position));
     // a jump that touched down and took off again on a flight too short for a new cut: its numbers once it settles
+    if (this._jumpCarry && this._jumpCarry.entity !== entity) this._jumpCarry = null;
     const carry = this._jumpCarry;
     if (!jc && carry) {
       if (entity.airborne) {
         const q = entity.position;
-        carry.high = Math.max(carry.high, q.y - groundHeight(q.x, q.z));
+        if (carry.still) carry.done += carry.air || 0;
+        carry.high = Math.max(carry.high, q.y - carry.surface(q.x, q.z));
         carry.air = entity.flightTime || 0;
         carry.still = 0;
-      } else if ((carry.still = (carry.still || 0) + dt) > 0.5) {
+      } else {
+        if (!carry.still) carry.feet = Math.hypot(entity.position.x - carry.x0, entity.position.z - carry.z0) * 3.281;
+        carry.still = (carry.still || 0) + dt;
+        if (carry.still <= .5) {
+          this._jumpLooked = false;
+          return false;
+        }
         this._jumpCarry = null;
-        const q = entity.position, air = carry.done + (carry.air || 0);
-        const ft = Math.hypot(q.x - carry.x0, q.z - carry.z0) * 3.281;
+        const air = carry.done + (carry.air || 0), ft = carry.feet;
         this.onJumpStats?.({ air, distanceFt: ft, heightFt: carry.high * 3.281 });
         log(`[jump cam] landed: ${air.toFixed(1)} s in the air, ${Math.round(ft)} ft, ${Math.round(carry.high * 3.281)} ft up`);
       }
@@ -279,7 +353,10 @@ class CameraSystem {
       if (launch ? launch.looked || rag.time > 0.2 : this._jumpLooked || (!trick && (entity.flightTime || 0) < (entity.sled ? .12 : .3))) return false;
       if (!followView) return false;
       // Hold a steep launch through the lip, with the player still in the chase view or cockpit.
-      if (!launch && !trick && entity.type === 'car' && entity.vy > 15 && entity.flightTime < .72) return false;
+      if (!launch && !trick && entity.type === 'car' && entity.vy > 15) {
+        const lift = entity.vy + 9.8 * entity.flightTime;
+        if (entity.flightTime < Math.min(1.42, Math.max(.72, lift * .052))) return false;
+      }
       if (launch) launch.looked = true; else this._jumpLooked = true;
       // the ground a car lands on there (the stadium's stands and field included)
       const surface = (x, z) => this.controllerManager.getGroundHeight?.(x, z, 'car') ?? groundHeight(x, z);
@@ -446,6 +523,10 @@ class CameraSystem {
       const cx = best.x, cz = best.z, camY = best.y;
       jc = this.jumpCam = { entity, after: 0, pos: new THREE.Vector3(cx, camY, cz),
         flight: launch ? tLeft : 0, trick, close: best.close || highArc > .6 };
+      if (highArc && !entity.bike) {
+        jc.rail = jumpRail(jc.pos, p, vx, vz, reach, end, near, above, sees, at3);
+        jc.long = highArc > .45;
+      }
       // Lamp: for the jump's numbers once it lands (a car's: airtime, how far, how high): where it left the ground, back
       // along its flight so far, and the highest it gets over the ground under it
       if (!launch && !trick) {
@@ -473,7 +554,7 @@ class CameraSystem {
         jc.after = 0;
         const sp = Math.hypot(entity.speed || 0, entity.vy || 0);
         if (q.distanceTo(jc.pos) > 25 || sp > 15) {
-          this._jumpCarry = { x0: s.x0, z0: s.z0, high: s.high, done: s.done };
+          this._jumpCarry = { entity, surface: s.surface, x0: s.x0, z0: s.z0, high: s.high, done: s.done };
           this.endJumpCam();
           this._jumpLooked = false;
           return false;
@@ -483,13 +564,17 @@ class CameraSystem {
       s.air = entity.flightTime || 0;
     }
     if (jc.flight ? !rag || rag.still > 0.25 || rag.time > jc.flight + 2.5 : !entity.airborne) {
-      if (s) s.down = true;
+      if (s && !s.down) {
+        s.down = true;
+        // Capture the landing here. The half-second wait below is for
+        // bounces and can cover a whole extra block at speed.
+        s.feet = Math.hypot(entity.position.x - s.x0, entity.position.z - s.z0) * 3.281;
+      }
       jc.after += dt;
       // settled (half a second down, not a bounce on the way): the numbers, once (main.js shows them: onJumpStats)
       if (s && !s.told && jc.after > 0.5) {
         s.told = true;
-        const q = entity.position, air = s.done + (s.air || 0);
-        const ft = Math.hypot(q.x - s.x0, q.z - s.z0) * 3.281;
+        const air = s.done + (s.air || 0), ft = s.feet;
         this.onJumpStats?.({ air, distanceFt: ft, heightFt: s.high * 3.281, sled: !!entity.sled });
         log(`[jump cam] landed: ${air.toFixed(1)} s in the air, ${Math.round(ft)} ft, ${Math.round(s.high * 3.281)} ft up`);
       }
@@ -514,10 +599,35 @@ class CameraSystem {
     // outside instead of cutting to an inverted cockpit mid-roll.
     const righting = this.activePresetId === 'pov' && entity.tumble?.wallImpact;
     if (jc.after > (jc.trick ? .16 : jc.stats ? 1.0 : 0.8) && !copHolds && !righting) return this.endJumpCam(), false;
-    // Stationary camera pans with the car. For an airborne cruiser,
+    // Come back over the driver's shoulder before the car drops below
+    // the treetops. Keep measuring the jump through the actual landing.
+    if (jc.long && !cop && !righting && entity.airborne && entity.vy < -4 &&
+        p.y - s.surface(p.x, p.z) < 3.6 - entity.vy * .77) {
+      this._jumpCarry = { ...s, entity };
+      this.endJumpCam();
+      this.initialized = false;
+      return false;
+    }
+    const rail = jc.rail;
+    if (rail) {
+      // Follow actual progress along the path, including short landings
+      // and collisions. Ease to a stop inside the checked length.
+      let d = Math.max(0, Math.min(rail.length, p.x * rail.tx + p.z * rail.tz - rail.origin));
+      const toEnd = rail.length - d;
+      if (toEnd < 24) d = rail.length - 12 - toEnd * toEnd / 48;
+      jc.pos.x = rail.x + rail.tx * d * rail.gain;
+      jc.pos.z = rail.z + rail.tz * d * rail.gain;
+    }
+    // Pan with the car. For an airborne cruiser,
     // aim between the two and open wide enough to hold both.
     this.currentPos.copy(jc.pos);
     this._desiredLook.set(p.x, p.y + 0.6, p.z);
+    if (rail && !cop && entity.airborne) {
+      // Keep a little more space ahead of the nose than behind the boot.
+      const lead = Math.min(5.8, Math.abs(entity.speed) * .065);
+      this._desiredLook.x += rail.tx * lead;
+      this._desiredLook.z += rail.tz * lead;
+    }
     if (cop) {
       const c = jc.pos;
       const ax = p.x - c.x, ay = p.y - c.y, az = p.z - c.z, bx = cop.x - c.x, by = cop.y - c.y, bz = cop.z - c.z;
@@ -789,52 +899,167 @@ class CameraSystem {
   // The follow camera drawn in toward the player along the line from their head until no building is in the way
   // (controllers.js solidAt), at once, and let back out slowly once the way is clear; not for the helicopter, which flies
   // over them, nor inside a parking structure, which keeps its own camera between its decks
+  // Near a curb or in a grove, keep the view on the player's side
+  // of large foreground objects. Ease in across the width of a tree
+  // before the bark covers the scene. Above jogging speed a passing
+  // tree is visible only briefly, so leave the road camera steady.
+  streetClearance(entity, dt, nearby = NO_COLLIDERS) {
+    const p = entity.position, eye = this.currentPos;
+    const dx = eye.x-p.x, dz = eye.z-p.z, arm = Math.hypot(dx,dz);
+    const pace = 1 - THREE.MathUtils.smoothstep(Math.abs(entity.speed || 0), 4, 11);
+    const least = entity.type === 'person' ? 1.72 : (entity.boxL || 1) + 1.31;
+    const width = this.camera.near * (1 + this.camera.aspect * .43);
+    // Estimate the motion of the arm relative to its subject. Only
+    // follow the swing in chase, never a teleport or a change of rider.
+    if (this.curbSubject === entity && dt > 0 && arm > 1 && Math.abs(dx-this.curbX) + Math.abs(dz-this.curbZ) < 2.1) {
+      const k = 1 - Math.exp(-dt*16);
+      this.turnX += ((dx-this.curbX)/dt - this.turnX)*k;
+      this.turnZ += ((dz-this.curbZ)/dt - this.turnZ)*k;
+    } else this.turnX = this.turnZ = 0;
+    this.curbX = dx;
+    this.curbZ = dz;
+    this.curbOriginX = p.x;
+    this.curbOriginZ = p.z;
+    this.curbSubject = entity;
+    let pull = 0, up = trafficLift(this.controllerManager.traffic, entity, eye, width, dt, this.turnX, this.turnZ);
+    if (entity.type === 'dog') up = Math.max(up, this.dogLens?.lift || 0);
+    // When we pull in towards the dog's back to get past the handler,
+    // the arm will stop there. Don't predict a swing through the dog
+    // and into a parked truck on the other side.
+    const pullIn = entity.type === 'dog' && arm > .01 ? Math.min(0, (dx*this.turnX + dz*this.turnZ)/(arm*arm)) : 0;
+    for (const c of nearby) {
+      if (entity.type === 'dog' && !c.rollback) continue;
+      if (c.cameraRoof && c.obb) {
+        up = Math.max(up, parkedLift(c, entity, eye, width, this.turnX - dx*pullIn, this.turnZ - dz*pullIn));
+      } else if (pace && arm > least && (c.fixedTree || (c.knock?.kind === 'tree' && !c.knock.down))) {
+        const x = (c.minX+c.maxX)*.5-p.x, z = (c.minZ+c.maxZ)*.5-p.z;
+        const t = (x*dx+z*dz)/arm, radius = (c.maxX-c.minX)*.5;
+        if (t < least*.5 || t > arm+radius+.28 || c.maxY < p.y || c.minY > eye.y) continue;
+        const side = Math.abs(x*dz-z*dx)/arm, core = radius + .13;
+        const weight = (1 - THREE.MathUtils.smoothstep(side, core, core+Math.max(1.1, .32*arm))) *
+          THREE.MathUtils.smoothstep(t, least*.5, least+radius);
+        pull = Math.max(pull, (1 - Math.max(least, t-radius-.26)/arm)*weight*pace);
+      }
+    }
+    const was = this.carLift || 0;
+    this.liftFall = was > up ? Math.min(5, (this.liftFall || 0) + dt*22) : 0;
+    this.carLift = Math.max(up, was - dt*this.liftFall, was*Math.exp(-dt*5));
+    eye.y += this.carLift;
+    if (this.carLift > .01 && entity.type === 'car' && arm > .5) {
+      // Keep the car framed as we rise above a bus. The default aim
+      // is on the street beyond the windshield, several metres ahead.
+      const ahead = (p.x-this.currentLookAt.x)*dx + (p.z-this.currentLookAt.z)*dz;
+      this.currentLookAt.y -= this.carLift*THREE.MathUtils.clamp(ahead/(arm*arm),0,.72)*.72;
+    }
+    const previous = this.streetPull || 0;
+    this.streetPull = pull + (previous-pull)*Math.exp(-dt*14);
+    return 1 - this.streetPull;
+  }
+
   pullClear(entity, dt) {
     const cm = this.controllerManager;
-    let clear = 1, throughShop = false;
+    let clear = 1, throughShop = false, nearby;
     const parking = cm.parking;
-    if (entity.type === 'dog') clear = cm.dogSight(entity.position, this.currentPos);
+    // A carrier changes the framing but not the clearance over the rider.
+    const road = roadView(entity) || !!(entity.dogRider && !entity.fall && (entity.type === 'cyclist' || entity.bike));
+    const dog = entity.type === 'dog' && !!cm.dogArm;
+    if (dog) clear = cm.dogArm(entity.position, this.currentPos, this.wallPull ?? 1, dt, this.dogLens ??= { posts: [] });
+    else if (entity.type === 'dog') clear = cm.dogSight(entity.position, this.currentPos);
     else if (cm.solidAt && entity.type !== 'helicopter' && !(parking && parking.inside(entity.position.x, entity.position.z))) {
       const hx = entity.position.x, hy = entity.position.y + 1.2, hz = entity.position.z;
       const dx = this.currentPos.x - hx, dy = this.currentPos.y - hy, dz = this.currentPos.z - hz;
       // Skimming parallel to a facade, a corner of the lens can be
       // inside even if the centre line clears. Test the width of the
-      // walking lens in the same sweep, including on a wide display.
-      const distance = Math.hypot(dx, dz);
-      const width = entity.type === 'person' && distance > .001
+      // near plane in the same sweep, including on a wide display.
+      const distance = Math.hypot(dx, dz), speed = Math.abs(entity.speed || 0);
+      const width = (entity.type === 'person' || road) && distance > .001
         ? this.camera.near * Math.tan(this.camera.fov * Math.PI / 360) * this.camera.aspect + .018 : 0;
       const wx = width ? width * dz / distance : 0, wz = width ? -width * dx / distance : 0;
-      // a sample every meter or so, and the camera's own spot last
+      // These are read-only checks using the same grid cells for the
+      // centre, both corners and the refinement along the camera arm.
+      nearby = cm.nearColliders?.(hx, hz, distance + width + 1.4, false);
+      const walk = entity.type === 'person';
+      const blocked = (t, spread) => {
+        const x = hx + dx*t, y = hy + dy*t, z = hz + dz*t;
+        // Come out with the player before the door swings shut.
+        if (walk && cm.walkIns?.roomAt(x, y, z)) {
+          throughShop = true;
+          return true;
+        }
+        if (!spread && cm.solidAt(x, y, z, nearby)) return true;
+        const w = 1 + spread*t*t;
+        return width && (cm.solidAt(x+wx*w, y, z+wz*w, nearby) || cm.solidAt(x-wx*w, y, z-wz*w, nearby));
+      };
       const n = Math.max(3, Math.min(10, Math.ceil(distance)));
-      for (let i = 1; i <= n; i++) {
-        const t = i / n;
-        const x = hx + dx * t, y = hy + dy * t, z = hz + dz * t;
-        // On foot we only call pullClear once outside. An open doorway
-        // is a gap in the walls, but the camera must come out with us
-        // before the leaf swings shut between us and the street.
-        throughShop = entity.type === 'person' && !!cm.walkIns?.roomAt(x, y, z);
-        if (throughShop || cm.solidAt(x, y, z) ||
-            (width && (cm.solidAt(x + wx, y, z + wz) || cm.solidAt(x - wx, y, z - wz)))) {
-          let last = (i - 1) / n;
-          // On the steps a one-metre sample would jump a full stride.
-          // Find the doorway on this interval and clear its outer face.
-          if (throughShop) {
-            let end = t;
-            for (let j = 0; j < 5; j++) {
-              const mid = (last + end) / 2;
-              if (cm.walkIns.roomAt(hx + dx * mid, hy + dy * mid, hz + dz * mid)) end = mid;
+      const sweep = spread => {
+        for (let i = 1; i <= n; i++) {
+          let end = i/n;
+          if (!blocked(end, spread)) continue;
+          // A metre at a time is a full stride as you pass a doorway
+          // or slide around a corner. Refine the first blocked interval.
+          let last = (i-1)/n;
+          if (walk || road) {
+            for (let j = 0; j < 7; j++) {
+              const mid = (last+end)/2;
+              if (blocked(mid, spread)) end = mid;
               else last = mid;
             }
           }
           // When backed up flush to a wall, 12% of the follow distance
           // can already be on its other side, especially when zoomed out.
-          const min = entity.type === 'person' && !throughShop ? Math.min(.12, .32 / distance) : .12;
-          clear = Math.max(min, last - (throughShop ? .44 / distance : .05));
-          break;
+          const min = (walk && !throughShop) || road ? Math.min(.12, .32 / distance) : .12;
+          return Math.max(min, last - (throughShop ? .44 / distance : .05));
+        }
+        return 1;
+      };
+      clear = sweep(0);
+      if (nearby && width && cm.cameraWallLimit) {
+        const limit = cm.cameraWallLimit(hx,hy,hz,dx,dy,dz,width,nearby);
+        clear = Math.min(clear, Math.max(Math.min(.12, .32/distance), limit - .05));
+        // A corner close to the rider can cut off almost the entire
+        // arm between two frames of an orbit. Look into the turn first,
+        // rotating the probe independently of any zoom in the same drag.
+        if (dt > 0 && this.curbSubject === entity && clear > .12 && distance > 1) {
+          const dot = this.curbX*dx + this.curbZ*dz;
+          const turn = this.curbX*dz - this.curbZ*dx;
+          const vx = hx - this.curbOriginX, vz = hz - this.curbOriginZ;
+          const ahead = road && dx*vx + dz*vz > 0 && vx*vx + vz*vz < (24*dt)**2;
+          if ((ahead || speed < 3.5) && dot > 0 && Math.abs(turn) > dot*dt*.1 && Math.abs(turn) < dot*.5) {
+            const angle = THREE.MathUtils.clamp(.54*turn / (dt*dot), -.75, .75);
+            const c = Math.cos(angle), s = Math.sin(angle);
+            // When looking back from ahead of a moving rider, the whole
+            // orbit is travelling toward the obstruction as well.
+            const lead = ahead ? Math.min(.43/dt, 4.5/Math.hypot(vx,vz)) : 0;
+            let next = cm.cameraWallLimit(hx+vx*lead,hy,hz+vz*lead,dx*c-dz*s,dy,dx*s+dz*c,width,nearby,true);
+            // The further the subject will move before then, the less
+            // that ray tells us about where the wall will actually be.
+            const floor = ahead ? .09 : .12 + .88 * THREE.MathUtils.smoothstep(speed, .35, 3.5);
+            const last = this.wallPull ?? 1;
+            // The far end of a fast orbit can see out the other side of
+            // a narrow post. Check halfway before letting the arm extend
+            // again, while the lens is still turning toward the post.
+            if (last < clear && next - .05 > last && Math.abs(angle) > .16) {
+              const ch = Math.cos(angle*.5), sh = Math.sin(angle*.5);
+              next = Math.min(next, cm.cameraWallLimit(hx+vx*lead*.5,hy,hz+vz*lead*.5,
+                dx*ch-dz*sh,dy,dx*sh+dz*ch,width,nearby,true));
+            }
+            clear = Math.min(clear, Math.max(floor, next - .05, last - dt*Math.min(1.65, .42 + 3*last)));
+          }
         }
       }
+      // At walking speed feel a wall just outside the lens as well.
+      // Ease into that spare space but never through the actual wall.
+      if (road && width && speed < 8 && clear > .14) {
+        const spread = Math.min(1.26, distance * .22) *
+          (1 - THREE.MathUtils.smoothstep(speed, 3, 8)) / width;
+        clear = Math.min(clear, Math.max(sweep(spread), (this.wallPull ?? 1) - dt*9/distance));
+      }
     }
-    this.wallPull = clear < (this.wallPull ?? 1) ? clear : (this.wallPull ?? 1) + (clear - (this.wallPull ?? 1)) * (1 - Math.exp(-dt * 2.5));
+    if (nearby && (road || (entity.type === 'person' && !entity.fall && !entity.onBus && !entity.chute))) {
+      clear = Math.min(clear, this.streetClearance(entity, dt, nearby));
+    } else if (entity.type !== 'dog') this.carLift = this.streetPull = 0;
+    const last = this.wallPull ?? 1;
+    this.wallPull = dog || clear < last ? clear : last + (clear - last) * (1 - Math.exp(-dt * 2.5));
     if (this.wallPull >= 0.999) return;
     // At a doorway the near plane can come within a shoulder's width
     // of the player. Carry the camera over their head through the gap.
@@ -844,17 +1069,65 @@ class CameraSystem {
       this.currentLookAt.x += (entity.position.x-this.currentLookAt.x)*(1-k);
       this.currentLookAt.z += (entity.position.z-this.currentLookAt.z)*(1-k);
     }
-    const hy = entity.position.y + (entity.type === 'dog' ? 1.42 : throughShop ? 2.03 : 1.2 + .83 * lift);
+    // In a narrow alley the dog can be right against the window. Leave
+    // room above its back while orbiting, even with almost no arm left.
+    const high = entity.type === 'dog' ? 1.42 + .36 * (1 - THREE.MathUtils.smoothstep(k, 0, .29))
+      : throughShop ? 2.03 : 1.2 + .83 * lift;
+    const hy = entity.position.y + high;
     this.currentPos.set(
       entity.position.x + (this.currentPos.x - entity.position.x) * k,
       hy + (this.currentPos.y - hy) * k,
       entity.position.z + (this.currentPos.z - entity.position.z) * k
     );
+    if (road) {
+      // Backing up against a garage should show the roof, without
+      // driving the lens through the rear glass or the rider's helmet.
+      const arm = Math.hypot(this.currentPos.x - entity.position.x, this.currentPos.z - entity.position.z);
+      const rear = entity.boxL || 1;
+      const tight = 1 - THREE.MathUtils.smoothstep(arm, rear, rear + 2.25);
+      const high = entity.position.y + Math.max(2.55, entity.chaseHeight + .72);
+      const lift = tight * (1 - THREE.MathUtils.smoothstep(k, .38, 1));
+      this.currentPos.y += Math.max(0, high - this.currentPos.y) * lift;
+      // As a wall slides into view beside the rider, turn gradually
+      // from the distant look-ahead to the saddle. Blend directions
+      // of equal length so the last metre doesn't snap the view down.
+      const bike = entity.bike || entity.type === 'cyclist';
+      const focus = 1 - THREE.MathUtils.smoothstep(k, .09, 1);
+      const ray = this._roofRay.subVectors(entity.position, this.currentPos);
+      ray.y += bike ? .87 : .52;
+      const look = this.currentLookAt.sub(this.currentPos);
+      look.lerp(ray.setLength(look.length()), focus*(bike ? .96 : .8)).add(this.currentPos);
+    }
     // When the handler crosses the shot, the elevated, shortened
     // boom would point down at the dog as it picks up a scent.
     if (entity.type === 'dog' && entity.nose?.watch) {
       entity.nose.watchScent(this.currentPos, this.currentLookAt, 1 - k*k);
     }
+  }
+
+  // From knee height, a single slat on the far side of the dog
+  // can ask for metres of lift. Ease that framing change but respect
+  // a deck directly under the lens and the opening of a hollow log.
+  playgroundClearance(p, dt) {
+    const cm = this.controllerManager;
+    if (!cm.playView) return;
+    const eye = this.currentPos, look = this.currentLookAt;
+    const y = eye.y;
+    const floor = cm.playView(p, eye, look);
+    if (floor === null) {
+      this.playLift = 0;
+      return;
+    }
+    const want = eye.y-y;
+    const lift = this.playLift ?? want;
+    if (want === 0 && this.playLift === 0) return;
+    const delta = (want-lift)*(1-Math.exp(-dt*11));
+    this.playLift = Math.max(Math.min(want, (floor ?? -Infinity)-y), lift + THREE.MathUtils.clamp(delta,-dt*5,dt*7));
+    if (this.playLift < .001 && want === 0) this.playLift = 0;
+    eye.y = y + this.playLift;
+    const k = Math.min(1, this.playLift*.74);
+    look.x += (p.x-look.x)*k;
+    look.z += (p.z-look.z)*k;
   }
 
   // The chase view of a rig (a tractor or pickup and its trailer, controllers.js `trailer`): behind the trailer's end,
@@ -920,10 +1193,131 @@ class CameraSystem {
   // Traffic advances after the cameras, which it uses for culling. Latch
   // the passenger to the very same transform sent to the bus mesh.
   followBus() {
-    coachView(this.busFrame, true, this.currentPos, this.currentLookAt, this.orbitYawOffset, this.orbitPitchOffset, this._back || 0);
+    coachView(this.busFrame, true, this.currentPos, this.currentLookAt, this.orbitYawOffset, this.orbitPitchOffset,
+      this._back || 0, this.controllerManager.entities.person.busPassenger);
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.camera.updateMatrixWorld();
+  }
+
+  walkingEye(p, x, z, height, clearance) {
+    const floor = floorUnder(x,z,p.y);
+    const stairs = this.controllerManager?.bikeRoutes?.steps;
+    // The downhill end of the arm can sit a storey below the uphill
+    // end. Follow the grade, keeping the lens above the handrail.
+    // Use the continuous hillside so it never bobs with each riser.
+    if (stairs && floor > p.y && (stairs.at(p.x,p.z) || stairs.at((p.x+x)*.5,(p.z+z)*.5) || stairs.at(x,z))) {
+      const pitch = THREE.MathUtils.smoothstep(floor-p.y,0,.82);
+      clearance += (1.94-clearance)*pitch;
+    }
+    return Math.max(floor+clearance, p.y+height);
+  }
+
+  // Orbit the paddler. Looking several metres down the river while
+  // orbiting can send the whole boat out of view at close zoom.
+  boatChase(entity, yaw, ahead) {
+    const p = entity.position, zoom = this.zoomMultiplier;
+    const motor = entity.boat === 'motorboat', canoe = entity.boat === 'canoe', tube = entity.boat === 'tube';
+    // Look over the shoulder opposite the dog. The helm of the
+    // runabout is on the other side from the pedal boat's controls.
+    const view = yaw + (entity.dogRider ? (motor ? -.28 : .34) : 0);
+    const pitch = Math.max(-.32, this.orbitPitchOffset);
+    const wide = THREE.MathUtils.smoothstep(zoom, .45, 1);
+    const pace = Math.min(motor ? 1.5 : .64, this.smoothedSpeed * .08);
+    const range = entity.chaseDistance * (motor ? .84 : .77);
+    // Preserve enough room for the stern and outboard at full zoom.
+    const near = motor ? 7.16 : canoe ? 4.6 : tube ? 2.3 : 3.7;
+    const distance = range * zoom + (near - range * .45) * Math.max(0, (1 - zoom) / .55) + pace * wide;
+    const arm = Math.cos(pitch) * distance;
+    const x = p.x - Math.sin(view) * arm, z = p.z - Math.cos(view) * arm;
+    const eye = p.y + .68 + (.31 + .91 * Math.sin(pitch)) * distance;
+    this._desiredPos.set(x, Math.max(floorUnder(x, z, p.y) + .65, eye), z);
+    const along = Math.cos(view - ahead);
+    const lead = (.59 + .32 * pace) * wide * Math.max(0, along) ** 2;
+    const lift = (tube ? .42 : motor ? .64 : .53) + distance * .093 * wide;
+    // At a steep angle the near end of the hull grows much faster
+    // in frame than the far end. Tip the lens just enough to keep
+    // it above the bottom edge, without moving the camera sideways.
+    const h = eye - p.y - .15, d = arm - nearHull(entity.boat, view - entity.heading);
+    const limit = h + .15 - (arm + lead) * (h - .375 * d) / (d + .375 * h);
+    const target = Math.min(lift, Math.max(-.56, limit));
+    this._desiredLook.set(p.x + Math.sin(ahead) * lead, p.y + target + (this.lookUp || 0), p.z + Math.cos(ahead) * lead);
+  }
+
+  walkChase(p, totalYaw, yaw, pet = 0, zoom = this.zoomMultiplier, tilt = this.orbitPitchOffset) {
+    // Walk at storefront height. Aim just past the right shoulder so
+    // you can see someone coming the other way and where your next
+    // step lands above the controls. Centre the orbit at the sides.
+    const s = Math.sin(totalYaw), c = Math.cos(totalYaw);
+    const pitch = Math.max(-.32, tilt);
+    const arm = (3.7 + Math.min(.52, this.smoothedSpeed * .075)) * zoom;
+    const d = Math.cos(pitch) * arm;
+    const side = Math.min(1, this.camera.aspect) * .46 * Math.max(0, Math.cos(totalYaw - yaw)) ** 2;
+    const shift = side * (1 - pet);
+    const offset = shift - d * .62 * pet;
+    const x = p.x - s * d - c * offset, z = p.z - c * d + s * offset;
+    const height = 1.33 + .39 * zoom + Math.sin(pitch) * arm;
+    this._desiredPos.set(x, this.walkingEye(p,x,z,height,.65), z);
+    const lead = 2 * Math.min(1, zoom);
+    this._desiredLook.set(p.x + s * lead - c * shift,
+      p.y + 1.33 - .16 * lead + (this.lookUp || 0) * (d + lead) / 10,
+      p.z + c * lead + s * shift);
+  }
+
+  // The physical switch happens at F. Frame the driver as they actually
+  // move through the doorway, including a second F halfway through the
+  // swing. Turn both arms of the camera about the same bearing so walking
+  // up to the car head-on never takes a shortcut through the cabin.
+  doorChase(move, car, orbit, back) {
+    const phase = move.t * move.span - move.cross;
+    const weight = THREE.MathUtils.smoothstep(phase, .03, .9 + move.walk * .7);
+    const heading = car.heading + angleDiff(move.heading, car.heading) * weight;
+    const start = !move.out && move.approach;
+    const yaw = orbit + (start ? car.heading + start.bearing * weight : heading);
+    this.roadChase(car, yaw, back);
+    const eye = this._doorEye.copy(this._desiredPos);
+    const aim = this._doorAim.copy(this._desiredLook);
+    this.walkChase(move.feet, yaw, heading, 0,
+      this.zoomMultiplier * (start ? THREE.MathUtils.lerp(1, start.zoom, weight) : 1),
+      this.orbitPitchOffset + (start ? (start.pitch - .09) * weight : 0));
+    this._desiredPos.lerp(eye, 1 - weight);
+    this._desiredLook.lerp(aim, 1 - weight);
+    // Give the driver's shoulder clearance past the rear pillar.
+    const side = move.door.side * 4 * weight * (1 - weight) * Math.max(0, Math.cos(yaw - car.heading));
+    this._desiredPos.x += .86 * Math.cos(yaw) * side;
+    this._desiredPos.z -= .86 * Math.sin(yaw) * side;
+    this._desiredLook.y -= .15 * Math.abs(side);
+  }
+
+  // Keep the tyres and the road just beyond the hood in view. Widening
+  // the lens already gives a strong speed cue. Budget the remaining
+  // pull-back in metres so a fast car doesn't vanish down the street.
+  roadChase(entity, yaw, back) {
+    const bike = entity.bike || entity.type === 'cyclist';
+    const p = entity.position, zoom = this.zoomMultiplier;
+    const pitch = Math.max(-.32, this.orbitPitchOffset);
+    const pace = THREE.MathUtils.smoothstep(this.smoothedSpeed, 0, 34);
+    const boost = reducedMotion?.matches ? 0 : entity.nos?.on || 0;
+    const range = (entity.chaseDistance + (bike ? 0 : .16) + .61 * pace + .32 * boost) * zoom;
+    const arm = Math.cos(pitch) * range;
+    const x = p.x - Math.sin(yaw) * arm, z = p.z - Math.cos(yaw) * arm;
+    const h = bike ? Math.min(1.64, entity.chaseHeight) : entity.chaseHeight - .09;
+    // Follow long inclines without pitching the view into a curb or ramp.
+    const grade = entity.airborne || entity.tumble ? 0 :
+      THREE.MathUtils.clamp(entity.groundPitch || 0, -.11, .11) * Math.cos(yaw - entity.heading) * .6;
+    const height = .86 + (h - .86) * zoom + (.85 * Math.sin(pitch) - grade) * range + .16 * pace;
+    this._desiredPos.set(x, Math.max(floorUnder(x, z, p.y) + .65, p.y + height), z);
+
+    // See into a bend as the steering takes hold. Use the measured
+    // turn rate so a parked car stays still at full steering lock.
+    const free = !back && !this.isDragging && !this.userOrbitTimer && !reducedMotion?.matches &&
+      !entity.airborne && !entity.tumble && entity.speed > 0;
+    const turn = free ? THREE.MathUtils.clamp((entity.angularVel || 0) * .43, -.23, .23)
+      * THREE.MathUtils.smoothstep(entity.speed, 2, 9) * Math.max(0, Math.cos(this.orbitYawOffset)) : 0;
+    const lead = (bike ? 2.45 : 5.2) * Math.min(1, zoom);
+    const target = bike ? .86 : entity.cameraTargetOffset.y + .19;
+    this._desiredLook.set(p.x + Math.sin(yaw + turn) * lead,
+      p.y + target + grade * lead + (this.lookUp || 0), p.z + Math.cos(yaw + turn) * lead);
   }
 
   // A nose-in rental faces the other way on release. Follow the rider
@@ -1088,9 +1482,19 @@ class CameraSystem {
     if (FOLLOW_CAMERAS.includes(this.activePresetId) && (onFoot || riding || seated) &&
         !entity.fall && !cut && !transfer && !back && !this.flyover) {
       const pitch = this.binoculars?.framing?.weight === 1 ? -this.binoculars.pitch : this.orbitPitchOffset-.09;
-      this.directGaze(dt,entity,this.orbitYawOffset,pitch);
+      // A quick shoulder check when first walking the bike back.
+      // An orbit or the player's own view always takes precedence.
+      const reverse = entity.bikeFrame?.back;
+      let yaw = this.orbitYawOffset;
+      if (reverse?.weight && !this.controllerManager.viewInside && !this.isDragging && !this.binoculars?.active) {
+        const ease = THREE.MathUtils.smoothstep;
+        yaw += reverse.shoulder * reverse.weight * (1 - ease(reverse.elapsed, .61, .98)) * (1 - ease(Math.abs(yaw), 0, .26));
+      }
+      this.directGaze(dt,entity,yaw,pitch);
     } else this.directGaze(dt,null);
-    const helmet = entity.bike && (!entity.quiet || entity.bmx) && entity.riderMesh?.visible;
+    // Even an unhelmeted scooter rider has a head joint in riderMesh.
+    const riderEye = entity.type === 'cyclist' ? entity.riderRig?.headPosition :
+      entity.bike && entity.riderMesh?.visible ? entity.riderMesh.position : null;
     // Keep the eye and the corners of its near plane inside the 48 cm
     // walking radius. Otherwise walking up to a facade can see through it.
     const walking = !cut && FOLLOW_CAMERAS.includes(this.activePresetId) && entity.type === 'person' &&
@@ -1099,7 +1503,10 @@ class CameraSystem {
     const layout = entity.cockpit?.layout || entity.cab?.layout;
     if (!inside || transfer || !layout) this.seat.pivot = null;
     // The upper hand passes close to the paddler's face on each recovery.
-    const near = entity.type === 'dog' ? .055 : walking ? .1 : entity.boat === 'kayak' && inside ? .075 : (layout || transfer || helmet) && inside ? .142 : .35;
+    const cycling = riderEye && this.controllerManager.viewInside;
+    const coach = (entity.onBus || entity.special === 'bus') && this.controllerManager.viewInside;
+    const near = entity.type === 'dog' ? .055 : walking || cycling ? .1 : coach || (entity.type === 'kayak' && this.controllerManager.viewInside) ? .075
+      : (layout || transfer) && inside ? .142 : .35;
     if (this.camera.near !== near) {
       this.camera.near = near;
       this.camera.updateProjectionMatrix();
@@ -1108,6 +1515,18 @@ class CameraSystem {
     if (cut) return;
     if (this.updateFlyover(dt)) return;
     if (this.updateSwingCam(entity, dt)) return;
+
+    // See the two hands meet over the glass. Keep the user's orbit,
+    // zoom, look-back and choice of first person throughout the order.
+    const counter = walking && this.controllerManager.walkIns?.counter;
+    const order = !back && !reducedMotion?.matches && counter;
+    // Make room for the scoop while reaching. Switching the eye
+    // offset on the frame of the handoff jumped back seven centimetres.
+    const reach = counter?.lean || 0;
+    this._coneSpace = THREE.MathUtils.clamp((this._coneSpace || 0) + dt * (reach || counter?.carrying ? 2 : -2), 0, 1);
+    this._counterLean = walking ? Math.max(reach, (this._counterLean || 0) - dt * 1.65) : 0;
+    const service = order?.focus
+      ? THREE.MathUtils.smoothstep(order.focus,0,1) * Math.max(0,Math.cos(totalYaw-yaw)) ** 4 : 0;
 
     switch (this.activePresetId) {
       case 'chase': {
@@ -1120,7 +1539,11 @@ class CameraSystem {
           entity.view(desiredPos, desiredLook, totalYaw, this.orbitPitchOffset, this.zoomMultiplier, false);
           break;
         }
-        if (walking && dog?.following && dog.family.free && !entity.swimming && !back) {
+        if (transfer && !car.dogPassenger && !reducedMotion?.matches) {
+          this.doorChase(transfer, car, totalYaw - yaw, back);
+          break;
+        }
+        if (walking && dog?.following && dog.family.free && !back) {
           // Frame the leash hand and both sets of feet. Look past that
           // shoulder on a throw so the returning dog clears the walker.
           const p = entity.position, s = Math.sin(totalYaw), c = Math.cos(totalYaw);
@@ -1133,9 +1556,15 @@ class CameraSystem {
           const across = side * (.55 + .88 * toss);
           const x = p.x - s * distance + c * across, z = p.z - c * distance - s * across;
           const height = .75 + (1.03 + .27 * toss)*zoom + Math.sin(pitch)*arm;
-          desiredPos.set(x,Math.max(floorUnder(x,z,p.y)+.58,p.y+height),z);
+          desiredPos.set(x,this.walkingEye(p,x,z,height,.58),z);
           const lead = (.58 + 1.48 * ahead + 1.45 * toss) * Math.min(1,zoom);
           desiredLook.set(p.x+s*lead+c*side*.38,p.y+.78+.25*toss+(this.lookUp || 0),p.z+c*lead-s*side*.38);
+          break;
+        }
+        if ((onFoot || entity.swimming) && walking && !entity.fall && !this.controllerManager.cycleMove) {
+          const sight = this.binoculars?.framing;
+          const pet = sight?.player === entity ? sight.shoulder * sight.weight : 0;
+          this.walkChase(entity.position, totalYaw, yaw, pet);
           break;
         }
         if (entity.sled) {
@@ -1161,25 +1590,8 @@ class CameraSystem {
         // Lamp: a semi or a pickup towing (trailers.js): the view is of the whole rig, from behind its trailer, and
         // backing up it rises and pulls back over the trailer's end to show where it's going (rigChase)
         if (entity.trailer?.placed) { this.rigChase(entity, dt, back); break; }
-        if (entity.type === 'kayak' && entity.dogRider) {
-          // See past the paddler to the bow. Keep the target on the
-          // boat during a full orbit, even at the closest zoom.
-          // The motorboat's helm is on the opposite side to the pedal boat.
-          const motor = entity.boat === 'motorboat';
-          const over = totalYaw + (motor ? -.28 : .34);
-          const canoe = entity.boat === 'canoe', tube = entity.boat === 'tube';
-          const range = motor ? 8.35 : canoe ? 6.35 : tube ? 4.15 : 5.65;
-          // At full zoom a whole canoe still has to fit across the view.
-          const wide = THREE.MathUtils.smoothstep(this.zoomMultiplier, .45, 1);
-          const distance = range * this.zoomMultiplier + (canoe ? .84 : motor ? .64 : 0) * (1-wide);
-          const arm = Math.cos(this.orbitPitchOffset)*distance;
-          const x = entity.position.x - Math.sin(over)*arm;
-          const z = entity.position.z - Math.cos(over)*arm;
-          const eye = entity.position.y + .72 + (.386+.85*Math.sin(this.orbitPitchOffset))*distance;
-          desiredPos.set(x,Math.max(floorUnder(x,z,entity.position.y)+.65,eye),z);
-          const lead = (canoe ? .38 : .68) * wide;
-          desiredLook.set(entity.position.x + Math.sin(ahead)*lead,
-            entity.position.y + (canoe ? .44 : .56) + .15*distance*wide,entity.position.z + Math.cos(ahead)*lead);
+        if (entity.type === 'kayak') {
+          this.boatChase(entity, totalYaw, ahead);
           break;
         }
         // Frame both skydivers. Pivot about the pair so that orbiting
@@ -1198,6 +1610,10 @@ class CameraSystem {
           desiredPos.set(desiredLook.x - Math.sin(totalYaw) * arm,
             entity.position.y + lift * this.zoomMultiplier + Math.sin(this.orbitPitchOffset) * range,
             desiredLook.z - Math.cos(totalYaw) * arm);
+          break;
+        }
+        if (roadView(entity)) {
+          this.roadChase(entity, totalYaw, back);
           break;
         }
         // (back a little further on a car's nitrous, as it pulls away from the view)
@@ -1266,18 +1682,26 @@ class CameraSystem {
           const frame = pivot?.matrixWorld || entity.busFrame;
           if (frame) {
             if (entity.onBus) this.busFrame = frame;
-            coachView(frame, !!entity.onBus, desiredPos, desiredLook, this.orbitYawOffset, this.orbitPitchOffset, back);
+            coachView(frame, !!entity.onBus, desiredPos, desiredLook, this.orbitYawOffset, this.orbitPitchOffset, back, entity.busPassenger);
             break;
           }
         }
-        if (helmet && !back) {
-          // Look past the bars as the rider tucks and banks. Keep the
-          // horizon steady even when the front wheel is high in the air.
-          const eye = entity.riderMesh.position;
+        if (riderEye) {
+          // Pivot around the rider even for a shoulder check. Pull in
+          // the eye when banking near a wall. Keep the horizon steady
+          // as the rider tucks or lifts the front wheel.
+          const h = riderEye, p = entity.position;
           const s = Math.sin(totalYaw), c = Math.cos(totalYaw);
-          const pitch = (entity.bmx ? .34 : .258) - (entity.wheelie || 0) * .14 + Math.sin(this.orbitPitchOffset) * .78;
-          desiredPos.set(eye.x - s * .207, eye.y - .032, eye.z - c * .207);
-          desiredLook.set(desiredPos.x + 6 * s, desiredPos.y - 6 * pitch, desiredPos.z + 6 * c);
+          const ahead = THREE.MathUtils.smoothstep(Math.cos(totalYaw-yaw), -.72, .8);
+          const offset = -.122 + (entity.bike ? .329 : .319)*ahead;
+          const dx = h.x-p.x-offset*s, dz = h.z-p.z-offset*c;
+          const span = Math.hypot(1, .9, .9*this.camera.aspect) * this.camera.near;
+          const k = Math.min(1, Math.max(.12, .62-span) / Math.max(.001, Math.hypot(dx, dz)));
+          desiredPos.set(p.x + dx*k, h.y - (entity.bike ? .032 : .018), p.z + dz*k);
+          const tilt = entity.bmx ? .34 : motorbike ? .258 - (entity.wheelie || 0) * .14
+            : entity.quiet && !entity.cranks ? .36 : .304;
+          const pitch = .055 + (tilt-.055)*ahead + Math.sin(this.orbitPitchOffset) * (entity.bike ? .78 : .84);
+          desiredLook.set(desiredPos.x + 6*s, desiredPos.y - 6*pitch, desiredPos.z + 6*c);
           break;
         }
         let fwdOffset = 0.35;
@@ -1296,7 +1720,8 @@ class CameraSystem {
         if (walking) {
           // Offset toward the view, even when looking back, so the camera
           // never aims through the player's own head.
-          fwdOffset = .24;
+          fwdOffset = .24 - .071 * THREE.MathUtils.smoothstep(this._coneSpace, 0, 1) + this._counterLean * .7;
+          eyeY = (1.635 - this._counterLean * .16) * (entity.rig?.s ?? 1);
         } else if (entity.type === 'person' && entity.sitting) {
           const t = entity.sitting.motion?.seated ?? 1;
           fwdOffset -= .214 * t;
@@ -1311,9 +1736,16 @@ class CameraSystem {
           fwdOffset = 1.65;
           eyeY = 1.65;
         } else if (entity.type === 'kayak') {
-          // (a canoe's paddler sits at its stern, a rowboat's rower faces back: the eye just behind their head)
-          fwdOffset = entity.pov ? entity.pov.z : entity.boat === 'motorboat' ? -0.25 : -0.05;
-          eyeY = entity.pov ? entity.pov.y : entity.boat === 'motorboat' ? 1.36 : 0.98;
+          boatEye(entity, desiredPos);
+          // Keep the instruments and the water beyond the bow in view
+          // without pitching the horizon with each wave.
+          const pitch = (entity.boat === 'motorboat' ? .208 : .125) + (this.orbitPitchOffset - .09) * .63;
+          desiredLook.set(
+            desiredPos.x + Math.sin(totalYaw) * 40,
+            desiredPos.y - Math.tan(pitch) * 40,
+            desiredPos.z + Math.cos(totalYaw) * 40
+          );
+          break;
         }
 
         const eyeYaw = walking ? totalYaw : yaw;
@@ -1324,9 +1756,20 @@ class CameraSystem {
         );
         desiredLook.set(
           entity.position.x + Math.sin(totalYaw) * 40.0,
-          entity.position.y + eyeY + Math.sin(-this.orbitPitchOffset) * 18.0 + 1.5,
+          entity.position.y + eyeY + Math.sin(-this.orbitPitchOffset) * 18.0 + 1.5 - service * 8.9,
           entity.position.z + Math.cos(totalYaw) * 40.0
         );
+        if (walking && entity.waterStance) {
+          // Let the horizon settle to eye level during the stroke. Move
+          // the eye and target together to preserve the player's aim.
+          const eye = entity.rig.headTransform(this._swimEye, this._swimQ);
+          eye.y += .125 * entity.rig.s;
+          eye.x += Math.sin(eyeYaw) * .17;
+          eye.z += Math.cos(eyeYaw) * .17;
+          eye.sub(desiredPos).multiplyScalar(entity.waterStance);
+          desiredPos.add(eye);
+          desiredLook.add(eye);
+        }
         break;
       }
 
@@ -1401,6 +1844,19 @@ class CameraSystem {
       }
     }
 
+    if (service && this.activePresetId === 'chase') {
+      const p = entity.position, s = Math.sin(totalYaw), c = Math.cos(totalYaw);
+      const zoom = this.zoomMultiplier, pitch = this.orbitPitchOffset;
+      const shoulder = order.hand ? -1 : 1;
+      const across = shoulder * 1.35 * Math.min(zoom, 1.1);
+      const eye = 1.03 * zoom;
+      const close = THREE.MathUtils.lerp;
+      desiredPos.set(close(desiredPos.x,p.x-s*eye+c*across,service),
+        close(desiredPos.y,p.y+1.81+pitch*.61,service),close(desiredPos.z,p.z-c*eye-s*across,service));
+      desiredLook.set(close(desiredLook.x,p.x+s*.87+c*shoulder*.17,service),
+        close(desiredLook.y,p.y+1.38-pitch*.29,service),close(desiredLook.z,p.z+c*.87-s*shoulder*.17,service));
+    }
+
     // Once the arm is near the ground, keep tilting the lens upward.
     // Leave the orbit distance and ground clearance alone.
     if (sky && this.orbitPitchOffset < 0 && !back) {
@@ -1438,6 +1894,12 @@ class CameraSystem {
       // surged back and forth behind an accelerating or fast car. Relative to the entity a steady drive keeps the
       // camera steady, while turns, orbit drags, zoom & the speed pull-back are still eased. The entity's height is
       // eased in world space (curbs, park lawns, jumps, the helicopter climbing).
+      if (snap || this._snap || this.followEntity !== entity) {
+        this.carLift = this.streetPull = 0;
+        this.curbSubject = null;
+        this.dogLens = null;
+        this.playLift = undefined;
+      }
       if (snap) this.wallPull = 1;
       if (snap || this.followEntity !== entity) {
         // preset or mode switch: start from where the camera is and glide over to the new framing
@@ -1488,9 +1950,16 @@ class CameraSystem {
       // not into a building behind the player (their back to a wall, a car backed up to a storefront): drawn in along
       // the line from them until it's clear, at once, and eased back out once there's room again
       const crossing = walkIns?.followDoor?.(this.currentPos, entity.position);
-      if (inShop || crossing) this.wallPull = 1;
-      else this.pullClear(entity, dt);
-      if (entity.type === 'dog') this.controllerManager.playView?.(entity.position,this.currentPos,this.currentLookAt);
+      if (inShop || crossing) {
+        this.wallPull = 1;
+        this.carLift = this.streetPull = 0;
+      } else this.pullClear(entity, dt);
+      if (entity.type === 'dog') {
+        // dogSight already checked the street and handler. Check moving
+        // traffic and tall rollback roofs at the actual end of that arm.
+        this.streetClearance(entity, dt, this.dogLens?.nearby);
+        this.playgroundClearance(entity.position, dt);
+      }
       if (entity.type === 'kayak' && !entity.ashore && !entity.beached) this.clearFootbridge(entity.position, dt);
       // inside a parking structure: kept between the deck the player is on and the one over them, wherever the
       // camera is, so it never looks down through a deck from the floor above or up from the one below
@@ -1509,7 +1978,9 @@ class CameraSystem {
       // Follow a sinking vehicle through the waterline instead of
       // snapping down by a whole camera height when the roof goes under.
       const depth = entity.type === 'kayak' || entity.type === 'helicopter' ? 0 : submergedDepth(entity.position);
-      const dive = THREE.MathUtils.smoothstep(depth, .85, 1.47);
+      // A swimmer's origin stays at waist depth and a wader's is at
+      // the feet. Keep the lens above the surface while the head is up.
+      const dive = THREE.MathUtils.smoothstep(entity.type === 'person' ? depth - .92 : depth, .85, 1.47);
       this.dive = k === 1 ? dive : THREE.MathUtils.lerp(this.dive || 0, dive, k);
       if (this.dive > .001) {
         const { x, z } = this.currentPos;
@@ -1584,7 +2055,7 @@ class CameraSystem {
     const riding = entity.type === 'car' || entity.type === 'cyclist';
     // (and a few degrees more with the nitrous open, as it eases open and shut: none for reduced motion)
     const nos = follow && riding && !reducedMotion?.matches ? entity.nos?.on || 0 : 0;
-    const visor = cm.viewInside && entity.bike && (!entity.quiet || entity.bmx) && !this._back;
+    const visor = cm.viewInside && (entity.type === 'cyclist' || (entity.bike && entity.riderMesh?.visible));
     // Wait for the dog to turn before narrowing the lens on the scent.
     const focus = entity.type === 'dog' && !reducedMotion?.matches ? entity.nose?.zoom || 0 : 0;
     // An impact has its own clock. During hit-stop the city clock stands still

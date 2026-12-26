@@ -1,3 +1,5 @@
+import { volumeBands, volumeKey } from './traffic-volume.js';
+import { fingerprint } from './road-field.js';
 import { ROUNDABOUTS } from './roundabout-data.js';
 import {
   ALL_AVENUES,
@@ -85,7 +87,7 @@ function buildRoadNetwork(sidewalks, obstacles, signalIntersections = []) {
   }
 
   const blocked = (minX, maxX, minZ, maxZ) => !onLand(minX, maxX, minZ, maxZ) || query(minX, maxX, minZ, maxZ, (r) => !r.pedestrianOnly);
-  const walkable = (minX, maxX, minZ, maxZ) => onLand(minX, maxX, minZ, maxZ) && !query(minX, maxX, minZ, maxZ, (r) => !r.curb);
+  const walkable = (minX, maxX, minZ, maxZ) => onLand(minX, maxX, minZ, maxZ) && !query(minX, maxX, minZ, maxZ, (r) => !r.curb && !r.walkUnder);
   const onSidewalk = (x, z) => query(x, x, z, z, (r) => r.curb);
   // The same test for the centreline streets (4b), which follow the real streets: the rectangles standing in for
   // irregular sidewalks may reach a little past their curbs, a whole park's bounds take in the streets around it and a
@@ -323,7 +325,9 @@ function buildRoadNetwork(sidewalks, obstacles, signalIntersections = []) {
     }
     // Links the grid already carries: most of their length runs along an avenue (north-south) or a cross street
     const links = [];
-    for (const [a, b, ni, w, lanes, dir, inner, cls = 4, bike = 0, lf = 0, lb = 0, mph = 0, park = 0] of RG.links) {
+    const surveyed = volumeBands.length === RG.links.length && fingerprint(RG) === volumeKey;
+    for (let i = 0; i < RG.links.length; i++) {
+      const [a, b, ni, w, lanes, dir, inner, cls = 4, bike = 0, lf = 0, lb = 0, mph = 0, park = 0] = RG.links[i];
       const pts = [pos[a]];
       for (let k = 0; k < inner.length; k += 2) pts.push({ x: inner[k], z: inner[k + 1] });
       pts.push(pos[b]);
@@ -334,7 +338,8 @@ function buildRoadNetwork(sidewalks, obstacles, signalIntersections = []) {
         if ((Math.abs(dz) > 0.94 && aveAt(x, z, 1.5)) || (Math.abs(dx) > 0.94 && pieceAt(x, z, 1.5, false))) hit++;
       });
       if (n && hit > n * 0.5) continue;
-      links.push({ a, b, name: RG.names[ni], w, lanes, dir, pts, len, cls, bike, lf, lb, mph, park });
+      const volume = surveyed ? parseInt(volumeBands[i], 16) : 0;
+      links.push({ a, b, name: RG.names[ni], w, lanes, dir, pts, len, cls, bike, lf, lb, mph, park, volume });
     }
     // Junctions a few metres apart (divided roads, offset corners) are one: collapse links under 14 m
     const parent = pos.map((_, i) => i);
@@ -436,7 +441,7 @@ function buildRoadNetwork(sidewalks, obstacles, signalIntersections = []) {
       const info = (along) => {
         const [pr, pl, kr, kl] = along ? [pR, pL, park.right, park.left] : [pL, pR, park.left, park.right];
         const [sr, sl] = along ? [l.bike & 4, l.bike & 8] : [l.bike & 8, l.bike & 4];
-        return { cls: l.cls, bikeR: pr, bikeL: pl, parkR: kr, parkL: kl, parkMarked: park.marked, share: sr ? 1 : 0, shareL: sl ? 1 : 0, bk, mph: l.mph, street: l.name };
+        return { cls: l.cls, volume: l.volume, bikeR: pr, bikeL: pl, parkR: kr, parkL: kl, parkMarked: park.marked, share: sr ? 1 : 0, shareL: sl ? 1 : 0, bk, mph: l.mph, street: l.name };
       };
       if (l.dir !== 0) {
         const n = Math.max(1, l.lanes || 1);

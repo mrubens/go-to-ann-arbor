@@ -253,7 +253,7 @@ function buildTheaterMarquees(group, colliders) {
       const outer = pts.map(([u, d]) => { const p = P(u, 0, d); return { x: p[0], z: p[2] }; });
       const xs = outer.map((p) => p.x), zs = outer.map((p) => p.z);
       colliders.push({ minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs),
-        minY: y0, maxY: y1, polygon: { outer, holes: [] }, keepsSurvey: true, replaces: [m.b] });
+        minY: y0, maxY: y1, polygon: { outer, holes: [] }, walkUnder: y0 >= g + 2.75, keepsSurvey: true, replaces: [m.b] });
     };
 
     // the canopy: three faces, its ends angled back to the wall

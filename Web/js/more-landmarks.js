@@ -1,13 +1,17 @@
 import * as THREE from 'three/webgpu';
-import { MARKET_SHEDS } from './market-site.js';
+import { masonryColors, masonryMaterial, masonryPalette } from './landmark-masonry.js';
+import { MARKET_SHEDS, MARKET_TIE_HEIGHT, shedSlope } from './market-site.js';
 import { picnicPlanks } from './seats.js';
 import { positionWorld, normalWorld, cameraPosition, vertexColor, mx_noise_float, smoothstep, step, mix, max, abs, floor, fract, float, vec3, color, attribute, clamp, texture, uniform } from 'three/tsl';
-import { builder, groundOf, strips, landmarkGlass } from './campus-landmarks.js';
+import { builder, groundOf, landmarkFootprint, landmarkGlass } from './campus-landmarks.js';
 import { plazaGlass } from './landmark-glass.js';
+import { leagueFront } from './league-front.js';
 import { buildGandyDancer } from './gandy-dancer.js';
 import { buildDepot } from './depot.js';
 import { arcadeGallery } from './nickels-arcade.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
+import { workCounter } from './counter-staff.js';
+import { DairyService } from './dairy-service.js';
 import { furnishDairy } from './dairy-interior.js';
 import { prepareDairyArt } from './dairy-art.js';
 import { localReflections, shopGlass } from './street-reflections.js';
@@ -19,6 +23,7 @@ import { cityUniforms, createSidewalkMaterial } from './tsl-materials.js';
 import { XBOX, TIER, phoneCanvas, uploadOnce } from './device-tier.js';
 import { onStreetLife, LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
+import { OUTFIT } from './outdoor-clothes.js';
 import { poseOf } from './shop-interiors.js';
 import { log } from '../lamp-game.js';
 
@@ -26,7 +31,7 @@ import { log } from '../lamp-game.js';
 // a point inside it, so the model stands exactly where the survey's plain block stood, which it replaces):
 // - Michigan League (1929): brick with limestone bands and a dentilled cornice, round-arched windows below, tall ones
 //   (some paired) and small square ones above, a steep slate roof with dormers and tall chimneys, and the stone
-//   frontispiece of three arches under a balustrade facing Ingalls Mall.
+//   projecting stone bay and brick tower facing Ingalls Mall.
 // - Rackham Building (1938): Art Deco limestone on a granite base, bronze windows deep between fluted piers with
 //   Deco spandrels and carved frieze panels, the bronze-doored south entrance and the green copper hipped roof.
 // - Museum of Art: Alumni Memorial Hall (1910), limestone with window surrounds, a balustrade and its Ionic colonnade
@@ -51,7 +56,7 @@ import { log } from '../lamp-game.js';
 // - Atomic Object (123 N Ashley, 1926): cream brick with a shaped parapet, tall glass bays and punched windows.
 // - Nickels Arcade (1915-18): the terra cotta State St front with its columned portico, the yellow brick Maynard end, and
 //   the gable-skylit gallery between them, shopfronts down both sides, that you can walk through.
-// Colliders follow each outline in strips, so the neighbours stay; the survey's block is dropped by `replaces`.
+// Colliders follow the model outlines. Each carries its original survey block in `replaces`.
 
 const LIME = [0.84, 0.8, 0.72];
 const LIME_DARK = [0.72, 0.68, 0.6];
@@ -148,16 +153,24 @@ function tools(B) {
     B.quad(m, c, b, b2, c2, col);
     B.quad(m, a, f, f2, a2, col);
   };
-  // a round-topped opening on a wall
-  const earch = (e, u, y0, y1, w, d, col, m = B.glass) => {
-    const r = w / 2;
-    ebox(e, u - r, u + r, y0, y1 - r, d, d + 0.05, col, m);
-    // a big arch needs finer steps to read as a curve
-    const n = Math.max(6, Math.round(w * 1.6));
+  // Segment facets span the curve of the head directly. Glazing bars
+  // stop at the spring line and a thin reveal follows the outside of the arch.
+  const earch = (e, u, y0, y1, w, d, col) => {
+    const r = w / 2, y = y1 - r, sash = [.19, .15, .126];
+    const P = (x, h, t) => [e.ax + e.tx*(u+x) + e.nx*(d+t), h, e.az + e.tz*(u+x) + e.nz*(d+t)];
+    const pane = (x, a, b, c, t, color, m = B.stone) =>
+      B.quad(m, P(x,b,t), P(x,c,t), P(a,c,t), P(a,b,t), color);
+    pane(-r, r, y0, y, .013, col, B.glass);
+    const n = 16, point = (k, ra, t) => P(Math.cos(k*Math.PI/n)*ra, y+Math.sin(k*Math.PI/n)*ra, t);
     for (let k = 0; k < n; k++) {
-      const a0 = (k / n) * (Math.PI / 2), a1 = ((k + 1) / n) * (Math.PI / 2), hw = Math.cos((a0 + a1) / 2) * r;
-      ebox(e, u - hw, u + hw, y1 - r + Math.sin(a0) * r, y1 - r + Math.sin(a1) * r, d, d + 0.05, col, m);
+      B.tri(B.glass, P(0, y, .013), point(k+1, r, .013), point(k, r, .013), col);
+      B.quad(B.stone, point(k,r-.012,.046), point(k+1,r-.012,.046), point(k+1,r+.048,.046), point(k,r+.048,.046), sash);
+      B.quad(B.stone, point(k,r+.048,.046), point(k+1,r+.048,.046), point(k+1,r+.048,-.023), point(k,r+.048,-.023), LIME_DARK);
     }
+    for (const x of [-r, r]) pane(x-.033,x+.033,y0,y,.046,sash);
+    pane(-.03,.03,y0,y1,.04,sash);
+    pane(-r,r,y-.04,y+.02,.05,sash);
+    pane(-r,r,y0+(y-y0)*.5-.018,y0+(y-y0)*.5+.018,.036,sash);
   };
   // a round column (octagonal) standing out from a wall
   const ecolumn = (e, u, y0, y1, r, d, col) => {
@@ -190,12 +203,16 @@ function michiganLeague(B, T) {
   const r = s.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
   const EAVE = 13.4, IN = 3, RIDGE = 19.2, SLOPE = (RIDGE - EAVE) / IN;
   B.prism(r, g - 2, Y(1.2), LIME_DARK);
-  const fe = edgeFacing(r, -1, 0), isFront = (e) => Math.abs(e.ax - fe.ax) < 0.01 && Math.abs(e.az - fe.az) < 0.01;
+  // The tower projects out toward the fountain on the west. The
+  // longer west wall overlooks the trees north of the cross-walk.
+  const es = edgesOf(r);
+  const fe = es.find(e => e.nx < -.9 && e.ax < 869 && e.L > 13 && e.L < 15) || edgeFacing(r, -1, 0);
   // brick walls, stone bands and a dentilled cornice; windows a floor at a time: round-arched with keystones on the
   // ground floor, tall ones under flat stone arches on the second (paired in every third bay), small square ones on
   // the third; a dormer over every other bay, on the slate roof
-  edgesOf(r).forEach((e, ei) => {
-    K.face(e, 0, e.L, Y(1.2), Y(EAVE), 0.01, BRICK_LEAGUE, B.brick);
+  es.forEach((e, ei) => {
+    if (e === fe) return;
+    K.face(e, 0, e.L, Y(1.2), Y(EAVE), 0.01, BRICK_LEAGUE);
     T.ebox(e, -0.05, e.L + 0.05, Y(1.1), Y(1.35), 0, 0.15, LIME);
     T.ebox(e, -0.05, e.L + 0.05, Y(4.8), Y(5.1), 0, 0.15, LIME);
     if (e.L > 3.2) {
@@ -210,7 +227,6 @@ function michiganLeague(B, T) {
     const n = Math.floor((e.L - 0.8) / 3.2), off = (e.L - n * 3.2) / 2 + 1.6;
     for (let k = 0; k < n; k++) {
       const u = off + k * 3.2;
-      if (isFront(e) && Math.abs(u - e.L / 2) < 8.6) continue;
       T.earch(e, u, Y(2.0), Y(4.4), 1.5, 0.03, GLASS);
       T.ebox(e, u - 0.18, u + 0.18, Y(4.2), Y(4.75), 0, 0.12, LIME);
       T.ebox(e, u - 0.9, u + 0.9, Y(1.85), Y(2.0), 0, 0.14, LIME);
@@ -242,25 +258,18 @@ function michiganLeague(B, T) {
   // the slate roof, steeper than before, a ridge cap round its flat, and tall chimneys of the brick with stone caps
   const flat = T.slope(insetRing(r, -0.3), Y(EAVE), IN, Y(RIDGE), SLATE);
   B.prism(flat, Y(RIDGE), Y(RIDGE + 0.15), [0.2, 0.2, 0.22]);
-  const es = edgesOf(r);
   for (const e of es.slice(0, 6)) {
+    if (e === fe) continue;
     const p = K.P(e, e.L * 0.3, 0, -IN - 0.6);
     B.box(p[0] - 0.7, p[0] + 0.7, Y(RIDGE - 1), Y(RIDGE + 2.6), p[2] - 0.45, p[2] + 0.45, BRICK_LEAGUE);
     B.box(p[0] - 0.8, p[0] + 0.8, Y(RIDGE + 2.6), Y(RIDGE + 2.8), p[2] - 0.55, p[2] + 0.55, LIME);
     for (const dx of [-0.35, 0.35]) B.box(p[0] + dx - 0.12, p[0] + dx + 0.12, Y(RIDGE + 2.8), Y(RIDGE + 3.2), p[2] - 0.12, p[2] + 0.12, [0.5, 0.3, 0.22]);
   }
-  // the frontispiece on the west wall: limestone, three tall arches, a balustrade
-  const e = fe, c = e.L / 2;
-  T.ebox(e, c - 8, c + 8, Y(0), Y(14.4), 0, 0.7, LIME);
-  for (const du of [-5, 0, 5]) {
-    T.earch(e, c + du, Y(0.3), Y(5.6), 2.6, 0.72, BRONZE, B.stone);
-    T.earch(e, c + du, Y(6.6), Y(12.2), 2.4, 0.72, GLASS);
-  }
-  for (const du of [-7.5, -2.5, 2.5, 7.5]) T.ebox(e, c + du - 0.45, c + du + 0.45, Y(0), Y(13.6), 0.7, 1.0, LIME_DARK);
-  T.ebox(e, c - 8.3, c + 8.3, Y(14.4), Y(15.4), -0.2, 0.9, LIME_DARK);
-  for (let u = c - 7.8; u < c + 7.9; u += 0.4) T.ebox(e, u - 0.08, u + 0.08, Y(15.4), Y(16.2), 0.1, 0.3, LIME);
-  T.ebox(e, c - 8.3, c + 8.3, Y(16.2), Y(16.45), 0, 0.4, LIME_DARK);
-  return { s, maxY: Y(RIDGE + 0.15) };
+  const front = leagueFront(B, T, fe, polyCollider, {
+    brick: BRICK_LEAGUE, lime: LIME, shade: LIME_DARK, glass: GLASS
+  });
+  const maxY = Y(RIDGE + .15);
+  return { s, maxY: Math.max(maxY, front.roof), colliders: [landmarkFootprint(r, maxY), ...front.walls] };
 }
 
 // The Rackham Building (1938, William Kapp of Smith, Hinchman & Grylls): Art Deco in Indiana limestone on a pink-grey
@@ -1354,8 +1363,8 @@ function kerrytown(B, T) {
   // the market side is the survey's parking lot, so none there)
   if (A) byS(A).decks.push(deck(165, 180, -546.3, -543.8, -546.6, level(165, 180, -545), -1));
   if (C) byS(C).decks.push(deck(164.2, 181.2, -539.6, -536.9, -536.5, level(164, 181, -538), 1));
-  // colliders: each building's own strips, then its decks
-  return out.map(({ s, maxY, decks }) => ({ s, maxY, colliders: [...strips(s.ring, maxY), ...decks] }));
+  // Each building has its own walls and raised decks.
+  return out.map(({ s, maxY, decks }) => ({ s, maxY, colliders: [landmarkFootprint(s.ring, maxY), ...decks] }));
 }
 
 // The five open sheds over the brick aisles. Keep the roof and green steel
@@ -1371,10 +1380,10 @@ function farmersMarket(B, T) {
   let maxY = g;
   MARKET_SHEDS.forEach(({ a, b, w }) => {
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), tx = dx / L, tz = dz / L, nx = -tz, nz = tx;
-    const at = (u, v, y) => [a[0] + tx * u + nx * v, y, a[1] + tz * u + nz * v];
-    const gy = Math.min(groundHeight(...[a[0], a[1]]), groundHeight(b[0], b[1]), groundHeight((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)) - 0.15;
-    const eave = gy + 3.5, ridge = gy + 5.6, hw = w / 2, o = 0.6;
-    maxY = Math.max(maxY, ridge);
+    const slope = shedSlope(a,b,groundHeight), gy = groundHeight(...a) + LIFT.lawn + LIFT.over;
+    const at = (u, v, y) => [a[0] + tx * u + nx * v, y + slope * u, a[1] + tz * u + nz * v];
+    const eave = gy + MARKET_TIE_HEIGHT, ridge = eave + 2.1, hw = w / 2, o = 0.6;
+    maxY = Math.max(maxY, ridge, ridge + slope * L);
     // the floor: red brick pavers under the roof, out to its eaves, a hair over the ground at each corner (not the lawn
     // or the planting beds the yards put there, which stand LIFT.lawn up)
     const fl = (u, v) => { const p = at(u, v, 0); p[1] = groundHeight(p[0], p[2]) + LIFT.lawn + LIFT.over; return p; };
@@ -1403,13 +1412,13 @@ function farmersMarket(B, T) {
     for (let k = 0; k <= n; k++) {
       const u = k * step, pv = hw - 0.3;
       for (const sg of [-1, 1]) {
-        beam(at(u, sg * pv, gy - 0.3), at(u, sg * pv, eave), 0.2, GREEN_STEEL);
+        beam(fl(u, sg * pv), at(u, sg * pv, eave), 0.2, GREEN_STEEL);
         // a knee brace from the post to the tie
         beam(at(u, sg * pv, eave - 0.9), at(u, sg * (pv - 0.9), eave), 0.08, GREEN_STEEL);
         beam(at(u, sg * pv, eave), at(u, 0, ridge - 0.12), 0.14, GREEN_STEEL);
         beam(at(u, sg * pv * 0.5, eave), at(u, 0, ridge - 0.15), 0.07, GREEN_STEEL);
         const p = at(u, sg * pv, 0);
-        colliders.push({ minX: p[0] - 0.15, maxX: p[0] + 0.15, minZ: p[2] - 0.15, maxZ: p[2] + 0.15, maxY: eave, keepsSurvey: true });
+        colliders.push({ minX: p[0] - 0.15, maxX: p[0] + 0.15, minZ: p[2] - 0.15, maxZ: p[2] + 0.15, maxY: eave + slope * u, keepsSurvey: true });
       }
       beam(at(u, -pv, eave), at(u, pv, eave), 0.12, GREEN_STEEL);
       beam(at(u, 0, eave), at(u, 0, ridge - 0.1), 0.08, GREEN_STEEL);
@@ -1528,7 +1537,7 @@ function districtLibrary(B, T) {
   // a low limestone sign wall on the walk (no lettering) and the book drop beside the doors
   T.ebox(e, c - 13, c - 8.5, wg - 0.5, WY(1.3), 4.5, 5.1, [0.8, 0.77, 0.7]);
   T.ebox(e, c + 6.8, c + 7.6, WY(0.3), WY(1.4), 2.2, 2.9, [0.25, 0.28, 0.32]);
-  const walls = strips(wr, WY(wh + 0.12));
+  const walls = [landmarkFootprint(wr, WY(wh + 0.12))];
   // the canopy's posts (the walk stays open under it)
   for (const du of [-7.2, -2.4, 2.4, 7.2]) {
     const p = K.P(e, c + du, 0, 6.0);
@@ -1953,7 +1962,14 @@ function nickelsArcade(B, T, group) {
   // the floors are level from the higher street; the shopfronts and fronts come down to the ground in front of them
   const gT = Math.max(gW, gE), H = (y) => gT + y;
   // (over the city's paved slab, which is drawn 0.16 m over the ground: ground-lifts.js)
-  const floorAt = (u, v = 0) => gAt(u, v) + LIFT.lawn + .04;
+  const tile = (x, z) => groundHeight(x, z) + LIFT.lawn + .04;
+  const floorAt = (u, v = 0) => tile(...P(u, v));
+  // The half-metre of tile past each arch is part of the same floor.
+  function tileTop(x, z) {
+    const dx = x - F.ax, dz = z - F.az;
+    const u = dx * F.tx + dz * F.tz;
+    return u >= -.5 && u <= L + .5 && Math.abs(dx * F.nx + dz * F.nz) < PW ? tile(x, z) : -Infinity;
+  }
   const bx = (u0, u1, y0, y1, v0, v1, col, m = B.stone) => T.ebox(F, u0, u1, y0, y1, v0, v1, col, m);
   const W3 = (u, y, v) => { const [x, z] = P(u, v); return [x, y, z]; };
   const ROOF_Y = 10.6, EAVE = 10.6, RIDGE = 12.0, TOP = 12.4;
@@ -2155,7 +2171,7 @@ function nickelsArcade(B, T, group) {
   shopMeshes(D, group, 'Nickels', false, { ...shopMats(), room, lit });
   // A roof only. The passage has no door or interior camera transition.
   B.covered.push({ ring: [...P(0, -HW), ...P(L, -HW), ...P(L, HW), ...P(0, HW)],
-    floor: gMin, ceil: H(ROOF_Y), arcade: { ...F, halfWidth: PW, doors: gallery.doors } });
+    floor: gMin, ceil: H(ROOF_Y), arcade: { ...F, halfWidth: PW, tileTop, doors: gallery.doors, windows: gallery.windows } });
   // Cull the display contents on their own, including on the phone.
   for (const mesh of group.children.slice(start)) mesh.userData.cullDistance = 255;
 
@@ -3732,8 +3748,8 @@ function skylightGlass() {
 }
 
 // A builder with every channel the models draw into
-function shopBuilder() {
-  const B = builder();
+function shopBuilder(palette = null) {
+  const B = builder(palette);
   B.brick = { pos: [], col: [] };
   B.aoGlass = { pos: [], col: [] };
   B.skylight = { pos: [], col: [] };
@@ -3865,7 +3881,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // The people in them while they're open: the town's own (pedestrians.js), posed as the people seen in the shops
   // along the streets are (shop-interiors.js poseOf), and only while the shop's inside is built near the player;
   // lit by the room's own light, so one draw with no shadows (an Xbox's frame has room for it)
-  const crowd = new PersonCrowd(12, { farDistance: 22, castShadow: false });
+  const crowd = new PersonCrowd(12, { farDistance: 22, castShadow: false, weather: LIFE, contacts: true });
   const uPeopleLight = uniform(new THREE.Color(1, 0.93, 0.84));
   for (const m of crowd.meshes) {
     m.material.lights = false;
@@ -3898,7 +3914,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   let clock = 0;
   const peopleOf = (s) => s.folk || (s.folk = (s.sp.people || []).map((sp, i) => {
     const seed = hash1(s.cx * 0.37 + i * 13.7), female = hash1(seed * 9.1) < 0.5, hair = hash1(seed * 3.3);
-    return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
+    return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: sp.roam && s.sp.key === 'Dairy' ? 1.045 : (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
       girth: 0.9 + hash1(seed * 6.6) * 0.22, hair: female ? (hair < 0.68 ? 1 : 0.3 + hair * 0.25) : hair < 0.08 ? 1 : hair * 0.35 }) };
   }));
   function pose(dt, x, z) {
@@ -3911,18 +3927,18 @@ function buildWalkIns(group, specs = [], covered = []) {
       if (!open) continue;
       for (const p of peopleOf(s)) {
         const sp = p.spot;
-        let off = 0;
         if (sp.roam) {
-          // along the counter and back, stopping at each end
-          const u = clock * 0.11 + p.phase * 7, k = u - Math.floor(u), sm = (v) => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
-          off = sp.roam * (k < 0.5 ? sm((k - 0.1) / 0.25) * 2 - 1 : 1 - sm((k - 0.6) / 0.25) * 2) * 0.5;
+          if (s === dairy) counter.serve(p, dt, clock);
+          else workCounter(p, dt, clock);
+          crowd.add(p.rig, Math.hypot(p.rig.x - x, p.rig.z - z), OUTFIT.TEE);
+          continue;
         }
-        root.position.set(sp.x + (sp.rx || 0) * off, sp.y, sp.z + (sp.rz || 0) * off);
+        root.position.set(sp.x, sp.y, sp.z);
         root.rotation.set(0, sp.yaw, 0);
         root.updateMatrixWorld(true);
         const P = poseOf(p, clock);
         p.rig.perch(root, P);
-        crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z));
+        crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z), sp.role === 'staff' ? OUTFIT.TEE : 0);
         const held = sp.hold && heldOf(p);
         if (held) {
           const R = P.hands[1];
@@ -3970,6 +3986,12 @@ function buildWalkIns(group, specs = [], covered = []) {
   // getGroundHeight, as a parking structure's decks)
   function top(x, z, y) {
     let best = -Infinity;
+    // The tile follows the slope to Maynard, 6 cm above the sidewalk.
+    // Keep shoes and paws on the same plane as the display sills.
+    if (arcade && Math.abs(z - arcade.az) < 5) {
+      const h = arcade.tileTop(x, z);
+      if (h <= y + .62) best = h;
+    }
     for (const s of shops) {
       if (Math.abs(x - s.cx) > 30 || Math.abs(z - s.cz) > 30) continue;
       for (const d of s.sp.decks) if (d.top > best && d.top <= y + 0.62 && inRing(d.ring, x, z)) best = d.top;
@@ -4080,11 +4102,16 @@ function buildWalkIns(group, specs = [], covered = []) {
   const passage = covered.find(r => r.arcade);
   const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
-  return { update, top, roomAt, keepIndoors, followDoor, shelters, entrances, arcade, dairy, count: shops.length };
+  const counter = dairy && new DairyService(group, dairy);
+  return { update, top, roomAt, keepIndoors, followDoor, shelters, entrances, arcade, dairy, counter, contacts: crowd.contacts, level: true, count: shops.length };
 }
 
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {
-  const B = shopBuilder(), T = tools(B), built = [];
+  const palette = masonryPalette(
+    [BRICK_LEAGUE, BRICK_BUFF, BRICK_RED, BRICK_BROWN, ...Object.values(KT_BRICK), LIB_BRICK, ...HURON_BRICK, AO_BRICK, NA_BRICK],
+    [LIME, LIME_DARK, RK_LIME, RK_LIME_DARK, MA_LIME, MA_LIME_DARK, KT_STONE, LIB_PRECAST, AO_TRIM, PK_STONE]
+  );
+  const B = shopBuilder(palette), T = tools(B), built = [];
   B.seats = seats;
   B.walkIns = walkIns;
   B.signBands = signBands;
@@ -4095,9 +4122,9 @@ function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBand
     const made = make(B, T, group);
     if (!made) continue;
     for (const { s, maxY, open, colliders: own } of [].concat(made)) {
-      // the first strip carries the survey block it replaces (an open shed's strip is only a post's footprint; a model
-      // with a way through it, as Nickels Arcade, gives its own walls)
-      const c = own || (open ? [{ minX: s.b.cx - 0.2, maxX: s.b.cx + 0.2, minZ: s.b.cz - 0.2, maxZ: s.b.cz + 0.2, maxY, keepsSurvey: true }] : strips(s.ring, maxY));
+      // Leave an open shed walkable. A model with a way through it,
+      // such as Nickels Arcade, supplies its own walls.
+      const c = own || (open ? [{ minX: s.b.cx - 0.2, maxX: s.b.cx + 0.2, minZ: s.b.cz - 0.2, maxZ: s.b.cz + 0.2, maxY, keepsSurvey: true }] : [landmarkFootprint(s.ring, maxY)]);
       if (!c.length) continue;
       c[0].replaces = s.b;
       colliders.push(...c);
@@ -4153,7 +4180,8 @@ function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBand
   const mesh = (m, mat, name) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
+    if (m.finish) masonryColors(geo, m);
+    else geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
     // The shops keep their door and furnishing callbacks. Release the citywide
     // builder arrays here, once the geometry has its own typed copies.
     m.pos = m.col = null;
@@ -4166,7 +4194,7 @@ function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBand
     return out;
   };
   group.add(
-    mesh(B.stone, M.stone, 'MoreLandmarksMasonry'),
+    mesh(B.stone, masonryMaterial(), 'MoreLandmarksMasonry'),
     mesh(B.glass, M.glass, 'MoreLandmarksGlass'),
     mesh(B.brick, M.brick, 'MoreLandmarksBrick'),
     mesh(B.aoGlass, M.aoGlass, 'MoreLandmarksClearGlass'));

@@ -3,6 +3,7 @@ import { Fn, Discard, attribute, cameraPosition, color, cos, dot, fract, length,
   positionGeometry, positionWorld, sin, smoothstep, time, varying, vec2, vec3 } from 'three/tsl';
 import { cityUniforms, treeWind } from './tsl-materials.js';
 import { TIER } from './device-tier.js';
+import { lawnSprigs, lawnFlowers } from './lawn-flowers.js';
 import { rootZonesAt } from './root-zones.js';
 import { groundSky } from './street-reflections.js';
 import { groundHeight, riverDepth, riverbedHeight } from './terrain.js';
@@ -124,9 +125,10 @@ function grassMaterial(reach) {
   const clear = smoothstep(0.12, 0.42, mask.r).max(smoothstep(0.1, 0.5, mask.g));
   const visible = smoothstep(reach * 0.52, reach, length(root.xyz.sub(cameraPosition))).oneMinus().mul(clear.oneMinus());
   const growth = visible.mul(smoothstep(0.05, 0.82, cityUniforms.uSnow).oneMinus()).mul(root.w);
-  const tip = p.y.max(0).mul(growth).mul(0.68);
-  const offset = xz.mul(visible).mul(root.w.mul(0.32).add(1.08)).add(wind.mul(tip.mul(tip).mul(15)));
-  mat.positionNode = root.xyz.add(vec3(offset.x, tip.add(p.y.min(0)).sub(0.007), offset.y));
+  const tip = p.y.max(0).mul(growth).mul(.84);
+  const bend = mask.ba, down = length(bend).min(1);
+  const offset = xz.mul(visible).mul(root.w.mul(0.32).add(1.08)).add(wind.mul(tip.mul(tip).mul(12))).add(bend.mul(tip));
+  mat.positionNode = root.xyz.add(vec3(offset.x, tip.mul(down.mul(-.87).add(1)).add(p.y.min(0)).sub(0.007), offset.y));
   const seed = fract(dot(root.xz, vec2(5.31, 7.78)));
   const green = mix(color(0x526b28), color(0x8a9141), seed);
   const straw = mix(color(0x8a7c45), color(0xb6ac6d), seed);
@@ -154,7 +156,7 @@ function rootLevel(x, z) {
 // Ten-metre patches live just around the player's feet. Only
 // their roots change when travelling. Reuse the buffers, build closest
 // first and cap the work per frame after a teleport.
-export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
+export function createLawnBlades(scene, yards, courts, onAirfield, pavilions, pressure) {
   const full = TIER.name === 'full';
   if (!full && TIER.name !== 'light') return null;
   const reach = full ? 15 : 11, rows = full ? 37 : 28;
@@ -163,6 +165,13 @@ export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
   const group = new THREE.Group();
   group.name = 'NearGrass';
   scene.add(group);
+  const flowers = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide, roughness: .91 });
+  flowers.userData.snow = 0;
+  flowers.positionNode = mat.positionNode;
+  flowers.normalNode = normalViewGeometry;
+  flowers.colorNode = attribute('petalTone','vec3');
+  flowers.aoNode = mat.aoNode;
+  const blooms = lawnFlowers(group, flowers);
   const tiles = new Map(), spare = [], queue = [];
   function fresh() {
     const g = new THREE.InstancedBufferGeometry();
@@ -175,17 +184,27 @@ export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
     g.boundingSphere = new THREE.Sphere();
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = 'GrassBlades';
+    mesh.userData.levels = new Float32Array(PATCH*PATCH);
     mesh.receiveShadow = true;
     mesh.visible = false;
     group.add(mesh);
     return mesh;
   }
-  function fill({ x, z, yard }, mesh) {
+  function fill(tile, mesh) {
+    const { x, z, yard } = tile;
     const g = mesh.geometry, a = g.attributes.grassRoot, p = a.array;
     const n = plantPatch(p, rows, x, z, yard, exclusions(x, z), rootLevel);
     if (!n) return false;
+    tile.sprigs = lawnSprigs(p, n, rows);
     let lo = Infinity, hi = -Infinity;
-    for (let i = 1; i < n * 4; i += 4) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); }
+    // A metre-scale lookup keeps a shoe on the sidewalk or a wheel on
+    // a bridge from dirtying the roots map under the player.
+    const levels = mesh.userData.levels;
+    levels.fill(NaN);
+    for (let i = 0; i < n * 4; i += 4) {
+      lo = Math.min(lo, p[i+1]); hi = Math.max(hi, p[i+1]);
+      levels[Math.floor(p[i]-x)+PATCH*Math.floor(p[i+2]-z)] = p[i+1];
+    }
     g.boundingSphere.center.set(x + PATCH / 2, (lo + hi) / 2, z + PATCH / 2);
     g.boundingSphere.radius = Math.hypot(PATCH / Math.SQRT2, (hi - lo) / 2) + 0.55;
     a.clearUpdateRanges();
@@ -221,10 +240,31 @@ export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
       }
     }
   }
+  function hasGrass(x,y,z) {
+    const tile = tiles.get(Math.floor(x/PATCH)*100000 + Math.floor(z/PATCH));
+    if (!tile?.mesh) return false;
+    const h = tile.mesh.userData.levels[Math.floor(x-tile.x) + PATCH*Math.floor(z-tile.z)];
+    return Math.abs(h-y) < .34;
+  }
+  function step(foot,x,y,z,yaw,scale,paw,now) {
+    if (pressure && hasGrass(x,y,z)) pressure.step(foot,x,z,yaw,scale,paw,now);
+  }
+  const hub = new THREE.Vector3();
+  function roll(car,now) {
+    if (!car?.wheels || car.airborne || car.tumble || !pressure) return;
+    for (const w of car.wheels) {
+      if (w.isFront && car.wheelie>.035) continue;
+      w.steerPivot.getWorldPosition(hub);
+      if (hasGrass(hub.x,hub.y-(car.wheelRadius??.35),hub.z)) {
+        pressure.wheel(w,hub.x,hub.z,car.heading,car.bike,now);
+      }
+    }
+  }
   let a;
-  function update(at) {
+  function update(at,now,car) {
     const f = focus(at);
-    if (f !== a) {
+    let changed = f !== a;
+    if (changed) {
       a = f;
       const wanted = new Set();
       if (f !== null) want(wanted, at);
@@ -235,23 +275,25 @@ export function createLawnBlades(scene, yards, courts, onAirfield, pavilions) {
       }
       queue.sort((u, v) => u.dist - v.dist);
     }
-    if (!queue.length) return;
-    const until = performance.now() + 0.9;
+    if (f !== null) roll(car,now);
+    const until = queue.length ? performance.now() + 0.9 : 0;
     for (let i = 0; i < queue.length;) {
       const t = queue[i];
       if (t.dropped) { queue.splice(i, 1); continue; }
       if (!t.yard) { i++; continue; }
       queue.splice(i, 1);
       const mesh = spare.pop() || fresh();
-      if (fill(t, mesh)) t.mesh = mesh; else spare.push(mesh);
+      if (fill(t, mesh)) { t.mesh = mesh; changed = true; } else spare.push(mesh);
       t.yard = null;
       if (performance.now() >= until) break;
     }
+    blooms.update(tiles,changed);
   }
   function dispose() {
     group.removeFromParent();
     for (const mesh of group.children) mesh.geometry.dispose();
+    flowers.dispose();
     mat.dispose();
   }
-  return { update, dispose };
+  return { step, update, dispose };
 }

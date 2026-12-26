@@ -1,6 +1,8 @@
+import { LOCAL_RANGE, streetFlow, streetRate } from './street-flow.js';
+import { transitClock } from './game-clock.js';
 import { TIER, XBOX } from './device-tier.js';
 import { hearHorn, answerHorn } from './car-horn.js';
-import { carCasters, SHADE_REACH } from './car-shade.js';
+import { carCasters, carRoofHeight, SHADE_REACH } from './car-shade.js';
 import { SHADOW_PROXY_LAYER } from './scene-culling.js';
 import { footprint, instancedFootprints } from './axle-contact.js';
 import * as THREE from 'three/webgpu';
@@ -9,7 +11,12 @@ import { planClosures } from './road-work.js';
 import { log } from '../lamp-game.js';
 import { createPedestrianSystem } from './pedestrian-system.js';
 import { vehicleContact, resolveVehicleContact, sweptVehicleContact, suspensionKick } from './vehicle-physics.js';
-import { SIGNAL_TIMING, signalPhase, leftArrow, pedSignal } from './city-config.js';
+import { boardFrom } from './bus-curb.js';
+import { SIGNAL_TIMING, signalPhase, leftArrow, pedSignal, blockAt } from './city-config.js';
+import { LIFE } from './street-life.js';
+import { riderClothes } from './outdoor-clothes.js';
+import { trafficCycles, pedalBike } from './traffic-cycles.js';
+import { trafficGlow } from './traffic-glow.js';
 import { cityUniforms, createContactShadowMaterial, createCarFlareMaterial } from './tsl-materials.js';
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import {
@@ -52,8 +59,11 @@ import { fitStops } from './bus-sites.js';
 import { busBays } from './bus-bays.js';
 import { nearHangout } from './street-life.js';
 import { outfitBuses } from './bus-finish.js';
-import { fleetNumber } from './bus-layout.js';
-import { busOccupants, MAX_CREW } from './bus-people.js';
+import { busDisplay } from './bus-display.js';
+import { BUS_DOORS, fleetNumber, stepBusLoops, CORD, pullCord } from './bus-layout.js';
+import { releaseStandee } from './transit-riders.js';
+import { cancelBoarding } from './bus-boarding.js';
+import { busOccupants, fareCards, MAX_CREW } from './bus-people.js';
 import { createTrailRides } from './b2b-riders.js';
 import { createBikeways } from './downtown-riders.js';
 import { b2bTop } from './b2b-trail.js';
@@ -278,7 +288,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // =========================================================================
   function createVehicle(bus, half, halfWidth, axle, driver, v0) {
     return {
-      bus, half, halfWidth, axle, driver, v0,
+      bus, half, halfWidth, axle, driver, v0, cameraRoof: bus ? 3.32 : 0,
       edge: null, lane: 0, s: 0, speed: 0, acc: 0, gap: Infinity, leaderSpeed: 0,
       move: null, out: 0, conn: null, cs: 0, trail: null, commit: null, claimed: false, yielding: false, yieldAt: 0,
       wait: 0, laneTimer: Math.random() * 0.5, laneSignal: 0, nextOvertake: 0,
@@ -411,6 +421,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // minute or two (`isPolice`: lights and siren, through the reds), a few minutes apart (policeCalls)
     Object.assign(car, { isPolice: false, cruiser: isPolice, nextCall: isPolice ? 60 + Math.random() * 240 : 0, callUntil: 0,
       trap, reserve, ambulance, nextRun: ambulance ? 90 + Math.random() * 180 : 0, pullUntil: 0, pullOff: 0, rank: 0,
+      cameraRoof: BODY_SPECS[bodyType] ? carRoofHeight(BODY_SPECS[bodyType]) : moto ? 0 : 3.1,
       bodyType, paint, style, halfL: kind.halfL, mass: kind.mass, engine: kind.engine, moto, curb, freewayCar, fwRank: 0,
       deco: isPolice || ambulance || moto || curb ? 0 : decoOf(bodyType, (i * 0.618034 + 0.37) % 1),
       // (a bike on a roof rack or a hitch rack behind: car-bikes.js)
@@ -441,7 +452,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   {
     const key = new Map(cars.map((c) => [c, c.cruiser || c.ambulance ? -1 : Math.random()]));
     const order = cars.filter((c) => !c.trap && !c.reserve && !c.onTrail && !c.freewayCar).sort((a, b) => key.get(a) - key.get(b));
-    order.forEach((c, k) => { c.rank = k; });
+    let local = 0;
+    order.forEach((c, k) => {
+      c.rank = k;
+      // Keep patrols, emergency runs, lorries and bike routes independent.
+      if (!c.curb && !c.cruiser && !c.ambulance && !c.big && !c.tr) c.localRank = local++;
+    });
     cars.filter((c) => c.freewayCar).sort((a, b) => key.get(a) - key.get(b)).forEach((c, k) => { c.fwRank = k; });
   }
 
@@ -450,6 +466,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // Instance slots are handed out every frame to the cars the camera can see (or whose shadow it may see), see
   // renderCar(). Per-instance paint & lamp / livery state the car material reads: brake lights, left (+x) & right (-x)
   // turn signals, livery (1 = NYPD).
+  const cycles = trafficCycles(counts);
   const bodies = {};
   for (const kind of Object.keys(CAR_KINDS)) {
     if (CAR_KINDS[kind].rig) continue; // (Lamp: the semis' tractors are drawn by rigDrawer, below)
@@ -461,7 +478,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         carAttributes(g, n, null);
         return new THREE.InstancedMesh(g, mat, n);
       };
-      bodies[kind] = { near: lodMesh(buildMotoGeometry(spec, true)), far: lodMesh(buildMotoGeometry(spec, false)), shadow: footprint(spec) };
+      const drive = kind === 'bicycle' || kind === 'ebike' ? cycles.build(spec, n) : null;
+      bodies[kind] = { near: drive?.body ?? lodMesh(buildMotoGeometry(spec, true)), far: lodMesh(buildMotoGeometry(spec, false)), shadow: footprint(spec), drive };
       continue;
     }
     const spec = BODY_SPECS[kind];
@@ -477,6 +495,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     };
   }
   const bodyMeshes = Object.values(bodies).flatMap((b) => [b.near, b.far]);
+  bodyMeshes.push(...cycles.meshes);
   // Lamp: the semis' tractors and every trailer (trailers.js)
   const rigCount = (k) => cars.filter((c) => c.trailer === k).length;
   const decor = createCarDecor(group, 60); // Christmas trees and antlers, in their weeks (holidays.js)
@@ -602,6 +621,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   busHeaderGeo.setAttribute('busState', busStates);
 
   const cabins = outfitBuses(group, NUM_BUSES);
+  const nextStop = busDisplay(group);
+  const passes = fareCards(NUM_BUSES), passMatrix = new THREE.Matrix4();
   const busBodyMat = createLoftedBusMaterial();
   const busDestTex = createBusDestinationTexture();
   const busDestMat = new THREE.MeshBasicNodeMaterial();
@@ -632,7 +653,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     buses.push(b);
   }
   const vehicles = [...cars, ...buses];
-  group.add(busBodyInst, busHeaderInst, busWheelLeftInst, busWheelRightInst);
+  const fleetGlow = trafficGlow(vehicles.length);
+  group.add(fleetGlow.mesh);
+  group.add(passes, busBodyInst, busHeaderInst, busWheelLeftInst, busWheelRightInst);
 
   // =========================================================================
   // 3. PEDESTRIAN SYSTEM
@@ -681,7 +704,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   // Nothing shows until it has been placed
   const carInstances = [...bodyMeshes, carWheelLeftInst, carWheelRightInst, ...policeLightbarMeshes, carShadowInst];
-  const busInstances = [busBodyInst, busHeaderInst, cabins.trim, cabins.glass, busWheelLeftInst, busWheelRightInst, busShadowInst];
+  const busInstances = [passes, busBodyInst, busHeaderInst, cabins.trim, cabins.glass, busWheelLeftInst, busWheelRightInst, busShadowInst];
   for (const inst of [...carInstances, ...busInstances, sparkInst]) {
     inst.frustumCulled = false;
     for (let i = 0; i < inst.count; i++) inst.setMatrixAt(i, zero);
@@ -800,18 +823,30 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         }
         continue;
       }
+      // On a skewed crossing the connector can end inside the
+      // oncoming lanes. Hold them until the back bumper clears too,
+      // even across a short second link like Hill at Washtenaw.
+      if (v.turningFrom) {
+        const from = v.turningFrom, o = from.opposite;
+        const dx = v.x - o.to.x, dz = v.z - o.to.z;
+        const along = Math.abs(v.tx * o.dx + v.tz * o.dz);
+        const across = Math.abs(v.tx * o.rx + v.tz * o.rz);
+        const rear = dx * o.rx + dz * o.rz - along * v.halfWidth - across * (v.half + (v.tail || 0));
+        if (rear < o.lanes[o.lanes.length - 1] + 1.5 && dx * dx + dz * dz < 45 * 45) touchEdge(from).lefts++;
+        else v.turningFrom = null;
+      }
       if (!v.conn) {
         occupy(e.occ[v.lane], v, v.s);
         const side = straddle(v);
         if (side) occupy(e.occ[v.lane + side], v, v.s);
         if (v.commit === e.to) claim(v);
         if (v.s < v.half + (v.tail || 0)) touchNode(e.from).crossing[e.outSide]++; // its tail still over the crosswalk behind it
-        // Lamp: a trailer still on the road it came off, and across the junction between: queued behind there, and the
-        // junction held for it
+        // A trailer or the rear of a long truck may still project
+        // into the previous block while its nose waits at a light.
         const b = v.backEdge;
-        if (b && v.trail && v.s - v.half - v.tail < 0) {
+        if (b && v.trail && v.s < v.half + (v.tail || 0)) {
           occupy(b.occ[v.backLane], v, b.len + v.trail.len + v.s);
-          if (v.s - v.half - v.tail < -0.5) { touchNode(b.to).box[b.axisIndex]++; touchNode(e.from).crossing[e.outSide]++; }
+          if (v.s < v.half + (v.tail || 0) - .5) { touchNode(b.to).box[b.axisIndex]++; touchNode(e.from).crossing[e.outSide]++; }
         } else if (b) v.backEdge = null;
       } else {
         claim(v);
@@ -876,6 +911,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   // Edges and signalized intersections around the focus, to place vehicles and pedestrians on
+  const arrivals = streetFlow();
   let nearX = Infinity;
   let nearZ = Infinity;
   function refreshNear() {
@@ -883,6 +919,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     nearX = focusX;
     nearZ = focusZ;
     nearEdges.length = 0;
+    arrivals.reset();
     nearFreeways.length = 0;
     nearHangoutEdges.length = 0;
     bikeways.refresh(focusX, focusZ);
@@ -892,6 +929,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const dx = e.sx + e.dx * s - focusX, dz = e.sz + e.dz * s - focusZ;
       if (dx * dx + dz * dz < NEAR_RADIUS * NEAR_RADIUS) {
         nearEdges.push(e);
+        arrivals.add(e, focusX - e.sx, focusZ - e.sz, CLASS_TRAFFIC[e.cls ?? 4]);
         if ((e.cls ?? 4) === 0) nearFreeways.push(e);
         // (the streets past a hangout, street-life.js, where bikes and scooters are brought out more often)
         if (!e.freeway && nearHangout(e.sx + e.dx * e.len * 0.5, e.sz + e.dz * e.len * 0.5) > 0.2) nearHangoutEdges.push(e);
@@ -1059,6 +1097,10 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     return remaining * (gain + pickup) > bike.speed * needed;
   }
 
+  function acrossLane(v) {
+    return v.halfWidth * Math.abs(Math.cos(v.nose)) + v.half * Math.abs(Math.sin(v.nose));
+  }
+
   // First vehicle ahead of position s in a lane list
   function ahead(list, s, v) {
     if (!list) return null;
@@ -1067,12 +1109,16 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     for (const o of list) {
       if (o.s <= s || o.v === v) continue;
       if (!!v.curb !== !!o.v.curb && roomBesideRider(v, o.v)) continue;
-      // Use the actual lateral clearance, not just a promise to pull over.
-      // Keep looking past a yielding driver for the next car in the queue.
-      const sharing = (v.chase && o.v.pullUntil > clock || o.v.chase && v.pullUntil > clock)
-        && o.v.edge === v.edge && o.v.lane === v.lane;
-      if (!v.curb && !o.v.curb && (sharing ? Math.abs(o.v.dl - v.dl) > v.halfWidth + o.v.halfWidth + .2
-        : o.v.dl > v.halfWidth + o.v.halfWidth + .1)) continue;
+      // A driver stopped partway through a merge occupies both lanes.
+      // Only compare offsets measured from the same lane, and allow
+      // for an angled car's front and rear corners at the shoulder.
+      const lead = o.v;
+      if (!v.curb && !lead.curb && lead.edge === v.edge && lead.lane === v.lane && !lead.conn && !v.conn
+          && !straddle(lead) && !straddle(v)) {
+        const sharing = v.chase && lead.pullUntil > clock || lead.chase && v.pullUntil > clock;
+        const space = sharing ? Math.abs(lead.dl - v.dl) : lead.dl - Math.max(v.dl, 0);
+        if (space > v.halfWidth + lead.halfWidth + .1 && space > acrossLane(v) + acrossLane(lead) + (sharing ? .2 : .1)) continue;
+      }
       if (v.centre ? o.v.centre || o.s < s + 2 * v.half + 1 : !inCentre(o.v)) return o;
     }
     return null;
@@ -1209,16 +1255,71 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     return false;
   }
 
+  // Cache metre-spaced points on a connector the first time two
+  // drivers need to check the space between their paths.
+  const samples = new WeakMap();
+  function pathSamples(c) {
+    if (samples.has(c)) return samples.get(c);
+    const points = [];
+    const steps = Math.max(1, Math.ceil(c.len));
+    for (let k = 0; k <= steps; k++) {
+      curvePoint(c, c.len * k / steps, corner);
+      points.push(corner.x, corner.z);
+    }
+    samples.set(c, points);
+    return points;
+  }
+
+  // On offset approaches like William at Main, a through lane can
+  // cross the incoming street's centre line. Trace its actual path
+  // once per approach so a left turn waits clear of passing mirrors.
+  const throughPaths = new WeakMap();
+  function opposingPath(e) {
+    if (throughPaths.has(e)) return throughPaths.get(e);
+    const points = [];
+    for (const m of e.moves) {
+      if (m.turn !== 'S') continue;
+      const i = m.out.findIndex(j => j >= 0);
+      if (i < 0) continue;
+      const c = connector(e, i, m.to, m.out[i]);
+      points.push(...pathSamples(c));
+    }
+    throughPaths.set(e, points);
+    return points;
+  }
+
+  // A pair of opposing left turns normally clears side by side.
+  // Where the two legs are staggered (Hill at Washtenaw), honour
+  // the first driver's reservation if the paths overlap instead.
+  function opposedLeft(v, c, opposite) {
+    for (const lane of opposite.occ) for (const { v: u } of lane) {
+      if (!u.claimed || u.edge !== opposite || u.move.turn !== 'L') continue;
+      const a = pathSamples(c);
+      const b = pathSamples(u.conn || connector(opposite, u.lane, u.move.to, u.out));
+      const clearance = (v.halfWidth + u.halfWidth + .85) ** 2;
+      for (let i = 0; i < a.length; i += 2) {
+        for (let j = 0; j < b.length; j += 2) {
+          if ((a[i] - b[j]) ** 2 + (a[i + 1] - b[j + 1]) ** 2 < clearance) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   // How far along curve c, out of two-way edge e, v can pull forward before its front corner reaches the
   // oncoming lanes (left of the centre line): where it waits for a gap to turn left
   const corner = { x: 0, z: 0, dx: 0, dz: 1 };
   function yieldPoint(v, c, e) {
+    const path = opposingPath(e.opposite);
     let cs = 0;
     for (; cs < c.len; cs += 0.5) {
       curvePoint(c, cs + v.half, corner);
       const x = corner.x + corner.dz * v.halfWidth;
       const z = corner.z - corner.dx * v.halfWidth;
       if ((x - e.x0) * e.rx + (z - e.z0) * e.rz < 0.3) break;
+      for (let k = 0; k < path.length; k += 2) {
+        if ((x - path[k]) ** 2 + (z - path[k + 1]) ** 2 < 1.65 ** 2) return cs - .5;
+      }
     }
     return cs - 0.5;
   }
@@ -1471,11 +1572,36 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   // Is a bus at the line in the lane on the outside of v's turn? A bus starting to turn swings its tail out over it.
-  function besideTail(v) {
+  function outsideBus(v) {
     const e = v.edge;
     const k = v.lane + (v.move.turn === 'R' ? -1 : 1);
-    const o = v.move.turn !== 'S' && k >= 0 && k < e.lanes.length ? leadOf(e.occ[k]) : null;
-    return !!o && o.v.bus && o.v !== v && e.len - o.s - o.v.half < 2;
+    if (v.move.turn === 'S' || k < 0 || k >= e.lanes.length) return null;
+    // leadOf skips traffic already entering, even with twelve metres
+    // of bus still in the lane. Wait for the back bumper to clear.
+    const lane = e.occ[k];
+    for (let i = lane.length - 1; i >= 0; --i) {
+      const o = lane[i];
+      if (o.v === v || o.s - o.v.half > e.len) continue;
+      return o.v.bus && e.len - o.s - o.v.half < 2 ? o.v : null;
+    }
+    return null;
+  }
+
+  function besideTail(v) {
+    const other = outsideBus(v);
+    if (!other) return false;
+    // Two buses turning away from each other would both wait forever
+    // (e.g. Fletcher at Huron). Let the wider left go first, except
+    // where the approach is shorter than half a bus or the route
+    // hooks right first into a roundabout. All other checks still apply.
+    if (other.conn || other.commit || other.edge !== v.edge) return true;
+    const left = v.lane < other.lane ? v : other;
+    const right = left === v ? other : v;
+    if (left.move?.turn !== 'L' || right.move?.turn !== 'R' || right.lane !== left.lane + 1) return true;
+    const j = left.move.out[left.lane];
+    const rightFirst = v.edge.len < left.half ||
+      (j >= 0 && connector(v.edge, left.lane, left.move.to, j).pts);
+    return v === (rightFirst ? left : right);
   }
 
   // The lead of another of v's lanes that goes first into lane j of f or, turning where a bus is involved, into a lane
@@ -1560,6 +1686,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     const c = connector(e, v.lane, f, j);
     const first = n.signal && (!v.isPolice || phase === 'green') && m.turn !== 'S' && !lead;
     const across = m.turn === 'L' && !!e.opposite;
+    if (across && opposedLeft(v, c, e.opposite)) return false;
     const wait = first ? (across ? yieldPoint(v, c, e) : c.len - 3 - v.half) : -1; // < 0: no room inside to wait
     if (m.turn === 'L' ? across && wait < 0 && yieldOncoming(e.opposite, v.wait > 8, v) : e.opposite && e.opposite.lefts > 0) return false;
     if ((n.signal ? v.isPolice && phase !== 'green' : e.axisIndex !== 0 || !!e.control) && yieldToCrossTraffic(v, n)) return false;
@@ -1911,9 +2038,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // swerve would turn it across the lane as the driver pulled over.
     const following = (v.chase || clock < v.holdUntil) && driver === player && v.pAhead > 0
       && (player.fx * v.tx + player.fz * v.tz > .5 || Math.hypot(player.vx, player.vz) < 1);
+    // A car waiting in line or travelling ahead is a leader. A straight-line
+    // projection through it would call for a panic swerve even as the IDM
+    // driver was already slowing to a stop. Leave overtaking to changeLanes.
+    const inLine = player.mode === 'car' && v.pAhead > v.half + player.halfL && v.pAhead < LOOKAHEAD
+      && (v.laneSignal || playerGap(v, 0) < LOOKAHEAD)
+      && Math.abs(player.fx * v.tx + player.fz * v.tz) > .91
+      && player.vx * v.tx + player.vz * v.tz > -.25
+      && Math.abs(player.vx * v.tz - player.vz * v.tx) < 1.3;
     // Give a crossing person a predictable stop. Swerving around them
     // can put the car directly in their path as they clear the lane.
-    if (!player.active || following || v.crossingGap < Infinity || v.impactTime > 0 || clock < v.shaken) {
+    if (!player.active || following || inLine || v.crossingGap < Infinity || v.impactTime > 0 || clock < v.shaken) {
       calm(v);
       return;
     }
@@ -2139,7 +2274,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const c = v.conn, to = v.move.to;
       v.dl += (c.x0 + v.edge.dx * run - c.x3) * to.rx + (c.z0 + v.edge.dz * run - c.z3) * to.rz;
     }
-    if (v.tail) { v.backEdge = v.edge; v.backLane = v.lane; } // (Lamp: its trailer still coming off it)
+    if (v.move.turn === 'L' && v.edge.opposite) v.turningFrom = v.edge;
+    if (v.tail || v.conn.len < v.half + .5) { v.backEdge = v.edge; v.backLane = v.lane; }
     v.edge = v.move.to;
     v.lane = v.out;
     v.trail = v.conn; // the rear axle is still on it
@@ -2241,6 +2377,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     let nose = Math.atan2(v.tx, v.tz) - v.yaw;
     nose -= Math.round(nose / (Math.PI * 2)) * Math.PI * 2;
     v.dlv = v.speed * Math.sin(nose);
+    // Beside a waiting bus, pivot about the rear axle to keep the
+    // overhang inside the lane. Ease back onto the centreline path
+    // as the rear bumper clears the stop line.
+    if (v.bus && v.conn && v.cs < v.half + 2 && outsideBus(v)) {
+      const amount = clamp((v.half + 2 - v.cs) / 3, 0, 1);
+      v.dlv -= v.axle * v.yawRate * Math.cos(nose) * amount;
+    }
     v.dl += v.dlv * dt;
   }
 
@@ -2608,7 +2751,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // to their ride (which coasts to a stop and falls on its side) and getting on again, if it's still within 40 m;
   // otherwise they stand there till both are out of sight, and the rider is back on it.
   // (up on the Border to Border Trail's surface where it's laid: b2b-trail.js)
-  const riderGround = (v, x, z) => v.onTrail ? trailRides.top(x, z) : Math.max(groundHeight(x, z) + .012, b2bTop(x, z));
+  const riderGround = (v, x, z) => v.onTrail ? trailRides.top(x, z) : Math.max(groundNear(x, z, v._gy) + .012, b2bTop(x, z));
   function throwRider(v, vx, vz, hit, speed) {
     const rig = v.riderRig;
     const side = Math.sign((hit.x - v.x) * Math.cos(v.yaw) - (hit.z - v.z) * Math.sin(v.yaw)) || 1;
@@ -2693,7 +2836,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
             r.start = clock;
             pedestrianSystem.onRiderHit?.(r.x, r.z, speed);
             log(`[traffic] a ${v.bodyType} rider walking back knocked down again at ${Math.round(speed * 2.237)} mph`);
-            if (draw) riderCrowd.add(rig, Math.hypot(rig.x - camX, rig.z - camZ));
+            if (draw) addRider(v, Math.hypot(rig.x - camX, rig.z - camZ));
             return;
           }
           // (slow: eased out of the way, to the side they're on)
@@ -2716,7 +2859,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       }
       rig.update(dt, r.x, r.z, r.heading, riderGround, v, 0, draw, -1);
     }
-    if (draw) riderCrowd.add(rig, Math.hypot(rig.x - camX, rig.z - camZ));
+    if (draw) addRider(v, Math.hypot(rig.x - camX, rig.z - camZ));
   }
 
   const pursuing = v => v.chase || v.homing || clock < v.clearUntil;
@@ -2814,6 +2957,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.s = s;
     v.conn = null;
     v.trail = null;
+    v.turningFrom = null;
     v.commit = null;
     v.yielding = false;
     v.wait = 0;
@@ -2902,32 +3046,39 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   // Put v in a free lane around the focus. Normal replenishment protects the near view; teleports can fill it.
-  function spawnVehicle(v, rMin, rMax, protectView) {
+  function spawnVehicle(v, rMin, rMax, protectView, local) {
     if (v.riderOff) remount(v);
     if ((v.bodyType === 'bicycle' || v.bodyType === 'ebike') && enterBikeway(v, !protectView)) return true;
     for (let attempt = 0; attempt < 12; attempt++) {
       // Lamp: a third of new cars go on a freeway nearby: its few long links would otherwise get few of them
       // (Lamp: the freeway's own cars only there; bikes and scooters never)
-      const fw = !v.bus && !v.curb && nearFreeways.length && (v.freewayCar || Math.random() < 0.33);
+      const close = local && attempt < 8;
+      const fw = !close && !v.bus && !v.curb && nearFreeways.length && (v.freewayCar || Math.random() < 0.33);
       if (v.freewayCar && !fw) return false;
       // Lamp: and two in three bikes and scooters on a street past a hangout, when one's near (street-life.js)
       const hang = !fw && v.curb && nearHangoutEdges.length && Math.random() < 0.67;
-      const e = fw ? nearFreeways[Math.floor(Math.random() * nearFreeways.length)] : hang ? nearHangoutEdges[Math.floor(Math.random() * nearHangoutEdges.length)] : nearEdges[Math.floor(Math.random() * nearEdges.length)];
+      const pool = fw ? nearFreeways : hang ? nearHangoutEdges : nearEdges;
+      const e = close ? arrivals.pick(Math.random()) : pool[Math.floor(Math.random() * pool.length)];
       if (!e || e.closed || (v.bus && e.axis !== 'ave') || e.len < 2 * v.half + (v.tail || 0) + 10) continue;
       if (v.big && !e.freeway && (e.cls ?? 4) > 2) continue; // Lamp: a semi keeps to the freeways and main roads
       if (v.curb && e.freeway) continue; // Lamp: no bicycle, e-bike or scooter on a freeway or its ramps
-      if (!fw && !hang && Math.random() > CLASS_TRAFFIC[e.cls ?? 4]) continue; // Lamp: main roads are busier than side streets
+      if (!close && !fw && !hang) {
+        const rate = CLASS_TRAFFIC[e.cls ?? 4];
+        if (Math.random() > (v.curb ? rate : streetRate(e, rate))) continue;
+      }
       const lane = Math.floor(Math.random() * e.lanes.length);
       const along = (focusX - e.sx) * e.dx + (focusZ - e.sz) * e.dz;
-      const minS = Math.max(v.half + (v.tail || 0) + 5, along - rMax);
-      const maxS = Math.min(e.len - v.half - 5, along + rMax);
+      const range = close ? LOCAL_RANGE : rMax;
+      const minS = Math.max(v.half + (v.tail || 0) + 5, along - range);
+      const maxS = Math.min(e.len - v.half - 5, along + range, close && attempt < 5 ? along : Infinity);
       if (minS > maxS) continue;
       const s = minS + Math.random() * (maxS - minS);
       const x = e.sx + e.dx * s + e.rx * e.lanes[lane];
       const z = e.sz + e.dz * s + e.rz * e.lanes[lane];
       const d = Math.hypot(x - focusX, z - focusZ);
       // (on a street past a hangout, nearer too, as long as it's out of sight: those streets are short blocks)
-      if (d < (hang ? Math.min(rMin, 45) : rMin) || d > rMax || (protectView && nearView(x, z, v.half + 4, VEHICLE_SPAWN_DISTANCE))) continue;
+      if (d < (hang ? Math.min(rMin, 45) : close ? Math.min(rMin, 70) : rMin) || d > range ||
+          (protectView && nearView(x, z, v.half + 4, VEHICLE_SPAWN_DISTANCE))) continue;
       if (player.active && Math.hypot(x - player.x, z - player.z) < 25) continue;
       if (nearStill(x, z, 12)) continue;
       if (!laneClear(e.occ[lane], s, v.half + (v.tail || 0) + 8) || onRails(e, s)) continue;
@@ -2944,7 +3095,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   // way on their routes and timetable, in Michigan blue. TheRide's buses follow its live positions where the app can
   // read them (theride.js applyLive): a bus the feed puts elsewhere than the timetable comes back there once out of sight.
   const schedules = [];
-  let scheduleTimer = 0;
+  let scheduleTimer = 0, serviceVersion = -1;
   const tripBus = new Map();
   const tripsDone = new Set();
   // every bus stop, TheRide's and the U's, for the map (city-map.js)
@@ -2976,12 +3127,13 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   // asked again every 30 s of play, counted in scheduleBuses (the game reads no clock of its own for this)
   function askLive(dt) {
-    if (!liveSched || liveBusy) return;
+    if (!liveSched || liveBusy || !transitClock.live) return;
     liveWait -= dt;
     if (liveWait > 0) return;
     liveWait = 30;
     liveBusy = true;
-    fetchTheRideLive(liveSched).then((n) => {
+    const asked = serviceVersion;
+    fetchTheRideLive(liveSched, () => transitClock.revision === asked).then((n) => {
       liveBusy = false;
       if (n != null && !liveLogged) { liveLogged = true; log(`[theride] live: ${n} buses placed by their real positions`); }
     });
@@ -2989,8 +3141,11 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function releaseBus(b, done) {
     if (b.trip) {
       tripBus.delete(b.trip);
-      if (done) tripsDone.add(b.trip);
+      if (done && b.serviceVersion === serviceVersion) tripsDone.add(b.trip);
     }
+    releaseStandee(b);
+    cancelBoarding(b);
+    b.boardCheck = 0;
     b.trip = null;
     b.route = null;
     b.edge = null;
@@ -2999,6 +3154,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
   function scheduleBuses(dt, jump) {
     if (!schedules.length) return;
+    if (serviceVersion !== transitClock.revision) {
+      serviceVersion = transitClock.revision;
+      liveSched?.clearLive();
+      tripsDone.clear();
+      scheduleTimer = liveWait = 0;
+    }
     askLive(dt);
     scheduleTimer -= dt;
     if (scheduleTimer > 0 && !jump) return;
@@ -3007,10 +3168,14 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     signPoints[1].x = camX; signPoints[1].z = camZ;
     const stopReach = Math.max(120, 320 * TIER.farCut);
     stopSigns.near(signPoints, stopReach);
-    drawShelters?.(signPoints, stopReach);
+    const now = transitClock.now;
+    drawShelters?.(signPoints, stopReach, now);
     for (const b of buses) {
       if (!b.edge || b === ridden) continue;
       if (Math.hypot(b.x - focusX, b.z - focusZ) > VEHICLE_RADIUS) releaseBus(b, false);
+      // After a change of date, let a visible bus finish passing by.
+      // The player's own ride stays with them until they get off.
+      else if (b.serviceVersion !== serviceVersion && (jump || !hasView || !visible(b.x, b.z, 22))) releaseBus(b, false);
       // off its route out of sight: the trip is over if that was its last piece, else its bus comes back where its path
       // next follows a road
       else if (!b.route && (!hasView || !visible(b.x, b.z, 22))) releaseBus(b, b.lastPiece);
@@ -3020,7 +3185,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     }
     const on = new Set();
     for (const sched of schedules) {
-      for (const { trip, sec } of sched.activeTrips(Date.now())) {
+      for (const { trip, sec } of sched.activeTrips(now)) {
         on.add(trip);
         if (tripBus.has(trip) || tripsDone.has(trip)) continue;
         const free = buses.find((b) => !b.edge);
@@ -3037,7 +3202,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         if (player.active && Math.hypot(x - player.x, z - player.z) < 25) continue;
         if (nearStill(x, z, 14)) continue;
         if (!laneClear(e.occ[lane], p.s, free.half + 6) || onRails(e, p.s)) continue;
+        free.standee = undefined;
         free.trip = trip;
+        free.serviceVersion = serviceVersion;
         free.sched = sched;
         free.um = sched.um;
         free.delay = sched.delayOf(trip);
@@ -3049,6 +3216,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         free.stopIx = p.next;
         free.dwellUntil = 0;
         free.doors = 0;
+        free.loops = free.stopCall = null;
         place(free, e, lane, p.s);
         tripBus.set(trip, free);
         const l = sched.label(trip);
@@ -3078,13 +3246,19 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     if (v.stopIx >= stops.length || d > LOOKAHEAD) return 0;
     const st = stops[v.stopIx];
     if (!v.dwellUntil && d < 1.5 && v.speed < 0.4) {
-      const late = st.dep - v.sched.secondsInto(v.trip, Date.now());
+      const late = v.serviceVersion === serviceVersion
+        ? st.dep - v.sched.secondsInto(v.trip, transitClock.now) : 0;
       v.dwellUntil = clock + Math.max(8 + Math.random() * 10, Math.min(late, 90));
+      // Give a passenger who rang the bell time to step off.
+      if (v.stopCall) v.dwellUntil = Math.max(v.dwellUntil, clock + 15);
       v.dwellLatest = v.dwellUntil + 10;
       v.doorGap = Infinity;
       v.approaching = false;
     }
     if (v.dwellUntil) {
+      // Let the rider finish at the last named stop, even if the
+      // mapped route ends before the terminus. Release after alighting.
+      if (v === ridden && v.stopIx + 1 === stops.length) v.dwellUntil = Math.max(v.dwellUntil, clock + 3);
       // the driver waits for the player walking up to the door (coming closer, or at it), but not for someone just
       // standing about nearby, and no more than 10 s past when it would have left
       if (!ridden && player.active && player.mode === 'person') {
@@ -3122,6 +3296,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   const dirtyState = new Set();
   let dirtyWheelStyles = false;
   const litVehicles = [];
+  const lamps = { vehicles: litVehicles, power: 0 };
   let litVehicleCount = 0;
   let wheelCars = 0;
   let visibleCars = 0;
@@ -3213,36 +3388,61 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v._tp = slope[0]; v._tr = slope[1];
   }
 
-  function renderCar(c) {
+  // One list for clustered headlamps and the small pools of light
+  // on the road. Use the height above this road, including its deck.
+  function collectLamps(v, spec, sinY, cosY, brake, left, right) {
+    const dx = v.x - camX, dz = v.z - camZ, dy = v._gy - camY;
+    const distSq = dx*dx + dz*dz + dy*dy;
+    if (distSq >= MAX_LIGHT_DIST_SQ) return;
+    const forward = dx * camFwdX + dz * camFwdZ;
+    const distance = Math.sqrt(distSq) + Math.max(0, 5 - forward) * 3.2;
+    if (distance >= MAX_LIGHT_DIST) return;
+    v._camDistSq = distSq;
+    v._effDist = distance;
+    v._sinY = sinY;
+    v._cosY = cosY;
+    v._braking = brake;
+    v._signals = left + 2 * right;
+    v._lampSpec = spec;
+    litVehicles[litVehicleCount++] = v;
+  }
+
+  function renderCar(c, dt) {
     const rotY = c.yaw + c.yawOffset;
     const sinY = Math.sin(rotY);
     const cosY = Math.cos(rotY);
     const spec = specOf(c.bodyType);
     const forwardDist = (c.x - c.prevX) * sinY + (c.z - c.prevZ) * cosY;
     const rawStep = forwardDist / spec.wheelRadius;
-    c.wheelSpin = (c.wheelSpin + Math.sign(rawStep) * Math.min(Math.abs(rawStep), 0.48)) % (Math.PI * 2);
+    const drive = bodies[c.bodyType].drive;
+    const spin = drive ? clamp(rawStep, -Math.PI, Math.PI) : clamp(rawStep, -.48, .48);
+    c.wheelSpin = (c.wheelSpin + spin) % (Math.PI * 2);
     if (!seen(c, 18)) return;
     if (c.onTrail) c._gy = trailRides.top(c.x, c.z); // (up on the trail's surface, or a footbridge)
     if (c.ay != null) c._gy = c.ay; // (a cruiser after the player: up a ramp, or in the air off it, chaseVertical)
-    settle(c, rotY, 4.4, 1.8);
+    const near = Math.hypot(c.x - focusX, c.z - focusZ) < CAR_PROXY_DISTANCE;
+    const pedalling = near && drive;
+    let lean;
+    if (pedalling) lean = pedalBike(c, spec, rotY, dt, riderGround);
+    else settle(c, rotY, 4.4, 1.8);
     // (in the air: pitched as it left the ramp, levelling at the top of its arc and nose down coming down)
     if (c.air) { c._tp = c.air.tp * clamp(c.air.vy / c.air.vy0, -1.2, 1); c._tr = 0; }
 
-    const near = Math.hypot(c.x - focusX, c.z - focusZ) < CAR_PROXY_DISTANCE;
     const bodyInst = near ? bodies[c.bodyType].near : bodies[c.bodyType].far;
     const slot = bodyInst.count++;
 
     dummy.position.set(c.x, c._gy, c.z);
-    dummy.rotation.set(c.pitch - c._tp, rotY, c.roll - c._tr, 'YXZ');
+    dummy.rotation.set((pedalling ? 0 : c.pitch) - c._tp, rotY, lean ?? c.roll - c._tr, 'YXZ');
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     bodyInst.setMatrixAt(slot, dummy.matrix);
+    if (pedalling) drive.draw(c, dummy);
     if (casters && !near && !c.moto && (c.x - camX) ** 2 + (c.z - camZ) ** 2 < SHADE_REACH ** 2) {
       casters.add(spec, dummy.matrix);
     }
     if (c.deco && near) decor.add(c.bodyType, c.deco, dummy.matrix);
     if (c.rack && near) carBikes.add(c.bodyType, c.rack, c.bikeHex, dummy.matrix, c.bike);
-    if (c.riderRig && !c.riderOff) poseRider(c, Math.hypot(c.x - camX, c.z - camZ));
+    if (c.riderRig && !c.riderOff) poseRider(c, Math.hypot(c.x - camX, c.z - camZ), pedalling);
     if (c.cruiser || c.ambulance) {
       const lit = c.isPolice || clock < c.holdUntil;
       const lb = (lit ? policeLightbars : darkLightbars)[c.bodyType];
@@ -3290,22 +3490,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       carShadowInst.setMatrixAt(visIdx, dummy.matrix);
     }
 
-    const dxCam = c.x - camX;
-    const dzCam = c.z - camZ;
-    const distSq = dxCam * dxCam + dzCam * dzCam + camY * camY;
-    if (distSq < MAX_LIGHT_DIST_SQ) {
-      const d = Math.sqrt(distSq);
-      const forwardDot = dxCam * camFwdX + dzCam * camFwdZ;
-      const effDist = d + Math.max(0, 5.0 - forwardDot) * 3.2;
-      if (effDist < MAX_LIGHT_DIST) {
-        c._camDistSq = distSq;
-        c._effDist = effDist;
-        c._sinY = sinY;
-        c._cosY = cosY;
-        c._braking = b0;
-        litVehicles[litVehicleCount++] = c;
-      }
-    }
+    collectLamps(c, spec, sinY, cosY, b0, b1, b2);
 
     if (near && !c.moto) {
       const wi = wheelCars * 2;
@@ -3319,11 +3504,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   // A bike's rider sat on it (the body's transform in `dummy`) and their helmet on their head
-  function poseRider(c, d) {
+  function addRider(c, d) {
+    const rig = c.riderRig;
+    const style = riderClothes(LIFE, rig.seed, HELMET_OF[c.bodyType], !MOTO_SPECS[c.bodyType].quiet);
+    riderCrowd.add(rig, d, style);
+  }
+  function poseRider(c, d, pedalling) {
     if (d > RIDER_DISTANCE) return;
     const rig = c.riderRig;
-    rig.perch(dummy, motoRiderPose(c.bodyType));
-    riderCrowd.add(rig, d);
+    if (pedalling) rig.ride(dummy, c.cycle.pedalPhase, c.cycle.bikeFrame, null, c.cycle.effort);
+    else rig.perch(dummy, motoRiderPose(c.bodyType));
+    addRider(c, d);
     const inst = helmets[HELMET_OF[c.bodyType]];
     if (!inst) return;
     const slot = inst.count++;
@@ -3344,16 +3535,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v._rbSeen = true;
     settle(v, rotY, rb ? 9 : 6, 2.2);
     rigDrawer.draw(rb ? 'rollback' : 'tractor', v.x, v._gy, v.z, rotY, v._tp - v.pitch, v._tr - v.roll, v.paint);
-    const dxCam = v.x - camX, dzCam = v.z - camZ, distSq = dxCam * dxCam + dzCam * dzCam + camY * camY;
-    if (distSq < MAX_LIGHT_DIST_SQ) {
-      const d = Math.sqrt(distSq), forwardDot = dxCam * camFwdX + dzCam * camFwdZ;
-      const effDist = d + Math.max(0, 5.0 - forwardDot) * 3.2;
-      if (effDist < MAX_LIGHT_DIST) {
-        v._camDistSq = distSq; v._effDist = effDist; v._sinY = Math.sin(rotY); v._cosY = Math.cos(rotY);
-        v._braking = v.acc < -0.8 || v.speed < 0.3 ? 1 : 0;
-        litVehicles[litVehicleCount++] = v;
-      }
-    }
+    collectLamps(v, specOf(v.bodyType), Math.sin(rotY), Math.cos(rotY), v.acc < -0.8 || v.speed < 0.3 ? 1 : 0, 0, 0);
   }
   // Lamp: its trailer, on the ground (or the deck) its tow vehicle rides on, tilted with the ground under it
   function renderTrailer(v) {
@@ -3370,13 +3552,18 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function renderBus(b, dt) {
     const opening = b.dwellUntil && b.dwellUntil - clock > .66 && b.speed < .46;
     b.doors = clamp((b.doors || 0) + dt * (opening ? 1.65 : -1.82), 0, 1);
+    const call = b.stopCall;
+    if (call) {
+      call.age = clock - call.began;
+      if (b.dwellUntil && call.age > 1) b.stopCall = null;
+    }
     const rotY = b.yaw + b.yawOffset;
     const sinY = Math.sin(rotY);
     const cosY = Math.cos(rotY);
     const forwardDist = (b.x - b.prevX) * sinY + (b.z - b.prevZ) * cosY;
     const rawStep = forwardDist / BUS_SPEC.wheelRadius;
     b.wheelSpin = (b.wheelSpin + Math.sign(rawStep) * Math.min(Math.abs(rawStep), 0.48)) % (Math.PI * 2);
-    if (!seen(b, 22)) return;
+    if (!seen(b, 22) && !b.standee?.exit && (!b.boarder || b.boarder.inside)) return;
     settle(b, rotY, 11, 2.6);
 
     const i = visibleBuses++;
@@ -3387,37 +3574,38 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     busShadowInst.setMatrixAt(i, dummy.matrix);
 
     // Lofted Bus Body is defined in ground-relative Y (0.35m skirt to 3.23m roof fairing crown)
-    dummy.position.set(b.x, b._gy, b.z);
-    dummy.rotation.set(b.pitch - b._tp, rotY, b.roll - b._tr, 'YXZ');
+    // Kneel on the curb (-X) side while the doors open. Keep the
+    // tires on the road, with travel inside the 85 mm wheel arches.
+    const kneel = b.doors * b.doors * (3 - 2*b.doors);
+    dummy.position.set(b.x, b._gy - .034*kneel, b.z);
+    dummy.rotation.set(b.pitch - b._tp, rotY, b.roll - b._tr + .029*kneel, 'YXZ');
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     busBodyInst.setMatrixAt(i, dummy.matrix);
     busHeaderInst.setMatrixAt(i, dummy.matrix);
-    if (b === ridden) riddenFrame.copy(dummy.matrix);
+    const requested = call && call.age >= CORD.ring && !b.dwellUntil;
+    if (b === ridden) {
+      riddenFrame.copy(dummy.matrix);
+      nextStop.update(b, riddenFrame, clock, requested);
+    }
     cabins.trim.setMatrixAt(i, dummy.matrix);
     cabins.glass.setMatrixAt(i, dummy.matrix);
     const turn = -b.steer * 4.7;
     cabins.state.setXYZW(i, b.doors, turn, b.speed * 2.237, fleetNumber(b.um, b.unit));
-    crew(b, dummy.matrix, Math.hypot(b.x - camX, b.z - camZ, b._gy - camY), clock, turn);
+    const loops = stepBusLoops(b, dt, b.acc, b.speed * b.yawRate);
+    cabins.sway.setXYZW(i, loops.x, loops.z, call ? pullCord(call.age) : 0,
+      requested ? 1 : 0);
+    const distance = Math.hypot(b.x - camX, b.z - camZ, b._gy - camY);
+    const rider = pedestrianSystem.riders(b, dummy.matrix, distance, clock, dt);
+    crew(b, dummy.matrix, distance, clock, turn, rider);
+    if (b.boarder?.pass && distance < 18) {
+      passes.setMatrixAt(passes.count++, passMatrix.multiplyMatrices(dummy.matrix, b.boarder.pass));
+    }
     writeLampState(b, busStates.array, i * 4);
     busStates.array[i * 4 + 3] = (b.variant ?? i) + 1 + (b.um ? 256 : 0); // past 256: a Blue Bus's colors (bus.js)
 
-    const dxCam = b.x - camX;
-    const dzCam = b.z - camZ;
-    const distSq = dxCam * dxCam + dzCam * dzCam + camY * camY;
-    if (distSq < MAX_LIGHT_DIST_SQ) {
-      const d = Math.sqrt(distSq);
-      const forwardDot = dxCam * camFwdX + dzCam * camFwdZ;
-      const effDist = d + Math.max(0, 5.0 - forwardDot) * 3.2;
-      if (effDist < MAX_LIGHT_DIST) {
-        b._camDistSq = distSq;
-        b._effDist = effDist;
-        b._sinY = sinY;
-        b._cosY = cosY;
-        b._braking = b.acc < -0.8 || b.speed < 0.3 ? 1 : 0;
-        litVehicles[litVehicleCount++] = b;
-      }
-    }
+    const state = busStates.array, index = i * 4;
+    collectLamps(b, BUS_SPEC, sinY, cosY, state[index], state[index+1], state[index+2]);
 
     placeWheels(b, i, rotY, 0, BUS_SPEC.wheelRadius, BUS_SPEC.wheelX, BUS_SPEC.wheelZ, busWheelLeftInst, busWheelRightInst, BUS_SPEC.wheelRadius);
   }
@@ -3429,15 +3617,16 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   function updateTrafficLights() {
     litVehicles.length = litVehicleCount;
+    const glow = cityUniforms && cityUniforms.uInteriorGlow ? cityUniforms.uInteriorGlow.value : 0.48;
+    // Front headlights are off during Midday (0.24) & Golden Hour (0.48); fade in smoothly for Dusk (1.25) & Night (1.55)
+    const beamScale = clamp((glow - 0.60) * 1.45, 0.0, 1.28);
+    lamps.power = beamScale;
     // (no lights to place once main.js has taken the small lights out of the scene: no clustered lighting)
     if (!headlightPool[0]?.parent) return;
     if (litVehicleCount > 1) {
       litVehicles.sort((a, b) => a._effDist - b._effDist);
     }
 
-    const glow = cityUniforms && cityUniforms.uInteriorGlow ? cityUniforms.uInteriorGlow.value : 0.48;
-    // Front headlights are off during Midday (0.24) & Golden Hour (0.48); fade in smoothly for Dusk (1.25) & Night (1.55)
-    const beamScale = clamp((glow - 0.60) * 1.45, 0.0, 1.28);
     const tailScale = clamp(0.18 + glow * 0.66, 0.24, 1.22);
 
     const maxDualVehicles = HEADLIGHT_POOL_SIZE >> 1;
@@ -3450,7 +3639,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         const v = litVehicles[i];
         const fade = smoothDistFade(v._effDist, vehCutoff * 0.62, vehCutoff);
         if (fade <= 0.001) continue;
-        const spec = v.bus ? BUS_SPEC : specOf(v.bodyType);
+        const spec = v._lampSpec;
         const fullReach = HEADLIGHTS.distance;
         let maxReach = fullReach, beam = beamScale;
         if (player.active && v.pAhead > 0 && v.pAhead < 30) {
@@ -3726,7 +3915,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.goal = 'hospital'; v.isPolice = true; v.runFrom = clock; v.runUntil = clock + 240;
     v.baseV0 ??= v.v0; v.v0 = v.baseV0 * 1.3;
     pulledOver = 0;
-    v.move = hospitalMove(v, false) || v.move;
+    // A committed driver has reserved a specific exit lane. Start
+    // the siren now and let leave() reroute on the next block.
+    if (!v.commit) v.move = hospitalMove(v, false) || v.move;
     log(`[ambulance] run to University Hospital from ${v.edge.street || 'a street'}, ${Math.round(d)} m by road`);
   }
 
@@ -3833,7 +4024,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.isPolice = true;
     v.baseV0 ??= v.v0;
     v.v0 = v.baseV0 * 1.7;
-    v.move = chaseMove(v, true) || v.move;
+    if (!v.commit) v.move = chaseMove(v, true) || v.move;
     pursuit.units.push(v);
     if (v.trap) { trap.state = 'pursuit'; trap.since = clock; }
   }
@@ -4797,11 +4988,12 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // cannot monopolize a frame. Previous-frame lane lists protect spawn spacing; rebuild before driving.
     // (on the Xbox, short of processor, the scan for cars to bring in runs every third frame, with the same budget)
     spawnTick++;
+    const localSlots = arrivals.slots(carTarget);
     let budget = jump ? vehicles.length : XBOX && spawnTick % 3 ? 0 : 4;
     for (let scanned = 0; scanned < vehicles.length && budget > 0; scanned++) {
       const v = vehicles[vehicleCursor];
       vehicleCursor = (vehicleCursor + 1) % vehicles.length;
-      if (v.bus || v.held || v.trap || v.reserve || v.onTrail || v.chase || v.homing || clock < v.clearUntil) continue;
+      if (v.bus || v.held || v.parking || v.trap || v.reserve || v.onTrail || v.chase || v.homing || clock < v.clearUntil) continue;
       // Lamp: more cars than the hour has out (setTrafficShare): one out of sight goes home, and none comes in for it
       if (v.freewayCar ? v.fwRank >= freewayTarget : v.rank >= carTarget) {
         if (v.edge && !v.conn && !v.isPolice && !v.riderOff && (jump || !hasView || !visible(v.x, v.z, 22))) {
@@ -4815,11 +5007,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const d = v.edge ? Math.hypot(v.x - focusX, v.z - focusZ) : Infinity;
       // (a car that somehow found its way into a closed block leaves it as soon as nobody's looking)
       // (and a bike or scooter left with no way on but a freeway's ramp goes home there, out of sight)
-      if (d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
+      const local = v.localRank < localSlots;
+      // Let through traffic clear the neighbourhood. A blocked approach
+      // or a visible street can leave no suitable position for a while.
+      const home = local && d > LOCAL_RANGE + 48 && (jump || (clock >= (v.returnAfter ?? 0)
+        && !v.conn && !v.riderOff && !(v.impactTime > 0) && !visible(v.x, v.z, 22)));
+      if (!home && d <= (jump ? NEAR_RADIUS : VEHICLE_RADIUS) && !((v.edge?.closed || (v.curb && v.edge?.freeway)) && !visible(v.x, v.z, 22))) continue;
       budget--;
       // (an ambulance on its run left far behind ends it there, not brought back round the player with its siren on)
       if (v.goal === 'hospital') { v.goal = null; v.isPolice = false; v.v0 = v.baseV0 ?? v.v0; v.nextRun = clock + 300; }
-      spawnVehicle(v, jump ? 0 : 100, NEAR_RADIUS, !jump);
+      if (local) v.returnAfter = clock + 5 + v.localRank % 4;
+      spawnVehicle(v, jump ? 0 : 100, NEAR_RADIUS, !jump, local);
     }
     scheduleBuses(dt, jump);
     // Lamp: everyone on the Border to Border Trail round about, for its riders' etiquette (b2b-riders.js step): its
@@ -4852,6 +5050,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     darkDrawn.suv = 0;
     policeDrawn.van = darkDrawn.van = 0;
     visibleBuses = 0;
+    passes.count = 0;
+    nextStop.panel.visible = false;
     if (ambulance) ambulanceRun(ambulance);
     watchDriving(dt);
     pursuitTick(dt);
@@ -4915,7 +5115,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       if (v.riderOff) stepRider(v, dt);
       if (v.bus) renderBus(v, dt);
       else if (v.bodyType === 'semi' || v.bodyType === 'rollback') renderSemi(v);
-      else renderCar(v);
+      else renderCar(v, dt);
       if (v.tr) renderTrailer(v);
     }
     // Lamp: where the rollbacks out on the road are, their beds ramps (trailers.js rampTop): as each was just drawn
@@ -4975,16 +5175,19 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     syncInst(carShadowInst, visibleCars);
     if (visibleCars) flagRange(contacts.sizes, visibleCars);
     casters?.end();
+    syncInst(passes, passes.count);
     syncInst(busBodyInst, visibleBuses);
     syncInst(busHeaderInst, visibleBuses);
     syncInst(cabins.trim, visibleBuses);
     syncInst(cabins.glass, visibleBuses);
     if (visibleBuses > 0) flagRange(cabins.state, visibleBuses);
+    if (visibleBuses > 0) flagRange(cabins.sway, visibleBuses);
     syncInst(busWheelLeftInst, visibleBuses * 2);
     syncInst(busWheelRightInst, visibleBuses * 2);
     syncInst(busShadowInst, visibleBuses);
     if (visibleBuses > 0) flagRange(busStates, visibleBuses);
     updateTrafficLights();
+    fleetGlow.update(lamps, camX, camY, camZ);
 
     // Carry riders through this frame's turns before submitting either rig.
     const foot = playerEntity?.footing;
@@ -5044,17 +5247,19 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   function busDoor(v, out) {
     const yaw = v.yaw + (v.yawOffset || 0);
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    const side = 1.45 + out, ahead = v.half - 1.4;
+    const side = 1.45 + out, ahead = BUS_DOORS[0];
     return [v.x + fx * ahead - fz * side, v.z + fz * ahead + fx * side, yaw];
   }
-  // a bus standing at a stop with its door within `reach` of (x, z): the player gets on
-  function boardBus(x, z, reach, peek = false) {
-    let best = null, bestD = reach;
+  // Near the front door, or on the curb directly opposite it across a wide bay.
+  function boardBus(x, z, reach, peek = false, world = null) {
+    let best = null, bestD = world ? Math.max(reach, 11.5) : reach;
     for (const v of buses) {
-      if (!v.edge || !v.dwellUntil) continue;
+      if (!v.edge || !v.dwellUntil || !v.route?.stops[v.stopIx + 1]) continue;
       const [dx, dz] = busDoor(v, 0);
       const d = Math.hypot(dx - x, dz - z);
-      if (d < bestD) { bestD = d; best = v; }
+      if (d >= bestD || (world && !boardFrom(v, x, z, d < reach, world, blockAt))) continue;
+      bestD = d;
+      best = v;
     }
     if (peek) return !!best;
     if (best) {
@@ -5065,6 +5270,11 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     }
     return best ? busRide() : null;
   }
+  function requestBusStop() {
+    if (!ridden?.edge || ridden.dwellUntil || ridden.stopCall) return false;
+    ridden.stopCall = { began: clock, age: 0 };
+    return true;
+  }
   // where the ridden bus is now, and whether it's at a stop (gone: it left the road, the player steps off there)
   function busRide() {
     const v = ridden;
@@ -5074,15 +5284,17 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     const label = v.trip && v.sched ? v.sched.label(v.trip) : null;
     // the stop it is making or will make next on its route (busStop's cursor), by name
     const st = v.route && v.sched ? v.route.stops[v.stopIx] : null;
-    return { x: v.x, z: v.z, yaw, frame: riddenFrame, stopped: !!v.dwellUntil, gone: !v.edge, doorX, doorZ, route: label?.short, headsign: label?.headsign,
-      nextStop: st ? v.sched.stopName(st.stop) : null, nextStopIx: st ? v.stopIx : -1 };
+    return { x: v.x, z: v.z, yaw, frame: riddenFrame, speed: v.speed, acc: v.acc, bend: v.steer * v.speed,
+      call: v.stopCall, stopped: !!v.dwellUntil, gone: !v.edge, doorX, doorZ, route: label?.short, headsign: label?.headsign,
+      nextStop: st ? v.sched.stopName(st.stop) : null, nextStopIx: st ? v.stopIx : -1,
+      lastStop: !!st && v.stopIx + 1 === v.route.stops.length };
   }
   // Lamp: the next buses from the stop whose sign is within `reach` of (x, z): from each sign there (TheRide's and the
   // U's), the soonest per route and headsign, soonest first, at most `max` (main.js, under the place label)
   function busesDue(x, z, reach, max = 2) {
     const signs = stopSigns.at(x, z, reach);
     if (!signs.length) return null;
-    return nextBuses(signs.slice(0, 3), Date.now(), max);
+    return nextBuses(signs.slice(0, 3), transitClock.now, max);
   }
   function leaveBus() {
     const ride = busRide();
@@ -5183,8 +5395,24 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       const back = o.s - o.v.half - (o.v.tail || 0), front = o.s + o.v.half;
       if (front > s0 - 4 - 4 * o.v.speed && back < s1 + 3) return false;
     }
-    return !(player.active && Math.abs(((player.x - e.sx) * e.rx + (player.z - e.sz) * e.rz) - e.lanes[lane]) < 3
-      && ((player.x - e.sx) * e.dx + (player.z - e.sz) * e.dz) > s0 - 30 && ((player.x - e.sx) * e.dx + (player.z - e.sz) * e.dz) < s1 + 4);
+    // A pedestrian stopping on the sidewalk behind the bay used to
+    // block the lane for thirty metres. Project the actual body over
+    // the time it takes to merge, including the player's trailer.
+    if (!player.active) return true;
+    for (const body of [player, playerTrailer]) {
+      if (!body.active || (body === playerTrailer && player.mode !== 'car')) continue;
+      const dx = body.x - e.sx, dz = body.z - e.sz;
+      const across = dx * e.rx + dz * e.rz - e.lanes[lane], along = dx * e.dx + dz * e.dz;
+      const forward = Math.abs(body.fx * e.dx + body.fz * e.dz);
+      const lateral = Math.abs(body.fx * e.rx + body.fz * e.rz);
+      const width = 1.35 + forward * body.halfW + lateral * body.halfL;
+      const length = 1.5 + forward * body.halfL + lateral * body.halfW;
+      const side = (body.vx * e.rx + body.vz * e.rz) * 3;
+      const travel = (body.vx * e.dx + body.vz * e.dz) * 4;
+      if (across + Math.min(side, 0) > width || across + Math.max(side, 0) < -width) continue;
+      if (along + Math.max(travel, 0) > s0 - length && along + Math.min(travel, 0) < s1 + length) return false;
+    }
+    return true;
   }
   // Whether v is one of the town's ordinary cars, to park or to be put back on the road as a parked car pulling out
   const parkable = (v) => !v.bus && !v.moto && !v.curb && !v.trailer && !v.cruiser && !v.isPolice && !v.ambulance && !v.trap
@@ -5225,19 +5453,29 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     v.style = look.hex === 0x00274c ? (look.style & ~7) + 2 : look.style;
     return out;
   }
-  // A parked car pulled out to (x, z) on lane `lane` of `e`, at `s` along it and going `speed`: one of the town's cars of
-  // its kind put there in its paint. Picks one off the road first, then one out of sight well away; null if none is free
-  function joinFromPark(look, e, lane, s, speed) {
+  // Reserve the matching traffic body before pulling away. Once a
+  // driver commits to leaving the curb they need a route through the
+  // next intersection, even if all the other cars are in view.
+  function departureSlot(kind) {
     let pick = null, rank = 3;
     for (const v of cars) {
-      if (v.bodyType !== look.kind || !parkable(v) || v.trailer) continue;
+      if (v.bodyType !== kind || !parkable(v)) continue;
       const r = !v.edge ? (v.rank < carTarget ? 0 : 2)
         : v.rank < carTarget && !v.conn && Math.hypot(v.x - focusX, v.z - focusZ) > 180 && !visible(v.x, v.z, 8) ? 1 : 3;
       if (r < rank) { rank = r; pick = v; if (!r) break; }
     }
+    return pick;
+  }
+  function reserveDeparture(kind) {
+    const pick = departureSlot(kind);
     if (!pick) return null;
-    const v = pick;
-    if (v.riderOff) remount(v);
+    pick.parking = true;
+    pick.edge = pick.conn = pick.commit = null;
+    pick.speed = 0;
+    return pick;
+  }
+  function joinFromPark(v, look, e, lane, s, speed) {
+    v.parking = false;
     place(v, e, lane, s);
     v.speed = speed;
     takeColor.setHex(look.hex);
@@ -5266,7 +5504,10 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
 
   return {
     busStops, installBoarding,
-    honk: car => hearHorn(vehicles, car, clock, apart),
+    honk(car) {
+      pedestrianSystem.honk(car);
+      return hearHorn(vehicles, car, clock, apart);
+    },
     // every bus out on its route right now, TheRide's and the U's, for the map
     group,
     update,
@@ -5282,12 +5523,15 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     carComing,
     comingAt,
     leaveToPark,
+    canDepart: kind => !!departureSlot(kind),
+    reserveDeparture,
     joinFromPark,
     // whether (x, z) is in the player's view, `r` metres round it
     inView: (x, z, r) => hasView && visible(x, z, r),
     // Lamp: the rollbacks out on the road this frame, { x, z, yaw, y } (trailers.js rollbackTop)
     rollbacks: () => rollbacksOut,
     boardBus,
+    requestBusStop,
     driveBus,
     busRide,
     busesDue,
@@ -5296,8 +5540,15 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     cars,
     buses,
     peds: pedestrianSystem.peds,
+    setArcade: pedestrianSystem.setArcade,
+    setBikeRoutes(routes) {
+      trailRides.setBikeRoutes(routes);
+      pedestrianSystem.setBikeRoutes(routes);
+    },
     dogs: pedestrianSystem.dogs,
     vehicles,
+    lamps,
+    rideHeight,
     setCrowdBusy(value, shares) {
       pedestrianSystem.setBusy(value, shares);
       bikeways.setRate((shares?.counts?.bike ?? 0) * value);

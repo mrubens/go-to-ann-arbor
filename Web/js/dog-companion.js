@@ -12,10 +12,9 @@ import { DogFlight } from './dog-flight.js';
 import { RIDER } from './bus-layout.js';
 import { CAB_EYES } from './rail-cab.js';
 
-// A route bus and a locomotive have no player-car driver rig. Seat the
-// handler in the same moving frame as the dog, with room for the console.
+// At the controls of a locomotive, seat the handler in the same
+// moving frame as the dog, with room for the console.
 const backwards = new Matrix4().makeRotationY(Math.PI);
-const passenger = { hip:[0,.457,-.036], shoulder:[0,.997,-.104], hand:[.147,.583,.29], foot:[.138,.073,.483] };
 const engineer = { hip:[0,.686,-.15], shoulder:[0,1.20,-.186], hand:[.186,.854,.357], foot:[.148,.15,.357] };
 
 
@@ -91,8 +90,9 @@ export class DogCompanion {
     if (activity === 'bus') {
       // The first curb-side pair is reserved, window for the rider
       // and aisle for the dog. Leave the other passengers in place.
-      this.transitSeat(passenger,RIDER.x+.06,RIDER.y,RIDER.z);
-      return this.sit(-.495,.887,RIDER.z+.089,s);
+      this.transit = RIDER; // ControllerManager.poseBus seats the handler.
+      // Leave room to look back and forth behind the stop-request pole.
+      return this.sit(-.551,.887,RIDER.z+.054,s);
     }
     if (this.vehicle.train) {
       const eye = CAB_EYES[this.vehicle.train.cars[0].kind];
@@ -328,10 +328,10 @@ export class DogCompanion {
         loco.mesh.updateWorldMatrix(true,false);
         this.matrix.copy(loco.mesh.matrixWorld);
         if (loco.reverse) this.matrix.multiply(backwards);
+        this.anchor.matrix.multiplyMatrices(this.matrix,this.seatAt);
+        this.anchor.matrixWorldNeedsUpdate = true;
+        g.cm.poseTransit(this.anchor,this.transit);
       }
-      this.anchor.matrix.multiplyMatrices(this.matrix,this.seatAt);
-      this.anchor.matrixWorldNeedsUpdate = true;
-      g.cm.poseTransit(this.anchor,this.transit);
       // Look across to the handler as well as through the windshield.
       r.look = -.36 + .81*this.look;
       r.lean = -.035*this.turn;

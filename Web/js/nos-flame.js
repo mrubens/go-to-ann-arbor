@@ -69,13 +69,15 @@ function popMaterial() {
 
 const POP_LIFE = 0.07;
 
+export const tailpipeY = spec => (spec.tail?.sill?.[1] ?? 0.3) + 0.036;
+
 // the flames for a car body `spec` (cars.js BODY_SPECS), in its chassis's frame: the exhausts painted on its rear
 // valance, half a metre either side of the middle. `tips` instead: [x, y, z, rise] for each pipe (a motorbike's one
 // can, tipped up `rise` radians), and `scale` for a smaller flame
 function createNosFlames(spec, { tips: at = null, scale = 1 } = {}) {
   const group = new THREE.Group();
   group.name = 'NosFlames';
-  const y = (spec.tail?.sill?.[1] ?? 0.3) + 0.036, z = spec.zRear + 0.02;
+  const y = tailpipeY(spec), z = spec.zRear + 0.02;
   const places = at || [[-0.5, y, z, 0], [0.5, y, z, 0]];
   const make = (m, [px, py, pz, rise]) => {
     m.position.set(px, py, pz);

@@ -126,7 +126,7 @@ export function createGameDays(scene, seats, traffic) {
       if (distance > radius + (small ? 55 : 98) || observer.y-grade(cx,cz) > 65) continue;
       if (!outdoors) {
         if (!crowd) {
-          crowd = new PersonCrowd(small ? 156 : 386,{weather:LIFE,farDistance:24,castShadow:false});
+          crowd = new PersonCrowd(small ? 156 : 386,{weather:LIFE,farDistance:24,castShadow:TIER.shadows && 'silhouette',contacts:true});
           root.add(...crowd.meshes);
         }
         crowd.begin();
@@ -156,5 +156,7 @@ export function createGameDays(scene, seats, traffic) {
     if (outdoors) crowd.end();
     else if (crowd) for (const mesh of crowd.meshes) mesh.visible = false;
   }
-  return { update, get matches() { return matches; } };
+  return { update,
+    get contacts() { return root.visible && crowd?.meshes.some(m=>m.visible) ? crowd.contacts : null; },
+    get matches() { return matches; } };
 }

@@ -5,10 +5,37 @@ const THREE = await import('three/webgpu');
 const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { nearestFreeway } = await import('../../Web/js/city-config.js');
 const { createOutdoors } = await import('../../Web/js/outdoors.js');
+const { crowdVoices } = await import('../../Web/js/audio-outdoors.js');
 const { createEventResources } = await import('../../Web/js/audio-events.js');
 const { setCalendarTime } = await import('../../Web/js/game-clock.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
+
+// The patio voice is shared by the moving crowds. Use an actual
+// listener height and include parties disappearing as the clock changes.
+{
+  const ear = {x: -30, y: 16.5, z: 32};
+  const walker = (dx, dz) => ({x: ear.x + dx, pelvisY: ear.y - .63, s: 1, z: ear.z + dz});
+  const fans = { contacts: null };
+  const santas = { contacts: [walker(1, 0)] };
+  const group = [fans, santas];
+  assert.equal(crowdVoices(group, ear), null);
+  santas.contacts.push(walker(1, 2), walker(1, -2));
+  const near = crowdVoices(group, ear);
+  assert.ok(near.level > .04 && Math.abs(near.x + 29) < 1e-6 && Math.abs(near.z - ear.z) < 1e-6);
+  assert.ok(crowdVoices(group, { ...ear, x: ear.x - 11 }).level < near.level);
+  assert.equal(crowdVoices(group, { ...ear, y: ear.y + 25 }), null);
+  fans.contacts = Array.from({length:150}, () => walker(-2, 0));
+  assert.equal(crowdVoices(group, ear).level, crowdVoices([santas, fans], ear).level);
+  assert.ok(crowdVoices(group, ear).level <= .15);
+  fans.contacts = [{perched:true, headPosition: {x: ear.x - 5, y: ear.y, z: ear.z}}];
+  assert.ok(crowdVoices(group, ear).x < ear.x);
+  fans.contacts[0].perched = false;
+  Object.assign(fans.contacts[0], walker(30, 0));
+  assert.deepEqual(crowdVoices(group, ear), near);
+  fans.contacts = santas.contacts = null;
+  assert.equal(crowdVoices(group, ear), null);
+}
 
 const road = nearestFreeway(-2300, -2300);
 assert.ok(road.distance > 60 && road.distance < 80 && road.z < -2300);
@@ -31,7 +58,7 @@ const tree = { kind: 'tree', x: p.x + 12, z: p.z, height: 11 };
 const roof = { cx: p.x, cz: p.z + 30, ha: 7, hb: 4, bx: 1, bz: 0, type: 'gable' };
 const cm = { activeMode: 'person', nearColliders: () => [{ knock: tree }, { roofs: [roof] }] };
 const lightingSystem = { activePresetId: 'midday', weather: { tempF: 79 } };
-const { update, sound } = createOutdoors({ scene: new THREE.Scene(), lightingSystem, controllerManager: cm, audioSystem });
+const { update, sound, state } = createOutdoors({ scene: new THREE.Scene(), lightingSystem, controllerManager: cm, audioSystem });
 const levels = {};
 sound.setBed = (name, v) => { levels[name] = v; };
 function tick() {
@@ -125,6 +152,38 @@ sound.leave();
 assert.deepEqual(stopped, ['source', 'node']);
 assert.deepEqual(Object.keys(sound.voices), ['wind']);
 assert.equal(sound.reply, null);
+
+// Walk the crest. The sound stays on the tailwater and crosses
+// smoothly between open gates, including over the two closed bays.
+const { bartonXZ, UX, UZ, CREST } = await import('../../Web/js/barton-site.js');
+const { ARGO } = await import('../../Web/js/cascades.js');
+let from, to;
+for (let i = 0; i <= 56; i++) {
+  const [x, z] = bartonXZ(i, 6.15);
+  p.set(x, CREST + 1.55, z);
+  tick();
+  const f = state.falls;
+  assert.equal(f.ref, 14);
+  assert(f.y > 7.7 && f.y < 8.2);
+  const along = (f.x + 512.5) * UX + (f.z + 3217.7) * UZ;
+  const drop = (f.z + 3217.7) * UX - (f.x + 512.5) * UZ;
+  assert(Math.abs(drop - 2.6) < 1e-5);
+  if (i) assert(Math.abs(along - to) < 2.4);
+  else from = along;
+  to = along;
+}
+assert(to - from > 20);
+const normal = state.falls.loud;
+cm.riverScale = .5;
+tick();
+assert(state.falls.loud < normal * .6);
+p.set(...ARGO.face.at(ARGO.start + ARGO.pitch * 4, 9.8, 1));
+tick();
+assert.equal(state.falls.ref, 12);
+assert(state.falls.y < p.y);
+p.set(0, 0, 0);
+tick();
+assert.equal(state.falls, null);
 
 sound.buffer('freeway');
 await new Promise(resolve => setTimeout(resolve, 40));

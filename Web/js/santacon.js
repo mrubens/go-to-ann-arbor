@@ -150,7 +150,7 @@ export function createSantaCon(scene, colliders, traffic) {
     sites = blocks.map(meetUp);
     const count = sites.reduce((n, site) => n + site.friends.length +
       site.lanes.reduce((k, lane) => k + lane.people.length, 0), 0);
-    crowd = new PersonCrowd(count, { festive: true, farDistance: 22, castShadow: !small });
+    crowd = new PersonCrowd(count, { festive: true, farDistance: 22, castShadow: !small, contacts: true });
     pieces = [
       festiveAccessory('santaHat', 0xd92431, count),
       festiveAccessory('elfHat', 0x148357, count),
@@ -221,5 +221,5 @@ export function createSantaCon(scene, colliders, traffic) {
     return session?.checkIn && x > -231 && x < -225 && z > -65 && z < -44
       ? 'SantaCon at The Circ Bar · S First St' : null;
   }
-  return { update, labelAt };
+  return { update, labelAt, get contacts(){ return root.visible && crowd?.contacts; } };
 }

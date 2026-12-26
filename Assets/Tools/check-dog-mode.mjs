@@ -298,6 +298,7 @@ assert.ok(!dog.fetch.ball.visible && !dog.fetch.shadow.visible);
   assert(dog.rig.play.up > .4);
   for (const pov of [false,true]) {
     dog.view(eye,look,dog.heading,.09,1,pov);
+    if (pov) assert.ok(Math.hypot(eye.x-dog.position.x,eye.z-dog.position.z)+.16 < dog.radius);
     assert(look.sub(eye).angleTo(v(468,5,2304).sub(eye)) < .15);
   }
   // The handler can cross the lens as the dog turns around.
@@ -974,6 +975,16 @@ for (const b of breeds) {
           assert.ok(h.z > .95 && h.y > .56 && d.paws.every(f => f.p.y === .35), 'Bow ' + b.name);
         }
       }
+      if (mode === 'cyclist') {
+        cm.viewInside = true;
+        dog.drawDogs({submit: r => assert.notEqual(r, dog.rig)});
+        assert(!ride.gear.base.visible && !ride.gear.wear.visible);
+        cm.viewInside = false;
+        ride.update(1/60);
+        let seen = false;
+        dog.drawDogs({submit: r => { if (r === dog.rig) seen = true; }});
+        assert(seen);
+      }
       assert.ok(ride.gear.base.matrixWorld.equals(ride.matrix));
       for (const mesh of [ride.gear.base,ride.gear.wear]) {
         assert.equal(mesh.material,ride.material);
@@ -1462,6 +1473,14 @@ for (const who of ['park','dog','human']) for (const pull of [false,true]) {
       cm.nearColliders = () => [stadium,post];
       assert.equal(cm.dogContact(v(pos.x,pos.y,pos.z+1.6),.3,.75,true),post);
       assert(cm.dogSight(pos,v(pos.x,pos.y+1,pos.z+4)) < .5);
+      // In Graffiti Alley, orbit very close to a shop window. An
+      // extended arm can't use its old 10.6% minimum behind the glass.
+      post.minZ=pos.z+.19;
+      post.maxZ=pos.z+.95;
+      for (const span of [1.5, 4, 11]) {
+        const k=cm.dogSight(pos,v(pos.x,pos.y+1.5,pos.z+span));
+        assert(k>0 && k*span<.1, 'lens on the sidewalk side of the window');
+      }
     }
   }
   h.position.set(-40,2,105);

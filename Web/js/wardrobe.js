@@ -221,7 +221,9 @@ export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height
   });
   // A knit crew neck and seams in place of the jacket zipper and pockets.
   if (short) {
-    const rib = seam(shoulder.sub(.061), .009, px);
+    // Follow the neck opening around the front and across the nape.
+    const collarLine = y.sub(1.484).sub(min(x, .068).mul(.16)).add(front.mul(.004));
+    const rib = seam(collarLine, .006, px).mul(smoothstep(.06, .084, x).oneMinus());
     const cotton = cloth.mul(fabric.x.mul(.27).add(fabric.y.mul(.37)).add(.96)
       .sub(rib.mul(.32)).sub(hem.mul(.12)).sub(strap.mul(.26)).sub(creases.mul(19)));
     shell.assign(mix(shell, cotton, short));

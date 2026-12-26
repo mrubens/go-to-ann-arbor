@@ -1,6 +1,8 @@
 // Follow the actual excavation. The water polygons, lawn parcels
 // and coarse triangles of the old riverbed all had different edges.
 // On a slope that exposed wedges of the asphalt under the entire town.
+import { LIFT } from './ground-lifts.js';
+
 const WET = 1, BANK = 2, ROAD = 4;
 const TILE = 96; // samples to a side, local 16 bit indices
 
@@ -88,7 +90,7 @@ export function* bankTiles(core, r, map, bedHeight, waterLevel, groundHeight) {
       // asphalt. Check the neighbouring cells too so tile edges agree.
       const n = (tz + Math.floor(j / scale)) * cols + tx + Math.floor(i / scale);
       const road = (cells[n] | cells[n - 1] | cells[n - cols] | cells[n - cols - 1]) & ROAD;
-      const y = road ? Math.min(h + .073, groundHeight(x, z) - .035) : h + .073;
+      const y = road ? Math.min(h + LIFT.riverbed, groundHeight(x, z) - .035) : h + LIFT.riverbed;
       pos.push(x, y, z);
       rise.push(y - level);
       return id;

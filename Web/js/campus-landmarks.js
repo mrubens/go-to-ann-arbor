@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { masonryColors, masonryMaterial, masonryPalette } from './landmark-masonry.js';
 import { landmarkGlass } from './landmark-glass.js';
 import { groundHeight } from './terrain.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
@@ -32,12 +33,14 @@ const CLOCK = [0.94, 0.91, 0.82];
 const GOLD = [0.78, 0.62, 0.28];
 const GLASS = [0.16, 0.2, 0.26];
 
-function builder() {
+function builder(palette = null) {
   const stone = { pos: [], col: [] }, glass = { pos: [], col: [] };
+  if (palette) stone.finish = [];
   const lin = new Map();
   const linear = (c) => { if (!lin.has(c)) lin.set(c, c.map((v) => v ** 2.2)); return lin.get(c); };
   const tri = (m, a, b, c, col) => {
     m.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+    if (palette && m === stone) m.finish.push(palette.get(col) || 0);
     const l = linear(col);
     for (let k = 0; k < 3; k++) m.col.push(l[0], l[1], l[2]);
   };
@@ -728,11 +731,11 @@ function michiganUnion(B, site) {
     for (const o of [-0.6, 0, 0.6]) K.oct(cx, cz + o, 0.17, Y(24.45), Y(25.1), [0.62, 0.36, 0.27]);
   }
 
-  // The colliders follow the outline in strips (the plaza round it stays open), the roof at the battlements and the
+  // The colliders follow the outline (the plaza round it stays open), the roof at the battlements and the
   // tower to its top. The survey's blocks inside it are what the model stands for, but its main block runs on south
   // past the outline as a wing the model doesn't draw: that block is cut back to the wing (`reshapes`), and the rest
   // are dropped (`replaces`).
-  const out = strips(ring, Y(20.5));
+  const out = [landmarkFootprint(ring, Y(20.5))];
   out.push({ minX: T.x0, maxX: 604.5, minZ: T.z0, maxZ: T.z1, maxY: Y(37), keepsSurvey: true });
   let ringMaxZ = -Infinity;
   for (let i = 1; i < ring.length; i += 2) ringMaxZ = Math.max(ringMaxZ, ring[i]);
@@ -762,26 +765,20 @@ function michiganUnion(B, site) {
   return out;
 }
 
-// colliders that follow a ring in strips across z, so they keep off the buildings beside it
-function strips(ring, maxY, step = 4) {
-  let z0 = Infinity, z1 = -Infinity;
-  for (let i = 1; i < ring.length; i += 2) { z0 = Math.min(z0, ring[i]); z1 = Math.max(z1, ring[i]); }
-  const n = ring.length / 2, out = [];
-  for (let z = z0; z < z1; z += step) {
-    const zb = Math.min(z1, z + step), zm = (z + zb) / 2, xs = [];
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n;
-      const az = ring[i * 2 + 1], bz = ring[j * 2 + 1];
-      if ((az <= zm) === (bz <= zm)) continue;
-      xs.push(ring[i * 2] + ((zm - az) / (bz - az)) * (ring[j * 2] - ring[i * 2]));
-    }
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      if (xs[k + 1] - xs[k] < 0.8) continue;
-      out.push({ minX: xs[k] + 0.3, maxX: xs[k + 1] - 0.3, minZ: z + 0.15, maxZ: zb - 0.15, maxY, keepsSurvey: true });
-    }
+// Match the wall mesh even at a diagonal or a courtyard. A series
+// of inset rectangles leaves gaps wide enough for a camera to enter.
+function landmarkFootprint(ring, maxY) {
+  const outer = [];
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < ring.length; i += 2) {
+    const x = ring[i], z = ring[i + 1];
+    outer.push({ x, z });
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
   }
-  return out;
+  return { minX, maxX, minZ, maxZ, maxY, keepsSurvey: true, polygon: { outer, holes: [] } };
 }
 
 // The survey's blocks a model stands for: those whose middle is inside its outline ([x, z, ...])
@@ -860,7 +857,7 @@ function burtonHands() {
 }
 
 function buildCampusLandmarks(group, colliders, sites, signBands = []) {
-  const B = builder();
+  const B = builder(masonryPalette([BRICK_HILL, BRICK_UNION], [LIMESTONE, LIMESTONE_DARK]));
   B.signBands = signBands;
   const built = [];
   DIALS.length = 0;
@@ -890,7 +887,8 @@ function buildCampusLandmarks(group, colliders, sites, signBands = []) {
   const mesh = (m, mat) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
+    if (m.finish) masonryColors(geo, m);
+    else geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const out = new THREE.Mesh(geo, mat);
@@ -898,7 +896,7 @@ function buildCampusLandmarks(group, colliders, sites, signBands = []) {
     out.receiveShadow = true;
     return out;
   };
-  const stone = mesh(B.stone, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide, flatShading: true }));
+  const stone = mesh(B.stone, masonryMaterial());
   stone.name = 'CampusLandmarkMasonry';
   const glass = mesh(B.glass, landmarkGlass());
   glass.name = 'CampusLandmarkGlass';
@@ -908,4 +906,4 @@ function buildCampusLandmarks(group, colliders, sites, signBands = []) {
   return built;
 }
 
-export { buildCampusLandmarks, builder, groundOf, strips, landmarkGlass };
+export { buildCampusLandmarks, builder, groundOf, landmarkFootprint, landmarkGlass };

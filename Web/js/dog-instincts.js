@@ -1,6 +1,6 @@
-// Instinct changes the heading, never the input. A player steering the
-// other way always has more authority. Only a deliberate stop at a scent
-// starts the short sniff, mark and scratch animation.
+// In motion the dog follows a scent with the eyes, muzzle and shoulders.
+// Stopping beside a post still lets the dog walk over to mark it. The
+// player can also choose the sniff or follow a trail with the nose.
 const clamp = (v,a,b) => Math.max(a, Math.min(b,v));
 const wrap = a => a - 2*Math.PI*Math.round(a/(2*Math.PI));
 const ease = n => (n=clamp(n,0,1), n*n*(3-2*n));
@@ -258,8 +258,8 @@ export class DogNose {
       this.next = .108;
       this.sense();
     }
+    if (this.scent?.down) this.scent = null;
     const post = this.scent, prey = this.prey;
-    if (post?.down) this.scent = null;
     const interesting = post && (post.kind === 'hydrant' || reach(p,post)<2.1**2);
     const target = interesting && (!prey || post.kind === 'hydrant' || !keys.forward) ? post : prey || post;
     if (!target) {
@@ -271,23 +271,11 @@ export class DogNose {
     const dx = target.x-p.x, dz = target.z-p.z, dist = Math.hypot(dx,dz);
     const angle = wrap(Math.atan2(dx,dz)-g.heading);
     const steering = Math.abs(keys.left-keys.right);
-    const appeal = target === post ? post.kind === 'hydrant' ? 1.26 : .58 : 1.54;
     const chase = target === prey, beyond = chase && (target.mode === 'trunk' || target.mode === 'air' || target.mode === 'wire');
     // Lower into a stalk when watching prey, without taking speed or
     // steering away from the player. A sprint breaks out immediately.
     r.low = chase && !beyond && dist < 9 && Math.abs(angle)<1.2 &&
       Math.abs(g.speed)<2.45 && !keys.boost && !keys.backward && !this.trace;
-    const canPull = !this.trace && Math.abs(angle)<(chase ? 1.41 : 2.1) && !beyond && !keys.backward && !g.airborne;
-    // Even the strongest chase leaves room to countersteer at a sprint.
-    if (canPull && (keys.forward || (this.breath <= 0 && this.pause > .22 && !chase && !keys.boost && Math.abs(g.speed)<1))) {
-      // Follow the player's line up a narrow ramp or onto a play deck,
-      // even with a tempting tree or squirrel on the other side of a
-      // handrail. The dog can still look, stop to sniff or follow Q.
-      const onPath = keys.forward && g.cm.playTop && (
-        Number.isFinite(g.cm.playTop(p.x,p.z,p.y)) ||
-        Number.isFinite(g.cm.playTop(p.x+2.15*Math.sin(g.heading),p.z+2.15*Math.cos(g.heading),p.y+.86)));
-      if (!onPath) this.tug = clamp(angle*1.8,-1,1)*appeal*(1-.44*steering)*(keys.boost ? .76 : 1);
-    }
     const look = clamp(angle,-.85,.85);
     const height = target.kind === 'goose' ? .59 - .21*target.p.hiss : 0;
     const up = chase ? clamp(Math.atan2(target.y + height-p.y-.47,dist),-.42,.69) : -.16;
@@ -297,9 +285,12 @@ export class DogNose {
       const aim = Math.abs(angle)<1.86;
       if (idle && aim && dist < (post.kind === 'hydrant' ? 3.33 : 1.47)) {
         this.pause += dt;
-        if (this.pause > .29 && canPull && !close) this.step = .96*Math.max(0,Math.cos(angle));
+        if (this.pause > .22 && !this.trace && !close) {
+          this.tug = clamp(angle*1.8,-1,1)*(post.kind === 'hydrant' ? 1.26 : .58);
+          if (this.pause > .29) this.step = .96*Math.max(0,Math.cos(angle));
+        }
       } else this.pause = 0;
-      if (close && this.breath <= 0 && (this.pause > .3 || (keys.forward && !keys.boost && !steering && Math.abs(angle)<.72 && !keys.up))) this.sniff();
+      if (close && this.pause > .3 && !this.trace) this.sniff();
       if (dist < 2) r.sniff = .24;
     } else this.pause = 0;
     this.look += (look-this.look)*(1-Math.exp(-dt*12));

@@ -6,6 +6,7 @@ import {
 } from 'three/tsl';
 import { townGlow, TOWN_X0, TOWN_Z0, TOWN_SIZE } from './town-map.js';
 import { groundHeightNode } from './terrain.js';
+import { riverMist } from './river-mist.js';
 import { cloudLayer } from './clouds.js';
 import { cloudTransmission } from './lighting.js';
 
@@ -37,7 +38,8 @@ function distantShade(p, normal, sun, fog) {
 // Integrate the sunlit length of the air along each camera ray. Both
 // cascades already include the correct silhouettes, even for a tree or
 // a building casting across the shot from outside the picture.
-function airLight(lighting, scale, day, sun, point, world) {
+function airLight(camera, lighting, scale, day, sun, point, world) {
+  const mist = riverMist(camera, lighting);
   const shadow = lighting.sunLight.shadow;
   const a = uniform(shadow.getMatrix(0)), b = uniform(shadow.getMatrix(1));
   const split = uniform(shadow._cascadeData[0]);
@@ -80,14 +82,15 @@ function airLight(lighting, scale, day, sun, point, world) {
         sum.addAssign(visible);
       });
     });
-    return vec4(sum.div(steps), span, 0, 1);
+    const eye = world.mul(vec4(0, 0, 0, 1)).xyz;
+    return vec4(sum.div(steps), span, mist.density(eye, ray.xyz, span), 1);
   })();
   const volume = rtt(light, null, null, {
-    resolutionScale: 0.4 * scale, format: THREE.RGFormat, depthBuffer: false
+    resolutionScale: 0.4 * scale, format: THREE.RGBAFormat, depthBuffer: false
   });
   volume.name = 'Sunlit air';
   const tint = uniform(lighting.sunLight.color);
-  const rays = Fn(() => {
+  const air = Fn(() => {
     const p = point.toVar();
     const size = length(p).max(0.0001).toVar(), span = size.min(reach);
     const ray = world.mul(vec4(p.div(size), 0)).xyz;
@@ -96,12 +99,13 @@ function airLight(lighting, scale, day, sun, point, world) {
     // Upsample by distance, keeping long shafts behind the car, people
     // and nearby branches. A neighbour may never extend the ray.
     const texel = vec2(0.68).div(vec2(textureSize(volume, 0)));
-    let light = float(0), weight = float(0.012);
+    let light = float(0), vapor = float(0), weight = float(0.012);
     for (const x of [-1, 1]) for (const y of [-1, 1]) {
-      const pair = volume.sample(screenUV.add(texel.mul(vec2(x, y)))).rg.toVar();
+      const pair = volume.sample(screenUV.add(texel.mul(vec2(x, y)))).rgb.toVar();
       const gap = pair.y.sub(span).abs().div(span.add(3));
       const w = smoothstep(0.12, 0.61, gap).oneMinus().toVar();
       light = light.add(pair.x.mul(w));
+      vapor = vapor.add(pair.z.mul(w));
       weight = weight.add(w);
     }
     const visible = light.div(weight).clamp();
@@ -109,9 +113,15 @@ function airLight(lighting, scale, day, sun, point, world) {
       world.mul(vec4(0, 0, 0, 1)).xz);
     const dust = exp(span.mul(-1 / 14)).oneMinus().mul(140);
     const scatter = lighting.uFogDensity.min(0.00065).mul(dust).mul(day).mul(cloud);
-    return mix(tint, vec3(1), 0.15).mul(visible.mul(gain).mul(scatter));
+    const shafts = mix(tint, vec3(1), 0.15).mul(visible.mul(gain).mul(scatter));
+    const through = exp(vapor.div(weight).negate()).toVar();
+    const backlit = mu.mul(mu).mul(day).mul(cloud);
+    const fog = mix(lighting.uHazeBack, lighting.uHazeSun, backlit)
+      .mul(lighting.uNightFactor.oneMinus()).mul(backlit.mul(0.67).add(0.86))
+      .mul(mix(vec3(1), tint, day.mul(0.31)));
+    return vec4(shafts.add(fog.mul(through.oneMinus())), through);
   })();
-  return { volume, rays, dispose() { volume.dispose(); empty.dispose(); } };
+  return { volume, air, update: mist.update, dispose() { volume.dispose(); empty.dispose(); mist.dispose(); } };
 }
 
 export function citySunlight(camera, depth, lighting, scale = 1) {
@@ -144,5 +154,5 @@ export function citySunlight(camera, depth, lighting, scale = 1) {
     // Preserve the sky fill, strongest in the blue channel.
     return vec3(1).sub(vec3(0.55, 0.49, 0.36).mul(factor));
   })();
-  return { shade, ...airLight(lighting, scale, day, sun, point, world) };
+  return { shade, ...airLight(camera, lighting, scale, day, sun, point, world) };
 }

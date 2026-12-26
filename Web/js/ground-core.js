@@ -3,6 +3,8 @@
 // (`g`, from terrain.js: { x0, z0, step, cols, rows, heights, river }). Nothing here touches three.js or the page, so
 // terrain.js and the workers that cut the ground layers on other cores (drape-worker.js) run the very same code.
 
+import { bartonWater, UX, UZ, POND } from './barton-site.js';
+
 // Beyond the heights' edge (a few kilometres past the town, where the helicopter still flies and the country is drawn)
 // the ground is held at its edge and eased over `FAR_EASE` metres to the edge's average height, the level of the
 // horizon's farmland, rather than dropping to 0 in a straight cliff.
@@ -49,7 +51,8 @@ export function levelAt(r, x, z) {
   const fx = Math.min(Math.max((x - r.lx0) / r.lstep, 0), r.lcols - 1.001);
   const fz = Math.min(Math.max((z - r.lz0) / r.lstep, 0), r.lrows - 1.001);
   const c = Math.floor(fx), w = Math.floor(fz), ax = fx - c, az = fz - w, h = r.level, i = w * r.lcols + c;
-  return (h[i] * (1 - ax) + h[i + 1] * ax) * (1 - az) + (h[i + r.lcols] * (1 - ax) + h[i + r.lcols + 1] * ax) * az;
+  const y = (h[i] * (1 - ax) + h[i + 1] * ax) * (1 - az) + (h[i + r.lcols] * (1 - ax) + h[i + r.lcols + 1] * ax) * az;
+  return bartonWater(x, z, y);
 }
 
 export const BUCKET = 32;
@@ -613,6 +616,6 @@ export function drapeLayer(g, layer, tolerance) {
 }
 
 // What the cutting depends on, as text, so a change to any of it makes the saved ground layers again (terrain.js)
-export const CORE_SOURCE = [baseHeight, digCell, digAt, levelAt, streetDeckY, onDeck, riverbedOf, groundOf, tessellateLayer, drapeLayer,
+export const CORE_SOURCE = [bartonWater, POND, UX, UZ, baseHeight, digCell, digAt, levelAt, streetDeckY, onDeck, riverbedOf, groundOf, tessellateLayer, drapeLayer,
   leafOf, onPlane, coreHeight, cutToGround, deckLayerLift, deckLayer, overpassBuries, deckLift, indexLayer]
   .map((f) => f.toString()).join('\n');

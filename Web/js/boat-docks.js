@@ -1,6 +1,10 @@
 import * as THREE from 'three/webgpu';
+import { attribute, mix, positionGeometry, positionLocal, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { fitMoorings } from './dock-fit.js';
+import { plantWetlands } from './wetlands.js';
+import { BARTON_DOCK } from './barton-site.js';
+import { clearFixed, clearHull, dockOutline, HULL_REACH, hullAt, keelClearance } from './hull-contact.js';
+import { fitDocks, fitMoorings, miter } from './dock-fit.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { MOBILE } from './device-tier.js';
@@ -8,7 +12,7 @@ import { detailRange } from './scene-culling.js';
 import { kayakGeometry } from './touring-kayak.js';
 import { board, timberMaterial } from './timber.js';
 import { cityUniforms } from './tsl-materials.js';
-import { groundHeight, nearestWater, riverDepth, riverbedHeight, waterLevel } from './terrain.js';
+import { groundHeight, nearestWater, riverDepth, riverbedHeight, waterColumn, waterLevel } from './terrain.js';
 
 // Lamp: the docks and boat launches on the Huron and its ponds (data/boat-docks.json, Assets/Tools/build-boat-docks.py),
 // all but the Gallup Park livery's own (gallup-livery.js). Each dock is a timber deck of planks laid across it, in
@@ -18,23 +22,47 @@ import { groundHeight, nearestWater, riverDepth, riverbedHeight, waterLevel } fr
 // are; `collide` keeps the player's boat off the docks and the boats tied there.
 
 const flat = (g) => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; };
-const SECTION = 2.4, CLEAR = 0.45; // a deck section's length; its top above the water
+const SECTION = 2.4; // length of a deck section
 const BOAT_COLORS = [0xd9342b, 0x2f6fae, 0x2f9e55, 0xe6b422, 0xe8e2d4, 0x9a3b2a, 0x17807a];
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 
 // a deck section 1 long (local x, scaled to the section) and 1 wide (local z, scaled to the dock), its top at 0: planks
 // laid across it with a finger's gap between them, on two stringers underneath
-function deckGeometry() {
+function deckGeometry(decks, wood) {
   const parts = [];
   const n = 10;
   for (let k = 0; k < n; k++) {
-    const g = board(new THREE.BoxGeometry(1 / n - .005, .045, 1), k, 2, true);
+    const g = board(new THREE.BoxGeometry(1 / n - .005, .045, 1, 1, 1, 2), k, 2, true);
     parts.push(g.translate(-.5 + (k + .5) / n, -.0225, 0));
   }
   for (const s of [-.42, .42]) {
     parts.push(board(new THREE.BoxGeometry(1, .16, .05), s + 1, SECTION, false, false).translate(0, -.125, s));
   }
-  return mergeGeometries(parts.map(flat));
+  const geo = mergeGeometries(parts.map(flat));
+  // Cut the corners to meet the adjoining deck. The centre vertex
+  // keeps boards across the stem of a T straight. Keep the shared
+  // end heights fixed even when the two arms climb at different grades.
+  const cuts = new Float32Array(decks.length * 4), axes = new Float32Array(decks.length * 2);
+  let extension = 0;
+  decks.forEach(({ start, end, tx, tz, sx }, i) => {
+    if (start) cuts.set(start, i * 4);
+    if (end) cuts.set([-end[0], -end[1]], i * 4 + 2);
+    axes.set([tx, tz], i * 2);
+    if (start) extension = Math.max(extension, -start[0] / sx, -start[1] / sx);
+    if (end) extension = Math.max(extension, -end[0] / sx, -end[1] / sx);
+  });
+  geo.setAttribute('cuts', new THREE.InstancedBufferAttribute(cuts, 4));
+  geo.setAttribute('axis', new THREE.InstancedBufferAttribute(axes, 2));
+  const c = attribute('cuts', 'vec4'), axis = attribute('axis', 'vec2');
+  const k = mix(c.xy, c.zw, positionGeometry.x.add(.5));
+  const s = positionGeometry.z.mul(2);
+  const u = s.negate().max(0).mul(k.x).add(s.max(0).mul(k.y));
+  wood.positionNode = positionLocal.add(vec3(axis.x.mul(u), 0, axis.y.mul(u)));
+  // Include the outer corners in the bounds shared by the river chunks.
+  geo.computeBoundingBox();
+  geo.boundingBox.expandByVector(new THREE.Vector3(extension, 0, 0));
+  geo.boundingSphere = geo.boundingBox.getBoundingSphere(new THREE.Sphere());
+  return geo;
 }
 // a post, its top at 0 and running 1 down (scaled to the water's depth and a little into the bed)
 const postGeometry = () => flat(new THREE.CylinderGeometry(0.09, 0.1, 1, 8).translate(0, -0.5, 0));
@@ -61,24 +89,58 @@ function hullShape(L, B, H, open, around = 18, down = 6) {
   g.computeVertexNormals();
   return g;
 }
-// the open boats' insides: thwarts or bench seats across them, a little under the gunwale (`benches`: broad seats,
-// a rowboat's, its rower on the middle one)
+// Cross-sections of the open hulls are shared by the tied boats
+// and the close-up model. Span is the half-width at a given height.
+const FLOOR = 0.072;
+function openProfile(L, B, H) {
+  const rim = (t) => H * 0.55 + 0.08 * Math.abs(t) ** 3;
+  const end = (t) => Math.sqrt(Math.max(0, 1 - t * t));
+  const depth = (t) => H * (1 - 0.2 * t * t) * end(t);
+  const width = (t) => B * (1 - 0.6 * t * t) * end(t);
+  const span = (z, y) => {
+    const t = z / L;
+    return width(t) * end((rim(t) - y) / Math.max(0.0001, depth(t)));
+  };
+  const halfLength = (x) => {
+    let lo = 0,
+      hi = L;
+    for (let j = 0; j < 14; j++) {
+      const mid = (lo + hi) / 2;
+      if (span(mid, FLOOR) > Math.abs(x)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return { rim, width, depth, span, halfLength };
+}
+
+// The farther boats keep their seat, floor and inwale silhouettes in
+// one batch. Taper the ends of the boards so they don't pierce the bow.
 function seatsGeometry(L, B, H, n, benches = n <= 2) {
-  const parts = [];
+  const { span, halfLength } = openProfile(L, B, H);
+  const parts = [gunwaleGeometry(L, B, H, 0.018, 72)];
   for (let k = 0; k < n; k++) {
-    const z = -L * 0.55 + (k / Math.max(1, n - 1)) * L * 1.1, t = Math.abs(z / L);
-    parts.push(new THREE.BoxGeometry(B * 2 * (1 - 0.6 * t * t) * 0.92, 0.035, benches ? 0.26 : 0.07).translate(0, H * 0.4, z));
+    const z = -L * 0.55 + (k / Math.max(1, n - 1)) * L * 1.1;
+    const y = H * 0.4 + (benches && k === 0 ? 0.053 : 0);
+    const seat = new THREE.BoxGeometry(2, 0.035, benches ? 0.26 : k === 1 ? 0.08 : 0.245);
+    const pos = seat.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setX(i, pos.getX(i) * span(z + pos.getZ(i), y + pos.getY(i)) * 0.99);
+    parts.push(seat.translate(0, y, z));
   }
+  const floor = new THREE.BoxGeometry(2 * span(0, FLOOR), 0.012, 2, 24);
+  const pos = floor.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) * halfLength(pos.getX(i)));
+  parts.push(floor.translate(0, FLOOR - 0.006, 0));
   return mergeGeometries(parts.map(flat));
 }
 // the rail round an open boat's top edge (as hullShape shapes it), a little round wooden strip
-function gunwaleGeometry(L, B, H, r = 0.022) {
+function gunwaleGeometry(L, B, H, r = 0.022, segments = 144) {
   const pts = [];
   for (let i = 0; i < 72; i++) {
     const a = (i / 72) * Math.PI * 2, t = Math.abs(Math.sin(a));
     pts.push(new THREE.Vector3(-Math.cos(a) * B * (1 - 0.6 * t * t), H * 0.55 + 0.08 * t ** 3, Math.sin(a) * L));
   }
-  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 144, r, 6, true);
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), segments, r, 6, true);
 }
 const BOATS = {
   kayak: { L: 1.885, B: .375, H: .2, open: false, seats: 0 },
@@ -88,32 +150,30 @@ const BOATS = {
 
 function createBoatDocks(group, data) {
   group.name = 'BoatDocks';
-  const D = data?.docks || [], S = data?.slips || [];
+  const D = data?.docks ? data.docks.concat(BARTON_DOCK) : [], S = data?.slips || [];
   const decks = [], posts = [], ramps = [], boats = { kayak: [], canoe: [], rowboat: [] };
-  const runs = [], moored = [];
-  // a deck's height over (x, z): above the water where it's out over it, a step above the ground on the bank
-  const deckAt = (x, z) => (riverDepth(x, z) > 0.02 ? waterLevel(x, z) ?? groundHeight(x, z) : groundHeight(x, z)) + (riverDepth(x, z) > 0.02 ? CLEAR : 0.3);
-  for (let i = 0; i + 4 < D.length; i += 5) {
-    const [ax, az, bx, bz, w] = D.slice(i, i + 5);
-    const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len, yaw = Math.atan2(-tz, tx);
+  const runs = fitDocks(D, SECTION, groundHeight, waterLevel), moored = [];
+  for (const { ax, az, tx, tz, len, hw, step, ys, start, end } of runs) {
+    const n = ys.length - 1, w = hw * 2, yaw = Math.atan2(-tz, tx);
     const nx = tz, nz = -tx; // across it
-    const n = Math.max(1, Math.round(len / SECTION)), step = len / n;
-    // the deck's height at each section's ends, never lower than the water under it
-    const ys = [];
-    for (let k = 0; k <= n; k++) ys.push(deckAt(ax + tx * step * k, az + tz * step * k));
     for (let k = 0; k < n; k++) {
       const y0 = ys[k], y1 = ys[k + 1], mx = ax + tx * step * (k + 0.5), mz = az + tz * step * (k + 0.5);
-      decks.push({ x: mx, y: (y0 + y1) / 2, z: mz, yaw, pitch: Math.atan2(y1 - y0, step), sx: Math.hypot(step, y1 - y0) + 0.02, sz: w });
+      decks.push({
+        tx, tz, start: k === 0 && start, end: k === n - 1 && end,
+        x: mx, y: (y0 + y1) / 2, z: mz, yaw, pitch: Math.atan2(y1 - y0, step), sx: Math.hypot(step, y1 - y0) + .004, sz: w
+      });
     }
     for (let k = 0; k <= n; k++) {
       const px = ax + tx * step * k, pz = az + tz * step * k, top = ys[k] - 0.15;
       for (const s of [-1, 1]) {
-        const qx = px + nx * s * (w / 2 - 0.08), qz = pz + nz * s * (w / 2 - 0.08);
+        const v = -s * (hw - .08);
+        const u = k === 0 ? miter(start, v / hw) : k === n ? -miter(end, v / hw) : 0;
+        const qx = px - nx * v + tx * u, qz = pz - nz * v + tz * u;
+        if ((k === 0 || k === n) && posts.some(p => (p.x - qx) ** 2 + (p.z - qz) ** 2 < .18 ** 2)) continue;
         const bed = riverDepth(qx, qz) > 0.02 ? riverbedHeight(qx, qz) - 0.4 : groundHeight(qx, qz) - 0.3;
         if (top - bed > 0.1) posts.push({ x: qx, y: top, z: qz, yaw: 0, sx: 1, sy: top - bed, sz: 1 });
       }
     }
-    runs.push({ ax, az, tx, tz, len, hw: w / 2, ys, step });
     // a boat or two tied up alongside where it's out over deep enough water
     let tied = 0;
     for (let u = 1.6; u < len - 1.2 && tied < 3; u += 3.6) {
@@ -131,7 +191,11 @@ function createBoatDocks(group, data) {
       tied++;
     }
   }
-  fitMoorings(moored, runs, riverDepth, waterLevel);
+  // Check the keel in its final orientation before tying up. A
+  // boat taken from a berth must be free to move on the first frame.
+  const deep = a => riverDepth(a.x, a.z) > .45 &&
+    keelClearance(waterColumn, a.x, a.z, Math.atan2(a.tx, a.tz), a.kind) > .03;
+  fitMoorings(moored, runs, deep, waterLevel);
   // the launches: a ramp from the bank down into the water toward the nearest open water
   let launches = 0;
   for (let i = 0; i + 1 < S.length; i += 2) {
@@ -155,7 +219,7 @@ function createBoatDocks(group, data) {
   const piling = new THREE.MeshStandardNodeMaterial({ color: 0x4f3d2c, roughness: 0.9 });
   const concrete = new THREE.MeshStandardNodeMaterial({ color: 0x9c9a94, roughness: 0.92 });
   const hullMat = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.45, side: THREE.DoubleSide });
-  const seatMat = new THREE.MeshStandardNodeMaterial({ color: 0x6b5032, roughness: 0.8 });
+  const seatMat = new THREE.MeshStandardNodeMaterial({ color: 0xbc8956, roughness: .57 });
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YZX'), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   const inst = (geo, mat, list, cull, colored) => {
     if (!list.length) return null;
@@ -175,7 +239,7 @@ function createBoatDocks(group, data) {
     group.add(m);
     return m;
   };
-  inst(deckGeometry(), wood, decks, 380);
+  inst(deckGeometry(decks, wood), wood, decks, 380);
   inst(postGeometry(), piling, posts, 240);
   inst(rampGeometry(), concrete, ramps, 420);
   const boatMeshes = {};
@@ -187,7 +251,7 @@ function createBoatDocks(group, data) {
       boatMeshes[kind] = [inst(kit.hull, gel, boats[kind], 300, true), inst(kit.cockpit, trim, boats[kind], 300)];
       continue;
     }
-    boatMeshes[kind] = [inst(hullShape(b.L, b.B, b.H, b.open), hullMat, boats[kind], 300, true)];
+    boatMeshes[kind] = [inst(hullShape(b.L, b.B, b.H, b.open, 36, 8), hullMat, boats[kind], 300, true)];
     if (b.seats) boatMeshes[kind].push(inst(seatsGeometry(b.L, b.B, b.H, b.seats, b.benches), seatMat, boats[kind], 160));
   }
   // a boat taken off its dock is gone from its spot until it's put back
@@ -205,69 +269,60 @@ function createBoatDocks(group, data) {
     }
   };
 
-  // the runs in buckets of 64 m, for walking and bumping
+  // Include the neighbouring cell when a bow can reach the last
+  // plank, or the end of a moored boat, from across the boundary.
   const buckets = new Map(), key = (i, j) => i * 100003 + j;
-  for (const r of runs) {
-    const pad = r.hw + 2;
-    const xs = [r.ax, r.ax + r.tx * r.len], zs = [r.az, r.az + r.tz * r.len];
-    for (let i = Math.floor((Math.min(...xs) - pad) / 64); i <= Math.floor((Math.max(...xs) + pad) / 64); i++)
-      for (let j = Math.floor((Math.min(...zs) - pad) / 64); j <= Math.floor((Math.max(...zs) + pad) / 64); j++) {
+  function index(item, field, outline) {
+    item.outline = outline;
+    const { x, z, points } = outline;
+    let x0 = x, z0 = z, x1 = x, z1 = z;
+    for (let k = 0; k < points.length; k += 2) {
+      x0 = Math.min(x0, x + points[k]); x1 = Math.max(x1, x + points[k]);
+      z0 = Math.min(z0, z + points[k + 1]); z1 = Math.max(z1, z + points[k + 1]);
+    }
+    for (let i = Math.floor((x0 - HULL_REACH) / 64); i <= Math.floor((x1 + HULL_REACH) / 64); i++)
+      for (let j = Math.floor((z0 - HULL_REACH) / 64); j <= Math.floor((z1 + HULL_REACH) / 64); j++) {
         const k = key(i, j);
         if (!buckets.has(k)) buckets.set(k, { runs: [], boats: [] });
-        buckets.get(k).runs.push(r);
+        buckets.get(k)[field].push(item);
       }
   }
-  for (const b of moored) {
-    const k = key(Math.floor(b.x / 64), Math.floor(b.z / 64));
-    if (!buckets.has(k)) buckets.set(k, { runs: [], boats: [] });
-    buckets.get(k).boats.push(b);
-  }
-  const push = { x: 0, z: 0 };
+  for (const r of runs) index(r, 'runs', dockOutline(r));
+  for (const m of moored) index(m, 'boats', hullAt(m.x, m.z, m.boat.yaw, m.kind));
+  const moving = {}, push = { x: 0, z: 0, struck: 0 };
 
   const nBoats = moored.length;
   log(`[docks] ${runs.length} dock runs (${decks.length} sections, ${posts.length} posts), ${launches} launches, ${nBoats} boats tied up`);
   return {
     count: runs.length,
     // standing on a dock: its deck's height at (x, z), else -Infinity
-    dockTop(x, z) {
+    dockTop(x, z, margin = 0) {
       const b = buckets.get(key(Math.floor(x / 64), Math.floor(z / 64)));
       if (!b) return -Infinity;
       let top = -Infinity;
       for (const r of b.runs) {
         const dx = x - r.ax, dz = z - r.az, along = dx * r.tx + dz * r.tz;
-        if (along < -0.1 || along > r.len + 0.1 || Math.abs(dx * r.tz - dz * r.tx) > r.hw + 0.05) continue;
-        const f = Math.max(0, Math.min(r.ys.length - 1.001, along / r.step)), k = Math.floor(f);
-        top = Math.max(top, r.ys[k] + (r.ys[k + 1] - r.ys[k]) * (f - k));
+        const side = dz * r.tx - dx * r.tz;
+        if (Math.abs(side) > r.hw + .05 + margin) continue;
+        const s = Math.max(-1, Math.min(1, side / r.hw));
+        const start = miter(r.start, s), end = miter(r.end, s);
+        if (along < start - (r.start[0] ? .002 : .1) - margin || along > r.len - end + (r.end[0] ? .002 : .1) + margin) continue;
+        const k = Math.max(0, Math.min(r.ys.length - 2, Math.floor(along / r.step)));
+        const a = !k ? start : 0, b = k === r.ys.length - 2 ? end : 0;
+        const f = Math.max(0, Math.min(1, (along - k * r.step - a) / (r.step - a - b)));
+        top = Math.max(top, r.ys[k] + (r.ys[k + 1] - r.ys[k]) * f);
       }
       return top;
     },
     // the player's boat at (x, z) against the docks and the boats tied to them: how far to move it to clear them, or null
-    collide(x, z, heading) {
+    collide(x, z, heading, kind, from) {
       const b = buckets.get(key(Math.floor(x / 64), Math.floor(z / 64)));
       if (!b) return null;
       push.x = push.z = 0;
-      const fx = Math.sin(heading), fz = Math.cos(heading);
-      // the hull as three circles along it
-      for (const s of [-0.9, 0, 0.9]) {
-        const cx = x + fx * s, cz = z + fz * s, rad = 0.45;
-        for (const r of b.runs) {
-          const dx = cx - r.ax, dz = cz - r.az, along = Math.max(0, Math.min(r.len, dx * r.tx + dz * r.tz));
-          const ox = dx - r.tx * along, oz = dz - r.tz * along, side = ox * -r.tz + oz * r.tx;
-          // the nearest point on the deck's rectangle
-          const cs = Math.max(-r.hw, Math.min(r.hw, side));
-          const px = r.ax + r.tx * along - r.tz * cs, pz = r.az + r.tz * along + r.tx * cs;
-          const qx = cx - px, qz = cz - pz, d = Math.hypot(qx, qz);
-          if (d < rad && d > 1e-4) { push.x += qx / d * (rad - d); push.z += qz / d * (rad - d); }
-          else if (d <= 1e-4) { const sg = side >= 0 ? 1 : -1; push.x += -r.tz * sg * rad; push.z += r.tx * sg * rad; }
-        }
-        for (const m of b.boats) {
-          if (m.taken) continue;
-          const dx = cx - m.x, dz = cz - m.z, along = Math.max(-m.L, Math.min(m.L, dx * m.tx + dz * m.tz));
-          const qx = dx - m.tx * along, qz = dz - m.tz * along, d = Math.hypot(qx, qz), reach = rad + m.B;
-          if (d < reach && d > 1e-4) { push.x += qx / d * (reach - d); push.z += qz / d * (reach - d); }
-        }
-      }
-      return push.x || push.z ? { x: push.x, z: push.z, struck: 0 } : null;
+      const a = hullAt(x, z, heading, kind, moving);
+      for (const m of b.boats) if (!m.taken) clearHull(a, m.outline, push);
+      clearFixed(a, b.runs, push, from);
+      return push.x || push.z ? push : null;
     },
     // a boat tied up at a dock within `reach` of (x, z), or null
     nearest(x, z, reach, kind, out) {
@@ -310,7 +365,10 @@ async function buildBoatDocks(group) {
   try {
     data = JSON.parse(new TextDecoder().decode(await asset('data/boat-docks.json')));
   } catch (error) { log(`[docks] no dock data: ${error}`); }
-  return createBoatDocks(group, data);
+  const flowers = plantWetlands(group, data);
+  const docks = createBoatDocks(group, data);
+  docks.flowers = flowers;
+  return docks;
 }
 
-export { buildBoatDocks, BOATS, hullShape, seatsGeometry, gunwaleGeometry };
+export { buildBoatDocks, BOATS, FLOOR, openProfile, hullShape, seatsGeometry, gunwaleGeometry };

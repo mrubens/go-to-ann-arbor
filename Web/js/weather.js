@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, cos, float, floor, hash, instanceIndex, max, mix, normalize, positionLocal, sin, smoothstep, step, uniform, uniformArray, uv, vec3 } from 'three/tsl';
 import { cityUniforms } from './tsl-materials.js';
+import { rainOnPaving } from './puddle-rings.js';
 
 // Lamp: Ann Arbor's weather as it is now, from the National Weather Service's latest observation at Ann Arbor
 // Municipal Airport (KARB, api.weather.gov, a US government work in the public domain), asked for when the city opens
@@ -280,6 +281,7 @@ function createPrecipitation() {
     const kind = w && w.kind;
     falling = (kind === 'rain' || kind === 'storm' || kind === 'snow') && w.amount > 0;
     cityUniforms.uWindscreen.value.x = falling ? w.amount * (kind === 'snow' ? .42 : 1) : 0;
+    rainOnPaving(falling && kind !== 'snow' ? w.amount : 0);
     mesh.visible = falling;
     if (!falling) return;
     const snow = kind === 'snow';

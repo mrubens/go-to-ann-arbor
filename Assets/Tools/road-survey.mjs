@@ -19,7 +19,7 @@ export function survey(paths, classify) {
       const id = properties.OBJECTID ?? properties.FID;
       if (id != null && seen.has(id)) throw Error('Repeated record in ' + path);
       if (id != null) seen.add(id);
-      const value = classify(properties);
+      const value = classify(properties, g);
       if (!value) continue;
       if (!g || !['LineString', 'MultiLineString'].includes(g.type)) throw Error('Expected WGS84 lines');
       for (const line of g.type === 'LineString' ? [g.coordinates] : g.coordinates) {

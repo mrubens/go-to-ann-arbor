@@ -1,6 +1,9 @@
 // Timetable buses reuse the same skinned crowd as riders on the
 // street. Keep the first row by the curb free for the player.
 import * as THREE from 'three/webgpu';
+import { metalwork } from './metalwork.js';
+import { LIFE } from './street-life.js';
+import { outdoorClothes } from './outdoor-clothes.js';
 import { PersonRig } from './pedestrians.js';
 import { DRIVER, RIDER, busDriver } from './bus-layout.js';
 
@@ -15,7 +18,7 @@ const seated = {
   foot: [.138, .073, .483], head: [0, 0]
 };
 
-export const MAX_CREW = seats.length + 1;
+export const MAX_CREW = seats.length + 3; // driver, rear door and front aisle
 
 function makeCrew(id, lean) {
   const count = lean ? 2 : 3 + (id * 7 + 1) % 6, crew = [];
@@ -32,9 +35,28 @@ function makeCrew(id, lean) {
   return crew;
 }
 
+// A strip on one face and photo panel on the reverse. One batch for
+// the fleet, only drawn while someone nearby has a card in hand.
+export function fareCards(count) {
+  const kit = metalwork();
+  kit.box(.0015, .054, .086, 0, 0, 0, 0xffce1c);
+  kit.box(.0005, .011, .085, .001, -.014, 0, 0x1e2133);
+  kit.box(.0005, .028, .021, -.001, .002, .027, 0xfefbf4);
+  kit.box(.0005, .009, .047, -.001, .013, -.013, 0x173757);
+  const mesh = new THREE.InstancedMesh(kit.geometry(), new THREE.MeshStandardMaterial({ vertexColors: true }), count);
+  mesh.name = 'BusPasses';
+  return mesh;
+}
+
 export function busOccupants(crowd, lean) {
-  const root = new THREE.Object3D(), driver = busDriver();
-  return (bus, matrix, distance, clock, turn) => {
+  const root = new THREE.Object3D(), driver = busDriver(), gaze = [0, 0];
+  return (bus, matrix, distance, clock, turn, rider) => {
+    if (rider) crowd.add(rider, distance, outdoorClothes(LIFE, rider.seed));
+    const boarder = bus.boarder;
+    if (boarder?.p.onBoard && (distance <= 74 || !boarder.inside)) {
+      const rig = boarder.p.rig;
+      crowd.add(rig, distance, outdoorClothes(LIFE, rig.seed), boarder.inside ? matrix : null);
+    }
     if (distance > (lean ? 49 : 79)) return;
     const crew = bus.crew ??= makeCrew(bus.variant, lean);
     root.quaternion.setFromRotationMatrix(matrix);
@@ -45,11 +67,25 @@ export function busOccupants(crowd, lean) {
         const phase = clock * .694 + rig.seed;
         seated.head[0] = .24 * Math.sin(phase) + .08 * Math.sin(phase * 3.7);
         seated.head[1] = .065 + .088 * Math.cos(phase * .76);
+        seated.shoulder[2] = -.09 + .54*bus.pitch + .006*Math.sin(phase*2.1);
+        seated.lean = .92*bus.roll;
+        rig.perch(root, seated);
+      } else {
+        // Check the boarding door and aisle at a stop. In a bend,
+        // turn the head a little ahead of the windshield.
+        const doors = bus.doors, beat = clock*1.42 + rig.seed;
+        gaze[0] = Math.max(-.44, Math.min(.44, -turn*.27)) * (1-doors)
+          - doors * (.73+.19*Math.cos(beat));
+        gaze[1] = -.034 + .15*doors + .025*Math.sin(beat);
+        const pose = driver(turn);
+        pose.head = gaze;
+        rig.perch(root, pose);
       }
-      rig.perch(root, i ? seated : driver(turn));
       // Outside, the laminated glass loses the fine detail first.
       const far = distance > (i ? 23 : 35);
-      crowd.add(rig, far ? 50 : lean || (i && distance > 7) ? 18 : distance);
+      // Keep the driver's uniform while the people boarding match
+      // the weather at their stop.
+      crowd.add(rig, far ? 50 : lean || (i && distance > 7) ? 18 : distance, i ? outdoorClothes(LIFE, rig.seed) : 0);
     }
   };
 }

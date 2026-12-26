@@ -36,9 +36,9 @@ const IN = 2.54;
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _s = new THREE.Vector3();
 const flow = { x: 0, z: 0 };
 
-// the distance a cast at launch speed v flies over level water, from the rod tip about 2 m up, through the air
-function castRange(v, th = 0.52) {
-  let x = 0, y = 2, vx = v * Math.cos(th), vy = v * Math.sin(th);
+// Range from the actual release point to the local water surface.
+function castRange(v, th, height) {
+  let x = 0, y = height, vx = v * Math.cos(th), vy = v * Math.sin(th);
   const dt = 1 / 240;
   for (let i = 0; i < 2400 && y > 0; i++) {
     const s = Math.hypot(vx, vy);
@@ -47,10 +47,19 @@ function castRange(v, th = 0.52) {
   }
   return x;
 }
-function castSpeed(d) {
+function castSpeed(d, th, height) {
   let lo = 1, hi = 60;
-  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (castRange(m) < d) lo = m; else hi = m; }
+  for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (castRange(m, th, height) < d) lo = m; else hi = m; }
   return (lo + hi) / 2;
+}
+
+// The forward stroke takes the grip over the shoulder and out over
+// the water. Release the line partway through, while the tip is moving.
+const STROKE = .29, RELEASE = .44, LEADER = .35;
+function stroke(o) {
+  if (o.phase === 'stroke') return Math.min(RELEASE, o.t / STROKE);
+  if (o.phase === 'cast') return Math.min(1, RELEASE + o.t / STROKE);
+  return 0;
 }
 
 const wet = (x, z) => { const l = waterLevel(x, z); return l != null && riverDepth(x, z) > 0.15 && groundHeight(x, z) < l; };
@@ -269,8 +278,7 @@ export class FishingPlay {
     this.splash = splash;
     this.on = null;
     this.sounds = makeSounds();
-    this.fullSpeed = castSpeed(MAX_CAST);
-    this.spots = null; // laid out once the river is (spotsHere)
+    this.spots = null;
     this.best = load('fishingBest') || {};
     this.build();
   }
@@ -365,65 +373,12 @@ export class FishingPlay {
 
   get active() { return !!this.on; }
 
-  // The spots on the river as it's drawn: each where it's mapped, or (a park's shore mapped back from the water) at the
-  // bank nearest it, a step from the water's edge; a spot past the town's stretch of the river left out
+  // The map, the approach prompt and the rod use one mark on the bank
+  // or deck. A bridge's long axis runs directly along its railing.
   spotsHere() {
-    if (this.spots) return this.spots;
-    const out = [];
-    for (const s of SPOTS) {
-      const w0 = toWorld(s.lat, s.lon);
-      let x = w0.x, z = w0.z;
-      const w = nearestWater(x, z, 400);
-      if (!w) continue;
-      const d = Math.hypot(w.x - x, w.z - z);
-      // a pier, a dock or a bridge stands over the water as mapped; a shore (or one mapped well back) is walked to
-      // the water's edge, or back out of it, and stood a step up the bank
-      const over = riverDepth(x, z) >= 0.05;
-      if ((s.from === 'shore' && over) || (!over && d > 9)) {
-        const ux = (w.x - x) / (d || 1), uz = (w.z - z) / (d || 1);
-        if (over) { for (let k = 0; k < 400 && riverDepth(x, z) >= 0.05; k++) { x -= ux * 0.5; z -= uz * 0.5; } }
-        else { for (let k = 0; k < 800 && riverDepth(x, z) < 0.05; k++) { x += ux * 0.5; z += uz * 0.5; } }
-        x -= ux * 1.2; z -= uz * 1.2;
-      }
-      // facing the nearest water a lure can reach: the widest stretch of it within a cast, scanned round the spot
-      let faceA = Math.atan2(w.z - z, w.x - x), most = 0;
-      for (let k = 0; k < 48; k++) {
-        const a = k / 48 * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
-        let n = 0;
-        for (let r = 4; r <= 32; r += 2) if (wet(x + cx * r, z + cz * r)) n++;
-        if (n > most) { most = n; faceA = a; }
-      }
-      if (most < 3) continue;
-      out.push({ ...s, x, z, water: w, faceA });
-    }
-    log(`[fishing] ${out.length} of ${SPOTS.length} fishing spots on the river here`);
-    return (this.spots = out);
-  }
-
-  // where to stand at a spot: a dock's or a pier's end, a bridge's edge over the water (the longest walk out along
-  // its deck, round the compass, that ends over water), or where it's mapped on a bank
-  deckEnd(s) {
-    const at = { x: s.x, z: s.z, face: s.faceA };
-    if (s.from !== 'dock' && s.from !== 'pier' && s.from !== 'bridge') return at;
-    const gh = (x, z) => this.cm.getGroundHeight(x, z, 'person');
-    const onDeck = (x, z) => { const lev = waterLevel(x, z); return lev == null || !wet(x, z) || gh(x, z) > lev + 0.12; };
-    if (!onDeck(s.x, s.z)) return at;
-    // (no further than a dock runs out, or across a bridge's deck to its rail)
-    const reach = s.from === 'bridge' ? 4 : 30;
-    let best = null;
-    for (let k = 0; k < 32; k++) {
-      const a = k / 32 * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
-      let r = 0;
-      while (r < reach + 1 && onDeck(s.x + cx * (r + 0.25), s.z + cz * (r + 0.25))) r += 0.25;
-      const ex = s.x + cx * r, ez = s.z + cz * r, lev = waterLevel(ex, ez);
-      // it ends at water, standing over water: the deck's end (not the shore, nor the far bank)
-      const overWater = lev != null && wet(ex, ez) && riverDepth(ex, ez) > 0.3 && gh(ex, ez) > lev + 0.12;
-      if (r <= reach && r > 0.5 && overWater && (!best || r > best.r)) best = { r, a, ex, ez };
-    }
-    if (!best) return at;
-    // a step back from the edge, facing out
-    const back = Math.min(0.6, best.r * 0.5);
-    return { x: best.ex - Math.cos(best.a) * back, z: best.ez - Math.sin(best.a) * back, face: best.a };
+    return this.spots ??= SPOTS.filter(s => Number.isFinite(s.bearing)).map(s => ({
+      ...s, ...toWorld(s.lat, s.lon), faceA: (s.bearing - 90) * Math.PI / 180
+    }));
   }
 
   // the fishing spot the player is at, or -1
@@ -442,11 +397,7 @@ export class FishingPlay {
     const s = this.spotsHere()[i];
     if (!s) return;
     const p = this.cm.entities.person;
-    // stood on the bank at the spot, facing the open water nearest it; on a dock, a pier or a bridge, out at its end
-    // (or at a bridge's rail), facing out over the water
-    if (!s.end) s.end = this.deckEnd(s);
-    const sx = s.end.x, sz = s.end.z;
-    const face = s.end.face;
+    const { x: sx, z: sz, faceA: face } = s;
     const sy = this.cm.getGroundHeight(sx, sz, 'person');
     this.on = { spot: i, phase: 'ready', aim: face, face, stand: { x: sx, y: sy, z: sz }, bait: s.bait ?? 0, power: 0, t: 0,
       lure: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }, lineOut: 0, rodPitch: 0.6, rodYaw: 0, caught: 0, prevSwing: false, clickT: 0, dragT: 0, drag: 11 };
@@ -601,12 +552,20 @@ export class FishingPlay {
         this.box.classList.add('swinging');
         this.meter.style.transform = `scaleX(${o.power})`;
         this.meter.style.background = '#fff';
-        if (!swing) this.cast();
+        if (!swing) {
+          o.phase = 'stroke';
+          o.t = 0;
+          this.box.classList.remove('swinging');
+          this.mark.visible = false;
+        }
       }
-      this.aimMark();
+      if (o.phase !== 'stroke') this.aimMark();
+    } else if (o.phase === 'stroke') {
+      this.swingRod();
+      if (stroke(o) >= RELEASE) this.cast();
     } else if (o.phase === 'cast') {
       // through the air: gravity and drag, the line paying off the spool behind it
-      o.rodPitch += (0.25 - o.rodPitch) * Math.min(1, dt * 14);
+      this.swingRod();
       for (let i = 0; i < 4; i++) {
         const h = dt / 4, s = Math.hypot(L.vx, L.vy, L.vz);
         L.vx -= LURE_K * s * L.vx * h; L.vz -= LURE_K * s * L.vz * h; L.vy -= (G + LURE_K * s * L.vy) * h;
@@ -627,7 +586,6 @@ export class FishingPlay {
           this.say('On the bank · Reel in');
         }
       }
-      this.mark.visible = false;
     } else if (o.phase === 'retrieve' || o.phase === 'bite') {
       this.retrieve(dt, swing, pressed);
     } else if (o.phase === 'fight') {
@@ -657,16 +615,26 @@ export class FishingPlay {
     this.mark.material.color.set(wet(x, z) ? 0xffffff : 0xe8a07a);
   }
 
+  swingRod() {
+    const o = this.on, u = stroke(o);
+    const start = .6 + o.power * 1.6;
+    o.rodPitch = start + (.25 - start) * u * u * (3 - 2 * u);
+  }
+
   cast() {
     const o = this.on, L = o.lure;
     const d = MIN_CAST + (MAX_CAST - MIN_CAST) * o.power;
-    // the speed for that distance in still air, a few degrees off line either way, and the wind on the way
-    const v = castSpeed(d) * (0.96 + random() * 0.08), a = o.aim + (random() - 0.5) * 0.08, th = 0.52 + (random() - 0.5) * 0.1;
+    const a = o.aim + (random() - .5) * .08, th = .52 + (random() - .5) * .1;
     const tip = this.tipNow();
-    L.x = tip.x; L.y = tip.y; L.z = tip.z;
+    L.x = tip.x; L.y = tip.y - LEADER; L.z = tip.z;
+    // The ring measures from the angler's feet. Subtract the length
+    // of rod already out over the water and allow for a high bridge.
+    const dx = Math.cos(a), dz = Math.sin(a);
+    const lead = (L.x - o.stand.x) * dx + (L.z - o.stand.z) * dz;
+    const level = waterLevel(o.stand.x + dx * d, o.stand.z + dz * d) ?? o.stand.y;
+    const v = castSpeed(d - lead, th, Math.max(.25, L.y - level)) * (.97 + random() * .06);
     L.vx = Math.cos(a) * Math.cos(th) * v; L.vz = Math.sin(a) * Math.cos(th) * v; L.vy = Math.sin(th) * v;
     o.phase = 'cast'; o.t = 0; o.onLand = false;
-    this.box.classList.remove('swinging');
     if (this.soundOn()) sound.play(this.sounds.cast, { volume: 0.35 + 0.3 * o.power, pitch: 0.9 + o.power * 0.25 });
     log(`[fishing] cast ${Math.round(d)} m with the ${BAITS[o.bait].name.toLowerCase()}`);
   }
@@ -1065,14 +1033,19 @@ export class FishingPlay {
     const h = p.heading, sn = Math.sin(h), cs = Math.cos(h);
     const showing = o.phase === 'landed' || o.phase === 'release';
     const s = p.rig?.s ?? 1;
-    const hand = showing ? [-.24 * s, .08 + .96 * s, .27 * s] : [-.095 * s, .08 + 1.02 * s, .32 * s];
+    const u = stroke(o);
+    const lifting = o.phase === 'load' || o.phase === 'stroke' || o.phase === 'cast';
+    const lift = lifting ? o.power * (1 - u * u * (3 - 2 * u)) : 0;
+    const push = Math.sin(Math.PI * u) * (.35 + .65 * o.power);
+    const hand = showing ? [-.24 * s, .08 + .96 * s, .27 * s] :
+      [(-.095 - .104 * lift) * s, .08 + (1.02 + .49 * lift + .075 * push) * s, (.32 - .085 * lift + .16 * push) * s];
     const pitch = o.rodPitch - (o.nod > 0 ? Math.sin(o.nod / 0.12 * Math.PI) * 0.05 : 0), yaw = o.rodYaw * 0.8;
     const dir = [-Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
     const bend = Math.min(0.85, (o.T || 0) / 20) * (o.phase === 'fight' ? 1 : 0); // bowed well over by a fish pulling hard
     const wx = (l) => p.position.x + l[0] * cs + l[2] * sn, wz = (l) => p.position.z - l[0] * sn + l[2] * cs;
     const tipL = [hand[0] + dir[0] * ROD, hand[1] + dir[1] * ROD - bend * ROD * 0.35, hand[2] + dir[2] * ROD];
     const tip = { x: wx(tipL), y: p.position.y + tipL[1], z: wz(tipL) };
-    return { ...tip, hand: { x: wx(hand), y: p.position.y + hand[1], z: wz(hand) }, handL: hand, dir, bend, sn, cs, yaw };
+    return { ...tip, hand: { x: wx(hand), y: p.position.y + hand[1], z: wz(hand) }, handL: hand, dir, bend, sn, cs, yaw, lift, push };
   }
 
   draw(dt) {
@@ -1086,6 +1059,7 @@ export class FishingPlay {
     // hand, leaving the left free for the crank, catch and release.
     const [left, right] = pose.pose.hands, s = p.rig?.s ?? 1;
     pose.pose.foot[0] = .18 * s;
+    pose.pose.shoulder[2] = .04 - t.lift * .06 + t.push * .046;
     right[0] = hd[0]; right[1] = hd[1] + .01; right[2] = hd[2];
     // Use yaw directly so the reel stays on the same side as the rod
     // passes vertical on a long cast.
@@ -1135,9 +1109,9 @@ export class FishingPlay {
     o.tip.x = x; o.tip.y = y; o.tip.z = z;
     // the line from the tip to the lure: straight when it's tight, sagging with the slack
     const pos = this.line.geometry.attributes.position, n = this.LN;
-    const showLine = o.phase !== 'ready' && o.phase !== 'load' && o.phase !== 'landed' && o.phase !== 'release' && !(o.phase === 'lost' && o.t > 0.2);
+    const showLine = o.phase !== 'landed' && o.phase !== 'release' && !(o.phase === 'lost' && o.t > 0.2);
     this.line.visible = showLine;
-    if (o.phase === 'ready' || o.phase === 'load' || o.phase === 'landed' || o.phase === 'release') { L.x = x; L.y = y - 0.35; L.z = z; }
+    if (o.phase === 'ready' || o.phase === 'load' || o.phase === 'stroke' || !showLine) { L.x = x; L.y = y - LEADER; L.z = z; }
     if (showLine) {
       const d = Math.hypot(L.x - x, L.y - y, L.z - z);
       const slack = o.phase === 'cast' ? 0 : Math.max(0, o.lineOut - d);
@@ -1218,8 +1192,16 @@ export class FishingPlay {
     const photo = o.phase === 'landed';
     const cut = o.photo === undefined || photo !== o.photo;
     o.photo = photo;
-    const tx = o.phase === 'fight' && o.fish ? o.fish.x : o.phase === 'retrieve' || o.phase === 'bite' || o.phase === 'cast' ? o.lure.x : s.x + Math.cos(o.aim) * 14;
-    const tz = o.phase === 'fight' && o.fish ? o.fish.z : o.phase === 'retrieve' || o.phase === 'bite' || o.phase === 'cast' ? o.lure.z : s.z + Math.sin(o.aim) * 14;
+    // A lure still at the tip can be beside or behind the angler.
+    // Ease onto its flight once it has cleared the shoulder.
+    const target = o.phase === 'fight' ? o.fish :
+      o.phase === 'retrieve' || o.phase === 'bite' || o.phase === 'cast' ? o.lure : null;
+    const follow = o.phase === 'cast' ? THREE.MathUtils.smoothstep(o.t, .06, .56) : 1;
+    let tx = s.x + Math.cos(o.aim) * 14, tz = s.z + Math.sin(o.aim) * 14;
+    if (target) {
+      tx += (target.x - tx) * follow;
+      tz += (target.z - tz) * follow;
+    }
     const a = Math.atan2(tz - s.z, tx - s.x), d = Math.min(40, Math.hypot(tx - s.x, tz - s.z));
     if (o.phase === 'release' && o.toss) {
       // from beside and behind, to watch it go back in

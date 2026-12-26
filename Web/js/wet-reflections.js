@@ -4,6 +4,7 @@ import {
   getViewPosition, getScreenPosition, perspectiveDepthToViewZ
 } from 'three/tsl';
 import { richLights } from './device-tier.js';
+import { puddleWaves } from './puddle-rings.js';
 
 // Opaque surfaces normally write 1 in the HDR target's alpha. Carry the amount of
 // surface water below 1, so MSAA, paint and translucent layers attenuate the
@@ -47,7 +48,10 @@ function wetStreetReflection(scene, depth, camera, wetness, hydrants) {
         const ripples = sin(xz.mul(18.7).add(xz.yx.mul(7.1))).add(sin(xz.yx.mul(41.3).sub(xz.mul(5.7))));
         const rough = amount.oneMinus().toVar();
         const wobble = ripples.mul(rough.mul(0.004).add(0.001));
-        const dir = normalize(reflect(incident, n).add(vec3(wobble.x, wobble.y, 0))).toVar();
+        const pixel = max(dx.length(), dy.length()).mul(.5);
+        const drops = puddleWaves(xz, amount, pixel);
+        const normal = normalize(n.add(view.mul(vec4(drops.x, 0, drops.z, 0)).xyz));
+        const dir = normalize(reflect(incident, normal).add(vec3(wobble.x, wobble.y, 0))).toVar();
 
         // Advance to the first surface behind the reflecting pixel. Bisect the
         // bracket, fading a miss behind a silhouette back to the sky-lit road.

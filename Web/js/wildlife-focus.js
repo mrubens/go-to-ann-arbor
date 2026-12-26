@@ -14,6 +14,7 @@ export function animalKind(animal) {
   return animal.kind==='buck' || animal.kind==='doe' ? 'deer' : animal.kind;
 }
 export function animalCenter(animal, out) {
+  if (animal.kind==='monarch') return out.copy(animal);
   if (animal.breed) return dogCenter(animal,out);
   // Bird origins are at the feet. A diving duck, a climbing woodpecker
   // and a banking hawk all rotate their breast away from straight up.
@@ -29,6 +30,7 @@ export function animalCenter(animal, out) {
   return out.add(animal);
 }
 export function animalSize(animal) {
+  if (animal.kind==='monarch') return .104*animal.scale;
   if (animal.breed) return .86*animal.breed.scale*animal.breed.long;
   if (animal.spec) {
     // The field hawks circle well over a hundred metres from the
@@ -144,7 +146,7 @@ export class WildlifeFocus {
   }
   choose(animals, eye, direction, cone, visible, tracking=true, magnified=false) {
     const {cityBirds,riverBirds}=animals;
-    const sources=[cityBirds?.birds,riverBirds?.birds,cityBirds?.roostBirds,animals.squirrels,animals.deer?.deer,this.dogs];
+    const sources=[cityBirds?.birds,riverBirds?.birds,cityBirds?.roostBirds,animals.squirrels,animals.deer?.deer,animals.monarchs,this.dogs];
     const candidates=[];
     for (const list of sources) {
       for (const b of list || empty) {

@@ -452,7 +452,7 @@ export function arcadeGallery(B, D, group, { L, PW, H, floorAt, bx, W3, arches, 
   }
 
   // The longer frontages have a second, full-width window alongside their entrance bay.
-  const doors = [];
+  const doors = [], windows = [];
   const sections = [[1.98, arches[0] - .46], [arches[0] + .46, arches[1] - .46], [arches[1] + .46, L - 1.98]];
   for (const sg of [-1, 1]) {
     const v = d => sg * (PW - d);
@@ -499,6 +499,8 @@ export function arcadeGallery(B, D, group, { L, PW, H, floorAt, bx, W3, arches, 
         block(g0, g1, y + sill - .012, y + sill + .07, -.22, .185, BONE, D.room);
         block(g0, g1, y + sill + .07, y + sill + .103, -.06, .092, trim, D.room);
         glass(g0, g1, y + sill + .102, head, .054);
+        // The centre of the actual display, clear of the shop door.
+        windows.push({ u: (g0 + g1) * .5, side: sg, kind, height: sill + .61 });
         if (!full) {
           const t = left ? a + .055 : b - 1.045, knob = left ? t + .864 : t + .128;
           const [x, height, z] = W3(t + .5, y + 1.12, v(0));
@@ -567,5 +569,5 @@ export function arcadeGallery(B, D, group, { L, PW, H, floorAt, bx, W3, arches, 
     if (top > y + 2.8) panel(PRISM, at(-w / 2, 2.8, -.02), at(w / 2, 2.8, -.02),
       at(w / 2, top - y, -.02), at(-w / 2, top - y, -.02), .42);
   }
-  return { endWindow, build, doors };
+  return { endWindow, build, doors, windows };
 }

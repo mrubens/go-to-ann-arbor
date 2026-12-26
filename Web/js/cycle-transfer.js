@@ -18,6 +18,28 @@ export const PEDALLED = {
 
 const { lerp, smoothstep } = THREE.MathUtils;
 const V = () => new THREE.Vector3();
+
+// Steering geometry follows the two head tubes in motorcycles.js.
+// Each moving bike has its own bars and stopping foot.
+export function commuterFrame(kind, pivot) {
+  const electric = kind === 'ebike';
+  const axis = electric ? new THREE.Vector3(0, .2, -.05) : new THREE.Vector3(0, .14, -.04);
+  const head = electric ? new THREE.Vector3(0, .9, .36) : new THREE.Vector3(0, .86, .32);
+  return {
+    ...PEDALLED[kind],
+    steering: { pivot, axis: axis.normalize(), head, angle: 0, grips: [V(), V()], across: V(), brake: 0, ring: 0 },
+    rest: 0, support: { time: 0, side: 1, foot: V(), level: new THREE.Quaternion(), step: 0 }
+  };
+}
+// Keep the hub, wheels and frame the same size as they were in the
+// rack. Only the saddle moves. Never move another cyclist's seat.
+export function fitSaddle(frame, kind, height) {
+  const seat = PEDALLED[kind].seat;
+  const drop = THREE.MathUtils.clamp((.934 - height) * .946, 0, .164);
+  frame.post.position.set(0, -drop, (.02 - seat.z) * drop / .58);
+  frame.seat.copy(seat).add(frame.post.position);
+}
+
 const up = new THREE.Vector3(0, 1, 0);
 const angle = a => Math.atan2(Math.sin(a), Math.cos(a));
 

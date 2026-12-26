@@ -2,14 +2,15 @@
 // dynamic mesh carries the braided leads across the whole group.
 import * as THREE from 'three/webgpu';
 import {
-  Fn, If, attribute, attributeArray, dot, float, instanceIndex, int, mix, normalLocal, normalize,
-  sin, texture, varying, vec2, vec3, vec4, vertexStage
+  Fn, If, attribute, attributeArray, dot, float, instanceIndex, int, mix, normalLocal, normalViewGeometry,
+  normalWorldGeometry, normalize, positionViewDirection, sin, texture, varying, vec2, vec3, vec4, vertexStage
 } from 'three/tsl';
+import { cityUniforms } from './tsl-materials.js';
 import { goodbye } from './dog-greetings.js';
 import { paintHair } from './animal-models.js';
 import { bumpNormal } from './surface-tile.js';
 import { dogModel, eyeX, eyeY } from './dog-model.js';
-import { dogRig, stepDog, DOG_ROWS, PALETTE, EYES } from './dog-stride.js';
+import { dogRig, stepDog, DOG_ROWS, PALETTE, COAT_WATER, EYES } from './dog-stride.js';
 
 import { breeds, leadColor, DOG_EYE_SHAPES, DOG_EYES, BOOT_COLORS } from './dog-looks.js';
 export { breeds };
@@ -55,6 +56,7 @@ export function dressDog(d, b, lead = b.index) {
   d.pose[k+23] = height;
   d.pose[k+27] = tilt;
   d.pose[k+31] = width;
+  d.pose[COAT_WATER] = 0;
   goodbye(d);
   d.active = false;
   d.reply = d.answerIn = d.hello = d.again = 0;
@@ -139,17 +141,30 @@ function walkingCoat(pose, hair, family) {
     tone = tone.add(vec3(.029,.009,.003).mul(nose.select(style.z,0)));
   }
   const rough = finish.a.sub(mask.xyz.dot(vec3(.197)).mul(gloss));
-  const fur = varying(vertexStage(vec4(tone,rough)), 'vCoat');
+  // Water on the fibres catches a tighter highlight. Leave the eyes,
+  // collar, nose and accessories alone.
+  const damp = pose.element(palette.add(8)).w.mul(fibre);
+  const fur = varying(vertexStage(vec4(tone.mul(damp.mul(-.43).add(1)), mix(rough,.32,damp))), 'vCoat');
   mat.roughnessNode = fur.w;
+  // At a grazing angle guard hairs pick up some of the sky, especially
+  // over the dog's shoulders. Lose the soft sheen underneath and let
+  // water on the coat take a tighter highlight. Accessories have no nap.
+  const soft = skin.w.mul(255/160);
+  const edge = dot(normalViewGeometry, positionViewDirection).abs().oneMinus();
+  const nap = normalWorldGeometry.y.mul(.4).add(.6).mul(soft).mul(fur.w.mul(.48).add(.67));
+  const sheen = cityUniforms.uSkyHorizonColor.mul(edge.mul(edge).mul(.048).add(.008)).mul(nap);
   if (hair) {
     const strand = attribute('flow', 'vec2').mul(65535/8192);
-    const soft = skin.w.mul(255/160);
     const warp = curly ? sin(strand.yx.mul(25.13274)).mul(.037) : vec2(0);
     const grain = texture(hair, strand.add(warp));
     const value = grain.r.sub(.54).mul(.741).add(grain.b.sub(.47).mul(.192));
+    mat.emissiveNode = sheen.mul(value.mul(.68).add(1));
     mat.colorNode = fur.xyz.mul(float(1).add(value.mul(soft))).add(grain.g.mul(.021).mul(soft));
     mat.normalNode = bumpNormal(grain.b.mul(soft).mul(curly ? .000763 : .000311));
-  } else mat.colorNode = fur.xyz;
+  } else {
+    mat.emissiveNode = sheen;
+    mat.colorNode = fur.xyz;
+  }
   return mat;
 }
 
@@ -168,7 +183,7 @@ function batch(family, near, hair, max, geometry = dogModel(family, near)) {
 
 // A narrow tube around a hanging curve. Make each cross-section
 // perpendicular to the tangent, with a contrasting edge on the webbing.
-function makeLeads(max) {
+export function makeLeads(max) {
   const count = 16, ring = 6, size = (count + 1) * ring;
   const geo = new THREE.BufferGeometry(), index = [];
   const field = name => {
@@ -298,10 +313,15 @@ export function createDogs(walkers, lean = false, reserve = 0) {
   }
   return {
     meshes: [...batches.map(b => b.mesh), lines.mesh],
-    // The paused studio shares geometry and fur with the street dogs.
-    // Only the pose buffers belong to the preview.
+    // The studio and reflections share vertex/index buffers with the street
+    // dogs. Give each its own draw range (boots, clips), even in dog POV
+    // when the main batch may not contain the player's dog.
     preview(family) {
-      const b = batch(family,!lean,hair,2,(lean ? low : high)[family].mesh.geometry);
+      const source = (lean ? low : high)[family].mesh.geometry;
+      const geo = new THREE.BufferGeometry().setIndex(source.index);
+      for (const [name, attr] of Object.entries(source.attributes)) geo.setAttribute(name, attr);
+      geo.userData.plainCount = source.userData.plainCount;
+      const b = batch(family, !lean, hair, 2, geo);
       b.mesh.count = 1;
       b.mesh.castShadow = b.mesh.receiveShadow = false;
       return { mesh: b.mesh, pose(d) {

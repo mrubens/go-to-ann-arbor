@@ -157,25 +157,23 @@ export function allmendinger(group,colliders) {
         eye.x += (Math.max(x-.39,Math.min(x+.39,eye.x))-eye.x)*k;
         eye.y -= Math.max(0,eye.y-base(x,z)-.92)*k;
         look.y -= Math.max(0,look.y-p.y-.5)*k;
-        return;
+        return null; // The log encloses the camera.
       }
     }
     const neck = p.y+.42;
-    let height = eye.y;
+    let height = eye.y, lip = -Infinity;
     for (let i=2;i<=15;i++) {
       const t = i/15, u = p.x+(eye.x-p.x)*t, v = p.z+(eye.z-p.z)*t;
       let h = top(u,v,Infinity);
       if (h===-Infinity) continue;
       if (Math.abs(u+675.89)<1 && Math.abs(v-1303.33)<.38 ||
           Math.abs(u+690.14)<.48 && Math.abs(v-1302.96)<.38) h += 1.02;
-      height = Math.max(height,neck+(base(u,v)+h+.18-neck)/t);
+      const floor = base(u,v)+h+.18;
+      if (i===15) lip = floor;
+      height = Math.max(height,neck+(floor-neck)/t);
     }
-    if (height>eye.y) {
-      const k = Math.min(1,(height-eye.y)*.74);
-      eye.y = Math.max(eye.y,Math.min(height,p.y+3.65));
-      look.x += (p.x-look.x)*k;
-      look.z += (p.z-look.z)*k;
-    }
+    eye.y = Math.max(eye.y,Math.min(height,p.y+3.65));
+    return lip;
   }
   return {top,spin,view};
 }

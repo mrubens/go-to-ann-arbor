@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { uv, vec3, float, dot, smoothstep, max, mix, sin, uniform, attribute, positionWorld, cameraPosition, normalize, clamp, pow } from 'three/tsl';
 import { log } from '../lamp-game.js';
 import { STARS } from './star-catalog.js';
+import { LAT as latitude, LON, siderealDegrees } from './sky-coordinates.js';
+import { cloudOpening } from './clouds.js';
 import { gameMoment } from './game-clock.js';
 
 // Lamp: the night sky's stars where they really are over Ann Arbor at the game's time (game-clock.js gameMoment):
@@ -12,16 +14,10 @@ import { gameMoment } from './game-clock.js';
 // haze near the horizon and twinkle a little; the town's lights wash the faint ones out, so the countryside, high up
 // in the helicopter, or out at the Arb shows more than downtown.
 
-const LAT = 42.2808 * Math.PI / 180, LON = -83.7430; // Ann Arbor
+const LAT = latitude * Math.PI / 180; // Ann Arbor
 const DISTANCE = 30000;
 // how many of the stars show: brighter than this magnitude downtown, and out in the dark country
 const LIMIT_TOWN = 4.2, LIMIT_COUNTRY = 5.4;
-
-// Greenwich mean sidereal time (degrees) at a Date's milliseconds
-function siderealDegrees(ms) {
-  const d = ms / 864e5 + 2440587.5 - 2451545.0;
-  return ((280.46061837 + 360.98564736629 * d) % 360 + 360) % 360;
-}
 
 // B-V colour index to a star's tint
 function tint(bv, out) {
@@ -86,7 +82,7 @@ function createStars(group) {
     const air = smoothstep(0.0, 0.17, dir.y);
     // twinkling, more near the horizon
     const twinkle = float(1).add(sin(uTime.mul(9.0).add(m.mul(6283.0))).mul(sin(uTime.mul(5.3).add(m.mul(3911.0)))).mul(mix(float(0.28), float(0.08), air)));
-    mat.colorNode = attribute('color', 'vec3').mul(core.mul(bright).mul(seen).mul(air).mul(twinkle).mul(uShow));
+    mat.colorNode = attribute('color', 'vec3').mul(core.mul(bright).mul(seen).mul(air).mul(twinkle).mul(uShow).mul(cloudOpening(dir)));
     mat.opacityNode = float(1);
   }
   const mesh = new THREE.Mesh(geo, mat);

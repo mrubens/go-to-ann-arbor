@@ -2,7 +2,7 @@
 // sockets in the same bind coordinates for the rig and for the paint below.
 // Measurements here are in millimetres, +Z forward, Y from the ground.
 import * as THREE from 'three/webgpu';
-import { abs, float, mix, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
+import { If, abs, float, mix, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
 import { surfaceGrain, surfaceTile } from './surface-tile.js';
 
 const g = (x) => Math.exp(-x * x);
@@ -36,20 +36,29 @@ function shape(profile, y, female, angles, personal = false) {
     if (c > 0) {
       const x = Math.abs(X) / (female ? .94 : 1);
       const scale = sat(c * 4);
-      const orbit = -8.5 * spot(x - 32, y - 1631, 21, 12)
-        + 5.8 * spot(x - 32, y - 1627, 12, 5)
-        + (female ? 3.1 : 5) * spot(x - 30, y - 1645, 23, 8);
-      const cheek = 7 * spot(x - 45, y - 1606, 23, 19)
-        - 2.2 * spot(x - 46, y - 1568, 16, 19);
-      const nose = 12 * spot(x, y - 1607, 10.5, 27)
-        + 14 * spot(x, y - 1585, 11, 10.5)
-        + 8.2 * spot(x - 12, y - 1581, 5.9, 6.5)
-        - 2 * spot(x - 7, y - 1577, 3.6, 3.5);
-      const lips = 3.2 * spot(x, y - 1553, 29, 17)
-        + 3.8 * spot(x - 5, y - 1556, 13, 3.8)
-        + 4.3 * spot(x, y - 1546, 15, 4.4)
-        - 1.7 * spot(x, y - 1537, 16, 4.5);
-      const chin = (female ? 5 : 8.5) * spot(x, y - 1518, 23, 13);
+      // Let the lower lid run into the malar pad. A deep narrow groove
+      // below it looks painted black when walking across a patch of sun.
+      const orbit = -6.3 * spot(x - 32, y - 1631, 22, 13)
+        + 4.25 * spot(x - 32, y - 1627, 14, 7.6)
+        + (female ? 2.9 : 4.1) * spot(x - 30, y - 1645, 27, 10);
+      const cheek = 4.8 * spot(x - 43, y - 1604, 26, 24)
+        + 2.7 * spot(x - 33, y - 1580, 22, 22)
+        - .9 * spot(x - 50, y - 1561, 16, 21);
+      // Bridge, tip, wings and columella. Carry the wings down to the
+      // shadows of the nostrils in both portrait textures.
+      const nose = 11.4 * spot(x, y - 1607, 11.5, 28)
+        + 14.6 * spot(x, y - 1586, 12, 12)
+        + 8 * spot(x - 12, y - 1582, 7.2, 7.5)
+        + 3.2 * spot(x, y - 1577, 4, 5)
+        - 2.6 * spot(x - 7, y - 1577, 4.2, 3.8);
+      const line = 1551 + 2.2 * sat(x*x / 520);
+      const lips = 4.6 * spot(x, y - 1555, 31, 19)
+        + 1.5 * spot(x - 4, y - 1565, 3.2, 7.3)
+        + 3.3 * spot(x - 5, y - line - 4, 15, 5)
+        + 3.7 * spot(x, y - line + 4, 18, 5)
+        - 1.9 * spot(x - 22, y - 1553, 4.2, 4.5)
+        - 1.3 * spot(x, y - 1537, 18, 6.5);
+      const chin = (female ? 5.5 : 8.5) * spot(x, y - 1519, 25, 16);
       Z += scale * (orbit + cheek + nose * (female ? .84 : 1) + lips + chin);
     }
     return new THREE.Vector3(X * .001, Y * .001, Z * .001);
@@ -115,7 +124,7 @@ export function sculptHead(builder, part, bone, head, section, close, personal =
     const m = (personal ? roundHead : section)(head.m, y / 1000);
     const i = Math.min(head.m.length - 2, head.m.findLastIndex(s => s[0] >= y / 1000));
     const t = (head.m[i][0] - m[0]) / (head.m[i][0] - head.m[i + 1][0]);
-    const f = section(head.f, head.f[i][0] * (1 - t) + head.f[i + 1][0] * t);
+    const f = (personal ? roundHead : section)(head.f, head.f[i][0] * (1 - t) + head.f[i + 1][0] * t);
     const pts = shape(m, y, false, angles, personal);
     return { pts, ptsF: shape(f, y, true, angles), ptsH: pts.map(variant), skin };
   });
@@ -236,22 +245,72 @@ function features() {
   return atlas;
 }
 
-export function portrait(q, skin, hair, traits, dx, dy, smile = float(0)) {
-  const u = abs(q.x).mul(mix(1, -1, traits.z));
+// The eye paint lives in bind coordinates. Move both pupils in
+// the same direction and taper to zero at the corners of each eye.
+// As the lid descends, reveal the skin from the other half of the
+// atlas behind it. Sliding a UV between halves would smear the face.
+export function eyeMotion(q, turn, blink) {
+  const x = abs(q.x).sub(.032);
+  const y = q.y.sub(1.627).sub(x.mul(.051));
+  const iris = smoothstep(.006, .014, abs(x)).oneMinus().mul(smoothstep(.003, .006, abs(y)).oneMinus());
+  const arch = x.mul(x).mul(-4800).add(1).max(0);
+  const lid = arch.mul(.005).add(.0016).sub(arch.mul(.009).add(.0039).mul(blink));
+  const cover = smoothstep(-.00088, .00088, y.sub(lid)).mul(smoothstep(0, .23, blink))
+    .mul(smoothstep(.015, .019, abs(x)).oneMinus()).mul(smoothstep(.008, .012, abs(y)).oneMinus());
+  // The dark upper lash travels with the lid, joining the lower one
+  // already painted on the shut eye.
+  const moving = smoothstep(.09, .23, blink).mul(smoothstep(.70, .94, blink).oneMinus());
+  const lash = smoothstep(.00015, .00116, abs(y.sub(lid))).oneMinus()
+    .mul(smoothstep(.011, .014, abs(x)).oneMinus()).mul(moving).mul(.63);
+  return vec3(iris.mul(turn).mul(.0032), cover, lash.oneMinus()).toVar();
+}
+
+// Soften the edge over a pixel at conversation distance. Keep the
+// opening just inside the vermilion of both face textures. Only the
+// upper teeth catch light and only when the lips are well apart.
+export function partLips(q, expression, albedo, px) {
+  If(expression.lessThan(-.02), () => {
+    const open = expression.negate();
+    const x = abs(q.x).div(.020);
+    const arch = x.mul(x).oneMinus().max(0);
+    const y = q.y.sub(1.5514).sub(x.mul(x).mul(.0015));
+    const gap = arch.mul(open);
+    const edge = px.mul(.56).clamp(.00042, .002);
+    const upper = gap.mul(.00165).sub(y);
+    const lower = gap.mul(.00255).add(y);
+    const cover = smoothstep(edge.negate(), edge, upper.min(lower))
+      .mul(smoothstep(0, .18, gap)).mul(smoothstep(.047, .068, q.z));
+    const teeth = smoothstep(.22, .86, gap).mul(smoothstep(-.0005, .0007, y));
+    const inside = mix(vec3(.026, .006, .008), vec3(.31, .235, .18), teeth);
+    albedo.assign(mix(albedo, inside, cover));
+  });
+}
+
+export function readEyes(tile, uv, dx, dy, eye) {
+  const ink = texture(tile, uv).grad(dx, dy).toVar();
+  If(eye.y.greaterThan(0), () => {
+    const shut = texture(tile, vec2(uv.x.oneMinus(), uv.y)).grad(dx, dy);
+    ink.assign(mix(ink, shut, eye.y));
+  });
+  return ink;
+}
+
+export function portrait(q, skin, hair, traits, dx, dy, smile, eye) {
+  const u = abs(q.x.sub(eye.x));
   // Lift the corners and spread the existing lip ink. Keep the eyes,
   // nose and beard stationary, including on a mirrored blink.
   const cheek = smile.mul(smoothstep(.006, .026, abs(q.x))).mul(smoothstep(.008, .026, abs(q.y.sub(1.553))).oneMinus());
   const uv = vec2(u.mul(cheek.mul(-.13).add(1)).add(.128), q.y.sub(1.49).sub(cheek.mul(.0062))).div(.256);
-  const ink = texture(features(), uv).grad(dx.div(.256), dy.div(.256)).toVar();
+  const ink = readEyes(features(), uv, dx.div(.256), dy.div(.256), eye);
   const front = smoothstep(.02, .057, q.z);
   const beard = mix(traits.x, float(1), step(1.613, q.y));
   const warm = vec3(.09, -.44, -.32).mul(ink.g).add(1);
   const tint = mix(vec3(1, .85, .73), vec3(.82, .93, 1), traits.y);
-  const eye = tint.mul(ink.a).mul(smoothstep(.04, .47, skin.r).mul(.41).add(.55));
-  const lit = skin.mul(warm).mul(ink.r.mul(255 / 185)).add(eye);
+  const iris = tint.mul(ink.a).mul(smoothstep(.04, .47, skin.r).mul(.41).add(.55));
+  const lit = skin.mul(warm).mul(ink.r.mul(255 / 185)).add(iris);
   // (a beard of more than 1, the avatar creator's: the jaw's stubble filled in to a full beard)
   const face = mix(lit, hair.mul(.65), ink.b.mul(beard).min(1));
   const ear = smoothstep(.082, .09, abs(q.x)).mul(smoothstep(1.633, 1.647, q.y).oneMinus());
   const neck = mix(skin, skin.mul(vec3(.88, .60, .54)), ear);
-  return mix(neck, face, front);
+  return mix(neck, face.mul(eye.z), front);
 }

@@ -158,7 +158,7 @@ export function createTailgates(scene,colliders,parked,traffic) {
       if (!root.visible) return;
       if (!props) {
         props = tailgateProps(lawn,camps.length);
-        crowd = new PersonCrowd(small?130:285,{weather:LIFE,farDistance:22,castShadow:false});
+        crowd = new PersonCrowd(small?130:285,{weather:LIFE,farDistance:22,castShadow:TIER.shadows && 'silhouette',contacts:true});
         bags = new THREE.InstancedMesh(new THREE.BoxGeometry(.158,.048,.158),
           new THREE.MeshStandardMaterial({color:0xf9ba24,roughness:.94}),camps.length);
         bags.name = 'Cornhole bags';
@@ -200,5 +200,5 @@ export function createTailgates(scene,colliders,parked,traffic) {
     if (bags.visible) bags.instanceMatrix.needsUpdate = true;
     crowd.end();
   }
-  return { update, get camps() { return open; }, get session() { return session; } };
+  return { update, get contacts(){ return root.visible && crowd?.contacts; }, get camps() { return open; }, get session() { return session; } };
 }

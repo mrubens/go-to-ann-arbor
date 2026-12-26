@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { groundHeight } from './terrain.js';
+import { groundHeight, footbridgeTop } from './terrain.js';
 import { attribute, color, float, floor, fract, mix, mod, step, abs, texture, uniform, uv, vec2 } from 'three/tsl';
 import { SIGNAL_TIMING, nearestRoads } from './city-config.js';
 import { phoneCanvas, uploadOnce } from './device-tier.js';
@@ -378,7 +378,12 @@ function buildTrafficControls(group, network) {
   const limitPost = (e, s, mph, gap) => {
     const spot = curbside(e, s, e.half + 0.7);
     if (!spot) return false;
-    const [px, pz] = spot;
+    let [px, pz] = spot;
+    // Mount the post close to the curb, clear of both walking lines.
+    if (Number.isFinite(footbridgeTop(px, pz))) {
+      const lip = at(e, s, e.half + .205);
+      if (!onRoad(...lip)) [px, pz] = lip;
+    }
     if (near(px, pz, e.dx, e.dz, mph, gap)) return false;
     const key = cellKey(px, pz);
     if (!placed.has(key)) placed.set(key, []);

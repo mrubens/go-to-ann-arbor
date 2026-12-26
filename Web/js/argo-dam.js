@@ -279,12 +279,12 @@ export function buildDam(root, plan, pond, waterLevel, weather) {
   beacons.emissiveNode = color(0xff8f38).mul(smoothstep(.3, 1.3, weather.uInteriorGlow).mul(5).add(.12));
   beacons.userData.snow = 0;
   mesh('ArgoMarkerLights', lights.geometry(), beacons, false);
-  sluices(plan, waterLevel, mesh);
+  buildTailwater(plan, waterLevel, mesh, 'Argo');
 }
 
 // A small curl of aerated water at the foot of each open gate. Its
 // ends and tail sink into the native river, whose foam carries it on.
-function sluices({ face, start, pitch, release }, level, mesh) {
+export function buildTailwater({ face, start, pitch, release }, level, mesh, name) {
   const pos = [], index = [], flow = [];
   const nx = 61, nz = 16;
   const drops = [], velocity = [];
@@ -347,7 +347,7 @@ function sluices({ face, start, pitch, release }, level, mesh) {
   mat.normalNode = bumpNormal(streak.mul(.026).add(foam.mul(-.006)).add(grit.mul(.004)).add(billow.mul(.052)));
   mat.roughnessNode = white.mul(.38).add(.39);
   mat.userData.snow = 0;
-  mesh('ArgoDischarge', g, mat, false);
+  mesh(name + 'Discharge', g, mat, false);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(drops, 3));
   geometry.setAttribute('launch', new THREE.Float32BufferAttribute(velocity, 4));
@@ -362,5 +362,5 @@ function sluices({ face, start, pitch, release }, level, mesh) {
   const dx = v.z.mul(face.tx).sub(v.y.mul(face.tz)), dz = v.z.mul(face.tz).add(v.y.mul(face.tx));
   mist.positionNode = positionLocal.add(vec3(dx, vy, dz).mul(age));
   mist.userData.snow = 0;
-  mesh('ArgoSpray', geometry, mist, false);
+  mesh(name + 'Spray', geometry, mist, false);
 }

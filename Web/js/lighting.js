@@ -1,11 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
-  If,
-  Loop,
-  texture3D,
   float,
-  vec2,
   vec3,
   vec4,
   uniform,
@@ -15,6 +11,7 @@ import {
   positionWorld,
   cameraPosition,
   length,
+  fwidth,
   normalize,
   smoothstep,
   max,
@@ -33,9 +30,12 @@ import { cityUniforms, DRY_PAVEMENT } from './tsl-materials.js';
 import { groundHeight } from './terrain.js';
 import { hot } from '../lamp-game.js';
 import { TIER } from './device-tier.js';
-import { cloudLayer, cloudDrift, cloudUV, CLOUD_SCALE } from './clouds.js';
+import { cloudLayer, skyCloud, cloudLight, cloudUV, CLOUD_SCALE } from './clouds.js';
 import { weatherPreset } from './weather.js';
-import { setClockPreset, worldNow } from './game-clock.js';
+import { gameMoment, setClockPreset, worldNow } from './game-clock.js';
+import { sunPosition } from './sky-coordinates.js';
+import { lunarOrbit } from './lunar-orbit.js';
+import { dawnMist } from './river-mist.js';
 
 class CitySunNode extends SunLightNode {
   setupDirect(builder) {
@@ -59,75 +59,27 @@ export function cloudTransmission(field, cover, density, xz = positionWorld.xz) 
 // agree along *each* viewing ray. A blurred environment map has a different
 // horizon, and lags as the sun moves between bakes. Bake just two colours per
 // change of weather, then use the same scattering lobe on land and sky.
-function sunLobe(ray) {
-  const c = max(ray.dot(cityUniforms.uSkySunDir), 0);
+function sunLobe(ray, direction) {
+  const c = max(ray.dot(direction), 0);
   const c2 = c.mul(c);
   return c2.mul(c2);
 }
 
-function cloudLight(field, ray, sun, cover, density, sky, bright) {
-  const steps = TIER.name === 'full' ? 14 : 8;
-  // Slight curvature compresses the most distant sliver of the deck.
-  // Keep the sun's exact projection in sync with cloudTransmission.
-  const towards = max(ray.dot(sun), 0).toVar();
-  const bend = smoothstep(0.06, 0.59, ray.y).oneMinus().mul(0.058).mul(towards.pow(5).oneMinus());
-  const plane = ray.xz.mul(CLOUD_SCALE).div(ray.y.max(0.022).add(bend)).toVar();
-  const u = cloudUV(cameraPosition.xz, plane.mul(cameraPosition.y.clamp(-100, 700).mul(-0.001).add(1))).toVar();
-  const haze = smoothstep(0.02, 0.32, ray.y);
-  const aerial = haze.mul(0.66).add(0.34).mul(smoothstep(0.026, 0.125, ray.y)).mul(smoothstep(0, 0.1, cover));
-  const storm = smoothstep(0.58, 0.96, cover);
-  const threshold = float(0.99).sub(cover.mul(0.94)).sub(storm.mul(0.09)).toVar();
-  const noon = smoothstep(0.08, 0.77, sun.y);
-  const sunlight = mix(vec3(2.83, 1.17, 0.46), vec3(1.95, 1.86, 1.76), noon)
-    .mul(smoothstep(-0.07, 0.18, sun.y)).mul(storm.mul(-0.94).add(1)).toVar();
-  const fill = mix(vec3(0.31, 0.25, 0.36), vec3(0.29, 0.42, 0.61), noon)
-    .mul(smoothstep(-0.18, 0.2, sun.y).mul(0.97).add(0.03)).toVar();
-  const silver = towards.pow(9).mul(0.62).add(towards.pow(95).mul(2.25)).toVar();
-  const lightStep = sun.xz.mul(0.022).div(sun.y.max(0.26)).toVar();
-  // The silhouette follows the field projected onto the city. Sample a
-  // shallower, coarser slab at grazing angles to avoid separated slices
-  // near the horizon. All texture LODs inside the march are explicit.
-  const sweep = plane.mul(ray.y.mul(0.49).clamp(0.045, 0.26)).toVar();
-  const roll = texture(field, u.mul(3.9).sub(cloudDrift.mul(0.62))).toVar();
-  const grain = roll.g.sub(0.5).toVar();
-  const lod = ray.y.max(0.04).log2().negate().sub(2.3).max(0).toVar();
-  const attenuation = density.mul(-8.2 / steps).mul(ray.y.mul(-0.75).add(1.75)).toVar();
-  const through = float(1).toVar(), scatter = vec3(0).toVar();
-  If(aerial.greaterThan(0), () => {
-    Loop(steps, ({ i }) => {
-      const h = float(i).add(0.5).div(steps).toVar();
-      const pos = u.add(sweep.mul(h.sub(0.5))).toVar();
-      const shape = texture(field, pos).level(lod).toVar();
-      const detail = pos.mul(5.7).add(vec2(grain.mul(0.071), roll.r.mul(0.075)));
-      const puff = texture3D(cloudLayer.volume,
-        vec3(detail.x, h.mul(0.242).add(cloudDrift.x.mul(0.92)), detail.y)).level(0).toVar();
-      // A low condensation level, a rounded top, and smaller lobes
-      // breaking through the surface of the main body.
-      const depth = shape.r.sub(threshold).add(puff.r.sub(0.48).mul(0.31)).add(grain.mul(0.118))
-        .sub(h.sub(0.42).pow2().mul(0.83)).toVar();
-      const amount = smoothstep(-0.075, 0.13, depth).mul(smoothstep(0, 0.18, h)).mul(smoothstep(0.82, 1, h).oneMinus());
-      const optical = exp(amount.mul(attenuation)).oneMinus().toVar();
-      const litSide = puff.gba.sub(0.5).dot(sun).mul(0.85).add(shape.ba.sub(0.5).dot(sun.xz).mul(1.25))
-        .add(h.mul(1.13)).sub(0.07).clamp();
-      const ahead = texture(field, pos.add(lightStep.mul(h.oneMinus()))).level(lod.add(0.9)).r.sub(threshold);
-      const shadow = smoothstep(-0.05, 0.18, ahead.mul(0.74).add(depth.mul(0.55)).sub(h.mul(0.16)));
-      const edge = exp(depth.max(0).mul(-6.8));
-      const beam = litSide.mul(shadow.mul(-0.91).add(1)).add(silver.mul(edge));
-      const light = fill.mul(depth.mul(-2.25).add(1).max(0.36)).add(sunlight.mul(beam));
-      scatter.addAssign(light.mul(through.mul(optical)));
-      through.mulAssign(optical.oneMinus());
-    });
-  });
-  // Cirrus forms long, bent wisps in the high-altitude wind.
-  const high = plane.mul(1.3).add(cloudDrift.mul(0.48)).add(cameraPosition.xz.mul(0.000012));
-  const warp = texture(field, high.mul(0.8));
-  const strand = vec2(high.x.add(high.y.mul(0.47)), high.y.sub(high.x.mul(0.47))).mul(vec2(0.69, 3.6))
-    .add(warp.rg.sub(0.5).mul(vec2(0.012, 0.048)));
-  const veil = texture(field, strand);
-  const ice = smoothstep(0.43, 0.91, veil.r.add(veil.g.sub(0.5).mul(0.32)))
-    .mul(warp.r).mul(aerial).mul(storm.oneMinus()).mul(0.22);
-  const upper = mix(mix(sky, fill.mul(bright), storm.mul(0.81)), fill.add(sunlight.mul(0.54)).mul(bright), ice);
-  return upper.mul(through.oneMinus().mul(aerial).oneMinus()).add(scatter.mul(aerial).mul(bright));
+// A half-degree disc with a soft edge one pixel wide, also through
+// binoculars. Both the disc and glare go behind the drifting cloud field.
+function solarLight(ray, sun, disc, through, cover) {
+  const r = length(ray.sub(sun)).toVar();
+  const pixel = fwidth(r).mul(0.56).clamp(0.0001, 0.003);
+  const core = smoothstep(float(0.00465).sub(pixel), pixel.add(0.00465), r).oneMinus();
+  const low = smoothstep(-0.005, 0.16, sun.y);
+  const glow = float(1).div(r.mul(r).mul(680).add(1));
+  const aureole = mix(vec3(2.25, 0.61, 0.20), vec3(2.2, 1.83, 1.28), low);
+  const face = mix(vec3(13, 6.5, 2.3), vec3(18, 17.7, 16), low);
+  const haze = smoothstep(0.51, 0.9, cover).oneMinus();
+  const open = mix(float(1), through, smoothstep(0.027, 0.104, sun.y)).mul(haze);
+  const light = aureole.mul(glow).mul(smoothstep(-0.064, 0.055, sun.y)).mul(smoothstep(-0.01, 0.041, ray.y));
+  const sunAbove = core.mul(smoothstep(-0.0006, 0.001, ray.y));
+  return light.add(face.mul(sunAbove)).mul(disc).mul(open);
 }
 
 // Lamp: the lighting systems made, kept through a change of this file (lamp-game.js, "Changes while it's played"), so
@@ -139,7 +91,7 @@ const systems = (live.data.systems ??= new Set());
 
 // Directions in the city's frame: x east, z south. Over Ann Arbor the sun and moon cross the southern sky, so the fixed
 // looks are lit from there: midday nearly due south, golden hour and twilight low in the west-south-west, the night's
-// moonlight high in the south-west
+// default light high in the south-west before accounting for lunar position and phase.
 const TIME_PRESETS = {
   golden: {
     id: 'golden',
@@ -224,7 +176,7 @@ const TIME_PRESETS = {
   },
   midnight: {
     id: 'midnight',
-    sunDir: new THREE.Vector3(-0.42, 0.68, 0.60).normalize(), // moon.js DIR follows this
+    sunDir: new THREE.Vector3(-0.42, 0.68, 0.60).normalize(), // diffuse fallback before moonrise
     sunColor: 0x8cb0e8,
     sunIntensity: 2.1, // Lamp: a brighter moon (night was too dark)
     hemiSky: 0x3a5486,
@@ -251,25 +203,7 @@ const TIME_PRESETS = {
 // ---------------------------------------------------------------------------------------------------------------------
 // The real sun over Ann Arbor, worked out here (no network): where it is now, and when it rises and sets today
 // ---------------------------------------------------------------------------------------------------------------------
-const LAT = 42.2808, LON = -83.7430;
 const RAD = Math.PI / 180;
-
-// Altitude and azimuth (degrees; azimuth clockwise from north) of the sun at a moment (ms since 1970)
-function sunPosition(ms) {
-  const d = ms / 864e5 + 2440587.5 - 2451545.0; // days since J2000
-  const g = (357.529 + 0.98560028 * d) * RAD;
-  const q = 280.459 + 0.98564736 * d;
-  const lambda = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD;
-  const eps = (23.439 - 0.00000036 * d) * RAD;
-  const ra = Math.atan2(Math.cos(eps) * Math.sin(lambda), Math.cos(lambda));
-  const dec = Math.asin(Math.sin(eps) * Math.sin(lambda));
-  const gmst = (18.697374558 + 24.06570982441908 * d) * 15;
-  const h = ((gmst + LON) * RAD - ra);
-  const phi = LAT * RAD;
-  const alt = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h));
-  const az = Math.atan2(-Math.cos(dec) * Math.sin(h), Math.sin(dec) * Math.cos(phi) - Math.cos(dec) * Math.cos(h) * Math.sin(phi));
-  return { alt: alt / RAD, az: ((az / RAD) + 360) % 360 };
-}
 
 // Today's sunrise and sunset in Ann Arbor (ms), found where the sun's top edge crosses the horizon
 function sunTimes(ms) {
@@ -286,6 +220,14 @@ function sunTimes(ms) {
     prev = a;
   }
   return out;
+}
+
+// Near the horizon, allow for the same half degree of refraction as
+// sunTimes: at -0.833 degrees the upper edge peeks over the horizon.
+function apparentSun({ alt, az }, out = new THREE.Vector3()) {
+  const lifted = (alt + 0.567 / (1 + Math.max(0, alt) * 0.49)) * RAD;
+  const r = Math.cos(lifted);
+  return out.set(Math.sin(az * RAD) * r, Math.sin(lifted), -Math.cos(az * RAD) * r);
 }
 
 // The look for the sun at `alt` degrees: the presets blended by how high it is, lit from where it really is
@@ -305,16 +247,20 @@ function presetForSun({ alt, az }) {
     p[k] = /Color|^hemi(Sky|Ground)$|^sky(Top|Horizon)$/.test(k) ? mixColor(a[k], b[k], t) : a[k] + (b[k] - a[k]) * t;
   }
   // the sun from its real bearing, kept a little above the horizon so it still lights the streets; under the
-  // horizon the light turns into the moon's (the night preset's), high in the south-west
-  const lit = Math.max(alt, 9) * RAD, bearing = az * RAD;
+  // horizon ease into the night preset. The Moon’s actual direction is applied with the date below.
+  const lit = Math.max(alt, 5) * RAD, bearing = az * RAD;
   const sun = new THREE.Vector3(Math.sin(bearing) * Math.cos(lit), Math.sin(lit), -Math.cos(bearing) * Math.cos(lit));
   const night = Math.min(1, Math.max(0, (-alt - 2) / 8));
   p.sunDir = sun.lerp(TIME_PRESETS.midnight.sunDir, night).normalize();
-  // the sky is lit from the same raised sun as the streets: the sky model with its sun at the true height, a degree or
-  // two up before sunset, went nearly black overhead and darkened the whole city through its reflections. Its disc
-  // is gone once the real sun is down (applyPreset), so it doesn't hang in the sky after sunset
-  p.skySunDir = p.sunDir.clone();
-  p.sunDown = alt < -1;
+  // Keep the scattering peak over the actual disc. The raw sky model
+  // loses almost all of its fill as the sun nears the horizon. Correct
+  // that loss upstream of the clouds, including the reflections bake.
+  p.solarDir = apparentSun({ alt, az });
+  const skyAlt = Math.max(0.72, Math.asin(p.solarDir.y) / RAD) * RAD;
+  const energy = a => 1 - Math.exp(-(a + 0.040277) / 1.5);
+  p.lowSunGain = Math.pow(Math.max(1, energy(9 * RAD) / energy(skyAlt)), 1.62)
+    * THREE.MathUtils.smoothstep(alt, -8, -0.6);
+  p.skySunDir = new THREE.Vector3(Math.sin(bearing) * Math.cos(skyAlt), Math.sin(skyAlt), -Math.cos(bearing) * Math.cos(skyAlt));
   return p;
 }
 
@@ -361,6 +307,7 @@ function blendPresets(a, b, t) {
     out.sunIntensity = (t < 0.5 ? a : b).sunIntensity * Math.abs(1 - 2 * t);
   } else out.sunDir = slerpDir(da, db, t);
   out.skySunDir = slerpDir((a.skySunDir || a.sunDir).clone().normalize(), (b.skySunDir || b.sunDir).clone().normalize(), t);
+  out.solarDir = slerpDir(a.solarDir || a.skySunDir || a.sunDir, b.solarDir || b.skySunDir || b.sunDir, t);
   return out;
 }
 
@@ -395,14 +342,14 @@ class LightingSystem {
     this.sky.rayleigh.value = 2.8;
     this.sky.mieCoefficient.value = 0.008;
     this.sky.mieDirectionalG.value = 0.88;
-    this.sky.cloudScale.value = 0.00044;
-    this.sky.cloudSpeed.value = 0.000015;
-    this.sky.cloudCoverage.value = 0.36;
+    // SkyMesh supplies the atmosphere. One cloud field covers the Sun,
+    // Moon, stars and distant hills on every device.
+    this.sky.cloudCoverage.value = 0;
     this.sky.cloudDensity.value = 0.38;
-    this.sky.cloudElevation.value = 0.52;
     const clouds = cloudLayer?.field;
-    this.cloudCover = cloudLayer?.cover ?? this.sky.cloudCoverage;
-    if (clouds) this.sky.cloudCoverage.value = 0;
+    this.cloudCover = skyCloud.cover;
+    skyCloud.sun = this.sky.sunPosition;
+    skyCloud.density = this.sky.cloudDensity;
 
     // Calibrate SkyMesh raw radiance (EE=1000 * 0.04) into standard exposure=1.0 HDR range
     this.uSkyExposure = uniform(0.148);
@@ -410,22 +357,39 @@ class LightingSystem {
     this.uHazeBack = uniform(new THREE.Color());
     this.uHazeSun = uniform(new THREE.Color());
     this.uNightSkyColor = uniform(new THREE.Color(0x0b1528));
+    // The built-in sun moves with the raised scattering direction and
+    // paints an orange spot darker than the halo after tone mapping.
+    this.sky.showSunDisc.value = 0;
+    this.uDisc = uniform(0);
+    this.lowSunGain = uniform(1);
+    this.solarDir = uniform(new THREE.Vector3(0, 1, 0));
     const rawSkyNode = this.sky.material.colorNode;
     this.sky.material.colorNode = Fn(() => {
       const ray = normalize(positionWorld.sub(cameraPosition));
       const altitude = ray.y;
       const horizon = smoothstep(0.0, 0.38, altitude).oneMinus();
-      const dayCol = rawSkyNode.rgb.mul(this.uSkyExposure).mul(mix(vec3(0.60, 0.81, 1.0), vec3(1.0), horizon));
-      // Use the preset's twilight colour low in the sky. It fades up into a darker zenith.
-      const dusk = mix(this.uNightSkyColor, cityUniforms.uSkyHorizonColor.mul(0.58), horizon.mul(horizon));
-      const day = clouds ? cloudLight(clouds, ray, normalize(this.sky.sunPosition), this.cloudCover, this.sky.cloudDensity, dayCol, this.uSkyExposure.div(0.145).min(1.1).mul(this.uNightFactor.mul(-0.8).add(1))) : dayCol;
-      const finalSky = mix(day, dusk, this.uNightFactor);
-      const lobe = sunLobe(ray);
+      const incoming = rawSkyNode.rgb.mul(this.uSkyExposure.mul(this.lowSunGain)).mul(mix(vec3(0.60, 0.81, 1.0), vec3(1.0), horizon)).toVar();
+      // Retain the zenith and roll off the broad, very bright Mie lobe.
+      // Reserve the brightest light for the limb and inner aureole.
+      const peak = max(max(incoming.r, incoming.g), incoming.b);
+      const radiance = incoming.div(peak.sub(0.74).max(0).mul(0.86).add(1));
+      const lobe = sunLobe(ray, this.solarDir);
       const air = mix(this.uHazeBack, this.uHazeSun, lobe);
-      // Keep the bright core of a low sun. The raised sun never dips
-      // below nine degrees while its disc is visible.
-      const clear = smoothstep(0.0, 0.17, altitude);
-      return vec4(mix(air, finalSky, clear), float(1.0));
+      // The last few degrees of sunlight come through a long layer of
+      // air. Keep the warmest colour at the horizon, fading into the
+      // blue overhead even when the scattering model has gone dark.
+      const sunset = smoothstep(0.026, 0.22, this.solarDir.y).oneMinus();
+      const blue = mix(vec3(0.005, 0.022, 0.086), vec3(0.072, 0.23, 0.43), smoothstep(-0.06, 0.13, this.solarDir.y));
+      const band = mix(blue, air, exp(altitude.max(0).mul(-7.2)));
+      const dayCol = mix(radiance, band, sunset.mul(0.95));
+      const dusk = mix(this.uNightSkyColor, cityUniforms.uSkyHorizonColor.mul(0.58), horizon.mul(horizon));
+      const brightness = this.uSkyExposure.div(0.145).min(1.1).mul(this.uNightFactor.mul(-0.8).add(1));
+      const lit = cloudLight(skyCloud.field, ray, normalize(this.sky.sunPosition), this.cloudCover,
+        this.sky.cloudDensity, dayCol, brightness);
+      const finalSky = mix(lit.rgb, dusk, this.uNightFactor);
+      const clear = smoothstep(0.0, mix(float(0.17), float(0.06), sunset), altitude);
+      const base = mix(air, finalSky, clear);
+      return vec4(base.add(solarLight(ray, this.solarDir, this.uDisc, lit.a, this.cloudCover)), 1.0);
     })();
 
     // In reversedDepthBuffer mode ([1..0]), camera.far is z = 0.0 (whereas SkyMesh defaults to z = w)
@@ -503,7 +467,7 @@ class LightingSystem {
     // quadratic falloff left the first kilometre of streets equally clear.
     // Forward scattering catches the low sun across a long view, with very
     // little veiling across the street or inside a room.
-    const forward = sunLobe(dir);
+    const forward = sunLobe(dir, this.solarDir);
     const veil = smoothstep(14, 110, dist).mul(forward.mul(0.62).add(0.72));
     const air = exp(tau.mul(tau.add(veil)).negate()).oneMinus();
     const scatter = mix(this.uHazeBack, this.uHazeSun, forward);
@@ -514,7 +478,7 @@ class LightingSystem {
     if (!this.pmremGenerator) return;
     // Bake physical SkyMesh (without solar disc) into scene.environment for realistic canyon IBL.
     // Reuses a single RenderTarget so texture identity never changes.
-    this.sky.showSunDisc.value = 0;
+    this.uDisc.value = 0;
     this.envScene.add(this.sky);
     this.envRenderTarget = this.pmremGenerator.fromScene(this.envScene, 0, 0.1, 100, {
       renderTarget: this.envRenderTarget
@@ -525,7 +489,7 @@ class LightingSystem {
       this.pmremGenerator._sourceTarget.dispose();
       this.pmremGenerator._sourceTarget = null;
     }
-    this.sky.showSunDisc.value = this.sunDisc ?? 1;
+    this.uDisc.value = this.sunDisc ?? 1;
     this.scene.add(this.sky);
   }
 
@@ -536,13 +500,31 @@ class LightingSystem {
     // A change of light alone never wets the street. Keep wetness on
     // the resolved look so transitions to and from rain still blend.
     const liveSky = presetId === 'now';
-    const sky = liveSky ? presetForSun(sunPosition(instant)) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
-    const dry = { ...sky, roadWetness: DRY_PAVEMENT };
+    const sun = liveSky ? sunPosition(instant) : null;
+    const sky = liveSky ? presetForSun(sun) : TIME_PRESETS[presetId] || TIME_PRESETS.golden;
+    const dry = {
+      lowSunGain: 1, ...sky, roadWetness: DRY_PAVEMENT,
+      solarStrength: liveSky || sky.nightFactor < 0.3 ? 1 : 0,
+      riverMist: sun ? dawnMist(instant, sun, this.weather) : 0
+    };
+    // As the Moon comes up, move its shadows around to the lit side
+    // of the city. Return the missing moonlight to the diffuse sky on
+    // moonless nights so the trails are still navigable.
+    const night = THREE.MathUtils.smoothstep(dry.nightFactor, 0.5, 0.86);
+    if (night > 0) {
+      const moon = lunarOrbit(gameMoment(instant));
+      const risen = THREE.MathUtils.smoothstep(moon.dir.y, 0, 0.22);
+      const shade = night * (1 - risen * moon.lit);
+      dry.sunDir = slerpDir(dry.sunDir, moon.dir, night * risen);
+      dry.sunIntensity *= 1 - 0.57 * shade;
+      dry.hemiIntensity += 0.92 * shade;
+    }
     const p = liveSky ? weatherPreset(dry, this.weather) : dry;
     if (!force && this.activePresetId === p.id && this.envRenderTarget !== null) {
       return;
     }
     this.activePresetId = p.id;
+    this.sunAt = instant;
     // the color grade and the night sounds follow the preset nearest to it
     this.lookId = p.look || p.id;
     this.lookBlend = p.lookBlend || null;
@@ -579,6 +561,14 @@ class LightingSystem {
       .lerp(sunward, night * 0.88).multiplyScalar(0.62 + 0.04 * day);
     sunward.multiplyScalar(0.64 + 0.64 * day)
       .lerp(air, cover * 0.88 + (1 - cover) * p.nightFactor * 0.42);
+    if (p.solarDir) {
+      const height = p.solarDir.y;
+      const sunset = (1 - THREE.MathUtils.smoothstep(height, 0.065, 0.24)) * (1 - cover);
+      const light = THREE.MathUtils.smoothstep(height, -0.16, 0.047);
+      const rim = THREE.MathUtils.smoothstep(height, -0.06, 0.18);
+      const glow = new THREE.Color(1.18, 0.43 + 0.48 * rim, 0.15 + 0.53 * rim);
+      sunward.lerp(air.clone().lerp(glow, light), sunset);
+    }
     if (this.uFogDensity) this.uFogDensity.value = p.fogDensity;
     // the river's murk lit as the sky is: the haze's colour through green-brown water
     if (this.uUnderColor) this.uUnderColor.value.setHex(p.fogColor).multiply(UNDER_TINT);
@@ -590,15 +580,14 @@ class LightingSystem {
     this.sky.mieDirectionalG.value = p.mieDirectionalG;
     (this.cloudCover || this.sky.cloudCoverage).value = p.cloudCoverage;
     this.sky.cloudDensity.value = p.cloudDensity;
-    // the sky's sun where the sun really is under "Now" (the light keeps its floor above the horizon: presetForSun)
+    // The scattering model and the visible disc share a bearing.
     this.sky.sunPosition.value.copy(p.skySunDir || p.sunDir);
     this.uSkyExposure.value = p.skyExposure;
     this.uNightFactor.value = p.nightFactor;
-    // once night has come in, the sky's own sun disc would shine through the night color as a bright, always full
-    // moon where the moonlight comes from: the only moon then is moon.js's, in its real phase (none at new moon).
-    // Under "Now" the disc goes as the real sun sets
-    this.sunDisc = p.nightFactor > 0.3 || p.sunDown ? 0 : 1;
-    this.sky.showSunDisc.value = this.sunDisc;
+    this.solarDir.value.copy(p.solarDir || p.skySunDir || p.sunDir).normalize();
+    this.lowSunGain.value = p.lowSunGain;
+    this.sunDisc = p.solarStrength;
+    this.uDisc.value = this.sunDisc;
 
     cityUniforms.uSunColor.value.setHex(p.sunColor);
     cityUniforms.uSkyTopColor.value.setHex(p.skyTop);
@@ -631,6 +620,16 @@ class LightingSystem {
       if (bake) tr.baked = now;
       if (t >= 1) this.transition = null;
       this.put(t >= 1 ? tr.to : blendPresets(tr.from, tr.to, t * t * (3 - 2 * t)), bake);
+    }
+    // The rest of the sky is refreshed on the minute. The disc would
+    // jump half its width in binoculars. Move just that uniform between
+    // updates, leaving shadows and the reflections bake undisturbed.
+    if (this.activePresetId === 'now' && !this.transition) {
+      const now = worldNow();
+      if (now - this.sunAt >= 250 && now - this.sunAt < 65000) {
+        apparentSun(sunPosition(now), this.solarDir.value);
+        this.sunAt = now;
+      }
     }
     // SunLightShadow automatically fits & texel-snaps its 2 cascades to the view camera frustum
     // every frame inside SunShadowNode.renderShadow(), splitting [near, far] halfway between a uniform and a

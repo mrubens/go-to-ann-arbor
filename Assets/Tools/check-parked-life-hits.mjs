@@ -12,7 +12,7 @@ const { createTrafficSystem } = await import('../../Web/js/traffic.js');
 const parked = buildParkedCars(new THREE.Group());
 const streets = createTrafficSystem(new THREE.Group(), [], [], []);
 const traffic = { laneBeside: streets.laneBeside, inView: () => true, laneFree: () => true, carComing: () => false, comingAt: () => null,
-  joinFromPark: () => null, leaveToPark: () => null, clock: 0 };
+  canDepart: () => true, reserveDeparture: () => null, joinFromPark: () => null, leaveToPark: () => null, clock: 0 };
 const player = { active: true, mode: 'car', entity: {}, x: 0, z: 0, vx: 0, vz: 0, fx: 0, fz: 1, halfW: 0.86, halfL: 2.18 };
 const hits = [];
 const life = createParkedLife(new THREE.Group(), { parked, traffic, blockedAt: () => false, playerAt: () => null, player,
@@ -54,4 +54,31 @@ frames(60 * 4);
 assert.ok(!p.rig.diving && life.debugPeople().includes(p), 'walking off');
 frames(60 * 40);
 assert.ok(!life.debugPeople().includes(p), 'gone once walked off');
+// Exercise an unimpeded boarding as well. A driver about to open the
+// street-side door occupies a little of the lane only while boarding.
+life.reset();
+camera.position.set(-20, 29, 107);
+parked.update({ position: camera.position });
+streets.update(1 / 60, 1, camera.position);
+traffic.inView = (_x, _z, radius) => radius !== 1.5;
+traffic.canDepart = () => !life.stats().now.length;
+const space = [];
+let open = false, clear = false;
+for (let i = 0; i < 60 * 85 && !clear; i++) {
+  frames(1);
+  space.length = 0;
+  life.doorways(space);
+  if (space.length && life.stats().now.includes('out open')) {
+    const { position, boxL, boxW, heading } = space[0];
+    assert.ok([position.x, position.y, position.z, heading].every(Number.isFinite));
+    assert.ok(boxW > .35 && boxL > .55);
+    assert.ok(Math.hypot(position.x - life.debugPeople()[0].x, position.z - life.debugPeople()[0].z) < 2.5);
+    open = true;
+  }
+  if (open && life.stats().now.includes('out start')) {
+    assert.equal(space.length, 0, 'lane opens up once the driver is seated');
+    clear = true;
+  }
+}
+assert.ok(open && clear, 'traffic gets advance warning at the driver door');
 console.log(`Parked-car walkers knocked down at ${hits[0].toFixed(1)} m/s near ${walker}, got up and walked off.`);

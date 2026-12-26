@@ -3,14 +3,24 @@
 import './offline-scene.mjs';
 import assert from 'node:assert/strict';
 const THREE = await import('three/webgpu');
-const { loadTerrain } = await import('../../Web/js/terrain.js');
-const { marketSession, marketLayout } = await import('../../Web/js/market-site.js');
+const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
+const { marketSession, marketLayout, MARKET_SHEDS, MARKET_TIE_HEIGHT, shedSlope } = await import('../../Web/js/market-site.js');
 const { buildFarmersMarket } = await import('../../Web/js/farmers-market.js');
 const { setCalendarTime, detroitInstant } = await import('../../Web/js/game-clock.js');
 const { setStreetLife, LIFE } = await import('../../Web/js/street-life.js');
 const { onThisDay } = await import('../../Web/js/ann-arbor-events.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
+
+for(const {a,b,w} of MARKET_SHEDS) {
+  const len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const slope=shedSlope(a,b,groundHeight), tx=(b[0]-a[0])/len, tz=(b[1]-a[1])/len;
+  for(let u=0;u<len;u+=.5) for(const v of [-w/2,0,w/2]) {
+    const floor=groundHeight(a[0]+u*tx-v*tz,a[1]+u*tz+v*tx);
+    const room=groundHeight(...a)+MARKET_TIE_HEIGHT+slope*u-floor;
+    assert(room>2.94 && room<3.85, 'Market truss clearance '+room);
+  }
+}
 
 const town = new THREE.Group(), walls = [];
 const market = buildFarmersMarket(town, walls), group = town.children[0];
@@ -30,8 +40,21 @@ function visit(date, hour, season, kind='fair') {
   }
   const table = group.children.find(m => m.name === 'Farmers Market '+season);
   assert.ok(table);
-  for (const a of Object.values(table.geometry.attributes)) assert(a.array.every(Number.isFinite),a.name);
-  assert(table.geometry.index.array.every(i=>i<table.geometry.attributes.position.count));
+  let points=0, trays=0;
+  table.traverse(m=>{
+    for(const a of Object.values(m.geometry.attributes)) assert(a.array.every(Number.isFinite),a.name);
+    const n=m.geometry.attributes.position.count;
+    points+=n;
+    assert(m.geometry.index.array.every(i=>i<n));
+    if(m.isInstancedMesh) {
+      assert.equal(m.material,table.material);
+      assert(m.instanceMatrix.array.every(Number.isFinite));
+      trays+=m.count;
+    }
+  });
+  assert.equal(trays,market.tables.length);
+  assert(points<170000,'share produce between similar tables');
+  assert(table.children.length<market.tables.length);
   assert.equal(group.children.length,5);
   assert.ok(group.getObjectByName('Market totes').count>0);
   assert(out().length>10);
@@ -46,6 +69,8 @@ visit('2026-04-29','10:00');
 visit('2026-05-06','06:59');
 visit('2026-05-06','07:00','spring');
 const peak = visit('2026-07-18','10:00','summer');
+assert(peak.table.getObjectByName('Market peaches'));
+assert(!peak.table.getObjectByName('Market pumpkins'));
 const rainy = visit('2026-07-18','10:00','summer','rain');
 assert(peak.people > rainy.people);
 const wed = visit('2026-07-22','10:00','summer');
@@ -64,8 +89,15 @@ market.update(.02,away);
 assert.equal(group.visible,false);
 visit('2026-07-22','14:59','summer');
 visit('2026-07-22','15:00');
-visit('2026-10-03','14:00','fall');
-visit('2026-12-23','12:00','winter');
+let disposed=0;
+for (const tray of peak.table.children) tray.addEventListener('dispose',()=>disposed++);
+const autumn=visit('2026-10-03','14:00','fall');
+assert.equal(disposed,peak.table.children.length);
+assert(autumn.table.getObjectByName('Market pumpkins'));
+assert(autumn.table.getObjectByName('Market cider'));
+const winter=visit('2026-12-23','12:00','winter');
+assert(!winter.table.getObjectByName('Market flowers'));
+assert(winter.table.getObjectByName('Market maple'));
 visit('2026-12-30','10:00');
 assert(!onThisDay('2026-12-30').some(e=>e.type==='market'));
 assert(!onThisDay('2026-01-07').some(e=>e.type==='market'));

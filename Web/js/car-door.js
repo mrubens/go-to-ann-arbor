@@ -17,7 +17,7 @@ export function doorLayout(cockpit, side) {
 // Cut the original triangles at the jambs, sill and roof. Keep the
 // interpolated normals, paint coordinates, glass and upholstery exactly
 // coincident. Only the cut edges need any new vertices.
-function split(mesh, kind, shape, door) {
+export function splitDoor(mesh, kind, shape, door) {
   const g = mesh.geometry, { position: p, partId } = g.attributes;
   const { side, back, front, base, mirror } = door;
   const liner = g.userData.doors?.[side];
@@ -88,6 +88,7 @@ function split(mesh, kind, shape, door) {
   if (!leaf.length) return null;
   const rest = new THREE.BufferGeometry(), panel = new THREE.BufferGeometry();
   for (const [name, attr] of Object.entries(g.attributes)) {
+    if (attr.isInstancedBufferAttribute) continue;
     const n = attr.itemSize, data = new attr.array.constructor((p.count + cuts.length) * n);
     data.set(attr.array);
     let i = attr.array.length;
@@ -105,7 +106,7 @@ function split(mesh, kind, shape, door) {
 
 // Return the painted outer skin to the liner with a dark folded edge,
 // rubber seal, latch and a scuff plate on the threshold.
-function reveals(shape, door) {
+export function reveals(shape, door) {
   const { side, front, back, base, width } = door;
   const moving = metalwork(), jamb = metalwork();
   const seal = 0x17181b, graphite = 0x35363a, nickel = 0x93959b;
@@ -159,7 +160,7 @@ export function openDoor(cockpit, door) {
     parent.add(m);
   };
   for (const kind of ['shell', 'windows', 'cabin', 'mirrors']) {
-    const mesh = panels[kind], cut = split(mesh, kind, panels.shape, door);
+    const mesh = panels[kind], cut = splitDoor(mesh, kind, panels.shape, door);
     if (!cut) continue;
     add(parts, cut.rest, mesh);
     add(moving, cut.panel, mesh);

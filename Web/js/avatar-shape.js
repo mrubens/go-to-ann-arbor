@@ -61,11 +61,11 @@ function facePoint(dst, i, x, y, z, r, fit) {
     - .0013 * older * lipWing - .0036 * young * eye * orbit
     - .004 * broad * chin * side + .0014 * gauss(ax / .022) * chin - ear * (.001 + (y - 1.603) * .11);
   let dz = -.002 * throat + front * (.004 * cheekSide * gauss((y - 1.633) / .034)
-    - .0036 * orbit * gauss((y - 1.604) / .019)
+    - .0022 * orbit * gauss((y - 1.604) / .023)
     + .001 * cheekSide * cheek * (cheekMM * .25 + angular * .84)
     + .001 * (1.5 * angular - 3.7 * young - 2.8 * feminine) * chin
     - .0038 * gauss((y - 1.513) / .015) * gauss(ax / .027)
-    + .002 * age * jaw - .005 * age * gauss((y - 1.57) / .026) * cheekSide
+    + .002 * age * jaw - .003 * age * gauss((y - 1.57) / .026) * cheekSide
     + .004 * young * gauss((y - 1.578) / .028) * cheekSide);
   dz += nose * (.00018 * look.bridge + .001 + .002 * age - .0045 * young - feminine * .002);
   dz += mouth * (.0018 + .000052 * look.lips);
@@ -256,13 +256,27 @@ function bodyPoint(dst, i, x, y, z, part, r, extra) {
     const dx = Math.sign(x) * (.18 * shoulder + (build.girth - 1) * .127 * smooth(1.05, 1.37, y));
     // The sleeve's last rings are ribbing on an everyday jacket. Let the
     // heavier cuff stand proud of the wrist on both the lean and full frames.
-    const cuff = r.coatTrim ? .28 * smooth(.81, .91, extra.getZ(i)) : 0;
+    const u = extra.getZ(i);
+    // Pull the forearm in beneath the sleeve edge, keeping the wrist
+    // wide enough to meet the hand as it turns round the grip.
+    let arm = 0;
+    if (r.shortSleeves && u > .325) {
+      // Smooth out the jacket folds and ribbed cuff, even on the denser
+      // wrist rings of the driving mesh. Keep some of the elbow section.
+      const radius = Math.max(.02, Math.hypot(extra.getX(i), extra.getY(i)));
+      const target = .042 - .006 * smooth(.39, .55, u) + .004 * gauss((u - .672) / .083)
+        - .01 * smooth(.68, .93, u);
+      arm = smooth(.325, .43, u) * (.82 * (1 - target / radius) + .035);
+    }
+    const cuff = (r.coatTrim ? .28 * smooth(.81, .91, u) : 0) - arm;
     dst.setXYZ(i, dx + extra.getX(i) * cuff, 0, extra.getY(i) * cuff);
   } else if (part === 1) {
     const flare = r.bootTrim ? .21 * gauss((y - (r.bootTrim === 2 ? .245 : .335)) / .064) : 0;
     const taper = r.stripes ? .1 * smooth(.94, .69, y) * smooth(.2, .37, y) : 0;
     const tuck = r.coatTrim ? .13 * smooth(.842, .94, y) : 0;
-    const ease = flare - taper - tuck;
+    const hem = r.shorts ? .09 * smooth(.59, .67, y) * smooth(.86, .7, y) : 0;
+    const calf = r.shorts ? smooth(.65, .54, y) * (.16 + .21 * smooth(.33, .17, y)) * smooth(.073, .12, y) : 0;
+    const ease = flare - taper - tuck + hem - calf;
     // Blend from the thigh fit to the same waist envelope as the jacket.
     const band = smooth(.83, .943, y);
     const width = waist * smooth(.91, 1.084, y) + hip;
@@ -338,7 +352,7 @@ function updateShape(shape, r) {
   const drape = drapes.has(n.hairStyle);
   const hairKey = [fit, n.hairStyle, n.hairline, r.headwear, drape && r.hood, drape && r.hasPack,
     drape && r.build.girth, drape && n.shoulders].join();
-  const bodyKey = [r.young, n.build, n.shoulders, n.waist, n.hips, r.coatTrim, r.stripes, r.bootTrim].join();
+  const bodyKey = [r.young, n.build, n.shoulders, n.waist, n.hips, r.coatTrim, r.stripes, r.bootTrim, r.shortSleeves, r.shorts].join();
   const face = faceKey !== shape.faceKey, hair = hairKey !== shape.hairKey, body = bodyKey !== shape.bodyKey;
   if (!face && !hair && !body) return;
   for (let i = 0; i < position.count; ++i) {

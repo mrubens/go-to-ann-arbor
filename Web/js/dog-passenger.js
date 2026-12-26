@@ -131,7 +131,7 @@ export class DogPassenger {
       this.offer('car',DOG_CABS.bus.label,-1,'bus',true);
       return this.choice;
     }
-    if (g.traffic.boardBus?.(p.x,p.z,5,true)) {
+    if (g.traffic.boardBus?.(p.x,p.z,5,true,cm)) {
       this.offer('person','Board the bus',-1,'onBus',true);
       return this.choice;
     }

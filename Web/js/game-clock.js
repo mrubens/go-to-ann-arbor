@@ -16,9 +16,15 @@ export const calendarTime = () => clock.pinned;
 export function setCalendarTime(ms) {
   if (ms !== null && !Number.isFinite(ms)) throw new RangeError('Invalid calendar time');
   clock.pinned = ms;
+  resetTransit();
 }
 
-function setClockPreset(id) { clock.preset = id || 'now'; }
+function setClockPreset(id) {
+  const next = id || 'now';
+  if (clock.preset === next) return;
+  clock.preset = next;
+  resetTransit();
+}
 
 // Detroit's offset from UTC (s), worked out again each minute (it changes twice a year)
 let offset = 0, offsetAt = -Infinity;
@@ -65,13 +71,39 @@ function gameTime(ms = worldNow()) {
   return { sec: ((local % 86400) + 86400) % 86400, live: pinned == null };
 }
 
+let presetDay, presetId, presetMoment;
 // the moment the game shows, as a Date's milliseconds: now under "Now", and under a preset today at its hour (for the
 // stars, sky-stars.js)
 function gameMoment(ms = worldNow()) {
   const { preset } = clock;
   if (preset === 'now' || PRESET_TIME[preset] == null) return ms;
-  const local = ((ms / 1000 + detroitOffset(ms)) % 86400 + 86400) % 86400;
-  return ms + (PRESET_TIME[preset] - local) * 1000;
+  const offset = detroitOffset(ms);
+  const day = Math.floor((ms / 1000 + offset) / 86400);
+  if (presetId === preset && presetDay === day) return presetMoment;
+  presetId = preset;
+  presetDay = day;
+  const estimate = (day * 86400 + PRESET_TIME[preset] - offset) * 1000;
+  // A preset may fall on the other side of a Detroit clock change.
+  presetMoment = estimate + (offset - detroitOffset(estimate)) * 1000;
+  return presetMoment;
 }
+
+// The selected sky stays still for photos, but riders must be able to
+// wait for the next bus. Start the timetable at the chosen moment and
+// advance it with play. Weather refreshes don't rewind a trip in progress.
+function resetTransit() {
+  clock.service = clock.pinned == null && !PRESET_TIME[clock.preset] ? null : gameMoment();
+  clock.revision = (clock.revision || 0) + 1;
+}
+if (clock.revision == null) resetTransit();
+
+export const transitClock = {
+  get live() { return clock.service == null; },
+  get revision() { return clock.revision; },
+  get now() { return clock.service ?? Date.now(); },
+  advance(dt) {
+    if (!this.live && dt > 0 && Number.isFinite(dt)) clock.service += dt * 1000;
+  }
+};
 
 export { setClockPreset, gameTime, gameMoment, PRESET_TIME };

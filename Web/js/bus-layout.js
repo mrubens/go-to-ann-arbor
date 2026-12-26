@@ -4,6 +4,19 @@ export const BUS_DOORS = [4.89, -1.54];
 export const WHEEL = { x: .622, y: 1.244, z: 5.108, r: .237, sin: .526, cos: Math.sqrt(1 - .526 ** 2) };
 export const DRIVER = { x: WHEEL.x, y: .588, z: 4.672 };
 export const RIDER = { x: -.977, y: .421, z: 1.135 };
+export const READER = { x: -.218, y: 1.326, z: 4.929 };
+export const STOP_LAMP = { x: .35, y: 2.42, z: 3.227 };
+
+// Keep the chime above the aisle as the bus rounds a corner. Audio's
+// pooled position records use plain coordinates, including on the phone.
+export function busSpeaker(frame, out) {
+  const e = frame.elements;
+  const { x, y, z } = STOP_LAMP;
+  out.x = e[0] * x + e[4] * y + e[8] * z + e[12];
+  out.y = e[1] * x + e[5] * y + e[9] * z + e[13];
+  out.z = e[2] * x + e[6] * y + e[10] * z + e[14];
+  return out;
+}
 
 // A bus taken over by the player keeps its fleet number on the
 // plate, body and instruments, even after they park and reboard.
@@ -32,14 +45,48 @@ export function busDriver() {
   };
 }
 
+// Yellow request cord beside the first curb-side row. The hand
+// closes on it at the same moment the sign and chime switch on.
+export const CORD = { x: -1.167, y: 1.659, z: 1.41, ring: .37, drop: .094 };
+const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
+export const graspCord = t => ease((t-.27)/.12) * (1 - ease((t-.51)/.12));
+export const reachCord = t => ease(t/.32) * (1 - ease((t-.57)/.38));
+export const pullCord = t => CORD.drop * ease((t-.32)/.18) * (1 - ease((t-.51)/.17));
+
+// The short webbing loops hang from the overhead rails. Integrate a
+// damped pendulum in the two horizontal directions, within arm's reach.
+// Approximate small angles by the grip's displacement divided by length.
+export function stepBusLoops(body, dt, acceleration, lateral) {
+  const s = body.loops ??= { x: 0, z: 0, vx: 0, vz: 0 };
+  const limit = a => Math.max(-.28, Math.min(.28, -a / 9.81));
+  const x = limit(lateral), z = limit(acceleration);
+  for (let left = Math.min(dt, .12); left > 0; left -= 1/90) {
+    const h = Math.min(left, 1/90);
+    s.vx += ((x - s.x)*42 - 3.8*s.vx)*h;
+    s.vz += ((z - s.z)*42 - 3.8*s.vz)*h;
+    s.x += s.vx*h;
+    s.z += s.vz*h;
+  }
+  return s;
+}
+
 // Keep the eye, steering rim and instrument binnacle in the same
 // frame through turns, braking and changes of grade. A driver can
 // still check the road behind even though the engine blocks the rear.
-export function coachView(frame, rider, eye, at, yaw, pitch, back) {
+export function coachView(frame, rider, eye, at, yaw, pitch, back, passenger = null) {
   const seat = rider ? RIDER : DRIVER;
   if (!rider && back) eye.set(0, 2.61, -6.67);
   else eye.set(seat.x, seat.y + (rider ? 1.156 : 1.142), seat.z + (rider ? .032 : -.126));
-  const a = yaw + back, tilt = pitch * .6 + (rider ? .039 : back ? .177 : .11);
+  const a = yaw + back;
+  // The seated rider can look down at their lap or the dog. Small
+  // movements near the horizon still make fine adjustments.
+  const down = rider ? Math.max(0, pitch - .16) : 0;
+  const tilt = pitch * .6 + (rider ? .039 : back ? .177 : .11) + 2.02 * down * down;
+  if (passenger) {
+    eye.x += .057 - .41 * passenger.lean;
+    eye.y += .58 * (passenger.scale - 1);
+    eye.z += .52 * passenger.brake + .047 * down;
+  }
   at.set(Math.sin(a) * Math.cos(tilt), -Math.sin(tilt), Math.cos(a) * Math.cos(tilt)).multiplyScalar(40).add(eye);
   eye.applyMatrix4(frame);
   at.applyMatrix4(frame);

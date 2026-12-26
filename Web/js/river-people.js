@@ -12,6 +12,7 @@ import { fleetVests, kayakGeometry, paddleGeometry, PADDLE_AT } from './touring-
 import { floatRing, TUBE_SEAT } from './river-tube.js';
 import { riverFlow, riverDepth, waterLevel } from './terrain.js';
 import { chuteNear, CASCADE_ENTRY } from './cascades.js';
+import { clearHull, hullAt } from './hull-contact.js';
 import { pierPush } from './river.js';
 import { LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig, PERSON_BONES } from './pedestrians.js';
@@ -281,7 +282,7 @@ function buildRiverPeople(group) {
       // (posed every frame near, every fourth farther off)
       if (far < POSED || frame - p.posedAt >= 4) {
         p.root.updateMatrix();
-        p.rig.paddle(p.root, p.kayak ? KAYAK_SEAT : TUBE_SEAT, p.hands, p.twist, false, p.kayak, !p.kayak);
+        p.rig.paddle(p.root, p.kayak ? KAYAK_SEAT : TUBE_SEAT, p.hands, p.twist, p.kayak ? 'kayak' : 'tube');
         p.posedAt = frame;
       }
       crowd.add(p.rig, far);
@@ -324,18 +325,20 @@ function buildRiverPeople(group) {
   }
   // the player's boat at (x, z) bumping the kayakers and tubers: how far to move it to clear them (or null), the
   // boats it struck knocked aside and slowed (controllers.js bumpLiveryBoats)
-  const push = { x: 0, z: 0, struck: 0 };
+  const moving = {}, other = {}, push = { x: 0, z: 0, struck: 0 };
   function collide(x, z, heading, kind, speed = 0) {
-    push.x = push.z = 0; push.struck = 0;
-    const kayak = kind !== 'paddleboat' && kind !== 'tube';
+    push.x = push.z = push.struck = 0;
+    let a;
     for (const p of people) {
-      if (!p.out || p.heading === null || Math.abs(p.x - x) > 5 || Math.abs(p.z - z) > 5) continue;
-      // (a pedal boat is wider and shorter than a kayak: near enough a tube)
-      const o = boatOverlap(x, z, heading, kayak, p.x, p.z, p.heading, p.kayak, dir);
+      if (!p.out || p.taken || p.heading === null || Math.abs(p.x - x) > 6 || Math.abs(p.z - z) > 6) continue;
+      a ??= hullAt(x, z, heading, kind, moving);
+      const px = push.x, pz = push.z;
+      const o = clearHull(a, hullAt(p.x, p.z, p.heading, p.kayak ? 'kayak' : 'tube', other), push);
       if (o <= 0) continue;
-      // the struck boat takes half of it, if there's water to take it into, and loses some way
-      const took = shove(p, -dir[0], -dir[1], o * 0.5);
-      push.x += dir[0] * o * (took ? 0.5 : 1); push.z += dir[1] * o * (took ? 0.5 : 1);
+      // Share the correction, allowing for the other boat's lane and the shore.
+      const bx = p.x, bz = p.z;
+      shove(p, (px - push.x) / o, (pz - push.z) / o, o * 0.5);
+      push.x += p.x - bx; push.z += p.z - bz;
       p.s -= Math.min(0.5, Math.abs(speed) * 0.05);
       push.struck = Math.max(push.struck, Math.abs(speed));
     }

@@ -272,6 +272,12 @@
       "name": "Houses drafted from street photos"
     },
     {
+      "author": "NASA's Scientific Visualization Studio, NASA/GSFC/Arizona State University",
+      "license": "None",
+      "name": "CGI Moon Kit, 2019 LROC WAC color mosaic (lroc_color_poles_1k.jpg)",
+      "url": "https://svs.gsfc.nasa.gov/4720/"
+    },
+    {
       "author": "Olaf Frohn (d3-celestial), from the Yale Bright Star Catalogue",
       "license": "BSD-3-Clause",
       "licenseFile": "Web/LICENSE-d3-celestial",

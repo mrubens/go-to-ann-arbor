@@ -3,11 +3,14 @@ import { random } from '../lamp-game.js';
 import { Fn, uv, smoothstep, attribute, fwidth, materialColor, mix, positionLocal, sin, varyingProperty, vec3 } from 'three/tsl';
 import { pullToCamera } from './terrain.js';
 import { onAirfield } from './airport.js';
-import { asphaltGrain, cityUniforms, createPuffMaterial } from './tsl-materials.js';
+import { asphaltGrain, cityUniforms, treeWind, createSkidMistMaterial } from './tsl-materials.js';
 import { treatmentAt } from './road-map.js';
 import { laneWearAt } from './lane-wear.js';
 import { blockAt } from './city-config.js';
 import { ROAD_LAYER_PULL, LIFT } from './ground-lifts.js';
+import { createTrafficSpray } from './traffic-spray.js';
+import { createColdAir } from './cold-air.js';
+import { LIFE } from './street-life.js';
 import { BLADE } from './special-vehicles.js';
 
 // Rubber and smoke from the player's car when its back tires slide (the handbrake, or the tail stepping out): a dark
@@ -104,14 +107,23 @@ function createSkidEffects(scene) {
   const fade = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SMOKE), 1);
   fade.setUsage(THREE.DynamicDrawUsage);
   smokeGeo.setAttribute('fade', fade);
-  const smokeMat = createPuffMaterial(0xe4e4e2, 0x101010, 1.6, 0.42);
+  const curl = new THREE.InstancedBufferAttribute(new Float32Array(MAX_SMOKE * 2), 2);
+  curl.setUsage(THREE.DynamicDrawUsage);
+  smokeGeo.setAttribute('curl', curl);
+  const smokeMat = createSkidMistMaterial();
   const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
   smoke.frustumCulled = false;
   smoke.count = 0;
   smoke.renderOrder = 4;
   group.add(marks, smoke);
-  const S = Array.from({ length: MAX_SMOKE }, () => ({ life: 0, age: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, k: 1, grow: 3.2 }));
+  const S = Array.from({ length: MAX_SMOKE }, (_, i) => ({ life: 0, age: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: 0, k: 1, grow: 3.2, smoke: false, cold: false, spray: false, angle: i * 2.4 % (2*Math.PI) }));
   let smokeCursor = 0, smokeCarry = 0;
+  function beginPuff() {
+    const p = S[smokeCursor];
+    smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+    p.spray = p.cold = p.smoke = false;
+    return p;
+  }
 
   // Reuse the two dry skid paths and add the two front contacts in snow.
   const wheelsLast = Array.from({length:4}, () => ({ on:false, x:0, y:0, z:0, ex:0, ez:0,
@@ -202,7 +214,7 @@ function createSkidEffects(scene) {
     puffing = true;
     const sin = Math.sin(car.heading), cos = Math.cos(car.heading), back = (car.boxL || 2.2) - 0.3;
     for (let i = 0; i < 9; i++) {
-      const s = S[smokeCursor]; smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+      const s = beginPuff();
       const across = (random() - 0.5) * 1.2;
       s.x = car.position.x - sin * back + cos * across; s.z = car.position.z - cos * back - sin * across;
       s.y = car.position.y + 0.55 + random() * 0.2; s.age = 0;
@@ -222,7 +234,7 @@ function createSkidEffects(scene) {
     if (!(closing > 24)) return;
     const k = Math.min(1, (closing - 24) / 65), count = Math.round(7 + k * 15);
     for (let i = 0; i < count; i++) {
-      const s = S[smokeCursor]; smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+      const s = beginPuff();
       const angle = random() * Math.PI * 2, speed = 1 + random() * (2 + k * 4);
       const carry = random() * 0.095;
       const dx = Math.sin(angle), dz = Math.cos(angle);
@@ -268,7 +280,7 @@ function createSkidEffects(scene) {
         if (Math.abs(c.speed) > 5) continue;
         h.pivot.localToWorld(wp.set(0.19, 0.78, h.end * (c.boxL || 2.18) * 0.72));
       } else wp.set(0.25, 0.9, c.halfL * 0.68).applyMatrix4(c.mat);
-      const s = S[smokeCursor]; smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+      const s = beginPuff();
       s.x = wp.x; s.y = Math.max((h.pivot ? c.position.y : c.g) + 0.28, wp.y); s.z = wp.z;
       s.vx = random() * 0.42 - 0.24; s.vz = random() * 0.36 - 0.18; s.vy = 1.15 + random() * 0.75;
       s.age = 0; s.r = 0.35 + random() * 0.22; s.life = 1.35 + random() * 0.5;
@@ -277,9 +289,13 @@ function createSkidEffects(scene) {
     }
   }
 
-  function update(dt, car, driving, camera) {
+  const wake = createTrafficSpray(beginPuff, random);
+  const cold = createColdAir(beginPuff, random);
+  function update(dt, car, driving, camera, cm, traffic) {
     dt = Math.min(dt, 0.05);
     if (steaming) steam(dt, car);
+    if (LIFE.rain && wake(dt, traffic?.cars, camera.position, cityUniforms.uRoadWetness.value)) puffing = true;
+    if (cm && cold(dt, LIFE, cm, traffic, camera, driving)) puffing = true;
     // none while the car rides out a crash (controllers.js tumbleStep) or is off the ground: its wheels aren't on the
     // road, and the slide it had going in is left over in car.skid, which only the driving sets
     const skid = driving && car && !car.tumble && !car.airborne ? car.skid || 0 : 0;
@@ -355,7 +371,7 @@ function createSkidEffects(scene) {
       while (smokeCarry >= 1) {
         smokeCarry--;
         rear[smokeCursor % rear.length].steerPivot.getWorldPosition(wp);
-        const s = S[smokeCursor]; smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+        const s = beginPuff();
         s.x = wp.x + (random() - 0.5) * 0.3; s.z = wp.z + (random() - 0.5) * 0.3; s.age = 0;
         if (cover > .12) {
           // Low loose snow, following the actual sideways slide. Keep
@@ -375,9 +391,21 @@ function createSkidEffects(scene) {
           s.vy += boost * random() * 0.8;
           s.r = (0.5 + random() * 0.3) * (1 + 0.3 * boost); s.life = (0.55 + random() * 0.4) * (1 + 0.5 * boost); s.k = 0.75; s.grow = 2.4;
         } else {
-          s.y = car.position.y + 0.25;
-          s.vx = (random() - 0.5) * 1.2; s.vz = (random() - 0.5) * 1.2; s.vy = 0.5 + random() * 0.6;
-          s.r = 0.6 + random() * 0.4; s.life = 1.6 + random() * 1.2; s.k = 1; s.grow = 3.2;
+          // Roll out from the contact patch, then let the air take it.
+          // A moving car leaves part of the cloud in its wake. With the
+          // brakes held, the back wheels throw it past the rear bumper.
+          const side = Math.sign((wp.x-car.position.x)*cos - (wp.z-car.position.z)*sin);
+          const outward = side * (.34 + random()*.78);
+          const along = Math.max(-3, Math.min(3, (car.speed || 0)*.22)) - (.48 + (car.burnout || 0)*1.15) * (.55+random());
+          s.smoke = true;
+          s.y = wp.y - (car.wheelRadius ?? .35) + .082;
+          s.vx = outward*cos + along*sin;
+          s.vz = along*cos - outward*sin;
+          s.vy = .34 + random()*.74;
+          s.r = .43 + random()*.47;
+          s.life = 1.49 + random()*1.24;
+          s.k = .49 + .25*skid;
+          s.grow = 3.5;
         }
       }
     }
@@ -408,22 +436,32 @@ function createSkidEffects(scene) {
 
     let n = 0;
     const drag = Math.exp(-1.6 * dt);
+    const drift = treeWind.dir.value, wind = Math.max(0, treeWind.strength.value - .2);
     for (const s of S) {
       if (s.life <= 0) continue;
       s.age += dt;
       if (s.age >= s.life) { s.life = 0; continue; }
       s.vx *= drag; s.vz *= drag; s.vy *= Math.exp(-0.6 * dt);
-      s.x += (s.vx + 0.5) * dt; s.y += s.vy * dt; s.z += (s.vz + 0.2) * dt; // the same light breeze as the hydrants'
       const t = s.age / s.life, r = s.r * (1 + t * s.grow);
-      p.set(s.x, s.y + r * 0.3, s.z);
+      const air = wind * Math.min(1.7, s.age * 2.4);
+      const blown = s.smoke || s.cold || s.spray;
+      s.x += (s.vx + (blown ? drift.x * air : .5)) * dt;
+      s.y += s.vy * dt;
+      s.z += (s.vz + (blown ? drift.y * air : .2)) * dt;
+      p.set(s.x, s.y + r * (s.cold ? .1 : .3), s.z);
+      // Let the eye pass through someone else's breath without a hard
+      // cut at the near plane, especially at the height of a dog's nose.
+      const near = s.cold || s.spray ? THREE.MathUtils.smoothstep(p.distanceToSquared(camera.position), .16, 1) : 1;
+      if (!near) continue;
       sc.set(r, r, r);
       smoke.setMatrixAt(n, m.compose(p, camera.quaternion, sc));
-      fade.array[n] = Math.min(1, s.age / (s.k < 1 ? 0.05 : 0.15)) * (1 - t) * (1 - t) * s.k;
+      curl.setXY(n, s.angle + (s.angle < Math.PI ? -1 : 1)*t*1.6, s.cold ? .75 : s.spray ? .54 : +s.smoke);
+      fade.array[n] = Math.min(1, s.age / (blown ? .11 : .05)) * (1 - t) * (1 - t) * s.k * near;
       n++;
     }
     smoke.count = n;
     puffing = false;
-    if (n) { smoke.instanceMatrix.needsUpdate = true; fade.needsUpdate = true; }
+    if (n) { smoke.instanceMatrix.needsUpdate = true; fade.needsUpdate = curl.needsUpdate = true; }
   }
 
   // A low fan of loose snow off the runners, thrown wider and higher
@@ -436,8 +474,7 @@ function createSkidEffects(scene) {
     snowCarry += dt * run.speed * (4 + 8 * spray);
     while (snowCarry >= 1) {
       snowCarry--;
-      const p = S[smokeCursor];
-      smokeCursor = (smokeCursor + 1) % MAX_SMOKE;
+      const p = beginPuff();
       const side = random() < .5 ? -1 : 1;
       const out = side * (.17 + random() * (.6 + 1.8 * spray));
       const back = .49 + random() * .21;

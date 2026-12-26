@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { masonryColors, masonryMaterial, masonryPalette } from './landmark-masonry.js';
 import { buildPosts } from './sports-posts.js';
 import { stadiumSeating } from './stadium-seating.js';
 import { stadiumGround, groundHeight } from './terrain.js';
@@ -12,6 +13,7 @@ import { buildDiscCourse } from './disc-golf-model.js';
 import { buildFarmersMarket } from './farmers-market.js';
 import { buhrPark } from './buhr-park.js';
 import { burnsPark } from './burns-park.js';
+import { bartonDam } from './barton-dam.js';
 import { gallupLivery } from './gallup-boathouse.js';
 import { buildTheaterMarquees } from './theater-marquees.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
@@ -244,10 +246,10 @@ function buildBigHouse(group, colliders) {
   // Toward the street, brick bays between proud piers, two tiers of round arches set from the sidewalk (the gates and
   // the concourse glass), a precast cap; stair and lift cores at both ends rising past the roof, booths and units on top.
   // Brick down to the ground on the outside. Two meshes (masonry, glass: lit at night) of vertex colours.
-  const SB = builder();
   const lin = (hex) => { const c = new THREE.Color(hex); return [c.r ** (1 / 2.2), c.g ** (1 / 2.2), c.b ** (1 / 2.2)]; };
   const BRICK = lin(0x7e4733), BRICK_DARK = lin(0x6a3b2b), PRECAST = lin(0xd9d4c8), BLUE = lin(0x00274c), BLUE_SEAM = lin(0x0b3460),
     MAIZE = lin(0xffcb05), MULL = lin(0x2a2f35), SGLASS = lin(0x1d2c3c), ROOFC = lin(0x55595e);
+  const SB = builder(masonryPalette([BRICK, BRICK_DARK], [PRECAST]));
   const towers = [
     { side: -1, top: 36, half: 66, depth: 22, tiers: [[3, 9.5, 0], [11.2, 17.6, 1.6], [19.4, 25.6, 3.2]] },
     { side: 1, top: 27, half: 60, depth: 18, tiers: [[3, 9.2, 0], [10.9, 16.7, 1.8]] }
@@ -389,7 +391,8 @@ function buildBigHouse(group, colliders) {
   const towerMesh = (m, mat, name) => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
+    if (m.finish) masonryColors(geo, m);
+    else geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const out = new THREE.Mesh(geo, mat);
@@ -397,7 +400,7 @@ function buildBigHouse(group, colliders) {
     out.castShadow = out.receiveShadow = true;
     group.add(out);
   };
-  towerMesh(SB.stone, new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85, flatShading: true }), 'StadiumTowers');
+  towerMesh(SB.stone, masonryMaterial(THREE.FrontSide), 'StadiumTowers');
   towerMesh(SB.glass, landmarkGlass(), 'StadiumTowerGlass');
 
   // The video boards behind each end zone, on the outer wall
@@ -532,6 +535,7 @@ function buildLandmarks(scene) {
   const buhr = buhrPark(group,colliders,seats);
   const market = campus.includes('Farmers Market') ? buildFarmersMarket(group, colliders) : null;
   gallupLivery(group,colliders);
+  bartonDam(group, colliders);
   scene.add(group);
   return { group, colliders, seats, walkIns, signBands, obstacles, covered, burns, buhr, bandemer, market };
 }

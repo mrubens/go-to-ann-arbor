@@ -50,14 +50,16 @@ export function metalwork() {
   }
   // Each row goes around the outside. Turning through the rows
   // produces a round shaft, a rolled sheet or a continuous roof.
-  // Optionally project each point onto an atlas tile.
+  // Optionally project each point onto an atlas tile. A palette in
+  // place of a single color shades successive rows without a seam.
   function skin(rows, hex, f = steel, closed = true, reverse = false, uvAt = null) {
     const n = rows[0].length;
     for (let i = 0; i < rows.length; i++) {
       const base = pos.length / 3;
+      const tone = Array.isArray(hex) ? hex[i] : hex;
       for (let k = 0; k < n; k++) {
-        if (uvAt) corner(rows[i][k], hex, f, ...uvAt(rows[i][k]));
-        else corner(rows[i][k], hex, f);
+        if (uvAt) corner(rows[i][k], tone, f, ...uvAt(rows[i][k]));
+        else corner(rows[i][k], tone, f);
         if (!i || (!closed && k === n - 1)) continue;
         const a = base + k, b = base + (k + 1) % n;
         if (reverse) index.push(a - n, a, b - n, b - n, a, b);

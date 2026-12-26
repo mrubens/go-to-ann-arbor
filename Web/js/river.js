@@ -3,13 +3,16 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { waterReads } from './water-reads.js';
 import { riverbedMaterial } from './river-finish.js';
 import { compactVertices } from './gpu-only.js';
+import { clearFixed, HULL_REACH, hullAt, pierOutline } from './hull-contact.js';
+import { bartonPiers } from './barton-site.js';
 import { nearDrop, nearDamWall } from './cascades.js';
 import { girders, plateJoints, railwayPier } from './bridge-structure.js';
 import { concreteDatum, pouredConcrete, bridgeSteel } from './bridge-finishes.js';
 import { timberMaterial } from './timber.js';
-import { riverbedHeight, riverBanks, riverDepth, waterLevel, bridgeDecks, deckTop, footbridgeTop } from './terrain.js';
+import { riverbedHeight, riverBanks, riverDepth, riverFlow, waterLevel, bridgeDecks, deckTop, footbridgeTop } from './terrain.js';
 import { overpassBuries, streetDeckY } from './ground-core.js';
 import { GEO } from './city-geodata.js';
+import { b2bNearest } from './b2b-route.js';
 import { cityUniforms, createParkLawnMaterial, createRoadSurfaceMaterial } from './tsl-materials.js';
 import { bridgeArt, rng } from './rail-bridge-art.js';
 import { MOBILE, TIER } from './device-tier.js';
@@ -65,10 +68,8 @@ function buildRiver(group, geos, waterMat) {
   const byCascades = (a, b, k) => Math.max(a[0], b[0], k[0]) > 140 && Math.min(a[0], b[0], k[0]) < 660
     && Math.max(a[2], b[2], k[2]) > -1300 && Math.min(a[2], b[2], k[2]) < -1030;
   const dry = (x, z) => { const lv = waterLevel(x, z); return lv === null || riverbedHeight(x, z) > lv + 0.1; };
-  // Send the split triangles straight to their tiles. A temporary copy of
-  // the whole river is only needed for the full tier's screen reflections.
+  // Reuse the render tiles to index where the water needs a screen copy.
   const TILE = MOBILE ? 250 : 700, tiles = new Map();
-  const waterPos = waterMat.outputNode ? [] : null;
   const level = ([x, , z]) => waterLevel(x, z) ?? riverbedHeight(x, z) + 0.05;
   function addWater(a, b, c) {
     // Omit dry land beside the cascades.
@@ -78,7 +79,6 @@ function buildRiver(group, geos, waterMat) {
     if (!tiles.has(key)) tiles.set(key, []);
     const t = tiles.get(key), y0 = level(a), y1 = level(b), y2 = level(c);
     t.push(a[0], y0, a[2], b[0], y1, b[2], c[0], y2, c[2]);
-    if (waterPos) waterPos.push(a[0], y0, a[2], b[0], y1, b[2], c[0], y2, c[2]);
   }
   for (const geo of geos) {
     // The water: flat at the river's level, cut every 20 m so it follows the level down the river
@@ -104,7 +104,7 @@ function buildRiver(group, geos, waterMat) {
     }, addWater);
   }
   if (tiles.size) {
-    if (waterPos) waterMat.userData.needsViewport = waterReads(waterPos);
+    if (waterMat.outputNode) waterMat.userData.needsViewport = waterReads(tiles.values());
     // The river is a single sheet, so both faces can share a pass.
     if (MOBILE) waterMat.forceSinglePass = true;
     for (const t of tiles.values()) {
@@ -116,6 +116,16 @@ function buildRiver(group, geos, waterMat) {
       // Reuse exact positions and normals, preserving the split
       // normals at a weir. Water shades its vertices in both passes.
       m.geometry = compactVertices(m.geometry) || m.geometry;
+      // Carry foam in the same direction as a drifting boat. Sample
+      // once per shared vertex. At the banks and in still water the
+      // interpolated vectors naturally get shorter.
+      const p = m.geometry.attributes.position;
+      const current = new THREE.Int8BufferAttribute(new Int8Array(p.count * 2), 2, true);
+      const flow = {};
+      for (let i = 0; i < p.count; i++) {
+        if (riverFlow(p.getX(i), p.getZ(i), flow)) current.setXY(i, flow.x, flow.z);
+      }
+      m.geometry.setAttribute('riverCurrent', current);
       river.add(m);
     }
   }
@@ -133,7 +143,9 @@ function buildRiver(group, geos, waterMat) {
 const PIER_CELL = 32;
 let piers = new Map();
 function addPier(f) {
-  const reach = f.r ?? Math.hypot(f.across, f.along);
+  // Include the hull radius in adjacent cells at the edge of a pier.
+  f.outline = pierOutline(f);
+  const reach = f.outline.r + HULL_REACH;
   for (let i = Math.floor((f.x - reach) / PIER_CELL); i <= Math.floor((f.x + reach) / PIER_CELL); i++) {
     for (let j = Math.floor((f.z - reach) / PIER_CELL); j <= Math.floor((f.z + reach) / PIER_CELL); j++) {
       const k = i * 100003 + j;
@@ -141,6 +153,18 @@ function addPier(f) {
       piers.get(k).push(f);
     }
   }
+}
+
+// Boats turn their full outline into the frame of the obstacles. The
+// cheaper circle below is still useful for probing possible routes.
+const movingHull = {}, pierHit = { x: 0, z: 0 };
+export function hullAtPiers(x, z, heading, kind, from) {
+  const list = piers.get(Math.floor(x / PIER_CELL) * 100003 + Math.floor(z / PIER_CELL));
+  if (!list) return null;
+  const shape = hullAt(x, z, heading, kind, movingHull);
+  pierHit.x = pierHit.z = 0;
+  clearFixed(shape, list, pierHit, from);
+  return pierHit.x || pierHit.z ? pierHit : null;
 }
 
 // How far to move something round, `radius` across, at (x, z) on the water to be clear of every bridge's pier: into
@@ -209,6 +233,10 @@ function buildBridges(group) {
   const overpasses = { n: 0, tris: 0 }; // (Lamp: the freeways' grade separations among them, for the log)
 
   for (const d of decks) {
+    if (d.sidewalk) {
+      sidewalkLinks(d.walk, concrete);
+      continue; // remaining deck and railings are part of the street bridge
+    }
     const P = d.points;
     // each point's way along the bridge and across it (to the left)
     const T = P.map((p, i) => {
@@ -267,14 +295,17 @@ function buildBridges(group) {
           steel.push(...g.attributes.position.array);
         }
       }
+    } else if (d.barton) {
+      // Cast as part of the dam itself. Keep the shared rail colliders.
+      bartonPiers(addPier);
     } else {
-      footbridge(d, fb);
+      footbridge(d, fb, colliders);
     }
     // The parapets, girders and railings along both edges are solid: thin boxes from the deck up about 1.1 m over it (a
     // car that leaves the deck can still clear them), in straight runs of up to 20 m
     // (Lamp: and none on a side where a road joins a street's deck at its level, terrain.js joinGaps)
     const edge = d.kind === 0 ? [hw - 0.15, 0.15] : d.kind === 1 ? [hw + 0.075, 0.175] : [hw - 0.05, 0.08];
-    for (const sd of [-1, 1]) {
+    if (d.kind !== 2 || d.barton) for (const sd of [-1, 1]) {
       const open = (i) => d.kind === 0 && gapped(d, sd, P[i][2], P[i + 1][2]);
       for (let i = 0; i + 1 < P.length;) {
         if (open(i)) { i++; continue; }
@@ -284,18 +315,11 @@ function buildBridges(group) {
         const rise = d.under ? 0.3 : Infinity;
         while (j + 1 < P.length && !open(j) && P[j + 1][2] - P[i][2] < 20 && T[j + 1][0] * T[i][0] + T[j + 1][1] * T[i][1] > 0.999
           && Math.abs(P[j + 1][3] - P[i][3]) <= rise) j++;
-        const ax = P[i][0], az = P[i][1], bx = P[j][0], bz = P[j][1], len = Math.hypot(bx - ax, bz - az);
-        if (len > 0.1) {
-          const ux = (bx - ax) / len, uz = (bz - az) / len, hx = len / 2, hz = edge[1];
-          const low = Math.min(P[i][3], P[j][3]), high = Math.max(P[i][3], P[j][3]);
-          const cx = (ax + bx) / 2 - uz * edge[0] * sd, cz = (az + bz) / 2 + ux * edge[0] * sd;
-          const ex = Math.abs(ux) * hx + Math.abs(uz) * hz, ez = Math.abs(uz) * hx + Math.abs(ux) * hz;
-          colliders.push({ minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: low - 0.05, maxY: high + 1.1,
-            obb: { cx, cz, hx, hz, cs: ux, sn: -uz }, thin: true });
-        }
+        railBox(colliders, P[i][0], P[i][1], P[j][0], P[j][1], P[i][3], P[j][3], edge[1], sd * edge[0]);
         i = j;
       }
     }
+    if (d.barton) continue;
     if (d.kind === 0) {
       const before = concrete.length + street.asphalt.length + steel.length;
       streetBridge(d, P, T, street);
@@ -374,6 +398,9 @@ function buildBridges(group) {
   if (graffiti) { graffiti.name = 'BridgeGraffiti'; group.add(graffiti); }
   if (overpasses.n) console.log(`[river] ${overpasses.n} freeway overpasses: ${Math.round(overpasses.tris / 1000)}k triangles in the bridges' merged meshes`);
   const stone = pouredConcrete(cityUniforms, TIER.name !== 'phone');
+  // The sun sees the far side of each slab. Including the lit face
+  // in its own shadow produced moving stripes along the whole span.
+  stone.shadowSide = THREE.BackSide;
   const mat = (color, rough, metal = 0) => new THREE.MeshStandardNodeMaterial({ color, roughness: rough, metalness: metal, side: THREE.DoubleSide });
   // the lamps' glass lit softly (their light is the streetlights' own, lighting.js; this is only the glow of the globe)
   const glass = new THREE.MeshStandardNodeMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 0.9, roughness: 0.3 });
@@ -553,10 +580,18 @@ function streetBridge(d, P, T, out) {
     quad(out.asphalt, at(i, edgeOf(1), 0), at(i, -edgeOf(-1), 0), at(i + 1, -edgeOf(-1), 0), at(i + 1, edgeOf(1), 0));
   }
   for (const s of [1, -1]) {
+    const curbAt = (i, o, y) => at(i, o * s, y === .2 ? d.lips?.[s]?.[i] ?? .2 : y);
     const one = (o0, y0, o1, y1) => {
+      // Keep the outside normal when reflecting across the road.
+      if (s < 0) {
+        [o0, o1] = [o1, o0];
+        [y0, y1] = [y1, y0];
+      }
       for (let i = 0; i < n - 1; i++) {
-        if (gapped(d, s, P[i][2], P[i + 1][2])) continue; // (Lamp: open where a road joins it)
-        quad(out.concrete, at(i, o0 * s, y0), at(i, o1 * s, y1), at(i + 1, o1 * s, y1), at(i + 1, o0 * s, y0));
+        // Continue the sidewalk across a joining walk. Leave the
+        // barrier open, including the crossing at Broadway and Beakes.
+        if (gapped(d, s, P[i][2], P[i + 1][2]) && !(d.walkWidth && Math.max(y0, y1) <= .2)) continue;
+        quad(out.concrete, curbAt(i, o0, y0), curbAt(i, o1, y1), curbAt(i + 1, o1, y1), curbAt(i + 1, o0, y0));
       }
     };
     if (walk[s]) {
@@ -583,7 +618,8 @@ function streetBridge(d, P, T, out) {
       // A joining street or ramp opens the outside face too. Keep the slab
       // beneath the road, with no thin concrete wall across the opening.
       const top = gapped(d, s, P[i][2], P[i + 1][2]) ? 0 : .9;
-      quad(out.concrete, at(i, x, top), at(i, x, edge), at(i + 1, x, edge), at(i + 1, x, top));
+      const y0 = s > 0 ? top : edge, y1 = s > 0 ? edge : top;
+      quad(out.concrete, at(i, x, y0), at(i, x, y1), at(i + 1, x, y1), at(i + 1, x, y0));
       if (top) {
         const lip = x + .04 * s;
         quad(out.concrete, at(i, lip, .72), at(i, lip, .62), at(i + 1, lip, .62), at(i + 1, lip, .72));
@@ -669,7 +705,13 @@ function streetBridge(d, P, T, out) {
     const fx = bx - ax, fz = bz - az, m2 = fx * fx + fz * fz || 1, u = Math.min(1, Math.max(0, ((x - ax) * fx + (z - az) * fz) / m2));
     return Math.hypot(x - ax - fx * u, z - az - fz * u) < r + pad;
   });
-  const bentClear = (i) => bentCols(i).every((o) => { const [x, , z] = atW(i, o, 0); return !inRoadUnder(x, z); });
+  // At Gallup the trail passes beneath Huron Parkway. Give a bent
+  // the same clearance over that path as over a street or track.
+  const inPath = (x, z) => {
+    const trail = b2bNearest(x, z, 4, true);
+    return inRoadUnder(x, z) || (trail && !trail.way.bridge && trail.d < trail.way.width / 2 + .6);
+  };
+  const bentClear = (i) => bentCols(i).every((o) => { const [x, , z] = atW(i, o, 0); return !inPath(x, z); });
   // Where it's open: a bank seat at each end of each open run, and between them piers in the water and bents on land
   const supports = []; // { i, kind: 'seat' | 'pier' | 'bent' }
   const kept = (i) => !P[i][5] && !P[i][6];
@@ -750,7 +792,7 @@ function streetBridge(d, P, T, out) {
       for (const o of bentCols(i)) {
         // (from the ground at its own foot, which on a bank may lie lower than under the deck's middle)
         const [fx, , fz] = atW(i, o, 0), foot = Math.min(G[i], riverbedHeight(fx, fz)) - 0.4;
-        if (inRoadUnder(fx, fz)) continue;
+        if (inPath(fx, fz)) continue;
         column(out.concrete, i, o, 0.42, foot, top - 0.6);
         solid(i, o, 0.9, 0.9, foot, top - 0.6, true);
       }
@@ -902,10 +944,53 @@ function mergeVerts(g) {
   return g;
 }
 
+function railBox(colliders, ax, az, bx, bz, y0, y1, hz, off = 0) {
+  const len = Math.hypot(bx - ax, bz - az);
+  if (len <= 0.1) return;
+  const ux = (bx - ax) / len,
+    uz = (bz - az) / len,
+    hx = len / 2;
+  const low = Math.min(y0, y1),
+    high = Math.max(y0, y1);
+  const cx = (ax + bx) / 2 - uz * off,
+    cz = (az + bz) / 2 + ux * off;
+  const ex = Math.abs(ux) * hx + Math.abs(uz) * hz,
+    ez = Math.abs(uz) * hx + Math.abs(ux) * hz;
+  colliders.push({
+    minX: cx - ex,
+    maxX: cx + ex,
+    minZ: cz - ez,
+    maxZ: cz + ez,
+    minY: low - 0.05,
+    maxY: high + 1.1,
+    obb: { cx, cz, hx, hz, cs: ux, sn: -uz },
+    thin: true
+  });
+}
+
+// Cast the transition between the parapets and the narrower path
+// on land. Use the same stations and taper as the walking surface.
+function sidewalkLinks(walk, concrete) {
+  const edge = (p, sg, dy) => [p.x + sg * p.uz * p.half, p.y + dy, p.z - sg * p.ux * p.half];
+  const panel = (a, b, c, d) => concrete.push(...a, ...b, ...c, ...a, ...c, ...d);
+  for (const pad of walk.aprons) {
+    if (!pad) continue;
+    const rows = pad.rows;
+    for (let i = 1; i < rows.length; i++) {
+      const a = rows[i - 1],
+        b = rows[i];
+      panel(edge(a, -1, 0), edge(b, -1, 0), edge(b, 1, 0), edge(a, 1, 0));
+      for (const sg of [-1, 1]) panel(edge(a, sg, 0), edge(a, sg, -0.32), edge(b, sg, -0.32), edge(b, sg, 0));
+    }
+    const p = rows.at(-1);
+    panel(edge(p, -1, 0), edge(p, -1, -0.32), edge(p, 1, -0.32), edge(p, 1, 0));
+  }
+}
+
 // A footbridge, drawn smooth: its path through the deck's points as a curve sampled every half metre, a deck of
 // planks laid across it on two glulam beams with fascia boards, and railings of rounded posts, a rounded top rail, a
 // round handrail and a bottom rail with slender balusters between
-function footbridge(d, out) {
+function footbridge(d, out, colliders) {
   const hw = d.half, { length: len, line: Q } = d.walk, n = Q.length - 1;
   // each sample's frame: forward along the deck (with its slope), left across it (level), up off it
   const F = Q.map((q, i) => new THREE.Vector3().subVectors(Q[Math.min(n, i + 1)], Q[Math.max(0, i - 1)]).normalize());
@@ -974,12 +1059,24 @@ function footbridge(d, out) {
   };
   const vertical = (g, i, o, y) => { const p = at(i, o, y); return g.rotateY(Math.atan2(F[i].x, F[i].z)).translate(p.x, p.y, p.z); };
 
+  // The toe of each landing disappears into the bank. Match the
+  // exact run and slope of the surface walked in terrain.js.
+  for (const { a, run, ux, uz, y } of d.walk.aprons || []) {
+    const depth = Math.max(0.36, a.y - riverbedHeight(a.x, a.z) + 0.095);
+    const slab = new THREE.BoxGeometry(2 * hw + 0.11, depth, run + 0.05);
+    slab.translate(0, -depth * 0.5 - 0.004, run * 0.5 - 0.025);
+    const pos = slab.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + (pos.getZ(i) * (y - a.y)) / run);
+    slab.computeVertexNormals();
+    out.concrete.push(slab.rotateY(Math.atan2(ux, uz)).translate(a.x, a.y, a.z));
+  }
+
   // the planks: 14 cm boards with 1.5 cm gaps, each a hair off square and its own height, end to end along the curve
   // (on a phone, short of memory, boards twice as wide: half as many)
   const wide = TIER.name === 'phone' ? 2 : 1;
-  const step = 0.155 * wide, count = Math.floor(len / step);
+  const count = Math.ceil(len / (.155 * wide)), step = len / count;
   // (each a place for the one board's shape, not a copy of it: merged straight into its square's mesh, below)
-  const plank = clean(new THREE.BoxGeometry(hw * 2 - 0.04, 0.05, 0.14 * wide + 0.015 * (wide - 1), 1, 1, 1));
+  const plank = clean(new THREE.BoxGeometry(hw * 2 - 0.04, 0.05, step - .015, 1, 1, 1));
   const T = new THREE.Matrix4(), R = new THREE.Matrix4();
   for (let k = 0; k < count; k++) {
     const s = (k + 0.5) * step, i = Math.min(n - 1, Math.floor((s / len) * n)), along = s - (i / n) * len;
@@ -1004,6 +1101,14 @@ function footbridge(d, out) {
   const H = 1.07, lean = TIER.name === 'phone';
   for (const sgn of [1, -1]) {
     const o = sgn * (hw - 0.05);
+    // Build the solid edge from the same curve as the handrail.
+    // Across the pond a straight chord cut off the inside of a bend.
+    let previous = at(0, o, 0);
+    for (let k = 1; k < sweepAt.length; k++) {
+      const p = at(sweepAt[k], o, 0);
+      railBox(colliders, previous.x, previous.z, p.x, p.z, previous.y, p.y, .08);
+      previous = p;
+    }
     out.rails.push(sweep(rrect(o, H, 0.12, 0.05, 0.02)));                 // the top rail
     out.rails.push(sweep(circle(o - sgn * 0.09, 0.92, 0.022)));           // the handrail, held inward
     out.rails.push(sweep(rrect(o, 0.14, 0.05, 0.05, 0.015, 2)));          // the bottom rail

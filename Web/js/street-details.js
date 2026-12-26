@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, float, color, positionWorld, uniform, mod, fract, step, smoothstep, mix, uv, sin, cos, time, clamp, floor, length, vec2, vec3, instanceIndex, positionGeometry, positionLocal, varying, normalize, transformNormalToView, frontFacing } from 'three/tsl';
-import { cityGround, groundHeight, groundHeightNode, groundStreamCenter, deckTop, drawOver, waterLevel, riverDepth, footbridgeTop, bridgeDecks } from './terrain.js';
+import { cityGround, groundHeight, groundHeightNode, groundStreamCenter, deckTop, drawOver, waterLevel, riverDepth, footbridgeTop, bridgeDecks, riverBridges } from './terrain.js';
 import { buildPosts } from './sports-posts.js';
 import { buildCourtNets } from './court-nets.js';
 import { parkFixtures } from './park-fixtures.js';
@@ -10,6 +10,7 @@ import { pavilionModel } from './park-pavilions.js';
 import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
 import { buhrTennis, buhrBeds } from './buhr-site.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
+import { bartonBench } from './barton-site.js';
 import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
 import { bandemerBin, bandemerEdges } from './bandemer-site.js';
@@ -176,7 +177,7 @@ function createWalkSignalMaterial(clock) {
   return mat;
 }
 
-async function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStructure = null, draftedYard = [], keepOut = [], paved = null, pavilions = [], skatePark = null) {
+async function buildStreetDetails(scene, colliders = [], streetFurniture = null, inStructure = null, draftedYard = [], keepOut = [], paved = null, pavilions = [], skatePark = null, docks = null) {
   const group = new THREE.Group();
   group.name = 'StreetDetails';
 
@@ -491,12 +492,31 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       ({ lx, lz } = k);
       if (k.outX != null) { outX = k.outX; outZ = k.outZ; }
     }
+    // The path on Fuller runs across a few surveyed lamp bases.
+    // Seat those lights just off the asphalt, on the same verge.
+    const trail = b2bNearest(lx, lz, 3, true);
+    if (trail && !trail.way.bridge && trail.d < trail.way.width / 2 + .25) {
+      const { x, z, tx, tz } = trail;
+      const side = (lz - z) * tx > (lx - x) * tz ? 1 : -1;
+      let clear = false;
+      for (const sign of [side, -side]) {
+        const offset = sign * (trail.way.width / 2 + .43);
+        const a = x - offset * tz, b = z + offset * tx;
+        if (!verge(a, b, .25) || riverDepth(a, b) > .05 || !isClearOfPoles(a, b, 1.2)) continue;
+        lx = a;
+        lz = b;
+        clear = true;
+        break;
+      }
+      if (!clear) continue;
+    }
     // The riverside footbridges stand above the normal height field.
     // A pole on the railing belongs to the deck, with its own globe
     // and real light. No ground-level light pool or obstacle in the water.
     const ground = groundHeight(lx, lz);
     const wet = riverDepth(lx, lz) > .05 && (waterLevel(lx, lz) ?? -Infinity) > ground - .1;
-    if (wet || post && footbridgeTop(lx, lz) > ground + .16) {
+    const bridgeY = footbridgeTop(lx, lz);
+    if (wet || (post || bridgeY < ground + .45) && bridgeY > ground + .16) {
       const seat = bridgeLampSeat(bridgeDecks(), lx, lz);
       if (seat && isClearOfPoles(seat.x, seat.z, 1.2)) {
         const x = Math.fround(seat.x), z = Math.fround(seat.z);
@@ -997,7 +1017,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const frames = Object.fromEntries(Object.keys(park.shapes).map(k => [k, []]));
   const standOn = (x, z) => {
     const h = groundHeight(x, z) + blockLift(x, z, paved), trail = b2bTop(x, z);
-    return trail > h && trail < h + .42 ? trail : h;
+    // Benches along the Gallup shoreline stand on the viewing platforms.
+    return Math.max(docks?.dockTop(x, z) ?? -Infinity, trail > h && trail < h + .42 ? trail : h);
   };
   const slabSurface = (x, z) => groundHeight(x, z) + PAD_LIFT;
   const putFurniture = (kind, x, z, yaw, w, d, padPosition = null) => {
@@ -1042,11 +1063,18 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // heading through the shoreline correction and subsequent reloads.
   const orient = (x, z) => isOnCurbIsland(x, z, 0) ? Math.PI / 2 - towardStreet(x, z)
     : (Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1) * Math.PI * 2;
+  const paths = trailGrid(TRAILS);
+  const seatClearance = (x, z) => {
+    const trail = b2bNearest(x, z, 4, true);
+    const gap = trail && !trail.way.bridge ? trail.d - trail.way.width / 2 : Infinity;
+    return Math.min(gap, paths.clearance(x, z));
+  };
   const AM = settleParkSeats(streetFurniture?.amenities || [], groundHeight, riverDepth, waterLevel,
-    blockAt, trailGrid(TRAILS).clearance, orient);
+    blockAt, seatClearance, orient);
   for (let i = 0; i < AM.length; i += 4) {
     if (AM[i + 2] === 0 && (fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1]) || burnsFixture(AM[i],AM[i+1]))) continue;
     const moved = gallupFixture(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
+      || bartonBench(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
       || AM[i+2] === 1 && (burnsBin(AM[i], AM[i+1]) || bandemerBin(AM[i], AM[i+1]))
       || parkSeat(AM[i], AM[i+1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];
@@ -1548,6 +1576,9 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   keepWhere(keptTrees, t => t.champion || !nearTrack(t.x, t.z, 2.55));
   log(`[trees] ${beforeRail - keptTrees.length} trunks kept off the railway`);
   const { clearance } = trailGrid(TRAILS);
+  // The mapped paths stop at the ends of footbridges. Their decks
+  // cross dry banks, too, where bushes could grow through the boards.
+  const { clearance: bridgeClearance } = trailGrid(riverBridges().filter(b => b[0] === 2));
   const beforeWalks = keptTrees.length;
   keepWhere(keptTrees, pathTreeFilter(clearance, trailGrid(HIKING_PATHS).clearance, TREE_SPECIES, (x, z) => {
     if (!blockAt(x, z) || nearTrack(x, z, 2.55) || !clearOfShelters(x, z, 1.33) || riverDepth(x, z) > .05) return false;
@@ -1556,7 +1587,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   }));
   log(`[trees] ${beforeWalks - keptTrees.length} fill trees kept off park paths`);
   // every tree's crown from above (x, z, radius), for the town's picture under the far ground (outskirts.js paintTown)
-  keepWhere(keptTrees, t => t.champion || (!dogParkFixture(t.x, t.z) && groveTree(t) && !onFairway(t.x, t.z)));
+  keepWhere(keptTrees, t => t.champion || (!dogParkFixture(t.x, t.z) && groveTree(t) && !onFairway(t.x, t.z) &&
+    !Number.isFinite(docks?.dockTop(t.x, t.z, .7))));
   const canopy = new Float32Array(keptTrees.length * 3);
   keptTrees.forEach((t, i) => {
     canopy[i * 3] = t.x; canopy[i * 3 + 1] = t.z;
@@ -1666,7 +1698,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       const reach = Math.max(b.w, b.len) / 2;
       // A dry tree can scatter its understory several metres into
       // navigable water. Check each root, keeping the shallow bank.
-      if (riverDepth(b.x, b.z) > .45) return false;
+      if (riverDepth(b.x, b.z) > .45 || bridgeClearance(b.x, b.z) < reach + .2 ||
+          Number.isFinite(docks?.dockTop(b.x, b.z, reach))) return false;
       if (skatePark?.keepOut(b.x, b.z, reach) || !clearOfShelters(b.x, b.z, reach) || nearTrack(b.x, b.z, reach + 1.86)) return false;
       const n = b2bNearest(b.x, b.z, reach + B2B_TREAD + 2, true);
       if (!n || n.d >= (n.way.width || B2B_TREAD) / 2 + reach + 0.4) return true;

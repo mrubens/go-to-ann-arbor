@@ -2,6 +2,7 @@
 // the renderer, map, grass, trunks, pedestrian routes, foot and wheel support.
 // Keep the generated survey untouched. Distances are metres east and south.
 import { GEO } from './city-geodata.js';
+import { bartonTrail } from './barton-site.js';
 import { burnsWalk } from './burns-site.js';
 import { allmendingerWalk } from './allmendinger-site.js';
 
@@ -119,5 +120,5 @@ function add(t, extra) {
   if (park) HIKING_PATHS.push(t);
   TRAILS.push(t);
 }
-for (const t of GEO.trails) add(burnsWalk(allmendingerWalk(t)), false);
+for (const t of GEO.trails) add(bartonTrail(burnsWalk(allmendingerWalk(t))), false);
 for (const t of links) add(t, true);

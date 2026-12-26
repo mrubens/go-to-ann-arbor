@@ -4,7 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { PEDALLED } from './cycle-transfer.js';
 import { MOTO_SPECS } from './motorcycles.js';
-import { HALF_BASE, RADIUS } from './player-bicycle.js';
+import { HALF_BASE, RADIUS, setForkAngle } from './player-bicycle.js';
 
 const { lerp, smoothstep, degToRad } = THREE.MathUtils;
 
@@ -63,7 +63,9 @@ export function dropBike(cm, bike, speed, hx, hz) {
     pivot.add(body);
   }
   bike.fall = {
-    pivot, side, frame, roll: degToRad(roll), pitch: degToRad(pitch), rise,
+    pivot, side, frame, roll: degToRad(roll), pitch: degToRad(pitch),
+    rise: rise * (frame?.steering ? body.scale.x : 1),
+    steer: frame?.steering?.angle,
     start: pivot.rotation.z + lean, time: 0, duration: Math.max(.32, .57 - speed * .009),
     bounce: frame ? .105 : .058, lift: 0, amount: 0
   };
@@ -94,6 +96,11 @@ export function updateBikeFall(bike, riding, dt) {
     if (f.lift) return standBike(bike);
     if (f.time >= 1.5) return;
     f.time = Math.min(1.5, f.time + dt / f.duration);
+    // Let the fork straighten as the bar end and pedal come to rest.
+    if (f.steer) {
+      setForkAngle(f.frame, f.steer * (1 - smoothstep(f.time, .12, .88)));
+      bike.steer = 0;
+    }
     if (f.time < 1) f.amount = f.time * (.22 + .78 * f.time);
     else {
       const t = 2 * (f.time - 1);

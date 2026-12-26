@@ -10,6 +10,7 @@ import { railGrid } from './rail-grid.js';
 import { crossingHardware } from './rail-signals.js';
 import { railBed, sleepers, TIE_STEP } from './rail-bed.js';
 import { TIER } from './device-tier.js';
+import { transitClock } from './game-clock.js';
 import { localTime } from './theride.js';
 import { platformTop } from './depot-site.js';
 import { departureBoard, runsOn } from './depot-board.js';
@@ -604,6 +605,7 @@ function buildRailways(group, crossings = [], wolverine = null) {
       sample(path, Math.min(path.length, train.platform + 50), b);
       train.west = b.x < a.x ? 1 : -1;
       train.timetable = wolverine.trips;
+      train.firstDay = train.timetable.reduce((m, row) => row[6] < m ? row[6] : m, '99999999');
       train.lastDay = train.timetable.reduce((m, row) => row[7] > m ? row[7] : m, '');
       train.board = departureBoard(group, train);
       train.moving = false;
@@ -647,16 +649,19 @@ function buildRailways(group, crossings = [], wolverine = null) {
     for (const car of t.cars) car.mesh.visible = false;
     t.moving = false;
   };
-  // Where the clock puts it (s, going v along dir), eased there: between the clock's whole seconds the train carries
-  // on at its speed, so it never moves in steps. Hidden once wholly off the line. `pushPull`: a change of direction
+  // Follow the clock's fractional seconds. Ease a short disruption
+  // (a player holding the line) but snap when the calendar changes.
+  // Hidden once wholly off the line. `pushPull`: a change of direction
   // reverses the cars (the last car leads); else the engines have run round the train and lead again.
-  const settle = (t, dt, s, v, dir, key, sec, pushPull, onHorn) => {
+  const settle = (t, dt, s, v, dir, key, pushPull, onHorn) => {
     if (dir !== t.dir) { t.dir = dir; if (pushPull) t.cars.reverse(); }
     // (a freight runs round rather than push-pull: going the line's other way, its cars are turned to face it)
     t.turned = !pushPull && dir < 0;
-    if (t.stopKey === key && Math.abs(s - t.s) < 40) t.s += Math.max(-4, Math.min(4, s + dir * v * (t.frac = (t.frac || 0) + dt) - t.s)) * Math.min(1, dt * 8);
-    else t.s = s;
-    if (t.lastSec !== sec) { t.lastSec = sec; t.frac = 0; }
+    const delta = s - t.s;
+    if (t.stopKey === key && t.serviceVersion === transitClock.revision && Math.abs(delta) < 40) {
+      t.s += Math.max(-4, Math.min(4, delta)) * Math.min(1, dt * 8);
+    } else t.s = s;
+    t.serviceVersion = transitClock.revision;
     t.stopKey = key;
     const inside = t.s - dir * t.length > -50 && t.s - dir * t.length < t.path.length + 50 && t.s > -50 && t.s < t.path.length + 50;
     if (!inside) { hide(t); return; }
@@ -672,11 +677,10 @@ function buildRailways(group, crossings = [], wolverine = null) {
   // A train on Amtrak's timetable: the stop at Ann Arbor in service today nearest the time now puts
   // it braking down the line toward the platform, standing there between its arrival and departure, or pulling away;
   // with no train due it is off the end of the line, out of sight
-  const runTimetable = (t, dt, onHorn) => {
-    const now = localTime(Date.now());
+  const runTimetable = (t, dt, onHorn, now) => {
     let stop = null, into = Infinity;
     for (const trip of t.timetable) {
-      if (!runsOn(trip, now, t.lastDay)) continue;
+      if (!runsOn(trip, now, t.lastDay, t.firstDay)) continue;
       const [, , , arr, dep] = trip;
       // seconds after its arrival (negative before it), looked at within the time it takes to cross the line
       const since = now.sec - arr;
@@ -693,12 +697,11 @@ function buildRailways(group, crossings = [], wolverine = null) {
     if (now.sec < arr) { const tau = arr - now.sec; s = stopAt - dir * ahead(V, tau); v = Math.min(V, BRAKE * tau); }
     else if (now.sec < dep) { s = stopAt; v = 0; }
     else { const tau = now.sec - dep; s = stopAt + dir * gone(V, tau); v = Math.min(V, PULL * tau); }
-    settle(t, dt, s, v, dir, stop, now.sec, true, onHorn);
+    settle(t, dt, s, v, dir, stop, true, onHorn);
   };
   // A freight on its runs (TRAINS `runs`): in from its end of the line at line speed, braking to a stop near the far
   // end, switching there, and out again with its engines leading, off the end; out of sight between runs
-  const runFreight = (t, dt, onHorn) => {
-    const now = localTime(Date.now());
+  const runFreight = (t, dt, onHorn, now) => {
     const V = t.speed, P = t.path.length, dirIn = t.inDir;
     const stopAt = dirIn > 0 ? P - 15 : 15;
     const tIn = (P + 100) / V + V / BRAKE, tOut = (P + t.length + 100) / V + V / PULL;
@@ -717,7 +720,7 @@ function buildRailways(group, crossings = [], wolverine = null) {
     else if (sec < dep) { s = stopAt; v = 0; dir = dirIn; }
     // run round: the engines at what was the back, heading out
     else { const tau = sec - dep; dir = -dirIn; s = stopAt - dirIn * t.length + dir * gone(V, tau); v = Math.min(V, PULL * tau); }
-    settle(t, dt, s, v, dir, run, now.sec, false, onHorn);
+    settle(t, dt, s, v, dir, run, false, onHorn);
   };
   for (const t of result.trains) place(t);
   const gates = buildCrossingGates(group, sites, result.trains, result.nearTrack);
@@ -930,9 +933,11 @@ function buildRailways(group, crossings = [], wolverine = null) {
   // (`near`: where the player is, for a train they left standing: STAND_AWAY)
   result.update = (dt, onHorn, onBells, near = null) => {
     clock += dt;
+    const stamp = transitClock.now, local = localTime(stamp);
+    local.sec += stamp / 1000 - Math.floor(stamp / 1000);
     const theirs = result.trains.some((t) => t.driven || t.standing);
     result.trains.forEach((t, k) => {
-      t.board?.(near);
+      t.board?.(near, stamp);
       if (t.standing && near && Math.hypot(near.x - t.hornAt.x, near.z - t.hornAt.z) > STAND_AWAY) {
         t.standing = false;
         t.stopKey = null;
@@ -941,8 +946,8 @@ function buildRailways(group, crossings = [], wolverine = null) {
       const was = t.s;
       // the player's: driven (result.drive), or braking to a stop on its own once nobody is
       if (t.driven || t.standing) { if (t.driven && --t.held <= 0) runOn(t, dt); }
-      else if (t.timetable) runTimetable(t, dt, onHorn);
-      else if (t.runs) runFreight(t, dt, onHorn);
+      else if (t.timetable) runTimetable(t, dt, onHorn, local);
+      else if (t.runs) runFreight(t, dt, onHorn, local);
       else if (t.waiting > 0) {
         t.waiting -= dt;
         if (t.waiting <= 0) {

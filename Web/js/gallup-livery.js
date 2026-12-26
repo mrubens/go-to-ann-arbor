@@ -10,7 +10,9 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { groundHeight, riverDepth, riverbedHeight, nearestWater, waterLevel } from './terrain.js';
+import { PEDAL_SEAT, pedalBoatGeometry, pedalMotion } from './pedal-boat.js';
 import { fleetVests, kayakGeometry, paddleGeometry, PADDLE_AT } from './touring-kayak.js';
+import { clearFixed, clearHull, dockOutline, hullAt } from './hull-contact.js';
 import { pierPush } from './river.js';
 import { LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig, PERSON_BONES } from './pedestrians.js';
@@ -19,77 +21,11 @@ import { board, pileMaterial, pileSurface, timberMaterial } from './timber.js';
 import { onSeason } from './seasons.js';
 
 import { LIFT } from './ground-lifts.js';
-import { dockHeight, dockLayout, FINGERS, LIVERY } from './gallup-docks.js';
+import { dockHeight, dockLayout, FINGERS, LIVERY, nearLiveryDeck } from './gallup-docks.js';
 
 const NPC_PEDAL = 4, NPC_KAYAK = 3, RANGE = 260; // out on the water, kept within this of the livery
 const HULLS = [0xf4f1ea, 0x2f7fd0, 0xf2c230, 0x3fae5a, 0xe0533a, 0xf4f1ea, 0x1fa3a0, 0xee7a2a];
 const KAYAK_COLORS = [0xd9342b, 0xf2b705, 0x1f6fb2, 0x2f9e55, 0xee6a1f, 0x16a6a6];
-
-// A point of a unit sphere pushed out towards the box round it (a superellipsoid): rounded, flat-sided, like a moulded hull
-const squircle = (v, e) => Math.sign(v) * Math.abs(v) ** e;
-
-// A pedal boat, moulded in one piece: a broad rounded hull with a little bow, a gunwale with a rub rail round it, a seat
-// well with two bucket seats, the pedals and the steering lever between them, and the paddle wheel's cover at the stern.
-// Its waterline is y = 0, +z forward. Every part indexed, with positions and normals only.
-function pedalBoatGeometry() {
-  const W = 0.8, Lh = 1.35;
-  const plan = (x, z) => [x * (1 - 0.22 * Math.max(0, z) ** 2), z]; // narrowing towards the bow
-  const shell = (top, height, y0) => {
-    const g = new THREE.SphereGeometry(1, 48, 10, 0, Math.PI * 2, top ? 0 : Math.PI / 2, Math.PI / 2);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = squircle(p.getX(i), 0.45), z = squircle(p.getZ(i), 0.55), y = squircle(p.getY(i), top ? 0.6 : 0.75);
-      const [px, pz] = plan(x * W, z);
-      p.setXYZ(i, px, y * height + y0 + 0.05 * Math.max(0, z) ** 3, pz * Lh);
-    }
-    g.deleteAttribute('uv');
-    g.computeVertexNormals();
-    return g;
-  };
-  const hull = shell(false, 0.3, 0.1);
-  const deck = shell(true, 0.12, 0.1);
-  // the rub rail, a round tube round the gunwale
-  const ring = [];
-  for (let k = 0; k < 96; k++) {
-    const a = (k / 96) * Math.PI * 2;
-    const [px, pz] = plan(squircle(Math.sin(a), 0.45) * W, squircle(Math.cos(a), 0.55));
-    ring.push(new THREE.Vector3(px * 1.01, 0.11, pz * Lh * 1.01));
-  }
-  const rail = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true), 120, 0.035, 8, true);
-  // the seat well and seats
-  const box = (w, h, d, r) => new RoundedBoxGeometry(w, h, d, 4, r);
-  const seats = [box(1.22, 0.16, 1.05, 0.07).translate(0, 0.17, -0.1)];
-  for (const s of [-1, 1]) {
-    seats.push(box(0.5, 0.12, 0.46, 0.05).translate(s * 0.32, 0.3, -0.28));
-    seats.push(box(0.5, 0.52, 0.1, 0.05).rotateX(-0.22).translate(s * 0.32, 0.6, -0.52));
-    // the pedals' housing, out ahead of each seat
-    seats.push(box(0.26, 0.2, 0.3, 0.06).translate(s * 0.32, 0.3, 0.55));
-  }
-  // the paddle wheel's cover: half a drum across the stern, with an end plate to each side
-  const cover = new THREE.CylinderGeometry(0.38, 0.38, 0.9, 32, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, 0.14, -1.0);
-  const trim = [rail, cover];
-  for (const s of [-1, 1]) trim.push(new THREE.CircleGeometry(0.38, 32, 0, Math.PI).rotateY(s * Math.PI / 2).rotateX(0).translate(s * 0.45, 0.14, -1.0));
-  // the steering lever, a slim rod with a ball on top, between the seats
-  trim.push(new THREE.CylinderGeometry(0.018, 0.022, 0.42, 12).rotateX(0.25).translate(0, 0.42, 0.18));
-  trim.push(new THREE.SphereGeometry(0.045, 14, 10).translate(0, 0.63, 0.23));
-  const clean = (list) => mergeGeometries(list.map((g) => {
-    if (!g.index) { const n = g.attributes.position.count; g.setIndex(Array.from({ length: n }, (_, i) => i)); }
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    return g;
-  }));
-  return { hull: clean([hull, deck]), seats: clean(seats), trim: clean(trim), wheel: paddleWheelGeometry() };
-}
-// the paddle wheel under its cover, turning about its axle (+X)
-function paddleWheelGeometry() {
-  const parts = [new THREE.CylinderGeometry(0.05, 0.05, 0.8, 16).rotateZ(Math.PI / 2)];
-  for (let k = 0; k < 8; k++) parts.push(new RoundedBoxGeometry(0.74, 0.3, 0.025, 2, 0.01).translate(0, 0.2, 0).rotateX((k / 8) * Math.PI * 2));
-  // the rounded paddles come unindexed and the axle indexed: give every part an index, as a merge needs
-  return mergeGeometries(parts.map((g) => {
-    if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
-    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-    return g;
-  }));
-}
 
 // A canoe, upside down on a rack: a long open hull, its sheer rising to the bow and stern
 function canoeGeometry() {
@@ -171,7 +107,7 @@ function buildLivery(group) {
     for (let k = 0; k < 12 && riverDepth(x, z) > 0; k++) { x += (LIVERY.x - x) * 0.15; z += (LIVERY.z - z) * 0.15; }
     return [x, z];
   };
-  const steel = [];
+  const steel = [], colliders = [];
   const racked = []; // [geometry kind, matrix, colour]
   const rackAt = (cx, cz, yaw) => {
     const y = bankTop(cx, cz);
@@ -179,6 +115,16 @@ function buildLivery(group) {
     const place = (g) => { g.deleteAttribute('uv'); steel.push(g.applyMatrix4(rot).applyMatrix4(at)); };
     const c = Math.cos(yaw), s = Math.sin(yaw);
     const slope = (x, z) => bankTop(cx + x * c + z * s, cz - x * s + z * c) - y;
+    // The top pair of inverted canoes extend past the uprights. Keep
+    // the player clear of both hulls and let the lens see over them.
+    const hx = 1.05, hz = 2.4;
+    const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
+    const keel = y + 1.65 + .03 + .024 + .36;
+    colliders.push({
+      minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez,
+      minY: y - .15, maxY: keel, cameraRoof: keel - (y - .15),
+      thin: true, obb: { cx, cz, hx, hz, cs: c, sn: s }
+    });
     // two frames, 3 m apart, each two posts with arms out to both sides at three heights
     for (const fz of [-1.5, 1.5]) {
       for (const fx of [-.15, .15]) {
@@ -227,20 +173,18 @@ function buildLivery(group) {
       rentals.push({ kind: 'kayak', x, z, y, pitch, roll, yaw: Math.atan2(-tz, tx), color: KAYAK_COLORS[k % KAYAK_COLORS.length] });
     }
   }
-  // the pedal boats, tied alongside the finger docks, bows out
-  {
-    let n = 0;
-    for (const f of FINGERS) {
-      const [ax, az] = f[0], [bx, bz] = f.at(-1), l = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / l, tz = (bz - az) / l;
-      for (let s = 2.2; s < l - 0.6 && n < 10; s += 2.8) {
-        for (const o of [-1, 1]) {
-          const x = ax + tx * s + tz * o * 1.75, z = az + tz * s - tx * o * 1.75;
-          if (riverDepth(x, z) < 0.5 || rentals.some((r) => Math.hypot(r.x - x, r.z - z) < 2.4)) continue;
-          rentals.push({ kind: 'pedal', x, z, y: waterLevel(x, z) ?? level, yaw: Math.atan2(tx, tz), color: HULLS[n++ % HULLS.length] });
-          if (n >= 10) break;
-        }
-      }
-    }
+  // One pedal boat per open side of a finger, bow facing out. Give
+  // each boat a clear route to the pond between the converging docks.
+  // [finger index, side, metres in from its tip]
+  const slips = [
+    [0, -1, .42], [0, 1, 3.7], [2, -1, 3.2], [3, -1, 5.5], [3, 1, 1.4],
+    [4, -1, 2.3], [4, 1, 4], [5, -1, 1.04], [5, 1, 3.8], [6, -1, 2.5]
+  ];
+  for (const [n, [idx, side, inset]] of slips.entries()) {
+    const f = FINGERS[idx], [ax, az] = f[0], [bx, bz] = f.at(-1);
+    const len = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / len, tz = (bz - az) / len;
+    const x = bx - tx * inset + tz * side * 1.75, z = bz - tz * inset - tx * side * 1.75;
+    rentals.push({ kind: 'pedal', x, z, y: waterLevel(x, z) ?? level, yaw: Math.atan2(tx, tz), color: HULLS[n % HULLS.length] });
   }
 
   const add = (geo, color, name, rough = 0.85, metal = 0) => {
@@ -281,15 +225,17 @@ function buildLivery(group) {
     group.add(m);
     return m;
   };
-  const paint = new THREE.MeshStandardNodeMaterial({ roughness: 0.35 });
+  const motion = pedalMotion(), mechanism = new THREE.Matrix4();
   const dark = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .63, side: THREE.DoubleSide });
   const nKayaks = racked.filter((r) => r[0] === 'kayak').length + rentals.filter((r) => r.kind === 'kayak').length + NPC_KAYAK;
   const nPedals = rentals.filter((r) => r.kind === 'pedal').length + NPC_PEDAL;
   const gel = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .325 });
   const kHull = inst(kayak.hull, gel, nKayaks, 'LiveryKayaks'), kCockpit = inst(kayak.cockpit, dark, nKayaks, 'LiveryCockpits');
-  const pHull = inst(pedal.hull, paint.clone(), nPedals, 'PedalBoats');
-  const pSeats = inst(pedal.seats, new THREE.MeshStandardNodeMaterial({ color: 0xdcdcd6, roughness: 0.5 }), nPedals, 'PedalBoatSeats');
-  const pTrim = inst(pedal.trim, new THREE.MeshStandardNodeMaterial({ color: 0x3a3f44, roughness: 0.5 }), nPedals, 'PedalBoatTrim');
+  const pHull = inst(pedal.hull, gel, nPedals, 'PedalBoats');
+  const trim = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .5 });
+  const pFit = inst(mergeGeometries([pedal.outfit, pedal.tiller.clone().applyMatrix4(motion.tiller)]), trim, nPedals, 'PedalBoatFittings');
+  const pAxle = inst(pedal.shaft, trim, nPedals, 'PedalCranks');
+  const pBlocks = inst(pedal.plate, trim, nPedals * 2, 'PedalTreads');
   const canoes = inst(canoe, new THREE.MeshStandardNodeMaterial({ roughness: 0.45, metalness: 0.2, side: THREE.DoubleSide }), racked.filter((r) => r[0] === 'canoe').length, 'RackedCanoes');
   const paddles = inst(paddleGeometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45 }), NPC_KAYAK, 'LiveryPaddles');
   const color = new THREE.Color();
@@ -306,9 +252,15 @@ function buildLivery(group) {
     r.slot = r.kind === 'kayak' ? ki++ : pi++;
     (r.kind === 'kayak' ? kHull : pHull).setColorAt(r.slot, color.setHex(r.color));
   }
-  const setBoat = (kind, slot, matrix) => {
+  const setBoat = (kind, slot, matrix, phase = 0) => {
     if (kind === 'kayak') { kHull.setMatrixAt(slot, matrix); kCockpit.setMatrixAt(slot, matrix); }
-    else { pHull.setMatrixAt(slot, matrix); pSeats.setMatrixAt(slot, matrix); pTrim.setMatrixAt(slot, matrix); }
+    else {
+      motion.step(phase, 0);
+      pHull.setMatrixAt(slot, matrix);
+      pFit.setMatrixAt(slot, matrix);
+      pAxle.setMatrixAt(slot, mechanism.multiplyMatrices(matrix, motion.shaft));
+      for (let k = 0; k < 2; k++) pBlocks.setMatrixAt(2 * slot + k, mechanism.multiplyMatrices(matrix, motion.plates[k]));
+    }
   };
   const contacts = inst(new THREE.PlaneGeometry(1.4, 3.8).rotateX(-Math.PI / 2),
     createContactShadowMaterial({ round: true }), keelCount, 'LiveryKeels');
@@ -350,22 +302,23 @@ function buildLivery(group) {
     const isPedal = i < NPC_PEDAL;
     const [x, z] = spawnSpot();
     const slot = isPedal ? pi++ : ki++;
-    (isPedal ? pHull : kHull).setColorAt(slot, color.setHex(isPedal ? HULLS[(i * 3 + 1) % HULLS.length] : KAYAK_COLORS[(i * 2 + 1) % KAYAK_COLORS.length]));
+    const hex = isPedal ? HULLS[(i * 3 + 1) % HULLS.length] : KAYAK_COLORS[(i * 2 + 1) % KAYAK_COLORS.length];
+    (isPedal ? pHull : kHull).setColorAt(slot, color.setHex(hex));
     const riders = isPedal ? (i % 2 ? 2 : 1) : 1;
     npcs.push({
-      pedal: isPedal, slot, x, z, heading: rand() * Math.PI * 2, speed: 0, cruise: isPedal ? 0.9 + rand() * 0.4 : 1.4 + rand() * 0.5,
+      pedal: isPedal, hex, slot, x, z, heading: rand() * Math.PI * 2, speed: 0, cruise: isPedal ? 0.9 + rand() * 0.4 : 1.4 + rand() * 0.5,
       phase: rand() * 100, stroke: rand() * 6, root: new THREE.Object3D(),
       rigs: Array.from({ length: riders }, (_, k) => new PersonRig({ seed: 300 + i * 11.7 + k * 3.1, scale: 0.9 + rand() * 0.16, female: rand() < 0.5, girth: 0.9 + rand() * 0.25, hair: rand() * 0.6 })),
       hands: [[new THREE.Vector3(), new THREE.Vector3()], [new THREE.Vector3(), new THREE.Vector3()]]
     });
   }
-  const wheels = inst(pedal.wheel, new THREE.MeshStandardNodeMaterial({ color: 0xf2f2f0, roughness: 0.5 }), NPC_PEDAL, 'PedalBoatWheels');
+  const wheels = inst(pedal.wheel, trim, NPC_PEDAL, 'PedalBoatWheels');
   for (const mesh of [kHull, pHull]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   if (canoes.instanceColor) canoes.instanceColor.needsUpdate = true;
   const vests = fleetVests(group, kHull.name, NPC_KAYAK, PERSON_BONES.CHEST);
   const crowd = new PersonCrowd(NPC_PEDAL * 2 + NPC_KAYAK, { weather: LIFE });
   crowd.meshes.forEach((c) => group.add(c));
-  const boats = [kHull, kCockpit, pHull, pSeats, pTrim, canoes, paddles, wheels];
+  const boats = [kHull, kCockpit, pHull, pFit, pAxle, pBlocks, canoes, paddles, wheels];
   for (const b of boats) b.instanceMatrix.needsUpdate = true;
   for (const b of npcs) setBoat(b.pedal ? 'pedal' : 'kayak', b.slot, none);
   // a boat taken from its people: it, its wheel or paddle, and they go (they're drawn only with their boat)
@@ -452,52 +405,34 @@ function buildLivery(group) {
     for (const bm of boats) bm.instanceMatrix.needsUpdate = true;
   };
 
-  const SEATS = [new THREE.Vector3(0.32, 0.26, -0.22), new THREE.Vector3(-0.32, 0.26, -0.22)];
+  const SEATS = [1, -1].map(s => new THREE.Vector3(PEDAL_SEAT[0] * s, PEDAL_SEAT[1], PEDAL_SEAT[2]));
   const KAYAK_SEAT = new THREE.Vector3(0, 0.02, -0.14);
-  const local = new THREE.Matrix4(), held = new THREE.Matrix4(), spin = new THREE.Matrix4();
+  const local = new THREE.Matrix4(), held = new THREE.Matrix4();
   // (a bridge's pier standing in the water is no way through: river.js pierPush)
   const pierOut = { x: 0, z: 0 };
   const open = (x, z) => (pierPush(x, z, 1.2, pierOut) ? 0 : riverDepth(x, z));
   let shown = true;
 
-  // Bumping: each boat is three circles along its keel, bow, middle and stern (a pedal boat's broad, a kayak's narrow,
-  // overlapping so there's no gap amidships to slip through), each dock run a capsule
-  // as wide as its deck; `push` says how far circle (x, z, r) must move to clear what it overlaps.
-  const HULL = { pedal: [0.9, 0.85], kayak: [1.15, 0.44] };
-  const circles = (x, z, heading, kind, out) => {
-    const [o, r] = HULL[kind], s = Math.sin(heading) * o, c = Math.cos(heading) * o;
-    out[0] = x + s; out[1] = z + c; out[2] = x; out[3] = z; out[4] = x - s; out[5] = z - c; out[6] = r;
-    return out;
-  };
-  const push = { x: 0, z: 0 };
-  const clearDocks = (x, z, r) => {
-    for (const s of segs) {
-      const dx = x - s.ax, dz = z - s.az, along = Math.max(0, Math.min(s.len, dx * s.tx + dz * s.tz));
-      const ex = dx - s.tx * along, ez = dz - s.tz * along, d = Math.hypot(ex, ez), min = r + s.hw;
-      if (d < min && d > 1e-4) { push.x += ex / d * (min - d); push.z += ez / d * (min - d); }
-    }
-  };
-  const clearCircle = (x, z, r, cx, cz, cr) => {
-    const dx = x - cx, dz = z - cz, d = Math.hypot(dx, dz), min = r + cr;
-    if (d >= min) return 0;
-    if (d < 1e-4) { push.x += min; return min; }
-    push.x += dx / d * (min - d); push.z += dz / d * (min - d);
-    return min - d;
-  };
-  const ca = new Float32Array(7), cb = new Float32Array(7);
-  // how far boat a overlaps boat b (both as circle pairs), adding a's way out to push
-  const clearBoat = (a, bx, bz, bh, bkind) => {
-    circles(bx, bz, bh, bkind, cb);
-    let most = 0;
-    for (let i = 0; i < 6; i += 2) for (let j = 0; j < 6; j += 2) most = Math.max(most, clearCircle(a[i], a[i + 1], a[6], cb[j], cb[j + 1], cb[6]));
-    return most;
-  };
+  const push = { x: 0, z: 0, struck: 0 }, ca = {}, cb = {};
+  for (const s of segs) s.outline = dockOutline(s);
+  const clearBoat = (a, bx, bz, bh, bkind) => clearHull(a, hullAt(bx, bz, bh, bkind, cb), push);
   const npcKind = (b) => (b.pedal ? 'pedal' : 'kayak');
   // the player's boat, as it last bumped about: the boats out on the water give it room
   const player = { x: 0, z: 0, heading: 0, kind: 'kayak', at: -1 };
 
   function steer(b, dt) {
-    const look = 8, ahead = (h) => open(b.x + Math.sin(h) * look, b.z + Math.cos(h) * look);
+    // There can be deep water on both sides of a dock. Leave room
+    // for the boats alongside it, even if the far look-ahead is clear.
+    const ahead = (h) => {
+      const dx = Math.sin(h), dz = Math.cos(h);
+      let room = 1;
+      for (let d = 2; d <= 8; d += 2) {
+        const x = b.x + dx * d, z = b.z + dz * d;
+        if (d >= 4 && nearLiveryDeck(x, z, 3.25)) return 0;
+        room = Math.min(room, open(x, z));
+      }
+      return room;
+    };
     let want = b.heading + Math.sin(time * 0.09 + b.phase) * 0.35;
     const hx = water.x - b.x, hz = water.z - b.z;
     if (hx * hx + hz * hz > RANGE * RANGE) want = Math.atan2(hx, hz);
@@ -517,14 +452,14 @@ function buildLivery(group) {
       want = Math.atan2(dx, dz);
       slow = d < 3.6 ? 0 : Math.min(0.6, (d - 3.6) / 4);
     }
-    if (ahead(b.heading) < 1.0) {
+    if (b !== calling && ahead(b.heading) < 1.0) {
       const l = ahead(b.heading + 0.7), r = ahead(b.heading - 0.7);
       want = b.heading + (l >= r ? 1.3 : -1.3);
       slow = 0.35;
     }
     // and clear of each other
     for (const o of npcs) {
-      if (o === b || o.taken) continue;
+      if (o === b || o.taken || o.out === false) continue;
       const dx = o.x - b.x, dz = o.z - b.z, d2 = dx * dx + dz * dz;
       if (d2 < 64 && dx * Math.sin(b.heading) + dz * Math.cos(b.heading) > 0) { want = b.heading + 0.9; slow = Math.min(slow, 0.5); }
     }
@@ -536,18 +471,18 @@ function buildLivery(group) {
     if (open(nx, nz) > 0.6) { b.x = nx; b.z = nz; } else b.speed *= 0.5;
     // and never through a dock, a tied-up boat, another boat or the player's
     push.x = push.z = 0;
-    const a = circles(b.x, b.z, b.heading, npcKind(b), ca);
+    const a = hullAt(b.x, b.z, b.heading, npcKind(b), ca);
     if (Math.abs(b.x - LIVERY.x) < 90 && Math.abs(b.z - LIVERY.z) < 90) {
-      clearDocks(a[0], a[1], a[6]); clearDocks(a[2], a[3], a[6]); clearDocks(a[4], a[5], a[6]);
+      clearFixed(a, segs, push);
       for (const r of rentals) if (r.kind === 'pedal' && r !== rentals[taken]) clearBoat(a, r.x, r.z, r.yaw, 'pedal');
     }
     for (const o of npcs) {
-      if (o === b || o.taken || Math.abs(o.x - b.x) > 5 || Math.abs(o.z - b.z) > 5) continue;
+      if (o === b || o.taken || o.out === false || Math.abs(o.x - b.x) > 5 || Math.abs(o.z - b.z) > 5) continue;
       clearBoat(a, o.x, o.z, o.heading, npcKind(o));
     }
     if (time - player.at < 1) clearBoat(a, player.x, player.z, player.heading, player.kind);
     if (push.x || push.z) {
-      const l = Math.hypot(push.x, push.z), m = Math.min(l, 0.5) / l * 0.5;
+      const l = Math.hypot(push.x, push.z), m = Math.min(l, 0.25) / l;
       if (open(b.x + push.x * m, b.z + push.z * m) > 0.4) { b.x += push.x * m; b.z += push.z * m; }
       b.speed *= 1 - Math.min(1, dt * 4);
     }
@@ -555,6 +490,24 @@ function buildLivery(group) {
 
   const foot = { x: 0, z: 0 };
   let calling = null;
+  // Approach the person only when there's a lane to stop within arm's
+  // reach of the dock. Don't steer down the far side of another jetty
+  // or try to board through a boat already tied there.
+  function canApproach(b, distance) {
+    if (distance <= 3.6) return true;
+    const tx = (b.x - foot.x) / distance, tz = (b.z - foot.z) / distance;
+    for (let d = 3.6; d < distance; d += 1.8) {
+      const x = foot.x + tx * d, z = foot.z + tz * d;
+      if (nearLiveryDeck(x, z, 1.9) || open(x, z) <= .6) return false;
+    }
+    for (const r of rentals) {
+      if (r.kind !== 'pedal' || r === rentals[taken]) continue;
+      const dx = r.x - foot.x, dz = r.z - foot.z;
+      const d = Math.max(3.6, Math.min(distance, dx * tx + dz * tz));
+      if ((dx - d * tx) ** 2 + (dz - d * tz) ** 2 < 3.55 ** 2) return false;
+    }
+    return true;
+  }
   function update(dt, elapsed, cam, person) {
     time = elapsed;
     // someone on foot out on a dock calls over the nearest boat on the water
@@ -568,7 +521,7 @@ function buildLivery(group) {
         for (const b of npcs) {
           if (b.taken || b.out === false) continue;
           const d2 = (b.x - foot.x) ** 2 + (b.z - foot.z) ** 2;
-          if (d2 < bd) { bd = d2; calling = b; }
+          if (d2 < bd && canApproach(b, Math.sqrt(d2))) { bd = d2; calling = b; }
         }
         break;
       }
@@ -602,20 +555,17 @@ function buildLivery(group) {
       b.root.position.set(b.x, y, b.z);
       b.root.quaternion.copy(q);
       m.compose(b.root.position, q, one);
-      setBoat(b.pedal ? 'pedal' : 'kayak', b.slot, m);
+      if (b.pedal) b.stroke += dt * b.speed * 2.2;
+      setBoat(b.pedal ? 'pedal' : 'kayak', b.slot, m, b.stroke);
       const distance = Math.hypot(b.x - cam.x, b.z - cam.z);
       const posed = distance < 160;
       if (posed) b.root.updateMatrix();
       if (b.pedal) {
-        b.stroke += dt * b.speed * 2.2;
-        local.makeTranslation(0, 0.14, -1.0).multiply(spin.makeRotationX(b.stroke));
-        wheels.setMatrixAt(b.slot - (nPedals - NPC_PEDAL), held.multiplyMatrices(m, local));
+        wheels.setMatrixAt(b.slot - (nPedals - NPC_PEDAL), held.multiplyMatrices(m, motion.wheel));
         if (posed) b.rigs.forEach((rig, k) => {
           const s = SEATS[k], h = b.hands[k];
-          // the one in the left seat steers, a hand on the lever; a passenger's rest in their lap
-          if (k === 0) { h[0].set(0.62, 0.42, -0.08); h[1].set(0.02, 0.62, 0.24); }
-          else { h[0].set(-0.18, 0.4, 0.02); h[1].set(-0.46, 0.4, 0.02); }
-          rig.paddle(b.root, s, h, 0.05 * Math.sin(time * 0.5 + b.phase + k));
+          motion.handsAt(h, k === 1);
+          rig.paddle(b.root, s, h, 0.05 * Math.sin(time * 0.5 + b.phase + k), 'paddleboat', motion);
           crowd.add(rig, distance);
         });
       } else {
@@ -629,7 +579,7 @@ function buildLivery(group) {
           const dx = Math.cos(pr) * Math.cos(py), dy = Math.sin(pr), dz = -Math.cos(pr) * Math.sin(py), h = b.hands[0];
           h[0].set(PADDLE_AT.x + dx * 0.34, PADDLE_AT.y + dy * 0.34, PADDLE_AT.z + dz * 0.34);
           h[1].set(PADDLE_AT.x - dx * 0.34, PADDLE_AT.y - dy * 0.34, PADDLE_AT.z - dz * 0.34);
-          b.rigs[0].paddle(b.root, KAYAK_SEAT, h, -py * 0.6, false, true);
+          b.rigs[0].paddle(b.root, KAYAK_SEAT, h, -py * 0.6, 'kayak');
           vests.add(b.rigs[0]);
           crowd.add(b.rigs[0], distance);
         }
@@ -642,7 +592,7 @@ function buildLivery(group) {
 
   console.log(`[livery] ${segs.length} dock runs, ${rentals.length} boats to rent, ${npcs.length} out on the water`);
   return {
-    update,
+    update, colliders,
     count: rentals.length,
     // standing on a dock: its deck's height at (x, z), else -Infinity
     dockTop(x, z) {
@@ -658,29 +608,32 @@ function buildLivery(group) {
     },
     // the player's boat at (x, z) bumping the docks, the tied-up boats and the boats out on the water: how far to
     // move it to clear them (or null), shoving any boat it struck aside
-    collide(x, z, heading, kind, speed = 0) {
-      player.x = x; player.z = z; player.heading = heading; player.kind = kind === 'paddleboat' ? 'pedal' : 'kayak'; player.at = time;
+    collide(x, z, heading, kind, speed = 0, from) {
+      player.x = x; player.z = z; player.heading = heading; player.kind = kind; player.at = time;
       if (Math.abs(x - LIVERY.x) > 260 || Math.abs(z - LIVERY.z) > 260) return null;
       push.x = push.z = 0;
-      const a = circles(x, z, heading, player.kind, ca);
+      const a = hullAt(x, z, heading, player.kind, ca);
       if (Math.abs(x - LIVERY.x) < 90 && Math.abs(z - LIVERY.z) < 90) {
-        clearDocks(a[0], a[1], a[6]); clearDocks(a[2], a[3], a[6]); clearDocks(a[4], a[5], a[6]);
+        clearFixed(a, segs, push, from);
         for (const r of rentals) if (r.kind === 'pedal' && r !== rentals[taken]) clearBoat(a, r.x, r.z, r.yaw, 'pedal');
       }
       let struck = 0;
       for (const b of npcs) {
-        if (b.taken || b.out === false || Math.abs(b.x - x) > 5 || Math.abs(b.z - z) > 5) continue;
+        if (b.taken || b.out === false || Math.abs(b.x - x) > 6 || Math.abs(b.z - z) > 6) continue;
         const px = push.x, pz = push.z, o = clearBoat(a, b.x, b.z, b.heading, npcKind(b));
         if (o <= 0) continue;
         // the struck boat takes half of it, and drifts off
         const sx = push.x - px, sz = push.z - pz;
-        push.x = px + sx * 0.5; push.z = pz + sz * 0.5;
-        if (open(b.x - sx * 0.5, b.z - sz * 0.5) > 0.4) { b.x -= sx * 0.5; b.z -= sz * 0.5; }
+        if (open(b.x - sx * 0.5, b.z - sz * 0.5) > 0.4) {
+          push.x -= sx * 0.5; push.z -= sz * 0.5;
+          b.x -= sx * 0.5; b.z -= sz * 0.5;
+        }
         b.speed *= 0.5;
         struck = Math.max(struck, Math.abs(speed));
       }
       if (!push.x && !push.z) return null;
-      return { x: push.x, z: push.z, struck };
+      push.struck = struck;
+      return push;
     },
     // the rental boat, or a boat out on the water, within `reach` of (x, z), or null
     nearest(x, z, reach, kind, out) {
@@ -720,15 +673,15 @@ function buildLivery(group) {
         hideNpc(b);
         if (!quiet) overboard(b);
         for (const bm of boats) bm.instanceMatrix.needsUpdate = true;
-        return { kind: b.pedal ? 'paddleboat' : 'kayak', x: b.x, z: b.z, y: waterLevel(b.x, b.z) ?? level, heading: b.heading };
+        return { kind: b.pedal ? 'paddleboat' : 'kayak', x: b.x, z: b.z, y: waterLevel(b.x, b.z) ?? level, heading: b.heading, hex: b.hex };
       }
       placeRental(i);
       for (const b of boats) b.instanceMatrix.needsUpdate = true;
       const r = rentals[i];
-      if (r.kind === 'pedal') return { kind: 'paddleboat', x: r.x, z: r.z, y: r.y, heading: r.yaw };
+      if (r.kind === 'pedal') return { kind: 'paddleboat', x: r.x, z: r.z, y: r.y, heading: r.yaw, hex: r.color };
       // a kayak off the bank goes in the water beside it
       const w = nearestWater(r.x, r.z, 60) || water;
-      return { kind: 'kayak', x: w.x, z: w.z, y: waterLevel(w.x, w.z) ?? level, heading: null };
+      return { kind: 'kayak', x: w.x, z: w.z, y: waterLevel(w.x, w.z) ?? level, heading: null, hex: r.color };
     },
     // the boat taken goes back to its spot, or out on the water with its people again
     release() { putBack(taken); },
@@ -736,4 +689,4 @@ function buildLivery(group) {
   };
 }
 
-export { buildLivery, pedalBoatGeometry };
+export { buildLivery };

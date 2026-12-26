@@ -2,6 +2,7 @@ import { createSynthResources, createMotorVoice, setControlRate } from './audio-
 import { createEventResources, playEvent, createWindVoice, loadDogBarks } from './audio-events.js';
 import { CityAudioSources } from './audio-sources.js';
 import { CityAcoustics } from './audio-acoustics.js';
+import { busSpeaker } from './bus-layout.js';
 import { CitySamples } from './audio-samples.js';
 import { stepSurface } from './audio-surfaces.js';
 import { playRailHorn, createBellVoice } from './rail-sounds.js';
@@ -9,7 +10,7 @@ import { createRideVoice, ringBell } from './audio-ride.js';
 import { playCarHorn } from './car-horn.js';
 import { TIER, XBOX } from './device-tier.js';
 import { fieldCalls, voiceFor } from './bird-calls.js';
-import { groundHeight } from './terrain.js';
+import { groundHeight, submergedDepth } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
 import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
 
@@ -83,7 +84,7 @@ function fitResources(context, resources) {
 // (and the screech of steel on the road, a power line's arc, a sheared pump's vapour and a fence going over)
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], slam: [10, 145], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70], meter: [3, 80] };
 // the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
-const OWN_REACH = { pop: [3, 60], brake: [5, 42], chains: [7, 160] };
+const OWN_REACH = { buschime: [4.5, 35], pop: [3, 60], brake: [5, 42], chains: [7, 160] };
 const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28], song: [4, 52] };
 for (const kind of fieldCalls) ANIMAL_REACH[kind] = [3, 48];
 
@@ -139,11 +140,15 @@ class SpatialEmitter {
     }
     const fade = clamp((range - distance) / (range * 0.3), 0, 1);
     const traffic = source.player === false && source.kind && source.kind !== 'siren';
-    const street = traffic ? this.acoustics.room?.street ?? 1 : 1;
+    // A crossing chirp or a pigeon ten metres away also has to
+    // travel through the bus windows. The stop bell is inside.
+    const enclosed = this.acoustics.space === 'bus' && !source.cabin;
+    const street = traffic || enclosed ? this.acoustics.room?.street ?? 1 : 1;
     smooth(this.input.gain, street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
     smooth(this.direct.gain, 1 - this.obstruction * 0.78, now, 0.12, immediate);
     const airCutoff = 1800 + 14000 * Math.exp(-distance / 70);
-    smooth(this.filter.frequency, airCutoff * Math.pow(0.065, this.obstruction), now, 0.12, immediate);
+    const cutoff = enclosed ? Math.min(airCutoff, this.acoustics.room.trafficHz) : airCutoff;
+    smooth(this.filter.frequency, cutoff * Math.pow(0.065, this.obstruction), now, 0.12, immediate);
     return distance;
   }
 
@@ -623,6 +628,12 @@ class CityAudioSystem {
     this.emit(kind, source, options);
   }
 
+  busChime(frame, intensity) {
+    if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden || !frame) return;
+    const at = busSpeaker(frame, { id: frame, cabin: true, seed: ++this.collisionSequence });
+    this.emit('buschime', at, { intensity, priority: true });
+  }
+
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
     this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
@@ -1000,6 +1011,7 @@ class CityAudioSystem {
         }
         const source = event.follow && (sources.motors.find(s => s.id === event.id) || sources.people.find(s => s.id === event.id));
         if (source) Object.assign(event.position, source);
+        else if (event.kind === 'buschime') busSpeaker(event.id, event.position);
         else if (event.kind === 'pop' && event.position.back && event.id?.position) {
           // the pops follow the pipes they came from
           const car = event.id, back = event.position.back;
@@ -1044,6 +1056,12 @@ class CityAudioSystem {
             sole.y = foot ? source.rightY : source.leftY;
             sole.z = foot ? source.rightZ : source.leftZ;
             sole.seed = source.seed;
+            if (source.player && submergedDepth(sole) > .02) {
+              this.emit('splash', sole, { intensity: .08 + .05 * clamp(source.speed / 4, 0, 1),
+                seed: source.seed + state.stepSequence++ });
+              state.nextStep = now + .14;
+              break;
+            }
             const surface = stepSurface(sole, this.sources.controllers, this.parkSurface, this.onPaving);
             const crunch = this.town?.leaves(sole, surface);
             this.emit('footstep', sole, { crunch, intensity: (source.player ? .42 : .26) + .18 * clamp(source.speed / 6, 0, 1),

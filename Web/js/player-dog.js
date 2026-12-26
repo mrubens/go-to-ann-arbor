@@ -39,7 +39,7 @@ export class PlayerDog {
     this.radius = .31;
     this.stamina = { left: 1, running: false, empty: false, available: true };
     this.stain = { pending: false, yellow: true, side: 1, contact: 1, px: 0, py: 0, pz: 0, yaw: 0 };
-    this.overShoulder = this.watchBall = 0;
+    this.onSteps = this.overShoulder = this.watchBall = 0;
     this.shoulder = -1;
     this.cm = cm; this.traffic = traffic; this.camera = camera;
     this.select = select; this.notice = notice; this.sound = sound;
@@ -182,6 +182,7 @@ export class PlayerDog {
     this.endGreeting();
     if (!keepOwner) this.cm._personStanding?.clear();
     this.people.reset();
+    this.onSteps = 0;
     const p = this.position, human = this.owner.human;
     if (this.passenger.exiting) this.passenger.stop();
     this.park = dogParkAt(p.x,p.z);
@@ -375,6 +376,12 @@ export class PlayerDog {
     const step = foot.hold ? 0 : +keys.forward - .58*keys.backward;
     const steer = this.nose.mark ? 0 : +keys.left - keys.right;
     let speed = this.swim ? 3.42+1.66*scale : sprint ? 7.2 + 4.65*scale : this.trot;
+    // Take shorter strides while the person at the end of the lead
+    // is descending a steep flight. A loose dog is free to run ahead.
+    if (owner.led && this.onSteps && !this.airborne) {
+      const pace = sprint ? 1.9 : 1.4;
+      speed -= Math.max(0,speed-pace)*this.onSteps;
+    }
     this.desired = speed * step;
     if (owner.state === 'approach' && !this.swim && !owner.human.swimming) speed = Math.min(speed,1.58);
     if (owner.state === 'clip' || this.shake > 0) speed = 0;
@@ -396,10 +403,14 @@ export class PlayerDog {
     this.speed = smooth(this.speed, drive, this.airborne ? 1.25 : (sprint ? 7.62 : 11.53), dt);
     if (this.speed>foot.limit) this.speed = foot.limit;
     if (Math.abs(this.speed) < .018) this.speed = 0;
-    this.advance(dt,17);
+    // A small weight shift toward whatever caught the dog's eye.
+    // The paws and the chase view stay on the player's line.
+    const interest = step > 0 && !this.nose.mark && !this.fetch.busy
+      ? this.rig.play.look * .062 * (1 - Math.min(1, Math.abs(steer))) : 0;
+    this.advance(dt,17,interest);
   }
 
-  advance(dt, gravity) {
+  advance(dt, gravity, interest = 0) {
     const p = this.position, d = this.rig, r = d.play, scale = d.breed.scale;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const foot = this.footing;
@@ -505,7 +516,8 @@ export class PlayerDog {
     r.land *= Math.exp(-dt*12);
     r.air = this.airborne ? clamp((p.y-floor)*4,0,1) : 0;
     r.pitch = this.airborne ? -this.vy*.051 : 0;
-    r.lean = -.059*this.turn*Math.min(1,Math.abs(this.speed)*.28);
+    const lean = this.swim || this.airborne ? 0 : interest;
+    r.lean = (-.059*this.turn - lean)*Math.min(1,Math.abs(this.speed)*.28);
     this.park = dogParkAt(p.x,p.z);
   }
 
@@ -527,6 +539,15 @@ export class PlayerDog {
       r.up = clamp(Math.atan2(ball.y-p.y-.58, Math.hypot(dx,dz)), -.37, .52);
     }
     const follower = this.following;
+    const stairs = this.cm.bikeRoutes?.steps;
+    if (stairs) {
+      const lead = follower ? this.owner.human : this, {x,z} = lead.position;
+      const sx = Math.sin(lead.heading), sz = Math.cos(lead.heading);
+      // Close up before the first step. Stay in line until the
+      // trailing member of the pair clears the last one.
+      const near = stairs.at(x,z) || stairs.at(x+sx*1.2,z+sz*1.2) || stairs.at(x-sx*1.8,z-sz*1.8);
+      this.onSteps = smooth(this.onSteps, near ? 1 : 0, 5, dt);
+    }
     if (!follower && !this.footing.riding) this.nose.update(dt);
     if (this.nose.dip) r.sniff = Math.max(r.sniff,this.nose.dip/(1+Math.abs(this.speed)));
     const sprint = !follower && this.cm.wantsRun(this.stamina) && !this.swim;
@@ -619,6 +640,13 @@ export class PlayerDog {
     // the first-person lens is inside the dog's head and goggles.
     const hand = this.riding || this.passenger.exiting ? null : this.owner.grip();
     const ride = this.companion;
+    // Looking back over a shoulder on two wheels, the dog carrier
+    // wraps around the eye just like the rider's jacket. Both return
+    // on the first frame of chase. A dog in a car seat stays visible.
+    if (this.cm.viewInside && ride.packed && ride.mode === this.cm.activeMode && !ride.inCrash) {
+      if (ride.gear) ride.gear.base.visible = ride.gear.wear.visible = false;
+      return;
+    }
     if (this.cm.viewInside && this.controlling && (!this.riding || this.companion.inCrash)) {
       if (hand) batch.submitLead(this.rig,hand,this.camera.camera,this.owner.side);
       if (this.companion.gear) this.companion.gear.wear.visible = false;
@@ -636,7 +664,10 @@ export class PlayerDog {
     if (pov) {
       // Let the muzzle sniff without bobbing the player's view on Q.
       const height = this.swim ? .28 : h - (this.nose.mark ? .4*this.rig.play.sniff*size : 0);
-      out.set(p.x+.32*size*sx,p.y+height,p.z+.32*size*sz);
+      // The eye is behind the tip of the muzzle. Give the corners of
+      // the near plane room even when a paw is against a parked car.
+      const eye = Math.max(.035,this.radius-.17);
+      out.set(p.x+eye*sx,p.y+height,p.z+eye*sz);
       look.set(out.x + 6*sx, out.y + 6*Math.tan(this.watchBall*face) - 6*Math.sin(pitch) - .31, out.z + 6*sz);
       this.nose.watchScent(out,look);
       return;
@@ -654,10 +685,16 @@ export class PlayerDog {
     // leash shot would sweep through the handler when the dog turns.
     const focus = this.nose.watch;
     const dist = (2.1 + 1.85*aboard + 1.45*chase + .48*size + 1.92*line - (1.92*line+.15)*focus + Math.min(1.13,Math.abs(this.speed)*.102))*zoom;
-    const along = Math.cos(pitch)*dist, side = this.shoulder*(line*1.75*(1-focus)+.92*focus) + lift*.47*(1-line);
+    const along = Math.cos(pitch)*dist, side = this.shoulder*(line*(1.75-.76*this.onSteps)*(1-focus)+.92*focus) + lift*.47*(1-line);
     const x = p.x - sx*along + sz*side, z = p.z - sz*along - sx*side;
     const y = this.swim ? .66 : .646 + 1.44*aboard + .292*size + .66*chase + .49*focus;
     out.set(x, Math.max(this.ground(x,z)+.29, p.y + y*zoom + dist*Math.sin(pitch) + 1.94*lift), z);
+    // On a descent the ground behind the dog can be nearly two
+    // metres higher. Look over the rail and the trailing handler.
+    if (this.onSteps > .001) {
+      const high = this.ground(x,z) + 1.97;
+      out.y += this.onSteps * Math.max(0,high-out.y);
+    }
     const a = site?.agility;
     if (a && Math.abs(x-a.x) < 1 && Math.abs(p.x-a.x) < 1) {
       // Keep the line of sight under the arch even when the dog
@@ -670,7 +707,7 @@ export class PlayerDog {
     }
     // At tight zoom, aim closer to the paws. Looking two metres ahead
     // can put a small dog below the frame on a steep downward orbit.
-    const ahead = (1.9 - 1.1*aboard - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
+    const ahead = (1.9 - 1.25*this.onSteps - 1.1*aboard - 1.46*lift - (this.nose.mark ? .7 : 0))*Math.min(1,zoom*zoom);
     const rise = this.fetch.airborne ? clamp((this.fetch.pos.y-p.y-.73)*.51,0,1.5) : 0;
     look.set(p.x+sx*ahead, p.y + h*.68 + rise*chase, p.z+sz*ahead);
     this.nose.watchScent(out,look);

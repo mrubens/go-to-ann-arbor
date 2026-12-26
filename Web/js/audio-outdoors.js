@@ -265,8 +265,39 @@ function thunder(ctx, seed, near) {
   return buffer;
 }
 
+// Give nearby clusters a single voice. The crowd already keeps the
+// posed people it actually drew within 28 m. Weight their heads by
+// distance, so passing a walker won't flip the stereo image left/right.
+export function crowdVoices(groups, ear) {
+  let x = 0, y = 0, z = 0, sum = 0, best = 0;
+  for (const group of groups) {
+    const people = group?.contacts;
+    if (!people) continue;
+    for (const rig of people) {
+      // Only a perched pose stores its head. The walking rig can
+      // still have a cached seat position after it gets to its feet.
+      const p = rig.perched ? rig.headPosition : rig;
+      if (!p || rig.ragdolling) continue;
+      const height = rig.perched ? p.y : rig.pelvisY + .63 * rig.s;
+      const r2 = (p.x - ear.x) ** 2 + (height - ear.y) ** 2 + (p.z - ear.z) ** 2;
+      if (!(r2 < 22 * 22)) continue;
+      const w = (1 - r2 / (22 * 22)) ** 3;
+      x += w * p.x;
+      y += w * height;
+      z += w * p.z;
+      best = Math.max(best, w);
+      sum += w;
+    }
+  }
+  // One person walking by isn't a crowd. Give groups on the far
+  // sidewalk a quieter presence than people passing the listener.
+  if (sum <= best) return null;
+  return { x: x / sum, y: y / sum, z: z / sum, level: .147 * Math.sqrt(clamp((sum - best) / 13)) * Math.sqrt(best) };
+}
+
 class OutdoorsAudio {
-  constructor(audioSystem, callSite) {
+  constructor(audioSystem, callSite, gatherings = []) {
+    this.gatherings = gatherings;
     this.callSite = callSite;
     this.audio = audioSystem;
     this.buffers = {};
@@ -567,8 +598,12 @@ class OutdoorsAudio {
     this.localBed('mower', mowing * outside * .079, now, mower, 9, [['lowpass', 2300, .6]]);
 
     const patio = s.patio;
-    const voices = patio ? clamp(1 - patio.distance / 24) * clamp(patio.n / 3) * (1 - rain) : 0;
-    this.localBed('patio', voices * outside * .115, now, patio, 5, []);
+    const tables = patio ? .115 * clamp(1 - patio.distance / 24) * clamp(patio.n / 3) * (1 - rain) : 0;
+    // Reuse the patio recording and its voice slot for fans on their
+    // way to a game or the walkers on First and Main at SantaCon.
+    const crowd = crowdVoices(this.gatherings, a.listener);
+    const group = crowd?.level > tables;
+    this.localBed('patio', (group ? crowd.level : tables) * outside, now, group ? crowd : patio, group ? 8 : 5, []);
 
     // the wind in the leaves, once it's blowing more than a breeze: a rustle swelling with the gusts
     const wind = clamp((s.wind - 3.5) / 9);

@@ -90,7 +90,7 @@ function furnish(p, colliders, seats, reserve) {
   };
   for (const u of [-.611, 0, .611]) {
     const a = p.point(SEAT_X + u, SEAT_Z);
-    seats.push({ ...a, kind: 'bench', yaw: p.yaw, baseY: p.y, y: p.y + HIP, box: bench, covered: true, approach });
+    seats.push({ ...a, kind: 'bench', yaw: p.yaw, baseY: p.y, y: p.y + HIP, box: bench, stop: p.stop, covered: true, approach });
   }
   // Route through-traffic around the shelter, leaving its front
   // unobstructed for the player. Use the rotated outline at corners.

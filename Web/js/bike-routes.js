@@ -3,9 +3,10 @@ import { log } from '../lamp-game.js';
 import { followsLivery } from './gallup-docks.js';
 import { timberMaterial } from './timber.js';
 import { cityUniforms } from './tsl-materials.js';
-import { groundHeight } from './terrain.js';
+import { groundHeight, footbridgeTop } from './terrain.js';
 import { GEO } from './city-geodata.js';
 import { TRAILS } from './hiking-trails.js';
+import { buildTrailStairs } from './trail-stairs.js';
 import { LIFT } from './ground-lifts.js';
 import { nearestRoads } from './city-config.js';
 import { TIER } from './device-tier.js';
@@ -250,36 +251,42 @@ function buildBikeRoutes(group, network) {
 
   // --- Boardwalks and steps along the trails
   const deck = { pos: [], uv: [], idx: [] }, side = { pos: [], idx: [] };
-  const steps = [];
+  const steps = buildTrailStairs(group, TRAILS, groundHeight);
   const buckets = new Map(), bkey = (x, z) => Math.floor(x / 16) * 100003 + Math.floor(z / 16);
   const walks = [];
   for (const t of TRAILS) {
-    if ((t[0] !== 3 && t[0] !== 4) || t.length < 6) continue;
+    if (t[0] !== 3 || t.length < 6) continue;
     if (followsLivery(t)) continue;
     const w = walker(t.slice(2)), half = t[1] / 2;
     if (w.len < 2) continue;
-    if (t[0] === 4) { // steps: a concrete tread every 35 cm, each up to the ground at its front edge
-      for (let s = 0.2; s < w.len - 0.1; s += 0.35) {
-        const p = w.at(s);
-        steps.push({ x: p.x, z: p.z, y: groundHeight(p.x, p.z) + SURF, h: Math.atan2(p.tx, p.tz), w: t[1] });
-      }
-      continue;
-    }
     // the deck, up DECK over the lawn with a ramp of 2 m at each end
-    const n = Math.max(1, Math.ceil(w.len / 2));
+    const join0 = footbridgeTop(t[2], t[3], undefined, undefined, true);
+    const join1 = footbridgeTop(t.at(-2), t.at(-1), undefined, undefined, true);
+    const linked = Number.isFinite(join0) || Number.isFinite(join1);
+    const n = Math.max(1, Math.ceil(w.len / (linked ? 1 : 2)));
     const first = deck.pos.length / 3, sfirst = side.pos.length / 3;
     const walk = { pts: [], half };
     for (let k = 0; k <= n; k++) {
       const s = w.len * k / n, p = w.at(s);
-      const lift = SURF + DECK * Math.min(1, s / 2, (w.len - s) / 2);
+      const lift =
+        SURF + DECK * Math.min(1, Number.isFinite(join0) ? 1 : s / 2, Number.isFinite(join1) ? 1 : (w.len - s) / 2);
+      // Run a few level rows into the adjoining bridge. Along
+      // these short spans the survey follows the bank beneath
+      // the wood, dropping half a metre in the final metre.
+      let height = groundHeight(p.x, p.z) + lift;
+      if (Number.isFinite(join0)) height = Math.min(height, join0 + s * 0.16);
+      if (Number.isFinite(join1)) height = Math.min(height, join1 + (w.len - s) * 0.16);
+      if (!k && Number.isFinite(join0)) height = join0;
+      if (k === n && Number.isFinite(join1)) height = join1;
+      const fixed = linked ? height : undefined;
       for (const sg of [-1, 1]) {
         const x = p.x - p.tz * half * sg, z = p.z + p.tx * half * sg;
-        const y = groundHeight(x, z) + lift;
+        const y = fixed ?? groundHeight(x, z) + lift;
         deck.pos.push(x, y, z);
         deck.uv.push(sg * .5, s / .15);
         side.pos.push(x, y, z, x, groundHeight(x, z), z);
       }
-      walk.pts.push({ x: p.x, z: p.z, lift, tx: p.tx, tz: p.tz });
+      walk.pts.push({ x: p.x, z: p.z, lift, fixed, tx: p.tx, tz: p.tz });
     }
     for (let k = 0; k < n; k++) {
       const a = first + k * 2, b = a + 2;
@@ -326,21 +333,6 @@ function buildBikeRoutes(group, network) {
     chunked(group, 'BoardwalkSides', side, new THREE.MeshStandardNodeMaterial({ color: 0x5e4630, roughness: 0.95, side: THREE.DoubleSide }),
       400, (mesh) => { mesh.receiveShadow = true; });
   }
-  if (steps.length) {
-    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.14, 0.36).translate(0, 0.02, 0),
-      new THREE.MeshStandardNodeMaterial({ color: 0xb3afa6, roughness: 0.9 }), steps.length);
-    steps.forEach((st, k) => {
-      v.set(st.x, st.y, st.z); q.setFromAxisAngle(up, st.h); sc.set(st.w, 1, 1);
-      mesh.setMatrixAt(k, m4.compose(v, q, sc));
-    });
-    sc.set(1, 1, 1);
-    mesh.name = 'TrailSteps';
-    mesh.receiveShadow = true;
-    mesh.userData.cullDistance = 200;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
 
   // --- BIKE ROUTE signs: a green plate on a thin gray post at the curb, facing the riders coming
   const S = GEO.bikeSigns || [];
@@ -379,7 +371,7 @@ function buildBikeRoutes(group, network) {
     }
   }
 
-  const vertices = posts.length / 3 * (postMesh?.geometry.attributes.position.count || 0) + curb.pos.length / 3 + deck.pos.length / 3 + side.pos.length / 3 + steps.length * 24 + count * 16;
+  const vertices = posts.length / 3 * (postMesh?.geometry.attributes.position.count || 0) + curb.pos.length / 3 + deck.pos.length / 3 + side.pos.length / 3 + steps.vertices + count * 16;
   log(`[bike routes] ${posts.length / 3} flex posts, ${(curb.pos.length / 12) | 0} curb stations, ${walks.length} boardwalks, ${steps.length} steps, ${count} bike route signs (${moved} moved back off the street, ${dropped} left out); about ${vertices} vertices`);
   const axis = new THREE.Vector3();
   const near = (x, z, cells, each) => {
@@ -494,6 +486,7 @@ function buildBikeRoutes(group, network) {
 
   return {
     update,
+    steps,
     keepOut: streetEdges.keepOut,
     // On a boardwalk or street refuge, else -Infinity.
     top(x, z) {
@@ -501,14 +494,23 @@ function buildBikeRoutes(group, network) {
       const lift = streetEdges.rise(x, z);
       let top = lift ? groundHeight(x, z) + lift : -Infinity;
       if (!set) return top;
+      let nearest = Infinity, linked = -Infinity;
       for (const { a, b, half } of set) {
         const ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
         const f = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l2));
         const px = a.x + ex * f, pz = a.z + ez * f;
-        if ((x - px) ** 2 + (z - pz) ** 2 > half * half) continue;
-        top = Math.max(top, groundHeight(x, z) + a.lift + (b.lift - a.lift) * f);
+        const d2 = (x - px) ** 2 + (z - pz) ** 2;
+        if (d2 > half * half) continue;
+        if (a.fixed != null) {
+          // Use the actual segment. A neighbouring end cap can be
+          // considerably uphill of the planks beneath the rider.
+          if (d2 < nearest) {
+            nearest = d2;
+            linked = a.fixed + (b.fixed - a.fixed) * f;
+          }
+        } else top = Math.max(top, groundHeight(x, z) + a.lift + (b.lift - a.lift) * f);
       }
-      return top;
+      return Math.max(top, linked);
     }
   };
 }

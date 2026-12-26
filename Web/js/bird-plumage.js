@@ -9,13 +9,13 @@ export function fieldPlumages(C, mix, sm) {
   function songbird(length, width, crown, bill, tail, wing, colours, options={}) {
     const l=length, r=crown, w=width, y=w*2.13, z=.50*l;
     return {
-      len:l, w, h:w*.96, d:w*1.04, cy:y, rise:w*.38, float:0, zfold:.56,
+      len:l, w, h:w*.96, d:w*1.04, cy:y, rise:w*.38, float:0,
       neck:[[0,y+w*.24,z*.78],[0,y+w*.53,z*.92],[0,y+w*.72,z],[0,y+w*.91,z*1.06]],
       neckR:[w*.68,r*.93], head:{r,long:1.09},
       bill:{len:bill[0],w:bill[1],h:bill[2],droop:bill[0]*.055,tip:.15},
       legs:{x:w*.37,hip:[y*.78,0],knee:[w,w*.18],ankle:w*.27,r:w*.079,foot:{len:.61*w,w:.39*w}},
       tail:{len:tail,w:w*.69,up:options.lift ?? w*.14},
-      wing:{half:wing,chord:l*.45,at:[w*.64,y+w*.33,l*.21],tipShape:.31,sweep:.19*l},
+      wing:{half:wing,chord:l*.45,at:[w*.64,y+w*.33,l*.21],sweep:.19*l},
       crest:options.crest,
       paint(part,p,n,u) {
         if (part==='leg'||part==='foot') return same(slate);
@@ -111,11 +111,11 @@ export function fieldPlumages(C, mix, sm) {
   },{crest:[1.32,1.32,5],lift:-.012});
 
   const woodduck={
-    len:.343, w:.078, h:.069, d:.072, cy:.142, rise:.017, float:.126, zfold:.55,
+    len:.343, w:.078, h:.069, d:.072, cy:.142, rise:.017, float:.126,
     neck:[[0,.16,.126],[0,.18,.148],[0,.21,.166],[0,.232,.18]], neckR:[.038,.027],
     head:{r:.033,long:1.14}, crest:[.53,1.87], bill:{len:.038,w:.016,h:.009,droop:.003,tip:.77},
-    legs:{x:.035,hip:[.12,-.02],knee:[.065,0],ankle:.014,r:.006,foot:{len:.052,w:.024}},
-    tail:{len:.098,w:.048,up:.034},wing:{half:.348,chord:.109,at:[.048,.174,.075],tipShape:.29,sweep:.045},
+    legs:{x:.035,hip:[.12,-.02],knee:[.065,0],ankle:.014,r:.006,foot:{len:.052,w:.049}},
+    tail:{len:.098,w:.048,up:.034},wing:{half:.348,chord:.109,at:[.048,.174,.075],sweep:.045},
     paint(part,p,n,u) {
       const top=sm(-.2,.53,n.y), green=C(0x116154), chest=C(0x7e322b), hen=C(0x826954);
       if (part==='bill') return [u>.84?ink:u<.28?C(0xffc850):C(0xe03221),slate];

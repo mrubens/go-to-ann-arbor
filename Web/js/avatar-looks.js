@@ -116,6 +116,7 @@ export const HAIR_COLORS = [
 // Cuts feed the existing person material in wardrobe.js. The hem is in metres.
 // Trim on tops and shoes selects the ordinary cut (0), Santa (1) or elf (2).
 export const TOPS = [
+  { id: 'tee', name: 'T-shirt', hood: 0, quilt: 0, tailored: 0, maizeBlue: 0, hem: 0.935 },
   { id: 'hoodie', name: 'Hoodie', hood: 1, quilt: 0, tailored: 0, maizeBlue: 0, hem: 0.95 },
   { id: 'puffer', name: 'Puffer', hood: 0, quilt: 1, tailored: 0, maizeBlue: 0, hem: 0.94 },
   { id: 'blazer', name: 'Blazer', hood: 0, quilt: 0, tailored: 1, maizeBlue: 0, hem: 0.982 },
@@ -210,8 +211,8 @@ export const ACCENTS = [
 
 // These are shortcuts to ordinary clothing edits, never saved as a separate mode.
 export const OUTFITS = {
-  santa: { top: 'santaCoat', topColor: 'holly', bottom: 'holly', shoes: 'santaBoots', headwear: 'santaHat', accent: 'holly', costume: 'santaBeard' },
-  elf: { top: 'elfTunic', topColor: 'pine', bottom: 'stripes', shoes: 'elfShoes', headwear: 'elfHat', accent: 'pine', costume: 'none' }
+  santa: { top: 'santaCoat', topColor: 'holly', legwear: 'pants', bottom: 'holly', shoes: 'santaBoots', headwear: 'santaHat', accent: 'holly', costume: 'santaBeard' },
+  elf: { top: 'elfTunic', topColor: 'pine', legwear: 'pants', bottom: 'stripes', shoes: 'elfShoes', headwear: 'elfHat', accent: 'pine', costume: 'none' }
 };
 
 const gearColors = GEAR_COLORS.map(([name,hex]) => ({id:name.toLowerCase(),name,hex}));
@@ -219,6 +220,7 @@ export const LOOK_FIELDS = {
   frameColor: gearColors, helmetColor: gearColors,
   shape: SHAPES, build: BUILDS, skin: SKIN_TONES, face: FACES, eyes: EYES, iris: IRIS, brows: BROWS,
   facial: FACIAL_HAIR, hairStyle: HAIR_STYLES, hairColor: HAIR_COLORS, eyewear: EYEWEAR,
+  legwear: [{ id: 'pants', name: 'Pants' }, { id: 'shorts', name: 'Shorts' }],
   top: TOPS, topColor: TOP_COLORS, bottom: BOTTOMS, shoes: SHOES, headwear: HEADWEAR, costume: COSTUMES, bag: BAGS, accent: ACCENTS
 };
 
@@ -228,7 +230,7 @@ export const DEFAULT_LOOK = {
   face: 'oval', jaw: 0, chin: 0, cheeks: 0, mouth: 0, eyes: 'almond', eyeSize: 0, iris: 'brown',
   brows: 'soft', browHeight: 0, eyeSpacing: 0, nose: 0, bridge: 0, noseLength: 0, lips: 0, hairline: 0,
   freckles: 0, facial: 'none', hairStyle: 'part', hairColor: 'espresso', gray: 0, eyewear: 'none',
-  top: 'puffer', topColor: 'navy', bottom: 'charcoal', shoes: 'navy', headwear: 'none', costume: 'none', bag: 'none', accent: 'navy'
+  top: 'puffer', topColor: 'navy', legwear: 'pants', bottom: 'charcoal', shoes: 'navy', headwear: 'none', costume: 'none', bag: 'none', accent: 'navy'
 };
 
 export const RANGES = {
@@ -381,6 +383,8 @@ export function resolveLook(look, out = {}) {
   out.sneaker = shoe.sneaker;
   out.coatTrim = top.trim || 0;
   out.bootTrim = shoe.trim || 0;
+  out.shortSleeves = n.top === 'tee' ? 1 : 0;
+  out.shorts = n.legwear === 'shorts' ? 1 : 0;
   out.stripes = n.bottom === 'stripes' ? 1 : 0;
   out.costume = n.costume;
   out.hasPack = n.bag === 'backpack' ? 1 : 0;

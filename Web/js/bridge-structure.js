@@ -139,7 +139,7 @@ export function plateJoints(steel, P, T, hw, depth, fine) {
 export function bridgeLampSeat(decks, x, z) {
   let seat = null, best = Infinity;
   for (const d of decks) {
-    if (d.kind !== 2) continue;
+    if (d.kind !== 2 || d.sidewalk) continue;
     for (let i = 1; i < d.points.length; i++) {
       const a = d.points[i - 1], b = d.points[i], dx = b[0] - a[0], dz = b[1] - a[1];
       const l = Math.hypot(dx, dz);

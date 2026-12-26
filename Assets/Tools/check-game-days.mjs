@@ -8,6 +8,7 @@ const { homeGames, gameCrowds } = await import('../../Web/js/home-games.js');
 const { onThisDay } = await import('../../Web/js/ann-arbor-events.js');
 const { MICHIGAN_HOME } = await import('../../Web/js/michigan-schedule.js');
 const { ENTRANCES, approach, followLane } = await import('../../Web/js/game-day-paths.js');
+const { SHADOW_PROXY_LAYER } = await import('../../Web/js/scene-culling.js');
 const { createGameDays, supporter } = await import('../../Web/js/game-days.js');
 const { moveSupporter } = await import('../../Web/js/game-day-contact.js');
 const { grade } = await import('../../Web/js/park-model.js');
@@ -68,6 +69,24 @@ assert.deepEqual(visit('2026-09-12','09:30',-30,1380),[]);
 assert(!root.visible && !root.children.length);
 assert.deepEqual(visit('2026-09-12','11:52',-30,1380),['football']);
 assert(people()>70 && root.visible);
+function verifyCasters() {
+  let tris = 0, original = 0;
+  for (const batch of root.children.filter(c=>c.name.startsWith('People'))) {
+    const caster = batch.getObjectByName('CrowdShadows');
+    assert(!batch.castShadow);
+    if (batch.name === 'PeopleFar') {
+      assert(!caster);
+      continue;
+    }
+    assert(caster.castShadow && caster.userData.shadowProxy);
+    assert(caster.layers.isEnabled(SHADOW_PROXY_LAYER) && !caster.layers.test(camera.layers));
+    assert.equal(caster.count,batch.count);
+    tris += caster.geometry.index.count * caster.count / 3;
+    original += batch.geometry.index.count * batch.count / 3;
+  }
+  assert(tris > 0 && tris < original*.46);
+}
+verifyCasters();
 const bowl = root.getObjectByName('Michigan Stadium crowd');
 assert(bowl.visible && bowl.count>15000);
 const arriving = bowl.count;
@@ -92,6 +111,7 @@ visit('2026-09-12','16:19',-30,1380);
 assert(!root.visible);
 assert.deepEqual(visit('2026-12-21','11:50',142,1684),['women']);
 assert(people()>40 && !bowl.visible);
+verifyCasters();
 // Drive a police SUV west through the approach on E Stadium.
 assert.equal(hits.length,0);
 playerBody.active = true;

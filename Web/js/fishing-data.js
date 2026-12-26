@@ -64,24 +64,28 @@ const BAITS = [
 const RIVER = { smallmouth: 10, rockbass: 8, carp: 0.8, catfish: 0.6, bluegill: 0.8, pike: 0.25, walleye: 0.15 };
 const POND = { bluegill: 6, pumpkinseed: 5, rockbass: 5, crappie: 3, largemouth: 3, smallmouth: 2, pike: 1.2, carp: 1.5, catfish: 1, perch: 1, walleye: 0.2 };
 
-// where one stands to fish: on the bank, a pier or dock, a bridge
+// Stand here and cast along this compass bearing (clockwise from north).
+// Keep playable spots in save order. At Geddes, fish from the existing
+// pier upstream of the dam, which lies beyond the playable boundary.
 const SPOTS = [
-  { name: 'Barton Pond pier', lat: 42.31395, lon: -83.75297, from: 'pier', fish: { ...POND, pike: 2.2, smallmouth: 3 } },
-  { name: 'Bandemer Park', lat: 42.29719, lon: -83.7429, from: 'dock', fish: POND },
-  { name: 'Bandemer Park, south dock', lat: 42.2959, lon: -83.74427, from: 'dock', fish: POND },
-  { name: 'Argo Pond, at the livery', lat: 42.29145, lon: -83.74468, from: 'dock', fish: POND },
-  { name: 'Below Argo Dam', lat: 42.29052, lon: -83.74568, from: 'shore', fish: { ...RIVER, smallmouth: 12 } },
-  { name: 'Argo Cascades', lat: 42.29065, lon: -83.74289, from: 'shore', fish: RIVER },
-  { name: 'Broadway Park', lat: 42.28744, lon: -83.74058, from: 'shore', fish: RIVER },
-  { name: 'Riverside Park', lat: 42.28761, lon: -83.73713, from: 'shore', fish: RIVER },
-  { name: 'Island Park, west bridge', lat: 42.29017, lon: -83.72998, from: 'bridge', fish: { ...RIVER, bluegill: 3, pumpkinseed: 2, largemouth: 1 } },
-  { name: 'Island Park, east bridge', lat: 42.2904, lon: -83.72835, from: 'bridge', fish: { ...RIVER, bluegill: 3, pumpkinseed: 2, largemouth: 1 } },
+  { name: 'Barton Pond pier', lat: 42.3139120, lon: -83.7530811, bearing: 242, from: 'pier', fish: { ...POND, pike: 2.2, smallmouth: 3 } },
+  { name: 'Bandemer Park', lat: 42.2971828, lon: -83.7428869, bearing: 118, from: 'dock', fish: POND },
+  { name: 'Bandemer Park, south dock', lat: 42.2958886, lon: -83.7442661, bearing: 192, from: 'dock', fish: POND },
+  { name: 'Argo Pond, at the livery', lat: 42.2914545, lon: -83.7447315, bearing: 285, from: 'dock', fish: POND },
+  { name: 'Below Argo Dam', lat: 42.2907406, lon: -83.7464367, bearing: 51, from: 'shore', fish: { ...RIVER, smallmouth: 12 } },
+  { name: 'Argo Cascades', lat: 42.2907862, lon: -83.7428761, bearing: 242, from: 'shore', fish: RIVER },
+  { name: 'Broadway Park', lat: 42.2876177, lon: -83.7400790, bearing: 68, from: 'shore', fish: RIVER },
+  { name: 'Riverside Park', lat: 42.2866880, lon: -83.7378234, bearing: 251, from: 'shore', fish: RIVER },
+  { name: 'Island Park, west bridge', lat: 42.2901780, lon: -83.7299781, bearing: 35, from: 'bridge', fish: { ...RIVER, bluegill: 3, pumpkinseed: 2, largemouth: 1 } },
+  { name: 'Island Park, east bridge', lat: 42.2904072, lon: -83.7283459, bearing: 35, from: 'bridge', fish: { ...RIVER, bluegill: 3, pumpkinseed: 2, largemouth: 1 } },
+  { name: 'Gallup Park, at the livery', lat: 42.2766672, lon: -83.6998615, bearing: 121, from: 'dock', fish: POND },
+  { name: 'Gallup Park bridge', lat: 42.2761467, lon: -83.7013605, bearing: 186, from: 'bridge', fish: POND },
+  { name: 'Gallup Park pier', lat: 42.2764204, lon: -83.6959538, bearing: 225, from: 'pier', fish: POND },
+  { name: 'Gallup Park, east pier', lat: 42.2735251, lon: -83.6932998, bearing: 128, from: 'pier', fish: POND },
+  { name: 'Gallup Park, east bridge', lat: 42.2750631, lon: -83.6918389, bearing: 301, from: 'bridge', fish: POND },
+  { name: 'Geddes Pond pier', lat: 42.2700891, lon: -83.6810385, bearing: 157, from: 'pier', fish: { ...POND, walleye: 0.4 } },
+  // Retain names without a cast for passports and old catch records.
   { name: 'Nichols Arboretum', lat: 42.27908, lon: -83.72238, from: 'shore', fish: RIVER },
-  { name: 'Gallup Park, at the livery', lat: 42.2769, lon: -83.69999, from: 'dock', fish: POND },
-  { name: 'Gallup Park bridge', lat: 42.27615, lon: -83.70134, from: 'bridge', fish: POND },
-  { name: 'Gallup Park pier', lat: 42.27646, lon: -83.6959, from: 'pier', fish: POND },
-  { name: 'Gallup Park, east pier', lat: 42.27353, lon: -83.69329, from: 'pier', fish: POND },
-  { name: 'Gallup Park, east bridge', lat: 42.27506, lon: -83.69183, from: 'bridge', fish: POND },
   { name: 'Geddes Dam', lat: 42.27063, lon: -83.6713, from: 'bridge', fish: { ...RIVER, ...{ pike: 0.6, walleye: 0.4 } } },
   { name: 'Superior Dam pier', lat: 42.26559, lon: -83.64531, from: 'pier', fish: { ...RIVER, pike: 0.8, walleye: 0.6, catfish: 1.2 } },
   { name: 'Delhi Metropark', lat: 42.33152, lon: -83.8078, from: 'shore', fish: { ...RIVER, smallmouth: 13 }, catchAndRelease: true },

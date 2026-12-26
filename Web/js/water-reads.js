@@ -5,11 +5,11 @@ export const TRACE_END = 180;
 const CELL = 96;
 const key = (x, z) => x * 100003 + z;
 
-export function waterReads(positions) {
+export function waterReads(tiles) {
   const cells = new Map();
   // Use the actual triangles, including the channel infill and ponds.
   // The bounding spheres include all three corners and wave travel.
-  for (let i = 0; i < positions.length; i += 9) {
+  for (const positions of tiles) for (let i = 0; i < positions.length; i += 9) {
     const x = positions[i], y = positions[i + 1], z = positions[i + 2];
     const k = key(Math.floor(x / CELL), Math.floor(z / CELL));
     let b = cells.get(k);

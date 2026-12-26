@@ -8,10 +8,11 @@
 // a few metres off (Lamp: it used to vanish there and then, before the player's eyes). All of them keep clear of the
 // helicopter.
 import * as THREE from 'three/webgpu';
-import { groundHeight, groundUnderStreets, waterLevel, riverDepth, nearestWater } from './terrain.js';
+import { groundHeight, groundUnderStreets, riverbedHeight, waterLevel, waterColumn, riverDepth, nearestWater } from './terrain.js';
 import { blockLift } from './wheel-support.js';
 import { CASCADE_FOOT } from './cascades.js';
 import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './animal-birds.js';
+import { flyTo, planFlight } from './waterfowl-flight.js';
 import { stepBird, stepDistance } from './bird-steps.js';
 import { inSeason, frequency } from './bird-habitats.js';
 import { TIER } from './device-tier.js';
@@ -97,7 +98,17 @@ function stream(seed) {
   };
 }
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-const deep = (x, z, d = 0.6) => riverDepth(x, z) > d && waterLevel(x, z) != null;
+// A shoreline mask can extend up a steep bank. Check actual depth too,
+// including the feet and keel of the largest goose.
+const deep = (x, z, d = 0.6) => riverDepth(x, z) > d && waterColumn(x, z) > .34;
+
+function inPath(t, x, z) {
+  if (!t || t.air || t.speed < .48) return false;
+  const dx = x - t.x, dz = z - t.z;
+  if (dx * t.vx + dz * t.vz < 0) return false;
+  const gap = Math.abs(dx * t.vz - dz * t.vx) / t.speed;
+  return gap < (t.foot || t.dog ? 1.35 : t.r + 1.2);
+}
 
 function createRiverBirds(group, { parkAt }) {
   let sites = null, paved;
@@ -141,7 +152,7 @@ function createRiverBirds(group, { parkAt }) {
       mode: 'water', state: 'idle', timer: r() * 3, tx: x, tz: z, home,
       scale: K.scale[0] + r() * (K.scale[1] - K.scale[0]), seed: r() * 10,
       p: { ...BIRD_FOLDED, seed: 0 }, flapRate: 0, want: { graze: 0, dabble: 0, alert: 0, hiss: 0, tuck: 0, beat: 0, glide: 0, fold: 1, legsUp: 0, trail: 0, retract: 0 },
-      flight: null, body: null, q: new THREE.Quaternion(), fresh: true, roll: 0, pitch: 0, from: null, calledAt: -99, settleAt: 0, escape: null
+      flight: null, body: null, q: new THREE.Quaternion(), fresh: true, roll: 0, pitch: 0, calledAt: -99, settleAt: 0, escape: null
     };
     b.p.seed = b.seed;
     if (kind === 'heron') b.want.retract = 0.4;
@@ -173,7 +184,10 @@ function createRiverBirds(group, { parkAt }) {
     for (let i = 0; i < tries; i++) {
       const a = r() * Math.PI * 2, d = Math.sqrt(r()) * rad, px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d;
       const dd = riverDepth(px, pz);
-      if (dd > 0.08 && dd < 0.45 && waterLevel(px, pz) != null) return [px, pz];
+      if (dd > .08 && dd < .62) {
+        const depth = waterColumn(px, pz);
+        if (depth > .08 && depth < .4) return [px, pz];
+      }
     }
     return null;
   }
@@ -283,84 +297,152 @@ function createRiverBirds(group, { parkAt }) {
     }
     return worst > 0 ? worst : 0;
   }
-  // something reached it after all: it quietly isn't there any more
+  function bikeGap(b, t) {
+    const speed = Math.hypot(t.vx, t.vz);
+    return speed > .18 ? Math.abs((b.x - t.x) * t.vz - (b.z - t.z) * t.vx) / speed
+      : Math.hypot(b.x - t.x, b.z - t.z);
+  }
+  // A direct encounter still needs an immediate escape.
   function tooClose(b, threats) {
     for (const t of threats) {
       if (Math.abs(t.y - b.y) > (t.air ? 6 : 2.5)) continue;
-      if (Math.hypot(b.x - t.x, b.z - t.z) < t.r + 0.5) return t;
+      if (Math.hypot(b.x - t.x, b.z - t.z) >= t.r + .5) continue;
+      // Handlebar clearance is narrower than the bike's length.
+      if (t.bike && bikeGap(b, t) > 1.02) continue;
+      return t;
     }
     return null;
   }
-  // up off the water or the grass at once, away from what reached it, coming down 6-10 m off where it can (the water
-  // for a duck, the grass for a goose there; else back where it was, once it's gone by), flapping hard and high enough
-  // to clear a car
+  function support(mode, x, z, draft) {
+    if (mode === 'water') return (waterLevel(x, z) ?? groundHeight(x, z)) - draft;
+    return mode === 'wade' ? wadeY(x, z) : landY(x, z);
+  }
+  function plot(b, f, speed, from) {
+    const draft = b.spec.float * b.scale;
+    return planFlight(f, speed, support(f.onto, f.x1, f.z1, draft), draft, from);
+  }
+  // A close call. Leave immediately, settling 6–10 m away where possible.
   function hopUp(b, from, now) {
-    let ax = b.x - from.x, az = b.z - from.z;
-    const l = Math.hypot(ax, az) || 1;
-    ax /= l; az /= l;
-    let dest = null;
-    for (let i = 0; i < 6 && !dest; i++) {
-      const a = Math.atan2(ax, az) + (b.r() - 0.5) * (0.8 + i * 0.5), d = 6 + b.r() * 4;
-      const px = b.x + Math.sin(a) * d, pz = b.z + Math.cos(a) * d;
-      if (b.mode === 'land' ? !(riverDepth(px, pz) > 0.05) : deep(px, pz, 0.3)) dest = [px, pz];
+    const bearing = Math.atan2(b.x - from.x, b.z - from.z) + (b.r() - 0.5) * 0.6;
+    for (let i = 0; i < 18 && !b.flight; i++) {
+      // Sweep both sides, then the shelter of the near bank.
+      const a = bearing + (i % 2 ? 1 : -1) * (i % 9) * 0.36;
+      const d = i < 9 ? 6 + b.r() * 4 : 3 + b.r() * 4;
+      const px = b.x + Math.sin(a) * d,
+        pz = b.z + Math.cos(a) * d;
+      if (i < 9 && inPath(from, px, pz)) continue;
+      if (b.mode === 'land' && riverDepth(px, pz) > 0.05) continue;
+      if (b.mode === 'water' && !deep(px, pz, 0.3)) continue;
+      if (b.mode === 'wade' && (waterColumn(px, pz) < 0.08 || waterColumn(px, pz) > 0.4)) continue;
+      hop(px, pz);
     }
-    dest ??= [b.x, b.z];
-    const len = Math.max(1, Math.hypot(dest[0] - b.x, dest[1] - b.z));
-    b.flight = { x0: b.x, z0: b.z, y0: b.y, x1: dest[0], z1: dest[1], t: 0, dur: Math.max(1.6, len / (b.K.fly * 0.6)), top: 3.2,
-      onto: b.mode === 'wade' ? 'wade' : b.mode === 'land' ? 'land' : 'water' };
-    b.mode = 'air'; b.state = 'fly'; b.from = from;
-    b.heading = Math.atan2(dest[0] - b.x, dest[1] - b.z);
+    // If the whole bank is enclosed, rise and settle in the same spot.
+    if (!b.flight) hop(b.x, b.z);
+    function hop(x, z) {
+      const len = Math.hypot(x - b.x, z - b.z);
+      const f = {
+        x0: b.x,
+        z0: b.z,
+        y0: b.y,
+        x1: x,
+        z1: z,
+        t: 0,
+        dur: Math.max(1.6, len / (b.K.fly * 0.6)),
+        top: 3.2,
+        onto: b.mode
+      };
+      if (!plot(b, f, 5.2, from)) return;
+      b.flight = f;
+      if (len > 0.05) b.heading = Math.atan2(x - b.x, z - b.z);
+    }
+    if (!b.flight) return;
+    b.escape = null;
+    b.mode = 'air';
+    b.state = 'fly';
     b.flapRate = b.K.flap * 1.3;
     if (look !== 'midnight') {
-      sound('wingbeat', b, 1);
+      if (b.kind !== 'goose') sound('wingbeat', b, 1);
       if (b.kind === 'mallard') sound('quack', b, 1);
-      if (b.kind === 'woodduck') sound('woodduck',b);
-      if (b.kind === 'goose') sound('honk', b, 1);
+      if (b.kind === 'woodduck') sound('woodduck', b);
+      if (b.kind === 'goose') chorus('honk', b, now);
     }
   }
 
   // --- getting away: a low flight to other water, away from what's coming ---------------------------------------
   function takeOff(b, from, now, land, dest = null) {
-    const K = b.K, r = b.r;
-    let ax = 0, az = 0;
-    if (from) { ax = b.x - from.x; az = b.z - from.z; const l = Math.hypot(ax, az) || 1; ax /= l; az /= l; }
-    else { ax = Math.sin(b.heading); az = Math.cos(b.heading); }
-    const base = Math.atan2(ax, az);
-    // (away from what's coming first, then wider round, up and down a narrow river, nearer: anywhere but toward it)
-    for (let i = 0; i < 16 && !dest; i++) {
-      const a = base + (r() - 0.5) * Math.min(4.2, 1.2 + i * 0.3), dist = (K.hop[0] + r() * (K.hop[1] - K.hop[0])) * (i < 8 ? 1 : 0.6);
-      const px = b.x + Math.sin(a) * dist, pz = b.z + Math.cos(a) * dist;
-      if (b.kind === 'heron') dest = shallowNear(r, px, pz, 25, 12);
-      else if (land === 'land') dest = lawnNear(r, px, pz, 20, null, 4);
-      else if (deep(px, pz)) dest = [px, pz];
-      else { const w = nearestWater(px, pz, 30); if (w && Math.hypot(w.x - b.x, w.z - b.z) > 15) dest = [w.x, w.z]; }
+    const K = b.K,
+      r = b.r;
+    const base = from ? Math.atan2(b.x - from.x, b.z - from.z) : b.heading;
+    const chased = b.kind === 'goose' && (from?.dog || b.state === 'rush');
+    // Reject a landing if it would require flying through a bridge.
+    // The entries are sampled away from the approach first, then farther
+    // round, so a bird can find the open channel on a narrow river.
+    function route(x, z, onto) {
+      const f = {
+        x0: b.x,
+        z0: b.z,
+        y0: b.y,
+        x1: x,
+        z1: z,
+        t: 0,
+        dur: Math.hypot(x - b.x, z - b.z) / K.fly,
+        top: K.top * (chased ? 0.54 + 0.18 * r() : 0.8 + r() * 0.5) + (from?.air ? 5 : 0),
+        chased: !!chased,
+        onto
+      };
+      return plot(b, f, Math.max(b.speed, chased ? 3.2 : 1.85), from) ? f : null;
     }
-    // Lamp: still nowhere to fly to: it paddles or waddles off instead (it used to vanish there and then, before the
-    // player's eyes)
-    if (!dest) {
+    const onto = b.kind === 'heron' ? 'wade' : land === 'land' ? 'land' : 'water';
+    let f = dest && route(dest[0], dest[1], onto);
+    // If a dog cuts off the planned run at Gallup, keep the birds
+    // within their own cove so they can settle and return to the lawn.
+    const local = chased && b.patch && b.mode === 'land';
+    const hop = local ? [24, 45] : K.hop;
+    for (let i = 0; i < 16 && !f; i++) {
+      const a = base + (r() - 0.5) * Math.min(4.2, 1.2 + i * 0.3),
+        dist = (hop[0] + r() * (hop[1] - hop[0])) * (i < 8 ? 1 : 0.6);
+      const px = b.x + Math.sin(a) * dist,
+        pz = b.z + Math.cos(a) * dist;
+      let at;
+      if (b.kind === 'heron') at = shallowNear(r, px, pz, 25, 12);
+      else if (land === 'land') at = lawnNear(r, px, pz, 20, null, 4);
+      else if (deep(px, pz)) at = [px, pz];
+      else {
+        const w = nearestWater(px, pz, 30);
+        if (w && Math.hypot(w.x - b.x, w.z - b.z) > 15 && deep(w.x, w.z, 0.3)) at = [w.x, w.z];
+      }
+      // A bike or boat can catch up as the bird flares to land.
+      if (at && local && Math.hypot(at[0] - b.x, at[1] - b.z) > 50) continue;
+      if (at && (i >= 14 || !inPath(from, at[0], at[1]))) f = route(at[0], at[1], onto);
+    }
+    if (!f && b.mode === 'land') {
+      const at = lawnNear(r, b.x, b.z, 24, null, 8, 13);
+      if (at) f = route(at[0], at[1], 'land');
+    }
+    if (!f) {
+      if (from && Math.hypot(b.x - from.x, b.z - from.z) < from.r + Math.max(4.3, from.speed * 0.85)) {
+        hopUp(b, from, now);
+        return;
+      }
       b.state = b.mode === 'land' ? 'waddle' : 'paddleOff';
       b.timer = 4;
       b.heading = base;
       return;
     }
-    const len = Math.hypot(dest[0] - b.x, dest[1] - b.z);
-    const chased = b.kind === 'goose' && (from?.dog || b.state === 'rush');
-    if (chased && b.mode === 'water') chorus('splash', b, now, .5);
+    if (chased && b.mode === 'water') chorus('splash', b, now, 0.5);
     b.escape = null;
-    b.flight = {
-      x0: b.x, z0: b.z, y0: b.y, x1: dest[0], z1: dest[1], t: 0, dur: len / K.fly, top: K.top * (chased ? .54 + .18*r() : .8 + r() * .5) + (from?.air ? 5 : 0),
-      chased: !!chased, onto: b.kind === 'heron' ? 'wade' : land === 'land' ? 'land' : 'water'
-    };
-    b.mode = 'air'; b.state = 'fly'; b.from = from;
-    b.heading = Math.atan2(dest[0] - b.x, dest[1] - b.z);
+    b.flight = f;
+    b.mode = 'air';
+    b.state = 'fly';
+    b.heading = Math.atan2(f.x1 - b.x, f.z1 - b.z);
     b.flapRate = K.flap * (b.kind === 'heron' ? 1 : 1.25);
-    b.home = { x: dest[0], z: dest[1], r: b.kind === 'heron' ? 6 : Math.min(30, b.home?.r || 25) };
-    if (chased) chorus('honk', b, now, .85);
+    b.home = { x: f.x1, z: f.z1, r: b.kind === 'heron' ? 6 : Math.min(30, b.home?.r || 25) };
+    if (chased) chorus('honk', b, now, 0.85);
     else if (look !== 'midnight') {
-      sound('wingbeat', b, b.kind === 'heron' ? 0.6 : 1);
+      if (b.kind !== 'goose') sound('wingbeat', b, b.kind === 'heron' ? 0.6 : 1);
       if (b.kind === 'mallard' && (from?.dog || b.plumage === 'B')) sound('quack', b, 1);
-      if (b.kind === 'woodduck'||b.kind === 'heron') sound(b.kind,b);
-      if (b.kind === 'goose' && (from?.dog || r() < 0.8)) sound('honk', b, 1);
+      if (b.kind === 'woodduck' || b.kind === 'heron') sound(b.kind, b);
+      if (b.kind === 'goose' && (from?.dog || r() < 0.8)) chorus('honk', b, now);
     }
   }
 
@@ -446,7 +528,7 @@ function createRiverBirds(group, { parkAt }) {
       if (away < score) continue;
       const len = 24 + b.r() * 23;
       const x = b.x + len*sx, z = b.z + len*sz;
-      if (deep(x,z)) { best = [x,z]; score = away; }
+      if (deep(x,z) && !inPath(t, x, z)) { best = [x,z]; score = away; }
     }
     return best;
   }
@@ -458,10 +540,10 @@ function createRiverBirds(group, { parkAt }) {
     b.timer -= dt;
     if (b.mode === 'air') {
       // keep clear of the helicopter on the way
-      for (const t of threats) if (t.air && Math.hypot(t.x - b.x, t.z - b.z) < 35 && Math.abs(t.y - b.y) < 20 && b.flight.t > 0.5) { b.flight.top += dt * 6; }
+      for (const t of threats) if (t.air && Math.hypot(t.x - b.x, t.z - b.z) < 35 && Math.abs(t.y - b.y) < 20 && b.flight.t > 0.5) { b.flight.avoid = Math.min(b.flight.dur * .87, b.flight.avoid + dt * 3); }
       return;
     }
-    // reached after all: straight up out of reach, a short hop away from it (never struck, never vanishing)
+    // At arm’s length, launch at once.
     const reached = tooClose(b, threats);
     if (reached) { hopUp(b, reached, now); return; }
     const threat = danger(b, threats);
@@ -490,7 +572,9 @@ function createRiverBirds(group, { parkAt }) {
       const l = Math.hypot(t.vx, t.vz) || 1, ux = t.vx / l, uz = t.vz / l;
       const side = Math.sign((b.x - t.x) * uz - (b.z - t.z) * ux) || 1;
       b.state = 'waddle'; b.timer = 2.5 + r() * 2; w.hiss = 0;
-      b.heading = Math.atan2(uz * side, -ux * side) + (r() - 0.5) * 0.4;
+      b.heading = l > .18 && t.speed > .18
+        ? Math.atan2(uz * side, -ux * side) + (r() - 0.5) * 0.4
+        : Math.atan2(b.x - t.x, b.z - t.z);
       if (!sleeping() && r() < 0.35) sound('honk', b, 0.6);
       return;
     }
@@ -500,7 +584,7 @@ function createRiverBirds(group, { parkAt }) {
         b.state = 'hiss'; b.timer = 1.4 + r() * 0.6; b.heading = Math.atan2(t.x - b.x, t.z - b.z);
         if (!sleeping()) { sound('hiss', b, 1); if (r() < 0.7) sound('honk', b, 0.8); }
       }
-    } else if (threat > 0 && t && b.state !== 'waddle') {
+    } else if (threat > 0 && t && (b.state !== 'waddle' || t.loud)) {
       // ducks a way off from a slow boat swim away; anything else, or anything closer, and they're up and gone
       if (b.mode === 'water' && !t.air && hit.d > K.wary * 0.7 && hit.closing < 2.5 && b.kind !== 'heron') {
         if (b.state !== 'paddleOff') { b.state = 'paddleOff'; b.timer = 3; }
@@ -514,7 +598,7 @@ function createRiverBirds(group, { parkAt }) {
     if (b.state === 'hiss') {
       w.hiss = 1; w.alert = 1; w.graze = 0;
       if (t) b.heading += wrap(Math.atan2(t.x - b.x, t.z - b.z) - b.heading) * Math.min(1, dt * 4);
-      if (t && hit.d < 1.8) { takeOff(b, t, now, 'land'); return; }
+      if (t && hit.d < Math.max(1.8, 1 + .54 * hit.closing)) { takeOff(b, t, now, 'land'); return; }
       if (b.timer <= 0) {
         b.state = 'waddle'; b.timer = 4 + r() * 3; w.hiss = 0;
         if (t) b.heading = Math.atan2(b.x - t.x, b.z - t.z) + (r() - 0.5) * 0.6;
@@ -524,7 +608,16 @@ function createRiverBirds(group, { parkAt }) {
     if (b.state === 'waddle') {
       w.alert = 0.7; w.graze = 0; w.hiss = 0;
       b.speed = K.walk * 1.9;
-      if ((t?.foot || t?.bike) && hit.d < (t.bike ? 1.2 : 1.8)) { takeOff(b, t, now, 'land'); return; }
+      if (t?.bike && hit.closing > 0) {
+        const gap = bikeGap(b, t);
+        if (gap < 1.55) b.speed = Math.max(b.speed, 1.62);
+        // If a bicycle has already passed to one side, finish the
+        // waddle. Only break into flight when directly in its line.
+        if (gap < 1.03 && hit.d < .28 + hit.closing * .43) {
+          takeOff(b, t, now, 'land');
+          return;
+        }
+      } else if (t?.foot && hit.d < Math.max(1.8, 1 + .54 * hit.closing)) { takeOff(b, t, now, 'land'); return; }
       if (b.timer <= 0) { b.state = 'graze'; b.timer = 3; }
       return;
     }
@@ -630,18 +723,15 @@ function createRiverBirds(group, { parkAt }) {
     let walked = 0;
     if (b.mode === 'air') {
       const f = b.flight;
-      f.t += dt;
-      const k = Math.min(1, f.t / f.dur);
-      const px = b.x, py = b.y, pz = b.z;
-      b.x = f.x0 + (f.x1 - f.x0) * k; b.z = f.z0 + (f.z1 - f.z0) * k;
-      const endY = f.onto === 'water' ? (waterLevel(f.x1, f.z1) ?? groundHeight(f.x1, f.z1)) - S.float * b.scale
-        : f.onto === 'wade' ? wadeY(f.x1, f.z1) : landY(f.x1, f.z1);
-      // up quickly off the water, a low run, then down
-      const arc = Math.sin(Math.PI * Math.pow(k, f.chased ? .87 : .6));
-      b.y = f.y0 + (endY - f.y0) * k + arc * f.top;
+      const px = b.x, py = b.y, pz = b.z, heading = b.heading;
+      const k = flyTo(b, f, dt);
       vy = dt > 0 ? (b.y - py) / dt : 0;
       const hs = dt > 0 ? Math.hypot(b.x - px, b.z - pz) / dt : 0;
-      b.pitch = Math.atan2(vy, Math.max(1, hs)) * 0.6;
+      // Lean into the turn with lateral acceleration. Leave the
+      // first step out as the bird may still be facing a pursuer.
+      const yawRate = dt > 0 && f.t > dt && k < .82 ? wrap(b.heading - heading) / dt : 0;
+      b.roll = ease(b.roll, -.51 * Math.atan2(hs * yawRate, 9.81), 6);
+      b.pitch = Math.atan2(vy, Math.max(1, hs)) * .6;
       // spread, beating; a glide at the top; legs tucked (the heron's trailing, its neck drawn in); feet down to land
       const landing = k > 0.82;
       w.fold = 0; w.alert = 0; w.graze = 0; w.dabble = 0; w.hiss = 0; w.tuck = 0;
@@ -653,10 +743,10 @@ function createRiverBirds(group, { parkAt }) {
       b.flapRate = b.K.flap * (k < 0.25 ? 1.25 : landing ? 0.8 : 1);
       if (k >= 1) {
         if (f.chased && f.onto === 'water') chorus('splash', b, now, .66);
-        b.mode = f.onto; b.flight = b.from = null; b.pitch = b.speed = 0;
+        b.mode = f.onto; b.flight = null; b.roll = b.pitch = b.speed = 0;
         if (b.patch && b.mode === 'water') b.returnAt = now + 32 + b.r() * 17;
         b.tx = b.x; b.tz = b.z;
-        b.state = f.onto === 'wade' ? 'stand' : f.onto === 'land' ? 'look' : 'look';
+        b.state = f.onto === 'wade' ? 'stand' : 'look';
         b.timer = 2 + b.r() * 3;
         w.fold = 1; w.beat = 0; w.glide = 0; w.legsUp = 0; w.trail = 0; w.retract = b.kind === 'heron' ? 0.9 : 0;
       }
@@ -677,9 +767,8 @@ function createRiverBirds(group, { parkAt }) {
         if (ok) { b.x = nx; b.z = nz; walked = travel; }
         else { b.heading = wrap(b.heading + Math.PI * (0.6 + b.r() * 0.6)); b.speed *= 0.3; }
       }
-      if (b.mode === 'water') b.y = (waterLevel(b.x, b.z) ?? groundHeight(b.x, b.z)) - S.float * b.scale + 0.004 * Math.sin(now * 2 + b.seed);
-      else if (b.mode === 'wade') b.y = wadeY(b.x, b.z);
-      else b.y = landY(b.x, b.z);
+      b.y = support(b.mode,b.x,b.z,S.float*b.scale);
+      if (b.mode === 'water') b.y += .004 * Math.sin(now * 2 + b.seed);
       b.pitch = 0;
     }
     // the pose
@@ -688,9 +777,10 @@ function createRiverBirds(group, { parkAt }) {
     p.beat = ease(p.beat, w.beat, 6); p.glide = ease(p.glide, w.glide, 3);
     const phase = p.flap + dt * b.flapRate * (p.beat > 0.02 ? 1 : 0);
     // One feather rush per downstroke, then let the sound recede.
-    if ((b.state === 'display' || b.state === 'rush' || (b.flight?.chased && b.flight.t < 1.7)) &&
+    if ((b.state === 'display' || b.state === 'rush' || (b.kind === 'goose' && b.flight && b.flight.t < 1.7)) &&
         p.fold < .5 && p.flap < .39 && phase >= .39) chorus('flap', b, now, .46 + .54*p.beat);
     p.flap = phase % 1;
+    p.afloat = ease(p.afloat, b.mode === 'water' ? 1 : 0, 6);
     p.paddle = ease(p.paddle, b.mode === 'water' ? Math.min(1, b.speed / 0.4) : 0, 4);
     p.time = now;
     p.yaw = ease(p.yaw, b.state === 'look' || b.state === 'stand' ? Math.sin(now * 0.6 + b.seed) * 0.7 : 0, 3);
@@ -705,12 +795,14 @@ function createRiverBirds(group, { parkAt }) {
     _m.makeBasis(_x, _u, _f);
     _tq.setFromRotationMatrix(_m);
     if (b.roll) _tq.multiply(_rq.setFromAxisAngle(_s.set(0, 0, 1), b.roll));
-    const turn = b.state === 'rush' || b.state === 'display' ? 10 : b.mode === 'air' ? 6 : 4;
-    if (b.fresh) { b.q.copy(_tq); b.fresh = false; } else b.q.slerp(_tq, Math.min(1, dt * turn));
+    const turn = b.state === 'rush' || b.state === 'display' ? 10 : 4;
+    if (b.fresh) { b.q.copy(_tq); b.fresh = false; }
+    else if (b.mode === 'air') b.q.slerp(_tq, Math.min(1, dt * 9, dt * 7.5 / (b.q.angleTo(_tq) || 1e-6)));
+    else b.q.slerp(_tq, Math.min(1, dt * turn));
   }
   // a heron's height: on the riverbed, its legs in the water
   function wadeY(x, z) {
-    const g = groundHeight(x, z), wl = waterLevel(x, z);
+    const g = riverbedHeight(x, z), wl = waterLevel(x, z);
     return wl == null ? g : Math.max(g, wl - 0.4);
   }
 
@@ -729,7 +821,9 @@ function createRiverBirds(group, { parkAt }) {
       m.updateMatrixWorld(true);
     } else {
       dropBody(b);
-      const far = b.mode === 'air' && kit.far.flight ? kit.far.flight : kit.far[b.plumage];
+      const flying = b.plumage === 'B' && kit.far.flightB ? kit.far.flightB : kit.far.flight;
+      const landing = b.want.fold === 1 && b.p.fold < .98 && b.p.glide > .01;
+      const far = (b.mode === 'air' || landing) && flying ? flying : kit.far[b.plumage];
       drawFarBird(b, far);
     }
   }
@@ -766,6 +860,8 @@ function createRiverBirds(group, { parkAt }) {
     }
     order.length = 0;
     for (const b of birds) {
+      // A nearby rider can trigger takeoff on the very first frame.
+      if (b.fresh && b.mode !== 'soar') b.y = support(b.mode,b.x,b.z,b.spec.float * b.scale);
       think(b, dt, now, threats);
       move(b, dt, now);
       if (b.mode === 'gone') { dropBody(b); continue; }

@@ -1,3 +1,4 @@
+import { boatEye } from './boat-seat.js';
 // The lenses use the live player, camera and animals. Nothing in the
 // world pauses while you are studying a bird.
 import * as THREE from 'three/webgpu';
@@ -5,6 +6,7 @@ import { WildlifeFocus, animalCenter, animalSize, animalKind, clearView } from '
 import { identify } from './passport-birds.js';
 import { sightProbe } from './bird-sight.js';
 import { HouseSight, firstSurface } from './house-sight.js';
+import { MoonSight } from './moon-sight.js';
 
 const clamp=THREE.MathUtils.clamp, radians=Math.PI/180;
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
@@ -26,7 +28,7 @@ const glass=`
   </button>`;
 
 export class Binoculars {
-  constructor(cameraSystem, passport, animals, traffic, canWatch, scene) {
+  constructor(cameraSystem, passport, animals, traffic, canWatch, scene, moon) {
     this.cs=cameraSystem;
     this.cm=cameraSystem.controllerManager;
     this.book=passport.book;
@@ -53,6 +55,7 @@ export class Binoculars {
     document.body.append(root);
     this.name=root.querySelector('strong');
     this.note=root.querySelector('span');
+    if (moon) this.lunar=new MoonSight(moon);
     if (scene) this.houses=new HouseSight(scene,root,this.name);
     this.ring=root.querySelector('.field-time');
     this.exit=root.querySelector('.field-close');
@@ -127,11 +130,10 @@ export class Binoculars {
   }
 
   setEye() {
-    const p=this.player, boat=p.type==='kayak';
-    const offset=boat ? p.pov?.z ?? (p.boat==='motorboat'?-.25:-.05) : 0;
-    const h=boat ? p.pov?.y ?? (p.boat==='motorboat'?1.36:.98) :
-      p.sitting ? p.sitting.hipY+.765*(p.rig?.s??1) : 1.68;
-    this.eye.set(p.position.x+Math.sin(p.heading)*offset,p.position.y+h,p.position.z+Math.cos(p.heading)*offset);
+    const p=this.player;
+    if (p.type==='kayak') return boatEye(p,this.eye);
+    const h=p.sitting ? p.sitting.hipY+.765*(p.rig?.s??1) : 1.68;
+    this.eye.set(p.position.x,p.position.y+h,p.position.z);
   }
 
   start(method) {
@@ -211,6 +213,10 @@ export class Binoculars {
       const point=eye.clone();
       if (tracked) {
         point.addScaledVector(direction,eye.distanceTo(animalCenter(tracked,this.center)));
+      } else if (this.lunar?.visible) {
+        // The camera moves back several metres. Keep a sky target at
+        // infinity so lowering the lenses leaves it in the same place.
+        point.addScaledVector(direction,3e4);
       } else {
         // The chase camera is behind and above the eye. Find the first
         // ground or building along the ray so close views line up too.
@@ -265,6 +271,7 @@ export class Binoculars {
     this.released=null;
     this.player=null;
     this.houses?.clear();
+    this.lunar?.clear(this);
     this.root.hidden=true;
     document.body.classList.remove('watching-birds');
     this.cm.observing=false;
@@ -382,7 +389,10 @@ export class Binoculars {
       const minimum=b.mode==='air' ? clamp(400/d,2.2,4) : 2.2;
       lens=clamp(280*size,minimum,widest);
       if (seen) this.holdZoom=.35;
-    } else this.tracked=null;
+    } else {
+      this.tracked=null;
+      if (this.lunar?.target) lens=this.lunar.lens(this,dt,lens);
+    }
     this.field+=(lens-this.field)*(1-Math.exp(-dt*(this.age<.45?9:5)));
     this.age+=dt;
     const c=Math.cos(this.pitch);
@@ -435,13 +445,19 @@ export class Binoculars {
     }
     // Looking at a house never steers the lens or consumes a wildlife ID.
     // Even a pending animal or its briefly lingering caption takes priority.
-    if (b || this.tracked || this.age<this.readUntil && !this.manual) this.houses?.clear();
+    if (b || this.tracked || this.age<this.readUntil && !this.manual) {
+      this.houses?.clear();
+      this.lunar?.clear(this);
+    }
     if (!b || !this.noDepth && this.confirmed!==b) {
       // A flyaway can take the bird out of view on the very frame
       // it was identified. Leave the result legible and tappable.
       if ((old!==b || this.readUntil) && (this.manual || this.age>=this.readUntil)) this.clearReadout();
       if (this.paused && !focus.pausedProgress) this.setProgress(0);
-      if (!b && !this.tracked && !this.readUntil) this.houses?.observe(this,dt);
+      if (!b && !this.tracked && !this.readUntil) {
+        this.houses?.observe(this,dt);
+        this.lunar?.observe(this,dt);
+      }
       return;
     }
     if (focus.identified || this.age<.18) return;
@@ -462,11 +478,11 @@ export class Binoculars {
 
   checkDepth(renderer,scenePass) {
     const subject=this.focus.subject;
-    if (!this.active || this.noDepth || (!subject && !this.houses?.target)) return;
+    if (!this.active || this.noDepth || (!subject && !this.houses?.target && !this.lunar?.target)) return;
     const visit=this.obscured;
     try {
       this.probe ??= sightProbe(this.cs.camera,scenePass);
-      if (!subject) return this.houses.checkDepth(renderer,this.probe,this);
+      if (!subject) return (this.houses?.target ? this.houses : this.lunar).checkDepth(renderer,this.probe,this);
       this.probe.check(renderer,subject,visible=>{
         if (visit!==this.obscured || subject!==this.focus.subject) return;
         if (visible==null) this.noDepth=true; // Retain geometric checks without readback.

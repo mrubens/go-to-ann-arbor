@@ -61,7 +61,7 @@ async function load() {
   // Lamp: and the river's footbridges (river.js), plank decks like the boardwalks: the Border to Border Trail's over the
   // Huron and its ponds knock under the wheels too
   for (const b of bridgeDecks()) {
-    if (b.kind !== 2) continue;
+    if (b.kind !== 2 || b.barton) continue;
     addLine(SURFACE.boards, b.half + .2, b.points.flatMap(p => [p[0], p[1]]), 0);
     n++;
   }

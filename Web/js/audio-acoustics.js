@@ -48,10 +48,14 @@ const rooms = {
   arcade: { wet:.64, tap:.49, street:.25, cutoff:5100 },
   garage: { wet:.54, tap:.39, street:.39, cutoff:3700 },
   bridge: { wet:.68, tap:.52, street:.89, cutoff:4700 },
+  // In a window seat the engine is behind the floor. Keep its low
+  // rumble, with less tyre hiss and very little room echo.
+  bus:    { wet:.09, tap:.035, street:.30, cutoff:2100, trafficHz:1050 },
   shop:   { wet:.21, tap:0,   street:.14, cutoff:2100 }
 };
 
 export function listeningSpace(cm, {x, y, z}) {
+  if (cm.viewInside && cm.entities?.person?.onBus) return 'bus';
   if (cm.walkIns?.roomAt(x, y, z)) return 'shop';
   const f = cm.walkIns?.arcade;
   if (f && y > f.floor - .4 && y < f.ceil) {

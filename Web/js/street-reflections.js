@@ -177,9 +177,11 @@ function shopHorizon(u, p, r, y, night) {
 // The same glass over a furnished room and over its distant stand-in.
 // A little bow in each sheet catches a different strip of sky. Start
 // outside the building so a grazing ray clears this wall.
-export function shopGlass(u, p, n, view, pane, y, traffic = null) {
+export function shopGlass(u, p, n, view, pane, y, traffic = null, mirror = null) {
   const tangent = vec3(n.z, 0, n.x.negate());
-  const bow = fract(pane).sub(0.5).mul(0.014);
+  // Keep the slight warp continuous. A sawtooth split the reflected
+  // face where its centre passed through the middle of a window.
+  const bow = sin(pane.mul(2 * Math.PI)).mul(0.0022);
   const glass = normalize(n.add(tangent.mul(bow)).add(vec3(0, y.mul(0.004), 0)));
   const r = reflect(view.negate(), glass);
   const night = smoothstep(0.35, 1.15, u.uInteriorGlow);
@@ -195,9 +197,10 @@ export function shopGlass(u, p, n, view, pane, y, traffic = null) {
       across.assign(mix(street, across, smoothstep(19, 29, distance)));
     });
   }
+  if (mirror) mirror.compose(across, p, n, r);
   const edge = max(smoothstep(1.96, 2.87, y), smoothstep(0.5, 0.27, y));
   const gain = mix(0.69, 0.85, night).mul(edge.mul(-0.34).add(1));
   const fres = dot(view, n).abs().clamp().oneMinus().pow(2.2);
-  const alpha = fres.mul(.565).add(.151).add(edge.mul(.085)).mul(mix(1, .73, night));
+  const alpha = fres.mul(.565).add(mix(.215, .151, night)).add(edge.mul(.085)).mul(mix(1, .73, night));
   return vec4(across.mul(vec3(0.81, 0.94, 0.98)).mul(gain), alpha.clamp(0.05, 0.9));
 }

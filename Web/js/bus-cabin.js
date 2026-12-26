@@ -2,12 +2,12 @@
 // mesh, one set of real panes. Moving parts are tagged for the vertex
 // stage so the entire fleet can keep sharing those two draws.
 import { metalwork } from './metalwork.js';
-import { BUS_DOORS, DRIVER, RIDER, WHEEL } from './bus-layout.js';
+import { BUS_DOORS, DRIVER, RIDER, WHEEL, CORD, STOP_LAMP, READER } from './bus-layout.js';
 
 export const TRIM = {
   PAPER: 1, LIGHT: 2, CLOTH: 3, DIAL: 4, NEEDLE: 5, RIM: 6, ARM: 7,
   BLADE: 8, DOOR: 9, DIGIT: 10, WINDSCREEN: 11, MIRROR: 12, SCREEN: 13, AD: 14,
-  UNIT: 15, GEAR: 16
+  UNIT: 15, GEAR: 16, LOOP: 17, CORD: 18, REQUEST: 19
 };
 const tyre = 0x22252a, charcoal = 0x31363c, chrome = 0xb4c0c3, steel = 0x72787a;
 const yellow = 0xffbf20, shell = 0x6c797c, cream = 0xd7d6c9, navy = 0x274563;
@@ -46,7 +46,12 @@ function windowWalls({ b, panes, fine, art }) {
     const parts = s > 0 ? [[-5.733, 4.174]] : [[-5.733, -2.068], [-1.012, 4.174]];
     for (const [a, c] of parts) {
       side(panes, s, s * 1.246, 1.82, (a + c) * .5, c - a, 1.246, 0xffffff, soft, null, .025);
-      if (fine) b.rod([s * 1.167, 1.659, a], [s * 1.167, 1.659, c], .0045, yellow, soft, 5);
+      if (s < 0 && a < CORD.z && c > CORD.z) {
+        const cord = { ...soft, kind: TRIM.CORD };
+        for (const [from, to] of [[a, CORD.z], [CORD.z, c]]) {
+          b.rod([CORD.x, CORD.y, from], [CORD.x, CORD.y, to], .006, yellow, cord, 5, .006, false);
+        }
+      } else if (fine) b.rod([-s * CORD.x, CORD.y, a], [-s * CORD.x, CORD.y, c], .0045, yellow, soft, 5);
     }
     for (const y of [1.214, 2.08, 2.419]) {
       const w = y === 2.08 ? .027 : .052;
@@ -131,6 +136,10 @@ function seating({ b, fine, art }) {
     b.box(1.59, .029, .044, 0, y, z + d * .5, yellow, rubber);
   }
   b.box(2.373, .075, 11.58, 0, 2.699, -.179, 0xc0c2bd, soft);
+  // Red stop lamp over the aisle, facing the riders.
+  b.box(.948, .202, .115, .35, 2.42, 3.289, charcoal, rubber);
+  end(b, -1, STOP_LAMP.x, STOP_LAMP.y, STOP_LAMP.z, .905, .164, 0xffffff, {kind:TRIM.REQUEST}, art.request);
+  for (const x of [.003, .697]) b.box(.048, .18, .067, x, 2.581, 3.286, steel, metal);
   b.box(2.334, 2.195, .128, 0, 1.553, -5.879, shell, soft);
   b.box(1.496, .503, .063, 0, 2.137, -5.789, charcoal, soft);
   end(b, 1, 0, 2.137, -5.755, 1.421, .436, 0xffffff, paper, art.river);
@@ -145,17 +154,24 @@ function seating({ b, fine, art }) {
     b.rod([x, 2.227, -4.542], [x, 2.227, 4.047], .017, chrome, metal, 7);
     for (const z of [-4.52, -2.249, -.882, 1.526, 3.998]) {
       const y = z < -2.5 ? .84 : z < -2.1 ? .58 : .42;
-      b.rod([x, y, z], [x, 2.667, z], .018, yellow, painted, 7);
-      b.rod([x, 2.192, z], [x, 2.254, z], .024, charcoal, rubber);
-      if (fine) b.rod([x, y, z], [x, y + .067, z], .033, chrome, metal);
+      // Keep the turn from the fare reader clear. Attach this post
+      // at the wheel arch and return to the overhead rail above it.
+      const u = s < 0 && z > 3 ? -.694 : x;
+      if (u !== x) b.rod([u, 2.227, z], [x, 2.227, z], .017, chrome, metal, 7);
+      b.rod([u, y, z], [u, 2.667, z], .018, yellow, painted, 7);
+      b.rod([u, 2.192, z], [u, 2.254, z], .024, charcoal, rubber);
+      if (fine) b.rod([u, y, z], [u, y + .067, z], .033, chrome, metal);
     }
     // Webbing loops and triangular grips above the standing area.
-    if (fine) for (const z of [-1.989, -1.52, -.412, .034, .48, .926, 2.064, 2.514]) {
-      b.box(.034, .153, .032, x, 2.157, z, tyre, rubber);
+    const webbing = { ...rubber, kind: TRIM.LOOP }, grip = { ...painted, kind: TRIM.LOOP };
+    if (fine) for (const z of [-1.989, -1.52, -.412, .034, .48, .926, 1.803, 2.514]) {
+      // Clear headroom when stepping through the rear doorway.
+      if (s < 0 && Math.abs(z - BUS_DOORS[1]) < .25) continue;
+      b.box(.034, .153, .032, x, 2.157, z, tyre, webbing);
       const a = [x, 2.084, z], l = [x, 1.977, z - .074], r = [x, 1.977, z + .074];
-      b.rod(a, l, .011, yellow, painted, 5, .011, false);
-      b.rod(a, r, .011, yellow, painted, 5, .011, false);
-      b.rod(l, r, .015, yellow, painted);
+      b.rod(a, l, .011, yellow, grip, 5, .011, false);
+      b.rod(a, r, .011, yellow, grip, 5, .011, false);
+      b.rod(l, r, .015, yellow, grip);
     }
   }
 
@@ -263,12 +279,15 @@ function cab({ b, panes, fine, art }) {
     b.box(.035, .021, .125, x, 1.258, 5.427, tyre, rubber);
     b.box(.042, .053, .059, x, 1.272, 5.406, j === 5 ? yellow : charcoal, painted);
   }
-  // Contactless fare pedestal and handrail along the edge of the dais.
-  b.box(.249, .744, .284, -.226, .791, 4.879, charcoal, soft);
-  b.box(.301, .164, .331, -.226, 1.206, 4.891, tyre, soft);
-  b.box(.229, .048, .214, -.226, 1.302, 4.922, 0x54aec9, lit);
-  b.rod([-.099, .43, 4.292], [-.099, 2.604, 4.292], .02, yellow, painted);
-  b.rod([-.099, 1.129, 4.29], [-.099, 1.129, 4.735], .019, yellow, painted);
+  // Fare pedestal and handrail along the edge of the dais.
+  b.box(.249, .744, .284, -.121, .791, 4.879, charcoal, soft);
+  b.box(.301, .164, .331, -.121, 1.206, 4.891, tyre, soft);
+  b.box(.267, .048, .261, -.121, 1.302, 4.922, charcoal, rubber);
+  b.box(.106, .005, .152, -.106, 1.326, 4.922, 0x54aec9, lit);
+  for (const s of signs) b.box(.019, .023, .179, READER.x + .012*s, READER.y + .011, READER.z, tyre, rubber);
+  b.box(.027, .006, .064, -.161, 1.327, 4.846, 0x66e768, lit);
+  b.rod([.048, .43, 4.292], [.048, 2.604, 4.292], .02, yellow, painted);
+  b.rod([.048, 1.129, 4.29], [.048, 1.129, 4.735], .019, yellow, painted);
   // Driver's wheel turns with the front tyres. The horn pad, three
   // spokes and chrome ring rotate about the tilted steering column.
   const rim = { ...rubber, kind: TRIM.RIM };

@@ -35,7 +35,7 @@ const { eaveModel, gutterRun, installGutters, selectGutters } = await import('..
 const { postbox } = await import('../../Web/js/postbox.js');
 const { carFittings, electricBody } = await import('../../Web/js/coachwork.js');
 const { cockpitModel } = await import('../../Web/js/cockpit-model.js');
-const { PersonCrowd } = await import('../../Web/js/pedestrians.js');
+const { PersonCrowd, PersonRig, PERSON_BONES: Bone } = await import('../../Web/js/pedestrians.js');
 const { multiRange } = await import('../../Web/js/multi-range.js');
 const { canopy, shopAwning } = await import('../../Web/js/shop-awning.js');
 const { corniceGeometry, facadeTrim } = await import('../../Web/js/facade-trim.js');
@@ -287,7 +287,7 @@ function riverViews() {
   camera.position.set(0, farAbove, 0);
   camera.updateMatrixWorld();
   const triangle = [95, 4, 97, 103, 4, 79, 102, 5, 91];
-  const test = waterReads(triangle);
+  const test = waterReads(new Map([[0, [-801, 0, -832, -817, 0, -830, -815, 0, -820]], [1, triangle]]).values());
   let renderId = 1;
   assert.equal(test({ camera, renderId }), false);
   // Put a corner of the triangle just inside a screen edge, even
@@ -960,19 +960,20 @@ function driverHands() {
   const driver = new PersonCrowd(1, { farDistance: Infinity });
   const mesh = driver.meshes[0], walk = mesh.geometry;
   driver.begin({ open: 1 });
-  const g = mesh.geometry, n = g.attributes.position.count;
-  assert.notEqual(g, walk);
+  const driving = mesh.geometry;
+  assert.notEqual(driving, walk);
   assert.equal(driver.lods[0].driver.value.w, 1);
   // In each pose each hand should be one closed surface. Count the
   // two windings of every edge, including the thumb and finger webs.
   const v = new THREE.Vector3();
-  for (const bone of [15, 16]) {
-    const edges = new Set(), index = g.index.array;
+  for (const g of [driving, walk]) for (const bone of [Bone.GRIP_L, Bone.GRIP_R]) {
+    const n = g.attributes.position.count, edges = new Set(), index = g.index.array;
+    const forearm = bone === Bone.GRIP_L ? Bone.FOREARM_L : Bone.FOREARM_R;
     let vertices = 0, faces = 0;
     for (let i = 0; i < n; i++) {
       if (g.attributes.skin.getX(i) !== bone) continue;
       vertices++;
-      assert.equal(g.attributes.skin.getY(i), bone);
+      assert.equal(g.attributes.skin.getY(i), g === driving ? bone : forearm);
       for (const name of ['normal', 'extra']) close(v.fromBufferAttribute(g.attributes[name], i).length(), 1);
       for (const name of ['position', 'hairDelta']) assert.ok(v.fromBufferAttribute(g.attributes[name], i).length() < .13);
     }
@@ -989,11 +990,49 @@ function driverHands() {
     for (const id of edges) assert.ok(edges.has((id % n) * n + Math.floor(id / n)));
     assert.equal(vertices - edges.size / 2 + faces, 2);
   }
+  const eyes = new THREE.Vector3(23.2, 4.35, -8.04);
+  for (const helmet of [true, false]) {
+    driver.begin(null, eyes, helmet);
+    assert.equal(mesh.geometry, walk);
+    assert.deepEqual(driver.lods[0].driver.value.toArray(), [...eyes.toArray(), helmet ? 3 : 2]);
+  }
   driver.begin();
   assert.equal(mesh.geometry, walk);
   assert.equal(driver.lods[0].driver.value.w, -1);
   driver.begin({ open: .4 });
-  assert.equal(mesh.geometry, g);
+  assert.equal(mesh.geometry, driving);
+
+  // Follow both wrists through a start, a sprint and a stop. A free
+  // palm is a render pose and must leave the actual item anchors alone.
+  const rotation = new THREE.Quaternion(), wrist = new THREE.Vector3(), palm = wrist.clone();
+  for (const [scale, female] of [[.91, true], [1.09, false]]) {
+    const rig = new PersonRig({ scale, female });
+    let z = 0;
+    for (let frame = 0; frame < 240; frame++) {
+      z += frame < 30 || frame > 156 ? 0 : .105;
+      rig.update(1/60, 0, z, 0, () => 0);
+      driver.begin();
+      driver.add(rig);
+      const packed = driver.lods[0].pose.value.array;
+      for (const [hand, bone] of [Bone.GRIP_L, Bone.GRIP_R].entries()) {
+        const offset = bone * 8, open = -packed[offset + 7];
+        assert.equal(rig.pose[offset + 7], 0);
+        assert(open > .25 && open <= 1);
+        if (frame === 120) assert(open < .5);
+        if (frame === 0 || frame === 239) assert(open > .9);
+        rotation.fromArray(packed, offset);
+        wrist.set(0, .014 * scale, 0).applyQuaternion(rotation).add(v.fromArray(packed, offset + 4));
+        assert(wrist.distanceTo(rig.handAt(hand, palm)) < .0001);
+      }
+    }
+    rig.handAt(0, palm);
+    rig.reachHand(0, palm, 1, v.set(1,0,0));
+    driver.begin();
+    driver.add(rig);
+    const packed = driver.lods[0].pose.value.array;
+    assert(packed[Bone.GRIP_L*8+7] > 0 && packed[Bone.GRIP_R*8+7] < 0);
+    assert(palm.fromArray(packed, Bone.GRIP_L*8 + 4).distanceTo(rig.handAt(0, v)) < .0001);
+  }
 }
 
 function cockpits() {

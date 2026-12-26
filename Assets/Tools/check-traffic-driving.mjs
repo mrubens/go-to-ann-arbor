@@ -4,7 +4,7 @@ import './offline-scene.mjs';
 
 const THREE = await import('three/webgpu');
 const { createTrafficSystem } = await import('../../Web/js/traffic.js');
-const { groundHeight } = await import('../../Web/js/terrain.js');
+const { groundHeight, loadTerrain } = await import('../../Web/js/terrain.js');
 const { vehicleContact } = await import('../../Web/js/vehicle-physics.js');
 const { signalPhase } = await import('../../Web/js/city-config.js');
 globalThis.__menorahWatch?.unref();
@@ -39,7 +39,7 @@ function put(v, edge, s, speed, turn = 'S', lane = 0) {
     edge, move, lane, s, speed, x, z, prevX: x, prevZ: z, tx: edge.dx, tz: edge.dz, yaw: Math.atan2(edge.dx, edge.dz),
     v0: 11.8, laneTimer: 0, laneSignal: 0, nextOvertake: 0, dl: 0, dlv: 0, delta: 0, nose: 0, acc: 0, wait: 0,
     vx: 0, vz: 0, yawRate: 0, yawVel: 0, yawOffset: 0, pullUntil: 0, shaken: 0, impactTime: 0, holdUntil: 0,
-    conn: null, commit: null, trail: null, parked: false, passing: null, stoppedAt: null, rtorAt: null, readyNode: null
+    conn: null, commit: null, trail: null, turningFrom: null, parked: false, passing: null, stoppedAt: null, rtorAt: null, readyNode: null
   });
 }
 function step(focus) { traffic.update(dt, clock += dt, focus, null, 'person'); }
@@ -162,4 +162,195 @@ assert.ok(car.speed < .1 && car.s < 62);
 traffic.setStillBodies([blocked[0]]);
 for (let i = 0; i < 300 && car.s < 100; i++) step(blocked[0].position);
 assert.ok(car.s >= 100 && !car.passing);
-console.log('Traffic OK. Lane split, cornering, red-light yield, lane change and five obstructed-road runs.');
+// The player is still driving. The car behind queues on Liberty and
+// indicates to change lanes on Plymouth, even at low frame rates.
+function approach(e, speed, gap, h, oncoming = false) {
+  begin();
+  put(car, e, 70 - gap, speed);
+  const p = { position: point(e, 70), heading: Math.atan2(e.dx, e.dz) + (oncoming ? Math.PI : 0),
+    speed: oncoming ? 9 : 0, angularVel: 0, boxW: .96, boxL: 2.26 };
+  let warned = false, blink = false;
+  for (let t = 0; t < 7; t += h) {
+    traffic.update(h, clock += h, p.position, p, 'car');
+    if (oncoming) {
+      if (car.panic) return true;
+      p.position.x -= e.dx * p.speed * h;
+      p.position.z -= e.dz * p.speed * h;
+      if (car.s > 60 - 9*t) break;
+      continue;
+    }
+    warned ||= car.panic;
+    blink ||= car.blink === 1;
+    assert.equal(p.speed, 0, 'no nudge from the driver behind');
+    assert.equal(car.impactTime, 0);
+    if (e === liberty) assert.ok(Math.abs(car.dl) < .08, 'stay off the shoulder in a queue');
+    if (car.s > 80) break;
+  }
+  if (oncoming) return false;
+  assert.ok(!warned, 'no panic or horn in a queue');
+  if (e === liberty) assert.ok(car.speed < .15 && car.s > 60 && car.s < 65.5);
+  else assert.ok(blink && car.lane === 1 && car.s > 80);
+}
+for (const hz of [15, 30, 60]) {
+  approach(liberty, 11.5, 23, 1 / hz);
+  approach(liberty, 8.5, 32, 1 / hz);
+  approach(plymouth, 11.5, 32, 1 / hz);
+}
+assert.ok(approach(liberty, 10, 35, .04, true), 'oncoming car still provokes emergency avoidance');
+// At Fletcher opposite turns share a green. Two scheduled buses can pull
+// up side by side. Exercise both update orders with a 13 cm gap between
+// the sides and check their full rotating bodies until both have turned.
+const fletcher = street('Fletcher St', 924.47, -108.4);
+for (const reverse of [false, true]) {
+  begin();
+  const [left, right] = traffic.buses.slice(0, 2);
+  const a = reverse ? right : left, b = reverse ? left : right;
+  put(a, fletcher, fletcher.len - a.half - .62, 0, 'L', 0);
+  put(b, fletcher, fletcher.len - b.half - .62, 0, 'R', 1);
+  const focus = point(fletcher, 50);
+  for (let t = 0; t < 95 && (a.edge === fletcher || b.edge === fletcher); t += dt) {
+    step(focus);
+    assert.ok(!vehicleContact(body(a), body(b), {}), 'bus tails clear the other lane');
+  }
+  for (const bus of [a, b]) assert.equal(bus.edge?.street, 'E Huron St', 'both buses clear Fletcher');
+}
+// A driver on the hill is only a few metres away, regardless of the
+// street's elevation. Use the same list for the clustered and road lights.
+await loadTerrain();
+begin();
+put(car, liberty, 35, 8);
+const lens = new THREE.PerspectiveCamera(65, 16/9, .1, 220);
+const y = groundHeight(car.x, car.z);
+assert(y > 20);
+lens.position.set(car.x - 11*liberty.dx, y + 1.65, car.z - 11*liberty.dz);
+lens.lookAt(car.x, y + .6, car.z);
+traffic.update(dt, clock+=dt, lens.position, null, 'person', lens);
+assert(traffic.lamps.vehicles.includes(car));
+assert(Math.abs(Math.sqrt(car._camDistSq) - lens.position.distanceTo(new THREE.Vector3(car.x,car._gy,car.z))) < .001);
+assert.equal(car._braking, Number(car.acc < -.8 || car.speed < .3));
+assert(car._lampSpec.headlight[1] > 0);
+// Dispatch on N Division just after the ambulance committed to lane
+// two. The faster route to the hospital turns onto single-lane Ann.
+// Reserving lane two on Ann on the next tick used to stop the game.
+const ambulance = cars.find(v => v.ambulance);
+if (ambulance) {
+  begin();
+  const division = street('N Division St', 374.75, -222.3);
+  put(ambulance, division, division.len - ambulance.half - 1.7, 11.7, 'S', 1);
+  const straight = ambulance.move;
+  ambulance.commit = division.to;
+  ambulance.out = straight.out[1];
+  ambulance.goal = null;
+  ambulance.nextRun = 0;
+  assert.equal(ambulance.out, 1);
+  const here = point(division, ambulance.s, 1);
+  for (let i = 0; i < 260 && ambulance.edge === division; i++) {
+    step(here);
+    assert.equal(ambulance.goal, 'hospital');
+    if (ambulance.edge === division) assert(ambulance.move === straight, 'cannot change a reserved exit');
+  }
+  assert(ambulance.edge === straight.to, 'complete the crossing before rerouting');
+}
+
+// At Barton a driver leaving the turn lane for the middle lane
+// can get stuck diagonally over the stripe when the queue stops.
+// The offset from the new lane is not an empty shoulder.
+const barton = street('Plymouth Rd', 1515.33, -1886.36);
+for (const lane of [1, 2, 0]) {
+  begin();
+  put(car, barton, 31.3, 0, 'S', 1);
+  car.dl = 2.386;
+  car.x += barton.rx * car.dl;
+  car.z += barton.rz * car.dl;
+  car.nose = -.72;
+  car.yaw -= car.nose;
+  car.laneSignal = -1;
+  car.shaken = clock + 10;
+  put(following, barton, 7, 8, lane === 2 ? 'R' : 'S', lane);
+  following.laneTimer = 10;
+  const here = point(barton, 22);
+  for (let i = 0; i < 125; i++) {
+    step(here);
+    assert(!vehicleContact(body(following), body(car), {}), 'leave room beside a stopped merge in lane ' + lane);
+  }
+  if (lane) assert(following.s < car.s - 4);
+  else assert(following.s > car.s + 3, 'keep the remaining through lane moving');
+}
+
+// The east and west sides of William don't line up. A driver
+// turning left must leave the through lane open on a shared green.
+begin();
+const eastWilliam = william.opposite;
+n.offset = 44 - clock;
+put(car, william, william.len - 12, 6, 'L');
+put(opposing, eastWilliam, eastWilliam.len - 25, 6);
+let wentFirst = false;
+for (let i = 0; i < 450 && (car.edge === william || opposing.edge === eastWilliam); i++) {
+  n.walkers.length = 0;
+  step(n);
+  if (opposing.edge !== eastWilliam && car.edge === william) wentFirst = true;
+  assert(!vehicleContact(body(car), body(opposing), {}), 'wait outside the oncoming lane at Main');
+}
+n.offset = oldOffset;
+assert(wentFirst && car.edge !== william, 'wait, then clear the crossing');
+
+// On Washtenaw, the two left turns onto Hill overlap. Make
+// sure both get through without meeting in the middle.
+const hill = street('Washtenaw Ave', 1732.72, 860.92);
+const otherSide = hill.opposite, hillTime = hill.to.offset;
+for (const [a, b] of [[24, 14], [6, 26]]) {
+  begin();
+  hill.to.offset = 9 - clock;
+  put(car, hill, hill.len - a, 6, 'L');
+  put(opposing, otherSide, otherSide.len - b, 6, 'L');
+  for (let i = 0; i < 550 && (car.edge === hill || opposing.edge === otherSide); i++) {
+    hill.to.walkers.length = 0;
+    step(hill.to);
+    assert(!vehicleContact(body(car), body(opposing), {}), 'avoid cutting through the opposing left turn');
+  }
+  assert(car.edge !== hill && opposing.edge !== otherSide, 'both left turns clear on the same green');
+}
+// The east leg of Hill begins before the left turn clears the
+// outside through lane. Start one car partway through that turn.
+begin();
+hill.to.offset = 9 - clock;
+put(car, hill, hill.len - 16, 10, 'S', 1);
+car.laneTimer = 20;
+put(opposing, otherSide, otherSide.len, 4, 'L');
+opposing.conn = network.connector(otherSide, 0, opposing.move.to, 0);
+opposing.out = 0;
+opposing.cs = 18;
+opposing.yielding = false;
+const turning = network.curvePoint(opposing.conn, opposing.cs, {});
+Object.assign(opposing, { x: turning.x, z: turning.z, tx: turning.dx, tz: turning.dz,
+  yaw: Math.atan2(turning.dx, turning.dz) });
+for (let i = 0; i < 500 && car.edge === hill; i++) {
+  hill.to.walkers.length = 0;
+  step(hill.to);
+  assert(!vehicleContact(body(car), body(opposing), {}), 'hold through traffic until the back bumper clears');
+}
+assert(car.edge !== hill && opposing.edge !== otherSide, 'both vehicles clear Hill');
+hill.to.offset = hillTime;
+
+// The flatbed is longer than the last block of State before Liberty.
+// Queue behind its tail even while the truck occupies the short block.
+const truck = cars.find(v => v.bodyType === 'rollback');
+if (truck) {
+  begin();
+  const state = street('S State St', 621.39, -58.7);
+  put(truck, state, state.len - 12, 6);
+  put(car, state, state.len - 34, 7);
+  car.laneTimer = 25;
+  const short = truck.move.to, time = short.to.offset;
+  short.to.offset = 44 - clock;
+  for (let i = 0; i < 1075 && car.edge === state; i++) {
+    short.to.walkers.length = state.to.walkers.length = 0;
+    step(state.to);
+    assert(!vehicleContact(body(truck), body(car), {}), 'keep the tail of the ramp truck clear');
+    if (i === 240) assert(truck.edge === short && car.speed < .2 && truck.speed < .2);
+  }
+  short.to.offset = time;
+  assert(car.edge !== state && truck.edge !== short, 'let both vehicles clear on green');
+}
+
+console.log('Traffic OK. Lane split, cornering, red-light yield, lane changes, queues, emergency avoidance and paired bus turns.');

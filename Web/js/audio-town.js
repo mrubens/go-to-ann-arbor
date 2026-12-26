@@ -120,7 +120,11 @@ export class TownSounds {
         this.loop('cooler', counter, .079, 4.2, 20, 1450);
         if (dairy.sp.open(this.city.life)) {
           this.samples.get('scoop');
-          if (this.time('scoop', 6, 15, 1.7, 4.1)) this.shot('scoop', counter, .31, 3.7, 15);
+          const order = shops.counter;
+          if (order?.scoop) {
+            this.shot('scoop', order.scoop, .34, 3.7, 15);
+            order.scoop = null;
+          } else if (!order?.waiting && this.time('scoop', 6, 15, 1.7, 4.1)) this.shot('scoop', counter, .31, 3.7, 15);
         }
       }
     }

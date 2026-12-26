@@ -2,7 +2,8 @@
 // Draw in the undistorted head's millimetres, so brows, nostrils and the lip line follow
 // their vertices through a change of proportions. Reuse one mipmapped tile for all poses.
 import * as THREE from 'three/webgpu';
-import { abs, mix, smoothstep, texture, vec2, vec3 } from 'three/tsl';
+import { abs, mix, smoothstep, vec2, vec3 } from 'three/tsl';
+import { readEyes } from './portrait.js';
 
 const W = 256, H = 512, PX = W / 100, PY = H / 256;
 let paint, tile, signature;
@@ -67,8 +68,9 @@ function skinDetail(c, r) {
 
 export function paintPortrait(r, still = false) {
   const n = r.look;
-  const key = [n.skin, n.age, n.shape, n.eyes, n.eyeSize, n.iris, n.brows, n.hairColor, n.gray, n.facial, n.freckles, n.lips, still].join();
-  if (signature === key) return;
+  const key = [r.skin, r.iris, r.hair, n.age, n.shape, n.eyes, n.eyeSize, n.brows,
+    n.hairColor, n.gray, n.facial, n.freckles, n.lips, still].join();
+  if (signature === key) return tile;
   const tex = faceTexture(), c = paint;
   const { skin, age, young } = r;
   let seed = 7127;
@@ -129,15 +131,15 @@ export function paintPortrait(r, still = false) {
   spot(2, 1585, 17, 14, '#cb5248', .22);
   spot(1, 1588, 9, 6, light, .3);
   spot(1, 1608, 5, 19, light, .15);
-  spot(6, 1576, 13, 5.5, dark, .58);
-  spot(8, 1577, 4.9, 2.3, '#331716', .96);
-  arc('#341715', 1.25, .7, 5.5, 1576.4, 8, 1578.5, 10.8, 1577.3);
-  arc(dark, 1, .42, 12, 1575.5, 19, 1578, 15, 1584);
+  spot(6, 1576, 15, 6.2, dark, .49);
+  spot(8, 1577.5, 5.3, 3, '#2a1310', .94);
+  arc('#341715', 1.44, .77, 5.2, 1576.8, 8, 1579.6, 11.2, 1577.7);
+  arc(dark, .82, .28, 12, 1575.5, 19, 1578, 15, 1584);
   spot(0, 1566, 2.8, 6.8, dark, .3);
   spot(3, 1568, 2.6, 6.8, light, .18);
   spot(2, 1539, 18, 6.6, dark, .29);
   spot(1, 1523, 20, 8, light, .1);
-  spot(24, 1553, 4, 3, dark, .48);
+  spot(23, 1553, 4, 3, dark, .34);
   // Fine creases catch the key along one edge. Their positions stay fixed with age.
   for (let j = 0; j < 4; j++) {
     const y = 1657 + 4.4 * j + rand() * 2.9;
@@ -160,8 +162,8 @@ export function paintPortrait(r, still = false) {
     disk(x, y, .18 + .64 * rand(), .24 + .46 * rand(), '#663319', .2 + .36 * rand());
   }
   // Lip vermilion: the upper plane turns away from the light, the lower one catches it.
-  const lip = .91 + n.lips * .011 - .16 * age;
-  spot(0, 1551, 24, 10 * lip, '#ad5745', .32);
+  const lip = 1.02 + n.lips * .011 - .16 * age;
+  spot(1, 1550, 25, 11 * lip, '#ae4a49', .46);
   c.save();
   c.translate(0, 1551);
   c.scale(1, lip + .1 * feminine);
@@ -178,8 +180,14 @@ export function paintPortrait(r, still = false) {
   c.fillStyle = lips;
   c.globalAlpha = .79;
   c.fill();
-  spot(5, -3.2, 9, 1.1, '#ffe2d3', .19);
-  arc('#3f1d1f', .97, .78, -1, 0, 8, -.43, 22.8, 1.65);
+  spot(6, -3.7, 10, 1.65, '#ffe2d3', .25);
+  spot(20, 1.5, 5.6, 2, '#6a2c2b', .37);
+  begin();
+  c.moveTo(-1, .16);
+  c.bezierCurveTo(5, -.92, 4, 1.42, 11, .66);
+  c.quadraticCurveTo(17, .21, 23.8, 2.1);
+  stroke('#592126', 2.14, .34);
+  stroke('#39171b', .71, .66);
   for (let i = 0; i < 42; ++i) {
     const x = rand() * 19;
     arc(i % 2 ? dark : light, .44, .12, x, -.8, x - .4, -2.2, x * .9, -5.8 + .2 * x);
@@ -189,23 +197,29 @@ export function paintPortrait(r, still = false) {
   // Keep the lashes and eyebrows separate from the beard. Individual strokes follow the arch.
   const arch = n.brows === 'arched' ? 7 : n.brows === 'straight' ? 1.4 : 4;
   const width = n.brows === 'thick' ? 8 : n.brows === 'soft' ? 4.8 : 5.5;
-  for (let j = 0; j < 380; ++j) {
+  // Diffuse pigment under finer individual hairs, fading at the ends.
+  for (let i = 0; i < 8; ++i) {
+    const t = (i+.5)/8;
+    const y = 1640.8 + feminine*2.4 + (arch+feminine*.71)*Math.sin(t*2.96) - t**5*2;
+    spot(11+42*t, y, 9, width*(1.1-.42*t), brow, (.31 - .0017*n.gray) * (1-t*t*.48));
+  }
+  for (let j = 0; j < 212; ++j) {
     const t = rand(), x = 11 + 40 * t + (rand() - .5) * 3;
     const y = 1639 + feminine * 2.4 + (arch + feminine * .71) * Math.sin(t * 2.96)
       - t ** 5 * 2 + (rand() - .45) * width * (1 - .85 * t) * (1 - .25 * feminine - .25 * young);
-    arc(rand() * 140 < n.gray ? '#b6a799' : brow, .25 + .39 * rand(), .35 + .3 * rand(),
+    arc(rand() * 140 < n.gray ? '#b6a799' : brow, .19 + .29 * rand(), .26 + .33 * rand(),
       x, y, x + 1.7, y + 1.8, x + 2.5 + t * 4, y + 2.3 + rand() * 2 - 6.5 * t);
   }
-  spot(29, 1630, 31, 16, dark, .5 - .11 * young + .11 * age);
+  spot(29, 1630, 31, 16, dark, .35 - .09 * young + .09 * age);
   spot(17, 1627, 6.5, 16.2, dark, .16);
-  spot(45, 1627, 8.5, 8, dark, .22);
+  spot(45, 1627, 8.5, 8, dark, .19);
   spot(31, 1621, 12, 2.4, light, .22);
   spot(32, 1616, 18, 5.3, dark, .25 * age);
   spot(29, 1614.5, 16, 3.1, light, .23 * age);
   spot(19, 1656, 7, 8, dark, .14 * age);
   arc(dark, .86, .28 * age, 5, 1640, 6, 1648, 3, 1655);
   spot(32, 1633, 13, 4.5, light, .15);
-  spot(30, 1619, 21, 6.8, dark, .15 + .34 * age);
+  spot(30, 1619, 21, 6.8, dark, .11 + .27 * age);
   spot(31, 1639, 17, 4.5, light, .19);
   arc(dark, .83, .45 * age, 19, 1618, 28, 1611, 43, 1618);
   arc(light, .7, .28 * age, 19, 1617, 28, 1610, 43, 1617);
@@ -221,8 +235,8 @@ export function paintPortrait(r, still = false) {
     const size = 1 + .004 * n.eyeSize + .056 * young + .03 * feminine;
     c.scale(size, size + .055 * young + .02 * feminine - .095 * age);
     c.rotate(n.eyes === 'upturned' ? .16 : .015);
-    const upper = (n.eyes === 'round' ? 5.85 : n.eyes === 'hooded' ? 3.25 : 4.8) + .35 * young;
-    const lower = n.eyes === 'round' ? 4.4 : 3.85;
+    const upper = (n.eyes === 'round' ? 5.12 : n.eyes === 'hooded' ? 3.18 : 4.24) + .16 * young;
+    const lower = n.eyes === 'round' ? 4.06 : 3.57;
     const lid = () => {
       begin();
       c.moveTo(-13.7, -.65);
@@ -234,7 +248,8 @@ export function paintPortrait(r, still = false) {
       c.bezierCurveTo(-7, -lower * 1.24, 5, -lower * 1.46, 13.7, .35);
     };
     lash();
-    stroke('#582826', 1.5, .54);
+    stroke('#923c33', 2.35, .27);
+    stroke('#512322', .83, .55);
     if (open) {
       c.save();
       lid();
@@ -242,13 +257,13 @@ export function paintPortrait(r, still = false) {
       c.clip();
       const sclera = c.createLinearGradient(0, upper, 0, -lower);
       sclera.addColorStop(0, '#625e60');
-      sclera.addColorStop(.56, '#c7bebb');
-      sclera.addColorStop(1, '#99938f');
+      sclera.addColorStop(.56, '#b7aeaa');
+      sclera.addColorStop(1, '#907e76');
       c.fillStyle = sclera;
       c.globalAlpha = .96;
       c.fillRect(-15, -8, 30, 16);
-      spot(-13, -.7, 5, 5, '#673a34', .73);
-      spot(12, 0, 6, 7, dark, .65);
+      spot(-13, -.7, 6.7, 5, '#7d3933', .72);
+      spot(12, 0, 8.3, 7, dark, .69);
       c.translate(-.75, .53);
       disk(0, 0, 6.15, 6.15, '#242321');
       disk(0, 0, 5.5, 5.5, css(r.iris));
@@ -258,14 +273,16 @@ export function paintPortrait(r, still = false) {
       }
       const pupil = 3 + young * .36;
       disk(0, 0, pupil, pupil, '#141117');
-      spot(0, 4.9, 8.5, 5.2, '#190e0b', .68);
+      spot(0, 5.1, 11, 5.2, '#190e0b', .62);
       spot(-1.9, 2.1, 1.7, 1.7, '#fff9ed', .96);
       disk(-1.9, 2.1, .62, .62, '#fffaf2', .94);
       disk(2.9, -.85, .32, .36, '#f4f3ff', .75);
       c.restore();
       lid();
-      stroke('#241a1b', 1.12, .84);
-      arc(dark, .72, .39, -12, 2.2, -2, upper * 2.5, 13, 2.5);
+      stroke('#301e1b', 2, .33);
+      stroke('#211414', .92, .82);
+      arc(dark, 1.66, .21, -12, 2, -2, upper * 2.5, 13.5, 2.3);
+      arc(dark, .6, .48, -12, 2.2, -2, upper * 2.5, 13, 2.5);
     }
     for (let i = 0; i < 29; ++i) {
       const x = (i / 28 - .5) * 26;
@@ -280,18 +297,19 @@ export function paintPortrait(r, still = false) {
   c.drawImage(c.canvas, still ? W : 0, 0, W, H, 0, 0, W, H);
   tex.needsUpdate = true;
   signature = key;
+  return tex;
 }
 
-export function avatarPortrait(q, skin, blink, dx, dy, smile) {
-  const u = abs(q.x);
+export function avatarPortrait(q, skin, eye, dx, dy, smile) {
+  const u = abs(q.x.sub(eye.x));
   const corner = smile.mul(smoothstep(.005, .025, u)).mul(smoothstep(.009, .024, abs(q.y.sub(1.553))).oneMinus());
   const scale = vec2(5, -1 / .256);
-  const uv = vec2(u.mul(mix(1, -1, blink)).mul(corner.mul(-.12).add(1)), q.y.sub(1.758).sub(corner.mul(.006)))
+  const uv = vec2(u.mul(corner.mul(-.12).add(1)), q.y.sub(1.758).sub(corner.mul(.006)))
     .mul(scale).add(vec2(.5, 0));
-  const ink = texture(faceTexture(), uv).grad(dx.mul(scale), dy.mul(scale)).rgb;
+  const ink = readEyes(faceTexture(), uv, dx.mul(scale), dy.mul(scale), eye).rgb;
   // Carry the warmth of the cheek into the ear. Shade the folds in profile.
   const rim = smoothstep(.083, .09, u).mul(smoothstep(1.636, 1.65, q.y).oneMinus());
   const concha = smoothstep(.085, .094, u).mul(.36).add(.58);
   const ear = skin.mul(vec3(1, .71, .64)).mul(concha);
-  return mix(mix(skin, ear, rim), ink, smoothstep(.003, .049, q.z));
+  return mix(mix(skin, ear, rim), ink.mul(eye.z), smoothstep(.003, .049, q.z));
 }

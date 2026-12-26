@@ -7,7 +7,7 @@ import { localReflections, streetRadiance } from './street-reflections.js';
 import { dropletTile } from './surface-tile.js';
 import { cityUniforms as u } from './tsl-materials.js';
 import { busCabin, TRIM, GAUGE } from './bus-cabin.js';
-import { BUS_DOORS, WHEEL } from './bus-layout.js';
+import { BUS_DOORS, WHEEL, CORD } from './bus-layout.js';
 import { busGraphics } from './bus-graphics.js';
 
 const white = 0xffffff;
@@ -15,6 +15,8 @@ const kind = () => attribute('finish', 'vec4').b.mul(255).round();
 // Door travel, wheel angle, signed mph and fleet number. A negative
 // number identifies a parked vehicle with the ignition turned off.
 const motion = () => attribute('busMotion', 'vec4');
+// Loop displacement, downward travel of the stop cord and the stop lamp.
+const interior = () => attribute('busInterior','vec4');
 const powered = () => step(.5, motion().w);
 
 // Doors first move away from the seals, then travel along the outside
@@ -28,6 +30,15 @@ function panelPosition(glass) {
       moved.z.addAssign(smoothstep(.24, 1, state.x).mul(.497).mul(p.z.sub(door).sign()));
     });
     if (!glass) {
+      If(k.equal(TRIM.CORD), () => {
+        moved.y.subAssign(interior().z.mul(step(p.z.sub(CORD.z).abs(), .02)));
+      });
+      if (localReflections) If(k.equal(TRIM.LOOP), () => {
+        const sway = interior().xy;
+        const length = float(2.227).sub(p.y).max(0);
+        const rise = dot(sway, sway).mul(.5);
+        moved.addAssign(vec3(sway.x, rise, sway.y).mul(length));
+      });
       If(k.equal(TRIM.RIM), () => {
         const x = p.x.sub(WHEEL.x);
         const h = p.y.sub(WHEEL.y).mul(WHEEL.sin).add(p.z.sub(WHEEL.z).mul(WHEEL.cos));
@@ -79,6 +90,9 @@ function fitMaterial(art, fine) {
   const paint = attribute('color', 'vec3');
   const unit = mix(paint, paint.oneMinus(), printedColor.r);
   let base = mix(mix(paint, printedColor.rgb, printed), unit, select(TRIM.UNIT));
+  const request = select(TRIM.REQUEST);
+  const lit = varying(vertexStage(interior().w));
+  base = mix(base, mix(vec3(.009,.006,.006), printedColor.rgb, lit), request);
   if (fine) {
     const grain = texture(dropletTile(), p.xz.add(p.y.mul(vec2(.472, .842))).mul(2.28));
     const lint = grain.g.sub(.5).mul(.148).add(grain.b.sub(.5).mul(select(TRIM.CLOTH).mul(.62)));
@@ -88,7 +102,7 @@ function fitMaterial(art, fine) {
     .mul(smoothstep(-6, -5.82, p.z)).mul(smoothstep(2.802, 2.704, p.y));
   const glow = inside.mul(night.mul(.259).add(.036)).add(instrument.mul(.554))
     .add(select(TRIM.LIGHT).mul(night.mul(1.44).add(.117))).mul(power);
-  let lamp = base.mul(glow).mul(vec3(1, .965, .835));
+  let lamp = base.mul(glow.add(request.mul(lit).mul(2.15))).mul(vec3(1, .965, .835));
   if (localReflections) {
     const silver = Fn(() => {
       const mirror = vec3(0).toVar();
@@ -166,11 +180,14 @@ export function outfitBuses(group, count) {
   const kits = fittings();
   const state = new THREE.InstancedBufferAttribute(new Float32Array(4 * count), 4);
   state.setUsage(THREE.DynamicDrawUsage);
+  const sway = new THREE.InstancedBufferAttribute(new Float32Array(4 * count), 4);
+  sway.setUsage(THREE.DynamicDrawUsage);
   function add(g, material, name) {
     const own = new THREE.BufferGeometry();
     for (const [key, attr] of Object.entries(g.attributes)) own.setAttribute(key, attr);
     own.setIndex(g.index);
     own.setAttribute('busMotion', state);
+    if (g === kits.trim) own.setAttribute('busInterior', sway);
     const mesh = new THREE.InstancedMesh(own, material, count);
     mesh.name = name;
     mesh.receiveShadow = true;
@@ -179,5 +196,5 @@ export function outfitBuses(group, count) {
   }
   const trim = add(kits.trim, kits.metal, 'BusFittings');
   const glass = add(kits.glass, kits.tint, 'BusWindows');
-  return { trim, glass, state };
+  return { trim, glass, state, sway };
 }

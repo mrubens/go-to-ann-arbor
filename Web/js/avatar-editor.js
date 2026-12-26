@@ -23,7 +23,7 @@ const sections = {
     ['shoulders', 'Shoulder width'], ['waist', 'Waist'], ['hips', 'Hips']
   ],
   style: [
-    ['top', 'Top'], ['topColor', 'Top color'], ['bottom', 'Pants'], ['shoes', 'Shoes'],
+    ['top', 'Top'], ['topColor', 'Top color'], ['legwear', 'Bottoms'], ['bottom', 'Bottom color'], ['shoes', 'Shoes'],
     ['headwear', 'Headwear'], ['helmetColor', 'Helmet color'], ['accent', 'Accessory color'], ['costume', 'Costume beard'], ['bag', 'Bag']
   ],
   dog: []
@@ -50,7 +50,7 @@ function control([field, title], saved) {
   }
 
   const cols = field === 'hairStyle' ? 6 : field === 'hairColor' ? 7
-    : field === 'top' || (field === 'headwear' && items.length > 4) ? 3 : items.length;
+    : field === 'top' ? 4 : field === 'headwear' && items.length > 4 ? 3 : items.length;
   const options = items.map(opt => {
     const artwork = illustration(field, opt.id);
     const chip = color ? `<span style="background:${opt.swatch || '#' + opt.hex.toString(16).padStart(6, '0')}"></span>` : '';

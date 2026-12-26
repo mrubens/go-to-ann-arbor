@@ -1,79 +1,137 @@
-import { worldNow } from './game-clock.js';
 import * as THREE from 'three/webgpu';
-import { uv, vec3, float, sqrt, dot, smoothstep, max, mix, fract, sin, floor, vec2, uniform } from 'three/tsl';
-import { log } from '../lamp-game.js';
-import { cityUniforms } from './tsl-materials.js';
+import {
+  uv,
+  vec3,
+  float,
+  sqrt,
+  dot,
+  smoothstep,
+  max,
+  mix,
+  vec2,
+  uniform,
+  texture,
+  atan,
+  asin,
+  fwidth,
+  normalize,
+  positionWorld,
+  cameraPosition
+} from 'three/tsl';
+import { texture as loadTexture } from '../lamp-game.js';
+import { gameMoment } from './game-clock.js';
+import { lunarOrbit } from './lunar-orbit.js';
+import { cloudOpening } from './clouds.js';
 
-// Lamp: the moon in tonight's real phase, by the game's clock: its age since a known new moon (6 Jan 2000, 18:14 UTC)
-// over the synodic month. A disc far out in the sky where the night light comes from (lighting.js's moonlight), lit on
-// its sunward side (the right while it waxes, as seen from Michigan), faint gray maria on it; it fades in as night
-// falls and out at dawn, and is gone at new moon.
+const smooth = THREE.MathUtils.smoothstep;
+const DISTANCE = 30000;
 
-const SYNODIC = 29.530588853;
-const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
-const DIR = new THREE.Vector3(-0.42, 0.68, 0.60).normalize(); // lighting.js TIME_PRESETS.midnight.sunDir
-// its size as seen from 40 km; it's drawn inside the camera's far plane (9 km on a phone, 14 on the Xbox) and scaled to
-// keep that size
-const DISTANCE = 40000, RADIUS = 520;
-
-function moonAge(now = worldNow()) {
-  const days = (now - NEW_MOON) / 864e5;
-  return ((days / SYNODIC) % 1 + 1) % 1;
+// The fallback has the same colour space and sampling as the small
+// global mosaic. Only the texture binding changes as the file arrives.
+function nearSide() {
+  const pale = new THREE.DataTexture(new Uint8Array([142, 141, 137, 255]), 1, 1);
+  pale.minFilter = pale.magFilter = THREE.LinearFilter;
+  pale.needsUpdate = true;
+  const lunar = texture(pale);
+  (async () => {
+    try {
+      const map = await loadTexture('assets/lroc_color_poles_1k.jpg');
+      if (map) {
+        lunar.value = map;
+        pale.dispose();
+      }
+    } catch {
+      /* A missing photograph still leaves the phase and earthshine. */
+    }
+  })();
+  return lunar;
 }
 
-const PHASES = ['new moon', 'waxing crescent', 'first quarter', 'waxing gibbous', 'full moon', 'waning gibbous', 'last quarter', 'waning crescent'];
-
-function createMoon(group) {
+export function createMoon(group) {
   group.name = 'Moon';
-  const uSun = uniform(new THREE.Vector3());
-  let lit = 0, phased = false, mesh = null;
-  // the phase by the clock now: set as it's made, and again when Ann Arbor's date turns over while it's played (main.js)
-  function setPhase() {
-    const age = moonAge();
-    const angle = age * Math.PI * 2;
-    uSun.value.set(Math.sin(angle), 0, -Math.cos(angle));
-    lit = (1 - Math.cos(angle)) / 2;
-    phased = lit > 0.015;
-    if (mesh) mesh.visible = phased && mesh.visible;
-    log(`[moon] ${PHASES[Math.round(age * 8) % 8]}, ${Math.round(lit * 100)}% lit`);
+  const light = uniform(new THREE.Vector3()),
+    prime = uniform(new THREE.Vector3()),
+    east = uniform(new THREE.Vector3());
+  const uDay = uniform(0),
+    uWarm = uniform(0),
+    uFade = uniform(0);
+  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
+  // Pad the billboard outside the limb for antialiasing at street scale.
+  const pad = 1.35;
+  const p = uv().mul(2).sub(1).mul(pad);
+  const r2 = dot(p, p);
+  const pixel = fwidth(r2).mul(0.51).clamp(0.002, 0.8);
+  const disc = smoothstep(float(1).sub(pixel), pixel.add(1), r2).oneMinus();
+  const n = vec3(p.x, p.y, sqrt(max(float(0), float(1).sub(r2))));
+  const phase = dot(n, light);
+  const edge = fwidth(phase).mul(0.45).clamp(0.022, 0.26);
+  const lit = smoothstep(edge.negate(), edge, phase);
+  // Longitude zero is in the middle of the LROC mosaic. The up axis
+  // of the billboard is lunar north projected into the sky.
+  const longitude = atan(dot(n, east), dot(n, prime));
+  const latitude = asin(dot(n, prime.cross(east)).clamp(-1, 1));
+  const at = vec2(longitude.mul(0.5 / Math.PI), latitude.mul(1 / Math.PI)).add(0.5);
+  const ground = nearSide().sample(at).rgb;
+  const tint = mix(vec3(0.99, 1, 1.04), vec3(1, 0.61, 0.32), uWarm);
+  const relief = phase.max(0).sqrt().mul(0.49).add(0.51);
+  const face = ground.mul(ground).mul(tint);
+  const dir = normalize(positionWorld.sub(cameraPosition));
+  mat.colorNode = face.mul(mix(float(0.048), relief.mul(1.96), lit));
+  mat.opacityNode = disc
+    .mul(uFade)
+    .mul(mix(float(1), lit, uDay))
+    .mul(cloudOpening(dir));
+
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2 * pad, 2 * pad), mat);
+  mesh.name = 'LunarDisc';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.visible = false;
+  group.add(mesh);
+  const inverse = new THREE.Quaternion();
+  let orbit, observed;
+  function setPhase(ms = gameMoment()) {
+    observed = ms;
+    orbit = lunarOrbit(ms);
   }
   setPhase();
 
-  const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false });
-  const hash = (p) => fract(sin(dot(p, vec2(12.9898, 78.233))).mul(43758.5453));
-  {
-    const p = uv().mul(2).sub(1);
-    const r2 = dot(p, p);
-    const disc = float(1).sub(smoothstep(0.96, 1.0, r2));
-    const n = vec3(p.x, p.y, sqrt(max(float(0), float(1).sub(r2))));
-    const light = smoothstep(-0.04, 0.08, dot(n, uSun));
-    // the maria, a few soft dark seas
-    const q = p.mul(2.2);
-    const seas = smoothstep(0.55, 0.85, hash(floor(q.add(0.3))).mul(0.6).add(hash(floor(q.mul(1.7))).mul(0.4)));
-    const face = mix(vec3(0.95, 0.94, 0.9), vec3(0.62, 0.63, 0.64), seas.mul(0.6));
-    // earthshine leaves the dark side just visible
-    const night = smoothstep(0.7, 1.45, cityUniforms.uInteriorGlow);
-    mat.colorNode = face.mul(mix(float(0.035), float(1.6), light));
-    mat.opacityNode = disc.mul(night);
-  }
-
-  mesh = new THREE.Mesh(new THREE.PlaneGeometry(RADIUS * 2, RADIUS * 2), mat);
-  mesh.name = 'Moon';
-  mesh.frustumCulled = false;
-  mesh.renderOrder = -1;
-  mesh.visible = phased;
-  group.add(mesh);
-
-  function update(camera) {
-    // not drawn by day, when its opacity (`night` above) is nothing anyway
-    mesh.visible = phased && cityUniforms.uInteriorGlow.value > 0.7;
-    if (!mesh.visible || !camera) return;
+  function update(camera, { night = 0, cover = 0 } = {}) {
+    const now = gameMoment();
+    if (Math.abs(now - observed) >= 500) setPhase(now);
+    const { pole, dir, lit, radius } = orbit;
+    const sky = 1 - smooth(cover, 0.45, 0.86);
+    const darkness = smooth(night, 0.05, 0.67);
+    const clear = smooth(dir.y, 0, 0.073) * smooth(lit, 0.005, 0.032) * sky;
+    uFade.value = clear * (0.38 + 0.62 * darkness);
+    mesh.visible = !!camera && uFade.value > 0.002;
+    if (!mesh.visible) return;
+    uDay.value = 1 - darkness;
+    uWarm.value = 1 - smooth(dir.y, 0.02, 0.26);
     const distance = Math.min(DISTANCE, (camera.far || DISTANCE) * 0.9);
-    mesh.scale.setScalar(distance / DISTANCE);
-    mesh.position.copy(camera.position).addScaledVector(DIR, distance);
+    mesh.scale.setScalar(distance * Math.tan(radius));
+    mesh.position.copy(camera.position).addScaledVector(dir, distance);
+    mesh.up.copy(pole);
     mesh.lookAt(camera.position);
+    inverse.copy(mesh.quaternion).invert();
+    light.value.copy(orbit.sun).applyQuaternion(inverse);
+    prime.value.copy(orbit.zero).applyQuaternion(inverse);
+    east.value.copy(orbit.east).applyQuaternion(inverse);
   }
-  return { update, setPhase, get lit() { return lit; } };
+  return {
+    update,
+    setPhase,
+    // The binoculars may inspect only the same disc the renderer drew.
+    get disc() {
+      return mesh.visible && uFade.value > 0.14 ? orbit : null;
+    },
+    // On a bright sky the pale daylit face disappears into much
+    // thinner clouds than those needed to hide it at midnight.
+    get minOpening() {
+      return 0.19 + uDay.value * 0.65;
+    },
+    get lit() {
+      return orbit.lit;
+    }
+  };
 }
-
-export { createMoon, moonAge };

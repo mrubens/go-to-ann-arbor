@@ -13,12 +13,13 @@ import { gpuOnly, dropBuffers, byteAttribute } from './gpu-only.js';
 import { createVertexPacker, packGroundTile, readGroundTile } from './vertex-pack.js';
 import { nextTask } from './next-task.js';
 import { bankTiles } from './river-bed.js';
+import { gradeBarton, isBartonLanding, correctCrossing, BARTON_WALK, CREST, insideBoom } from './barton-site.js';
 import { gradeDepotLot } from './gandy-site.js';
 import { gradeBuhr } from './buhr-site.js';
 import { gradeRiverLot } from './river-street-lot.js';
 import { gradeBakerLot } from './baker-commons.js';
 import { railApproachHeight } from './rail-profile.js';
-import { b2bMissingBridges, b2bCrossings, onB2BBridge } from './b2b-route.js';
+import { b2bMissingBridges, b2bCrossings, onB2BBridge, onB2B } from './b2b-route.js';
 import * as THREE from 'three/webgpu';
 import { float, texture, uniform, vec2, positionLocal, positionWorld, cameraPosition, normalize, abs, max, min } from 'three/tsl';
 import { hot, log, work } from '../lamp-game.js';
@@ -38,7 +39,7 @@ let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 // read once; the parts of the city built on them name what this returns as one of their inputs.
 async function loadTerrain(url = './data/elevation.bin.gz') {
   grid = await hot(import.meta).keep('heightsAndRiver', () => readHeights(url),
-    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
+    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
   return grid;
 }
 
@@ -96,8 +97,8 @@ const UNDERSIDE = 0.95 + 0.3;
 function gradeBridgeLandings(g) {
   const { x0, z0, cols, rows, heights, step } = g;
   // Junction, direction into the span, half-width including the walks.
-  for (const [x, z, dx, dz, width] of [
-    [453.7, -848.1, 88, -61.3, 9.5],       // Broadway at Division and Beakes
+  for (const [x, z, dx, dz, width, lip = 7.5] of [
+    [453.7, -848.1, 88, -61.3, 15.3, 12],       // Broadway at Division and Beakes
     [1357.7, -666.9, -9.6, -10.8, 11.5]   // E Medical Center Dr
   ]) {
     const len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
@@ -106,7 +107,7 @@ function gradeBridgeLandings(g) {
       for (let i = Math.max(0, Math.floor((x - 28 - x0) / step)); i < cols && x0 + i * step <= x + 28; i++) {
         const a = x0 + i * step - x, b = z0 + j * step - z;
         const s = a * ux + b * uz, side = Math.abs(a * uz - b * ux);
-        const w = Math.min(1, (s + 20) / 8, (7.5 - s) / step, (width + 4 - side) / 4);
+        const w = Math.min(1, (s + 20) / 8, (lip - s) / step, (width + 4 - side) / 4);
         if (w <= 0) continue;
         const k = i + j * cols, floor = level - .025 * Math.max(0, s + 15);
         heights[k] += Math.max(0, floor - heights[k]) * w;
@@ -216,10 +217,19 @@ async function readCore(g, url) {
         const x = x0 + c * step, z = z0 + w * step, f = digAt(r, x, z);
         if (!(f > 0)) continue;
         const i = w * size + c, h = heights[i];
-        const bed = cascadeLevel(x, z, levelAt(r, x, z)) - cascadeDepth(x, z, 1.8);
+        const level = cascadeLevel(x, z, levelAt(r, x, z)), depth = cascadeDepth(x, z, 1.8);
+        const bed = level - depth;
         if (bed < h) heights[i] = h + (bed - h) * f;
+        // Across a narrow bend (Island Park) a 6 m mesh diagonal can
+        // connect two shallow banks even though the 2 m channel flows
+        // through its middle. Lower only the wet ends of that diagonal.
+        if (((c + w) & 1) === 0 && f > .08 && f < .6 && depth === 1.8 &&
+            heights[i] > level - .35 && heights[i] < level + .7 && acrossChannel(r, x, z, step)) {
+          heights[i] = level - .35;
+        }
       }
     }
+    gradeBarton(fine);
     const cm = new Uint16Array(size * size);
     for (let i = 0; i < cm.length; i++) cm[i] = Math.max(0, Math.min(65535, Math.round((heights[i] - CORE_FLOOR) * 100)));
     const core = { x0, z0, step, size, cm, split: null };
@@ -234,6 +244,18 @@ async function readCore(g, url) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The Huron River, sunk into its banks, and the bridges over it
 // ---------------------------------------------------------------------------------------------------------------------
+
+function acrossChannel(r, x, z, step) {
+  for (let dx = -step; dx <= step; dx += 2 * step) {
+    if (digAt(r, x + dx, z) < .35) continue;
+    for (let dz = -step; dz <= step; dz += 2 * step) {
+      if (digAt(r, x, z + dz) < .35) continue;
+      const other = digAt(r, x + dx, z + dz);
+      if (other > .08 && other < .6 && digAt(r, x + dx / 2, z + dz / 2) > .55) return true;
+    }
+  }
+  return false;
+}
 
 // data/river.bin.gz (RIV1, from build-annarbor.py): how far each 2 m cell of the water is dug down towards the bed
 // (0 at the shore to 1 a few metres out), and the water's level on a 10 m grid, a little under its lowest bank. The
@@ -266,7 +288,7 @@ async function readRiver(g, url) {
 // The river's bridges (GEO.riverBridges), and (Lamp) the Border to Border Trail's own the map's river data left out
 // (b2b-route.js: the Broadway Park footbridge, two short ones), as footbridges of their own
 let BRIDGES = null;
-const riverBridges = () => (BRIDGES ??= [...(GEO.riverBridges || []), ...b2bMissingBridges(GEO.riverBridges)]);
+const riverBridges = () => (BRIDGES ??= [...(GEO.riverBridges || []).filter(b => !isBartonLanding(b)).map(correctCrossing), ...b2bMissingBridges(GEO.riverBridges)]);
 
 // The map's water stops short of a footbridge on each side (it's drawn as two ponds, not one channel under the bridge),
 // so the channel under it is dug through: wherever open water lies within 18 m on both sides of the bridge, the bed
@@ -276,7 +298,7 @@ function joinUnderFootbridges(r) {
   r.gaps = [];
   const R = 18, OPEN = 170 / 255, EASE = 3;
   for (const b of riverBridges()) {
-    if (b[0] !== 2) continue;
+    if (b[0] !== 2 || b === BARTON_WALK) continue;
     for (let i = 2; i + 3 < b.length; i += 2) {
       const ax = b[i], az = b[i + 1], bx = b[i + 2], bz = b[i + 3], len = Math.hypot(bx - ax, bz - az);
       if (len < 1) continue;
@@ -359,9 +381,23 @@ function riverGaps() {
 // Each bridge's deck, sampled every 4 m along it: a street's (streetDeck), a railway's or a footbridge's (otherDeck).
 // Ways the map splits along a bridge are joined first, so the deck runs whole from bank to bank.
 function buildDecks(g, r) {
+  // Some of the survey cuts the same timber walk into distinct
+  // bridges across water and boardwalks on land. Join at their
+  // shared node, well above the bank on each side.
+  r.boardwalkJoins = new Map();
+  for (const t of GEO.trails || []) {
+    if (t[0] !== 3 || t.length < 6) continue;
+    for (const i of [2, t.length - 2]) {
+      const j = i === 2 ? i + 2 : i - 2, x = t[i], z = t[i + 1];
+      const dx = t[j] - x, dz = t[j + 1] - z;
+      const f = Math.min(1, 1.4 / (Math.hypot(dx, dz) || 1));
+      r.boardwalkJoins.set(endKey(x, z), [x + dx * f, z + dz * f]);
+    }
+  }
   const list = riverBridges().map((b) => {
     const pts = [];
     for (let i = 2; i + 1 < b.length; i += 2) pts.push([b[i], b[i + 1]]);
+    if (b === BARTON_WALK) return { kind: 2, w: b[1], pts, barton: true, seat: .225 };
     const arch = b[0] === 2 && cascadeCrossing(pts);
     return { kind: b[0], w: b[1], pts, ...arch };
   }).filter((b) => b.pts.length >= 2);
@@ -394,15 +430,22 @@ function buildDecks(g, r) {
       joined = true;
     }
   }
+  pairedWalks(list);
   // the ground the decks meet: the city's fine mesh where it's read (the streets as they're drawn), else the 10 m heights
   const gh = (x, z) => (g.core && inCore(g.core, x, z) ? coreHeight(g.core, x, z) : baseHeight(g, x, z));
   // (Lamp: an overpass's ground is the top of any deck already built under it, so it clears that deck as it would a road)
   const under = (x, z) => { const h = gh(x, z); return Math.max(h, onDeck(r, x, z, h, true)); };
-  for (const b of [...list, ...overpasses]) {
+  // Fit the street first. A mapped sidewalk can precede its road
+  // in the source and needs the final, extended deck at both ends.
+  const roads = list.filter(b => b.kind !== 2), walks = list.filter(b => b.kind === 2);
+  for (const b of [...roads, ...walks, ...overpasses]) {
+    if (b.street?.road.deck) {
+      r.bridges.push(sidewalkDeck(b.street, gh));
+      continue;
+    }
     let made = b.kind === 0 ? streetDeck(g, r, b, b.overpass ? under : gh) : otherDeck(g, r, b, gh);
-    // Lamp: a footbridge whose deck crosses the Border to Border Trail too low to pass under (under 3.2 m) ends at the
-    // trail's edge instead, its longer part kept (the span over the water): at Broadway the two footbridges' ramps
-    // stood across the trail under the arches, a wall the rider was thrown off against
+    // Keep the railings of a separate low bridge clear of a
+    // crossing trail. Shared road sidewalks are already fitted.
     const mid = b.pts[Math.floor(b.pts.length / 2)], mid2 = b.pts[Math.max(0, Math.floor(b.pts.length / 2) - 1)];
     if (b.kind === 2 && made && !b.b2b && !onB2BBridge((mid[0] + mid2[0]) / 2, (mid[1] + mid2[1]) / 2)) { // (not one of the trail's own)
       const cut = trailCut(b.pts, made.deck, gh);
@@ -410,6 +453,7 @@ function buildDecks(g, r) {
     }
     if (!made) continue;
     const { S, deck } = made;
+    if (b.walkWidth) b.deck = deck;
     r.bridges.push(deck);
     if (deck.overpass) {
       // (Lamp) its headroom over the road under it, for the log
@@ -417,27 +461,170 @@ function buildDecks(g, r) {
       const clear = over.length ? Math.min(...over.map((p) => p[3] - p[7])) : 0;
       (r.overpassLog ??= []).push(`${deck.name} over ${deck.over.join(', ')} ${Math.round(deck.length)} m, ${clear.toFixed(1)} m up`);
     }
-    // All the streets need to be in the index before fitting parallel
-    // footbridges. Index the walks once their positions are final.
     if (deck.kind !== 2) indexDeck(r, deck, S);
   }
   sideBySide(r.bridges);
-  walksAlongside(r.bridges, gh);
-  for (const d of r.bridges) if (d.kind === 2) {
-    // Share the curve with the planks. Linear interpolation between
-    // the original 4 m stations misses the arch by up to seven cm.
-    const curve = new THREE.CatmullRomCurve3(d.points.map(p => new THREE.Vector3(p[0], p[3], p[1])), false, 'centripetal');
-    const length = curve.getLength(), n = Math.max(4, Math.ceil(length / .5));
-    const line = curve.getSpacedPoints(n), path = [];
-    d.walk = { length, line };
-    // One metre between samples for the floor query. Keep both ends.
-    for (let i = 0; i <= n; i++) {
-      if (i % 2 && i < n) continue;
-      const p = line[i];
-      path.push([p.x, p.z, length * i / n, p.y]);
-    }
-    indexDeck(r, d, path);
+  for (const d of r.bridges) {
+    if (d.kind !== 2) continue;
+    if (d.sidewalk) indexSidewalk(r, d);
+    else indexFootbridge(r, d, gh);
   }
+}
+
+function indexSidewalk(r, d) {
+  const path = d.points.slice();
+  for (const end of [0, 1]) {
+    const pad = d.walk.aprons[end];
+    for (const p of pad?.rows || []) {
+      if (!p.s) continue;
+      const pt = [p.x, p.z, end ? d.length + p.s : -p.s, p.y, false, p.half, p.ux, p.uz];
+      if (end) path.push(pt);
+      else path.unshift(pt);
+    }
+  }
+  indexDeck(r, d, path);
+  for (const p of [path[0], path.at(-1)]) indexLanding(r, p);
+}
+
+function indexFootbridge(r, d, gh) {
+  // Meet the trail, even on the high side of the bank.
+  for (const step of [1, -1]) {
+    const line = d.points;
+    const i = step === 1 ? 0 : line.length - 1,
+      p = line[i],
+      next = line[i + step];
+    if (d.barton || r.boardwalkJoins.has(endKey(p[0], p[1]))) continue;
+    const len = Math.hypot(p[0] - next[0], p[1] - next[1]) || 1;
+    const ux = (p[0] - next[0]) / len,
+      uz = (p[1] - next[1]) / len;
+    const layer = d.seat || pathDepth(p[0], p[1]);
+    const start = gh(p[0], p[1]) + layer;
+    // The open span sometimes ends partway up the bank. Carry
+    // the path across that lip with a sloped seat, without
+    // transferring the sharp grade to the last few boards.
+    p[3] = Math.max(p[3], start);
+    for (let s = 0.5; s <= 2.5; s += 0.5) {
+      const bank = gh(p[0] + ux * s, p[1] + uz * s);
+      p[3] = Math.max(p[3], Math.min(start + 1.58, bank + layer - 0.125 * s));
+    }
+  }
+  if (!d.barton) {
+    // A bridge across two channels also has to clear the island
+    // between them. Include the uphill edge on a sloping bank.
+    const P = d.points;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i],
+        a = P[Math.max(0, i - 1)],
+        b = P[Math.min(P.length - 1, i + 1)];
+      if (r.boardwalkJoins.has(endKey(p[0], p[1]))) continue;
+      const dx = b[0] - a[0],
+        dz = b[1] - a[1],
+        r0 = Math.min(0.9, d.half * 0.66) / (Math.hypot(dx, dz) || 1);
+      const high = Math.max(gh(p[0], p[1]), gh(p[0] + dz * r0, p[1] - dx * r0), gh(p[0] - dz * r0, p[1] + dx * r0));
+      p[3] = Math.max(p[3], high + LIFT.lawn + 0.06);
+    }
+    // Ease both approaches over the neighbouring stations.
+    for (const k of [1, -1]) {
+      for (let i = k === 1 ? 1 : P.length - 2; i >= 0 && i < P.length; i += k) {
+        const a = P[i - k],
+          b = P[i];
+        b[3] = Math.max(b[3], a[3] - 0.13 * Math.abs(a[2] - b[2]));
+      }
+    }
+  }
+  // Share the curve with the planks. Linear interpolation between
+  // the original 4 m stations misses the arch by up to seven cm.
+  const curve = new THREE.CatmullRomCurve3(
+    d.points.map((p) => new THREE.Vector3(p[0], p[3], p[1])),
+    false,
+    'centripetal'
+  );
+  const length = curve.getLength(),
+    n = Math.max(4, Math.ceil(length / 0.5));
+  const line = curve.getSpacedPoints(n),
+    path = [];
+  d.walk = { length, line };
+  // One metre between samples for the floor query. Keep both ends.
+  for (let i = 0; i <= n; i++) {
+    if (i % 2 && i < n) continue;
+    const p = line[i];
+    path.push([p.x, p.z, (length * i) / n, p.y]);
+  }
+  if (!d.barton) {
+    const start = bankSeat(line[0], line[1], gh, r.boardwalkJoins);
+    const end = bankSeat(line[n], line[n - 1], gh, r.boardwalkJoins);
+    d.walk.aprons = [start, end];
+    path.unshift([start.x, start.z, -start.run, start.y]);
+    path.push([end.x, end.z, length + end.run, end.y]);
+  }
+  indexDeck(r, d, path);
+  for (const i of [0, path.length - 1]) indexLanding(r, path[i]);
+}
+
+// A plank needs to land above the finished trail, including the
+// asphalt over the underlying gravel along the Border to Border path.
+const endKey = (x, z) => Math.round(x * 100) * 10000000 + Math.round(z * 100);
+const pathDepth = (x, z) => LIFT.lawn + (onB2B(x, z, 0.08) ? 0.112 : 0.064);
+
+// Most ends need only a short threshold. The mapped walk between
+// Gallup's islands ends out over the bank, more than a metre above
+// the earth. Follow the deck tangent until the pad can bear on land.
+function bankSeat(a, b, ground, joins) {
+  const d = Math.hypot(a.x - b.x, a.z - b.z) || 1;
+  const ux = (a.x - b.x) / d,
+    uz = (a.z - b.z) / d;
+  if (joins.has(endKey(a.x, a.z))) {
+    const run = 0.12;
+    return { a, ux, uz, run, x: a.x + ux * run, z: a.z + uz * run, y: a.y, timber: true };
+  }
+  const paved = onB2B(a.x, a.z, 0.08);
+  for (let i = 0; ; i++) {
+    const run = 0.78 + i * 0.08,
+      x = a.x + run * ux,
+      z = a.z + run * uz;
+    const h = ground(x, z) + (paved ? 0.28 : 0.213);
+    // Pass the steep part of the bank before handing the wheel back.
+    const grade = ground(x + ux * 0.5, z + uz * 0.5) - ground(x, z);
+    if (i < 32 && (h < a.y - 0.078 * run || grade > 0.096)) continue;
+    const y = Math.max(a.y - 0.125 * run, Math.min(a.y + 0.15 * run, h));
+    return { a, ux, uz, x, y, z, run };
+  }
+}
+
+// Allow room to roll between the path up on the lawn and the
+// travel plane that normally runs below the lawn. The last plank
+// was enough of a drop to send a bike into the air at 10 mph.
+function indexLanding(r, point) {
+  const ends = (r.landings ??= new Map());
+  const [x, z] = point;
+  for (let i = Math.floor((x - 6) / BUCKET); i <= Math.floor((x + 6) / BUCKET); i++) {
+    for (let j = Math.floor((z - 6) / BUCKET); j <= Math.floor((z + 6) / BUCKET); j++) {
+      const k = bucketKey(i, j);
+      if (!ends.has(k)) ends.set(k, []);
+      ends.get(k).push(point);
+    }
+  }
+}
+
+// Only the six metres nearest each landing need a transition.
+export function landingDistance(x, z, y) {
+  const ends = grid?.river?.landings?.get(bucketKey(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
+  if (!ends) return Infinity;
+  let nearest = 36;
+  for (const [px, pz, , h] of ends) {
+    // A trail on the lower bank may pass close to a landing
+    // overhead. Fade the lift away there as well as along the path.
+    const dy = Math.max(0, Math.abs(h - y) - 1.7);
+    nearest = Math.min(nearest, (px - x) ** 2 + (pz - z) ** 2 + 16 * dy * dy);
+  }
+  return nearest === 36 ? Infinity : Math.sqrt(nearest);
+}
+
+export function landingRise(x, z, y) {
+  const distance = landingDistance(x, z, y);
+  if (distance >= 6) return 0;
+  const t = Math.min(1, (6 - distance) / 4.35);
+  return 0.205 * t * t * (3 - 2 * t);
 }
 
 function indexDeck(r, deck, S) {
@@ -447,7 +634,7 @@ function indexDeck(r, deck, S) {
     const line = deck.kind === 2 ? S : deck.points;
     const seg = { deck, a: line[i], b: line[i + 1] };
     // (a street's or railway's also 6 m beside it, for the ground's layers there: ground-core.js deckLayer)
-    const pad = deck.half + (deck.kind !== 2 ? 6 : .2);
+    const pad = deck.kind === 2 ? Math.max(deck.half, seg.a[5] || 0, seg.b[5] || 0) + .2 : deck.half + 6;
     const x0 = Math.min(S[i][0], S[i + 1][0]) - pad, x1 = Math.max(S[i][0], S[i + 1][0]) + pad;
     const z0 = Math.min(S[i][1], S[i + 1][1]) - pad, z1 = Math.max(S[i][1], S[i + 1][1]) + pad;
     for (let bx = Math.floor(x0 / BUCKET); bx <= Math.floor(x1 / BUCKET); bx++) {
@@ -513,114 +700,160 @@ function sideBySide(decks) {
   }
 }
 
-// Lamp: a footpath the map draws beside a street's bridge, along it, rides at the street's own deck, a curb's height up,
-// as a bridge's sidewalk does. Built alone, it ran in a straight slope from one bank's height to the other's, while the
-// road beside it came down off the high bank and ran level over the water: across Huron Parkway the walks stood up to
-// 4 m over the road, over the car's roof. Only where it lies right beside the road and runs with it (a path crossing
-// under or over keeps its own height), eased over a few samples where it comes onto and off the street's deck.
-function walksAlongside(decks, bank) {
-  const streets = decks.filter((d) => d.kind === 0);
-  const box = (d, pad) => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const p of d.points) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); z0 = Math.min(z0, p[1]); z1 = Math.max(z1, p[1]); }
-    return [x0 - pad, x1 + pad, z0 - pad, z1 + pad];
-  };
-  const boxes = streets.map((d) => box(d, d.half + 4));
-  let moved = 0;
-  for (const F of decks) {
-    if (F.kind !== 2) continue;
-    const P = F.points, fb = box(F, F.half);
-    const near = streets.filter((_, i) => !(boxes[i][1] < fb[0] || fb[1] < boxes[i][0] || boxes[i][3] < fb[2] || fb[3] < boxes[i][2]));
-    if (!near.length) continue;
-    const target = P.map((p, k) => {
-      const k2 = Math.min(P.length - 1, k + 1), k0 = Math.max(0, k - 1);
-      const tl = Math.hypot(P[k2][0] - P[k0][0], P[k2][1] - P[k0][1]) || 1, tx = (P[k2][0] - P[k0][0]) / tl, tz = (P[k2][1] - P[k0][1]) / tl;
-      let best = null, bd = Infinity;
-      for (const S of near) {
-        const Q = S.points;
-        for (let m = 0; m + 1 < Q.length; m++) {
-          const ex = Q[m + 1][0] - Q[m][0], ez = Q[m + 1][1] - Q[m][1], l2 = ex * ex + ez * ez || 1;
-          const u = ((p[0] - Q[m][0]) * ex + (p[1] - Q[m][1]) * ez) / l2;
-          if (u < 0 || u > 1) continue;
-          const d = Math.hypot(p[0] - Q[m][0] - ex * u, p[1] - Q[m][1] - ez * u);
-          if (d > S.half + F.half + 1.5 || d >= bd) continue;
-          if (Math.abs((tx * ex + tz * ez) / Math.sqrt(l2)) < 0.9) continue; // (crossing it, not beside it)
-          const top = Q[m][3] + (Q[m + 1][3] - Q[m][3]) * u + 0.2;
-          // (only ever brought down to it: a path well below a bridge, along it, runs under its spans, as the riverside
-          // walks under Broadway's do)
-          if (p[3] < top + 0.1) continue;
-          bd = d;
-          best = top;
-        }
+// City of Ann Arbor 2023 Transportation Asset Management Plan, PDF pp. 130–132.
+// https://www.a2gov.org/media/j2bjubbc/tamp_ann-arbor_2023-final.pdf#page=130
+// Outside widths, converted from feet and inches. Fuller has two
+// parallel decks. The road graph treats them as one carriageway.
+const WALK_SPAN = {
+  'Maiden Ln': (70 + 11.25 / 12) * 0.3048,
+  'Fuller Rd': 2 * (40 + 10.5 / 12) * 0.3048,
+  'Broadway St': 73 * 0.3048,
+  'Huron Pkwy': (75 + 1.5 / 12) * 0.3048
+};
+
+// The survey includes separate lines for the sidewalks on both sides of
+// four street bridges. Match the pair before fitting the height of the
+// road. A line across only the water (Broadway) still uses the sidewalk
+// for the full viaduct, including its spans over the tracks and Depot St.
+function pairedWalks(list) {
+  for (const road of list) {
+    if (road.kind !== 0) continue;
+    const sides = new Map();
+    for (const walk of list) {
+      if (walk.kind !== 2 || walk.street || walk.barton) continue;
+      const P = walk.pts,
+        Q = road.pts,
+        mid = Math.floor(P.length / 2);
+      const x = (P[mid][0] + P[mid - 1][0]) / 2,
+        z = (P[mid][1] + P[mid - 1][1]) / 2;
+      const vx = P.at(-1)[0] - P[0][0],
+        vz = P.at(-1)[1] - P[0][1],
+        span = Math.hypot(vx, vz);
+      for (let i = 1; i < Q.length; i++) {
+        const [ax, az] = Q[i - 1],
+          dx = Q[i][0] - ax,
+          dz = Q[i][1] - az,
+          l = Math.hypot(dx, dz);
+        const dot = vx * dx + vz * dz;
+        if (l < 0.1 || span < 8 || Math.abs(dot) < 0.93 * span * l) continue;
+        const along = ((x - ax) * dx + (z - az) * dz) / l;
+        if (along < -1 || along > l + 1) continue;
+        const offset = ((z - az) * dx - (x - ax) * dz) / l;
+        if (Math.abs(Math.abs(offset) - (road.w + walk.w) / 2) > 2.5) continue;
+        sides.set(Math.sign(offset), { walk, reverse: dot < 0 });
+        break;
       }
-      return best;
-    });
-    clearParapet(F, near, bank);
-    if (target.filter((t) => t !== null).length < 3) continue;
-    // the eased height: the street's where it's beside it, blending back to its own over 4 samples either side
-    const own = P.map((p) => p[3]);
-    for (let k = 0; k < P.length; k++) {
-      let w = 0, at = null;
-      for (let j = Math.max(0, k - 4); j <= Math.min(P.length - 1, k + 4); j++) {
-        if (target[j] === null) continue;
-        const wj = 1 - Math.abs(j - k) / 5;
-        if (wj > w) { w = wj; at = target[j]; }
-      }
-      if (at === null) continue;
-      const h = target[k] !== null ? target[k] : own[k] + (at - own[k]) * w;
-      if (Math.abs(h - P[k][3]) > 0.05) moved++;
-      P[k][3] = h;
     }
+    if (sides.size !== 2) continue;
+    const width = WALK_SPAN[streetOf(road.pts)];
+    if (!width) continue;
+    road.walkWidth = (width - road.w) / 2 - 0.35;
+    for (const [side, { walk, reverse }] of sides) walk.street = { road, side, reverse };
   }
-  if (moved) console.log(`[terrain] ${moved} points of footpaths beside street bridges brought to the street's deck`);
 }
 
-// The mapped lines of some parallel walks run right along a street
-// bridge's parapet. With a full-width timber deck that puts a barrier
-// through the boards. Offset only overlapping, parallel runs at street
-// level. Carry the change into the walking surface, supports and rails.
-function clearParapet(walk, streets, bank) {
-  const P = walk.points;
-  const shift = P.map(([x, z, , h], k) => {
-    const a = P[Math.max(0, k - 1)], b = P[Math.min(k + 1, P.length - 1)];
-    const vx = b[0] - a[0], vz = b[1] - a[1], span = Math.hypot(vx, vz);
-    let correction = null, best = Infinity;
-    for (const road of streets) {
-      const w = road.half + walk.half + .16;
-      for (let j = 1; j < road.points.length; j++) {
-        const u = road.points[j - 1], v = road.points[j];
-        const dx = v[0] - u[0], dz = v[1] - u[1], len = Math.hypot(dx, dz);
-        if (len < .01 || Math.abs(dx * vx + dz * vz) < .94 * span * len) continue;
-        const tx = dx / len, tz = dz / len;
-        const along = (x - u[0]) * tx + (z - u[1]) * tz;
-        if (along < -.7 || along > len + .7) continue;
-        const across = tx * (z - u[1]) - tz * (x - u[0]), dist = Math.abs(across);
-        if (dist < road.half - .6 || dist >= w || dist >= best) continue;
-        const grade = u[3] + (v[3] - u[3]) * (along / len);
-        if (h < grade - 2.2 || h > grade + 5.5) continue;
-        best = dist;
-        const extra = Math.sign(across) * (w - dist);
-        correction = [-tz * extra, tx * extra];
-      }
-    }
-    return correction;
-  });
-  if (shift.filter(Boolean).length < 3) return;
-  let length = 0;
-  for (let k = 0; k < P.length; k++) {
-    const p = P[k], prev = P[k - 1];
-    // Ease a return to the mapped path on the bank.
-    const v = shift[k] || shift[k - 1] || shift[k + 1];
-    if (v) {
-      const f = shift[k] ? 1 : .5;
-      p[0] += v[0] * f;
-      p[1] += v[1] * f;
-      if (!k || k === P.length - 1) p[3] = bank(p[0], p[1]);
-    }
-    if (prev) length += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-    p[2] = length;
+// Where the paved walk on land has a different width, a splayed slab
+// joins its centreline to the end of the sidewalk. Measurements are in
+// the local frame of each street end, looking out from the bridge.
+// [length, offset to the left, width of the path it meets] in metres.
+const SIDEWALK_JOINS = {
+  'Broadway St': { '-1': [[5.2, -1.24, 1.6], null] },
+  'Maiden Ln': { 1: [null, [4.8, -1.28, 2.0]], '-1': [null, [3.4, -0.37, 3.15]] },
+  'Huron Pkwy': {
+    1: [
+      [5.8, 1.96, 3],
+      [4.6, -1.42, 3]
+    ],
+    '-1': [
+      [3.1, 0.16, 3],
+      [3.3, 0.24, 3]
+    ]
+  },
+  'Fuller Rd': {
+    1: [
+      [5.2, 1.71, 2.46],
+      [3.85, -1.65, 3]
+    ],
+    '-1': [
+      [3.2, -0.94, 3],
+      [4.32, 0.49, 3]
+    ]
   }
-  walk.length = length;
+};
+
+function sidewalkLinks(street, side, reverse, line, w, bank) {
+  const joins = SIDEWALK_JOINS[street.name]?.[side];
+  const out = [];
+  for (const end of [0, 1]) {
+    const plan = joins?.[reverse ? 1 - end : end];
+    if (!plan) {
+      out.push(null);
+      continue;
+    }
+    const a = end ? line.at(-1) : line[0],
+      b = end ? line.at(-2) : line[1];
+    const l = Math.hypot(a.x - b.x, a.z - b.z) || 1,
+      ux = (a.x - b.x) / l,
+      uz = (a.z - b.z) / l;
+    const [run, offset, width] = plan,
+      rows = [];
+    const n = Math.ceil(run);
+    for (let i = 0; i <= n; i++) {
+      const f = i / n,
+        s = run * f,
+        shift = offset * f;
+      const x = a.x + ux * s + uz * shift,
+        z = a.z + uz * s - ux * shift;
+      const half = (w + (width - w) * f) / 2;
+      const y = i
+        ? Math.max(bank(x, z), bank(x - uz * half, z + ux * half), bank(x + uz * half, z - ux * half)) + 0.234
+        : a.y;
+      rows.push({ x, y, z, ux, uz, half, s });
+    }
+    out.push({ run, rows });
+  }
+  return out;
+}
+
+// Offset each station exactly as the curb mesh does. The sidewalk shares
+// the street's supports and parapet and only needs its walking surface.
+function sidewalkDeck({ road, side, reverse }, bank) {
+  const street = road.deck,
+    P = street.points;
+  const w = street.walkWidth,
+    offset = (side * (street.w + w)) / 2;
+  // Crossfall can leave the uphill curb buried where the bridge
+  // meets the road. Share the last two curb elevations with the mesh.
+  const lip = [];
+  (street.lips ??= {})[side] = lip;
+  const points = P.map((p, i) => {
+    const a = P[Math.max(0, i - 1)],
+      b = P[Math.min(P.length - 1, i + 1)];
+    const dx = b[0] - a[0],
+      dz = b[1] - a[1],
+      s = offset / (Math.hypot(dx, dz) || 1);
+    const x = p[0] - s * dz,
+      z = p[1] + s * dx,
+      roadY = streetDeckY(street, p);
+    lip[i] = 0.2;
+    if (!i || i === P.length - 1) {
+      const r = w / 2 / (Math.hypot(dx, dz) || 1);
+      const high = Math.max(bank(x - r * dz, z + r * dx), bank(x + r * dz, z - r * dx), bank(x, z));
+      lip[i] = Math.min(0.405, Math.max(0.234, high - roadY + 0.23));
+    }
+    return [x, z, 0, roadY + lip[i], p[4]];
+  });
+  if (reverse) points.reverse();
+  let length = 0;
+  const line = points.map(([x, z, , y], i) => {
+    if (i) length += Math.hypot(x - points[i - 1][0], z - points[i - 1][1]);
+    points[i][2] = length;
+    return new THREE.Vector3(x, y, z);
+  });
+  const middle = line[Math.floor(line.length / 2)];
+  const b2b = onB2BBridge(middle.x, middle.z);
+  const aprons = sidewalkLinks(street, side, reverse, line, w, bank);
+  return { kind: 2, w, half: w / 2, sidewalk: street.name, b2b, points, length, walk: { length, line, aprons } };
 }
 
 // A line of points resampled every 4 m, and the distance along it at each
@@ -961,7 +1194,7 @@ function streetDeck(g, r, b, gh) {
   // (Lamp) a freeway's deck as wide as its road along it: an overpass carried on along the road past the bridge's own
   // way, or a river bridge, met wider lanes there (M-14's 3 lanes onto a 2-lane bridge way) and its parapets stood in them
   const w = fw ? Math.max(b.w, widthAlong(S, name)) : b.w;
-  const half = o ? w / 2 + (o.fw ? 0.6 : 1.5) : w / 2 + 1.5;
+  const half = w / 2 + (b.walkWidth ? b.walkWidth + .35 : o?.fw ? .6 : 1.5);
   const flip = o && S.length > 1 && o.pts.length >= 4 && (S[1][0] - S[0][0]) * (o.pts[2] - o.pts[0]) + (S[1][1] - S[0][1]) * (o.pts[3] - o.pts[1]) < 0;
   const sw = !o ? 3 : flip ? ((o.sw & 1) << 1) | ((o.sw & 2) >> 1) : o.sw;
   // (Lamp) a street's own bridge (o.rail set) over a railway or another street; where the map has it on fill between its
@@ -1025,8 +1258,8 @@ function streetDeck(g, r, b, gh) {
       }
     }
   }
-  const deck = { kind: 0, w, name, level: false, half, length: s, layer: o?.layer || 1, overpass: !!o, own, freeway: !!o?.fw, sw, over: o?.over || [], under,
-    keep: o ? roadsKept(S, o.over) : null, gaps: joinGaps(S, L, H, G, name, o?.over || [], half), crossers: roadsNear(S, name, half),
+  const deck = { kind: 0, w, name, walkWidth: b.walkWidth, level: false, half, length: s, layer: o?.layer || 1, overpass: !!o, own, freeway: !!o?.fw, sw, over: o?.over || [], under,
+    keep: o ? roadsKept(S, o.over) : null, gaps: b.walkWidth && name === 'Huron Pkwy' ? [] : joinGaps(S, L, H, G, name, o?.over || [], half), crossers: roadsNear(S, name, half),
     // [x, z, along, top, over the water, not the ground (a road crosses under: onDeck), a railway under it, the ground,
     // (Lamp) open air under it (not the ground either), on a street's own bridge's fill between its spans]
     points: S.map((p, i) => [p[0], p[1], L[i], H[i], wet[i], overRoad[i], overRail[i], G[i], !!o && !wet[i] && H[i] - G[i] > 3.15 && !(onFill[i] && !overRoad[i] && !overRail[i]),
@@ -1189,15 +1422,20 @@ function roadsKept(S, names) {
 }
 
 // A railway's bridge or a footbridge: from the ground at one end to the ground at the other, raised where it's over the
-// water to clear it (3.5 m under a railway's girders, 1.3 m under a footbridge's)
+// water to clear it, with a grade limit on a short footbridge.
 function otherDeck(g, r, b, gh) {
   {
     const { S, L, s } = sampled(b.pts);
     if (s < 3) return null;
     // (Lamp: a footbridge's ends on the ground as it's drawn, the paths leading onto it: on the 10 m heights they stood
     // up to a metre over or under the path, a step or a wall to ride into)
+    if (b.barton) return { S, deck: { ...b, half: b.w / 2, length: s, points: S.map(([x, z], i) => [x, z, L[i], CREST, false, false]) } };
     const foot = b.kind === 2;
-    const end = p => foot ? gh(...p) + (b.seat || 0) : baseHeight(g, ...p);
+    const end = p => {
+      if (!foot) return baseHeight(g, ...p);
+      const h = gh(...p), join = r.boardwalkJoins.get(endKey(...p));
+      return join ? Math.max(h + .32, gh(...join) + .38) : h + (b.seat || pathDepth(...p));
+    };
     const ha = end(S[0]), hb = end(S.at(-1));
     const clear = b.kind === 2 ? 2.6 : 4.6, reach = b.kind === 2 ? 0 : b.w / 2 + 2.5;
     const wet = S.map(([x, z], i) => {
@@ -1379,7 +1617,7 @@ function waterLevel(x, z) {
 }
 
 // The top of a footbridge's deck at (x, z), or -Infinity off every footbridge
-function footbridgeTop(x, z, ux, uz, squareEnds = false) {
+function footbridgeTop(x, z, ux, uz, squareEnds = false, underStreets = false) {
   const list = grid?.river?.footBuckets?.get(bucketKey(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
   if (!list) return -Infinity;
   // indexDeck appends each bridge's segments together. Among the
@@ -1388,6 +1626,7 @@ function footbridgeTop(x, z, ux, uz, squareEnds = false) {
   // made a 20 cm stair every four metres on a smooth wooden ramp.
   let top = -Infinity, current = null, best = Infinity, y = -Infinity;
   for (const { deck, a, b } of list) {
+    if (underStreets && deck.sidewalk && !deck.b2b) continue;
     if (deck !== current) {
       top = Math.max(top, y);
       best = Infinity;
@@ -1397,16 +1636,24 @@ function footbridgeTop(x, z, ux, uz, squareEnds = false) {
     const ex = b[0] - a[0], ez = b[1] - a[1], l2 = ex * ex + ez * ez || 1;
     // A path crossing the bridge underneath stays on the lower trail.
     if (ux != null && (ux * ex + uz * ez) ** 2 < .64 * l2) continue;
-    const along = ((x - a[0]) * ex + (z - a[1]) * ez) / l2;
+    // Each row on a splayed slab is square to the street. Measuring
+    // along its diagonal would push the uphill corner onto the deck.
+    const pad = deck.sidewalk && (a[5] ? a : b[5] ? b : null);
+    const along = pad
+      ? ((x - a[0]) * pad[6] + (z - a[1]) * pad[7]) / (ex * pad[6] + ez * pad[7])
+      : ((x - a[0]) * ex + (z - a[1]) * ez) / l2;
+    if (pad && (along < -.0001 || along > 1.0001)) continue;
     const u = Math.min(1, Math.max(0, along));
     // Short landings meet the trail at a straight edge. A round cap
     // would stop the paved approach a metre and a half too early.
-    if (deck.seat || squareEnds) {
-      const s = a[2] + (b[2] - a[2]) * along;
-      if (s < -.1 || s > deck.walk.length + .1) continue;
-    }
+    const s = a[2] + (b[2] - a[2]) * along;
+    const { aprons, length } = deck.walk;
+    if (squareEnds || !aprons) {
+      if (s < -.1 || s > length + .1) continue;
+    } else if (s < -(aprons[0]?.run ?? .1) || s > length + (aprons[1]?.run ?? .1)) continue;
     const dist = (x - a[0] - ex * u) ** 2 + (z - a[1] - ez * u) ** 2;
-    if (dist >= best || dist > (deck.half + .2) ** 2) continue;
+    const half = deck.sidewalk ? (a[5] ?? deck.half) * (1 - u) + (b[5] ?? deck.half) * u : deck.half;
+    if (dist >= best || dist > (half + .2) ** 2) continue;
     best = dist;
     y = a[3] + (b[3] - a[3]) * u;
   }
@@ -1620,6 +1867,27 @@ function riverDepth(x, z) {
   return r ? digAt(r, x, z) : 0;
 }
 
+// Air just over open river water. Skip narrow bank margins, cut-out
+// swimming pools and the dry apron above each sill.
+export function openRiverLevel(x, z) {
+  const r = grid?.river;
+  if (!r || digAt(r, x, z) < 0.87) return null;
+  const y = cascadeLevel(x, z, levelAt(r, x, z));
+  return riverbedHeight(x, z) < y - 0.08 ? y : null;
+}
+
+// Depth in metres down to the rendered bed, even underneath a
+// street or rail bridge. The dig mask alone allows the ends of a
+// boat to disappear into a steep bank. Pools cut their own basins.
+export function waterColumn(x, z) {
+  const pool = pools?.wet ? pools.wet(x, z) : pools?.at(x, z);
+  if (pool) return pool.depth ?? 1;
+  const r = grid?.river;
+  if (!r || digAt(r, x, z) < .06) return -1;
+  const level = cascadeLevel(x, z, levelAt(r, x, z));
+  return level - riverbedHeight(x, z) - LIFT.riverbed;
+}
+
 // Actual metres below open water. riverDepth is a shoreline mask, not
 // a distance, and groundHeight on a bridge returns the deck overhead.
 // Pool basins cut through the survey ground and have their own floor.
@@ -1746,7 +2014,7 @@ function nearestWater(x, z, reach = 600) {
     for (let c = Math.max(0, fc - span); c <= Math.min(f.cols - 1, fc + span); c++) {
       if (!Number.isFinite(f.distAt(c, w))) continue;
       const px = f.x0 + c * FLOW_STEP, pz = f.z0 + w * FLOW_STEP;
-      if (riverDepth(px, pz) < 0.9) continue;
+      if (riverDepth(px, pz) < 0.9 || insideBoom(px, pz)) continue;
       const d = (px - x) ** 2 + (pz - z) ** 2;
       if (d < bestD) { bestD = d; best = { x: px, z: pz }; }
     }

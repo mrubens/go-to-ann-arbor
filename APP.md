@@ -207,11 +207,13 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
 - **Birds of Ann Arbor**. On foot or afloat, face a bird and hold O. Drag or use the arrow keys to aim.
   With a controller, hold the right stick in and tilt it to aim. A tap still recenters the camera.
   On touch, tap the binoculars, drag to aim and tap the × to lower them. Keep the same animal in sight
-  for two seconds. If it disappears behind a tree, find it again to restart the count.
+  for two seconds. If it disappears behind a tree, find it again within five seconds to keep your progress.
   Your first sighting of each of 18 birds goes into the Passport with its in-game date and location.
   Press P or tap View in Passport to see the illustration. Listen plays a synthesized version of its call.
   Even an empty stamp has a clue, a suggested season and a map location. A sighting anywhere in town counts.
-  Try the branches near the Gallup canoe livery on a May morning. Squirrels and deer can also be identified.
+  Try the branches near the Gallup canoe livery on a May morning. You can also identify squirrels, deer and dogs.
+  Hold the Moon in the reticle on a clear night to see its phase and the sunlit fraction of its surface.
+  Aim at a house to trace its outline and see the street address when one is available.
   Binoculars and the bird collection are available on devices that run the wildlife simulation.
 - **Date and time**. Open the calendar beside Now, choose an Ann Arbor day and local time, then use Set time.
   The selected instant stays fixed until you choose another one or return to Live now. A row under the date
@@ -418,7 +420,10 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   invented closures are only the fallback; `planes.js` (OpenSky aircraft, every 60 s, the free API's allowance; drawn through the haze, cruisers above 7.5 km with contrails, altitudes less the town's 270 m; made-up flights fill the sky while fewer than three real ones are within 25 km: DTW arrivals and departures, cruisers, small planes landing on and taking off from ARB's runway 6/24 along its heading, rolling out to a stop before they go); `scooters.js` (Bird/Spin GBFS,
   every 2 min; Lime has no Ann Arbor feed); `snow-cover.js` (Open-Meteo snow depth whitens what faces up, through
   `cityUniforms.uSnow`; a material's `userData.snow` sets its share: 0 for water and leaves, 0.18 for plowed roads);
-  `moon.js` (the moon disc in its real phase, where the night light comes from); `sky-stars.js` (the 2,811 naked-eye
+  `lunar-orbit.js` computes the Moon's position from Ann Arbor and its orientation to Earth and the Sun.
+  `moon.js` lights the [LROC surface map](https://svs.gsfc.nasa.gov/4720/) from that direction. At night, shadows
+  follow the Moon and soften as it sets. The Moon and the stars share openings in the cloud cover.
+  `sky-stars.js` (the 2,811 naked-eye
   stars of `star-catalog.js`, from d3-celestial's Yale Bright Star Catalogue, where they really are over Ann Arbor at
   the game's time, `gameMoment` in game-clock.js: laid out once by right ascension and declination and turned each
   frame by the local sidereal time, tilted to 42.28 N; out as night comes in (lighting.js nightFactor), hidden by the

@@ -1,9 +1,10 @@
+import { clearHull, hullAt, keelClearance } from './hull-contact.js';
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, smoothstep, positionGeometry, normalWorld, vec3 } from 'three/tsl';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
-import { groundHeight, groundTilt, waterLevel, riverDepth, riverbedHeight } from './terrain.js';
+import { groundHeight, groundTilt, waterLevel, waterColumn, riverDepth, riverbedHeight } from './terrain.js';
 import { inCascades } from './cascades.js';
 import { PARKING_LOTS } from './city-config.js';
 import { GEO } from './city-geodata.js';
@@ -321,10 +322,10 @@ function boatGeo(withTyres = true) {
 const boatTrailerGeo = (withTyres = true) => merge(boatTrailerParts(withTyres));
 // the boat afloat, its outboard down; its middle at z = 0, its waterline at RUNABOUT.waterline
 const runaboutGeo = () => merge([...runaboutParts(), ...outboardParts(false)]).translate(0, 0, -RUNABOUT.mid);
-const runaboutHullGeo = () => merge(runaboutParts()).translate(0, 0, -RUNABOUT.mid);
+// Use the very same shell under the player's more detailed cockpit.
+const runaboutHullGeo = () => merge(runaboutParts(false)).translate(0, -RUNABOUT.waterline, -RUNABOUT.mid);
 // the outboard down, about the pin it steers on (OUTBOARD, in the boat's frame)
 const OUTBOARD = [0, 0, -7.85 - RUNABOUT.mid];
-const outboardGeo = () => merge(outboardParts(false)).translate(0, 0, 7.85);
 // (`ramp`: unhitched, its winch post down and a deck of planks over its bunks)
 function boatTrailerParts(withTyres, ramp = false) {
   const s = TRAILERS.boat, parts = [];
@@ -355,7 +356,7 @@ function boatTrailerParts(withTyres, ramp = false) {
   if (withTyres) for (const sx of [-1, 1]) tyreAt(parts, sx * 1.04, s.tyre, s.axles[0], s.tyre, 0.2, sx, 0xd7d9db);
   return parts;
 }
-function runaboutParts() {
+function runaboutParts(interior = true) {
   const parts = [];
   // the hull, lofted from transom (t = 0, z -7.75) to bow (t = 1, z -1.75): keel, chine, stripe, sheer
   const N = 16, z0 = -7.75, z1 = -1.75, hullColor = new THREE.Color(0xf6f6f2), stripe = new THREE.Color(1, 1, 1), bottom = new THREE.Color(0xe6e6e0);
@@ -415,6 +416,7 @@ function runaboutParts() {
     quad([-A.in * 0.92, SOLE, A.z], [A.in * 0.92, SOLE, A.z], [B.in * 0.92, SOLE, B.z], [-B.in * 0.92, SOLE, B.z], 0x77746c);
   }
   for (const t of [t0, t1]) { const A = rim(t); quad([-A.in, A.y, A.z], [A.in, A.y, A.z], [A.in * 0.92, SOLE, A.z], [-A.in * 0.92, SOLE, A.z], LINER); }
+  if (!interior) return parts;
   // the bench across the stern, the two seats, the consoles, the split windshield, the bow rail
   parts.push(box(1.7, 0.36, 0.62, 0xe2dccb, 0, 1.3, -6.85));
   parts.push(box(1.7, 0.42, 0.14, 0xe2dccb, 0, 1.62, -7.2));
@@ -955,10 +957,7 @@ function lotRig(rings, kind, k) {
 // ---------------------------------------------------------------------------------------------------------------------
 function runaboutFits(x, z, yaw) {
   if (inCascades(x, z) || riverDepth(x, z) < 0.4) return false;
-  const sn = Math.sin(yaw), cs = Math.cos(yaw);
-  for (const f of [-RUNABOUT.halfL, RUNABOUT.halfL]) if (riverDepth(x + sn * f, z + cs * f) < 0.14) return false;
-  for (const w of [-RUNABOUT.halfW, RUNABOUT.halfW]) if (riverDepth(x + cs * w, z - sn * w) < 0.14) return false;
-  return true;
+  return keelClearance(waterColumn, x, z, yaw, 'motorboat') > 0;
 }
 function bunksWet(x, z) {
   const level = waterLevel(x, z);
@@ -1191,8 +1190,12 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
     // car driven up the bed is well above it; the cab's roof above that is rampTop's)
     const cab = obb(...at((R.head + 0.3 + R.cabFront) / 2), r.yaw, R.halfW, (R.cabFront - R.head - 0.3) / 2, 0);
     cab.maxY = r.y + R.roof - 1.3 + up * (R.head + 0.3);
+    // The driving collider ends below the roof so wheels can come
+    // across the bed. The camera still has to clear the whole cab.
+    cab.cameraRoof = r.y + R.roof + .06 + up * (R.head + .3) - cab.minY;
     const hood = obb(...at((R.cabFront + R.nose) / 2), r.yaw, R.halfW - 0.1, (R.nose - R.cabFront) / 2, 0);
     hood.maxY = r.y + R.hoodY + up * R.nose;
+    hood.cameraRoof = hood.maxY - hood.minY;
     fresh.push(cab, hood);
     for (let z = R.tail + 1; z < R.head; z += 1.2) {
       const h = rollbackDeck(z);
@@ -1200,6 +1203,7 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
       for (const sx of [-1, 1]) {
         const c = obb(r.x + sn * z + cs * sx * (R.bedW / 2 + 0.02), r.z + cs * z - sn * sx * (R.bedW / 2 + 0.02), r.yaw, 0.06, 0.6, 0);
         c.maxY = r.y + h - 0.15 + up * z; c.thin = true; c.rampSide = true; delete c.solid;
+        c.cameraRoof = c.maxY + .15 + .6 * R.slope - c.minY;
         fresh.push(c);
       }
     }
@@ -1601,15 +1605,14 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
     changed = true;
   }
   // how far to move the player's boat at (x, z) to clear the ones floating, or null
+  const movingHull = {}, floating = {}, push = { x: 0, z: 0 };
   function collide(x, z, heading, kind, self = null) {
-    const push = { x: 0, z: 0 }, len = kind === 'motorboat' ? 2 : 1, wide = kind === 'motorboat' ? 1.0 : 0.45;
+    if (!launched.length) return null;
+    push.x = push.z = 0;
+    const a = hullAt(x, z, heading, kind, movingHull);
     for (const b of launched) {
-      if (b === self || Math.hypot(b.x - x, b.z - z) > 7) continue;
-      for (const s of [-len, 0, len]) for (const o of [-2, 0, 2]) {
-        const dx = x + Math.sin(heading) * s - b.x - Math.sin(b.yaw) * o, dz = z + Math.cos(heading) * s - b.z - Math.cos(b.yaw) * o;
-        const d = Math.hypot(dx, dz), r = wide + 1.0;
-        if (d < r && d > 1e-4) { push.x += dx / d * (r - d); push.z += dz / d * (r - d); }
-      }
+      if (b === self || Math.abs(b.x - x) > 8 || Math.abs(b.z - z) > 8) continue;
+      clearHull(a, hullAt(b.x, b.z, b.yaw, 'motorboat', floating), push);
     }
     return push.x || push.z ? push : null;
   }
@@ -1722,7 +1725,7 @@ async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null)
 export {
   TRACTOR, TRAILERS, PICKUP_HITCH, TRACTOR_WHEELS, hitchOf, towStep, towStraight, wrap,
   tractorGeo, wheelGeo, TRAILER_GEO, rigMaterial, tinted, setTint, createRigDrawer, trailerPose, paintFor, rgbOf,
-  buildTruckRigs, RUNABOUT, OUTBOARD, runaboutHullGeo, outboardGeo, runaboutFits, boatOff, bunksNear, hullDistance,
+  buildTruckRigs, RUNABOUT, OUTBOARD, runaboutHullGeo, runaboutFits, boatOff, bunksNear, hullDistance,
   ROLLBACK, rollbackDeck, rollbackGeo, rollbackHeight, rollbackTop, rollbackSpots, rollbackCab,
   // (the model makers, for special-vehicles.js)
   piece, box, cyl, rod, fender, merge, lofted, truckTyre, SHINE, PAINT, GLOSS

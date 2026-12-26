@@ -23,6 +23,13 @@ export function shadeCapacity(spots, reach) {
   return Math.min(spots.length, peak) + 64;
 }
 
+// Use the same roof height for shadows and camera clearance. The
+// physics box for parked vehicles stays at a common impact height.
+export function carRoofHeight(spec) {
+  return Math.max(...spec.cabin.roofY.map(row => row[1])) +
+    (spec.cargo ? Math.max(...spec.cargo.rise.map(row => row[1])) : 0);
+}
+
 // Two tapered volumes from the body drawing. Carry the hood, window
 // setback, roof height and long van roof through the change in detail.
 const profiles = new WeakMap();
@@ -35,8 +42,7 @@ function profile(spec) {
   const mean = rows => rows.reduce((sum, row) => sum + row[1], 0) / rows.length;
   const waist = mean(spec.edge);
   const sill = Math.min(.4, mean(spec.sill));
-  const roof = Math.max(...cabin.roofY.map(row => row[1])) +
-    (spec.cargo ? Math.max(...spec.cargo.rise.map(row => row[1])) : 0);
+  const roof = carRoofHeight(spec);
   const rear = spec.cargo ? zRear : cabin.deck;
   const box = (w, bottom, top, back, front) => new THREE.Matrix4()
     .makeScale(w, top - bottom, front - back).setPosition(0, bottom, (front + back) / 2);

@@ -163,5 +163,9 @@ export function busGraphics() {
     });
     if (!i) art.zero = rect;
   }
+  art.request = tile(384, 76, (c,w,h) => {
+    fill(c,w,h,'#07080a');
+    print(c,'STOP REQUESTED',w/2,h/2,w*.95,h*.88,'#ff431b','bold 38px sans-serif');
+  });
   return art;
 }

@@ -31,7 +31,7 @@ import { parkPavilions, pavilionRoofs } from './pavilion-sites.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { buildCityBlocks } from './buildings.js';
 import { setDistricts, setNeighborhoods } from './districts.js';
-import { doorsNear, setRoofShapes, setBuildingLooks, setLidarRoofs, readLidarRoofs, loadDriveways, setEntrySolids, setDraftedEntries, entryTop, entryStair, onEntryStair, paved, onParkingLot } from './houses.js';
+import { doorsNear, setRoofShapes, setBuildingLooks, setLidarRoofs, readLidarRoofs, loadDriveways, setEntrySolids, setDraftedEntries, entryTop, entryStair, entryWheel, onEntryStair, paved, onParkingLot } from './houses.js';
 import { buildStreetDetails, nearestDogScent } from './street-details.js';
 import { createTrafficSystem, createHighwayTraffic, freewayLanes, VEHICLE_RADIUS } from './traffic.js';
 import { loadTheRide } from './theride.js';
@@ -98,7 +98,7 @@ import { CityAudioSystem } from './audio-system.js';
 import { TownSounds } from './audio-town.js';
 import { createDriverHorn } from './car-horn.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
-import { calendarTime, setCalendarTime, worldNow } from './game-clock.js';
+import { calendarTime, setCalendarTime, transitClock, worldNow } from './game-clock.js';
 import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
 import { Binoculars } from './binoculars.js';
@@ -443,7 +443,7 @@ async function initApp() {
     // back from what that start saved: terrain.js), and the yards near the player when they stream
     await Promise.all([setOnTerrain(g.getObjectByName('CityGrid')), streamNear(made.yardLayers)]);
     return made;
-  }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/gallup-docks.js', 'js/cascades.js', 'js/argo-dam.js', 'js/river.js', 'js/water-reads.js', 'js/river-bed.js', 'js/river-finish.js', 'js/surface-tile.js', 'js/bridge-finishes.js', 'js/bridge-structure.js', 'js/timber.js', 'js/tsl-materials.js', 'js/playgrounds.js',
+  }, { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/gallup-docks.js', 'js/cascades.js', 'js/argo-dam.js', 'js/barton-site.js', 'js/hull-contact.js', 'js/river.js', 'js/water-reads.js', 'js/river-bed.js', 'js/river-finish.js', 'js/surface-tile.js', 'js/bridge-finishes.js', 'js/bridge-structure.js', 'js/timber.js', 'js/tsl-materials.js', 'js/playgrounds.js',
     'js/allmendinger-site.js', 'js/allmendinger.js', 'js/allmendinger-play.js', 'js/allmendinger-paths.js', 'js/allmendinger-fields.js', 'js/burns-site.js', 'js/buhr-site.js',
     'js/gallup-site.js', 'js/gallup-play.js', 'js/gallup-rotary.js', 'js/gallup-rides.js', 'js/park-play-tools.js', 'js/park-model.js', 'js/hiking-trails.js', 'js/ball-diamonds.js', 'js/metalwork.js',
     'js/yards.js', 'js/campus-grounds.js', 'js/diag-m.js', 'js/airport-district-data.js', 'js/transit-shelter.js', 'js/shelter-locations.js', 'data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'js/packed-data.js',
@@ -476,7 +476,7 @@ async function initApp() {
   const roundaboutsPart = await live.keep('roundabouts', () => cityPart((g) => buildRoundabouts(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/roundabouts.js', 'js/roundabout-data.js'] });
   const bleachersPart = await live.keep('bleachers', () => cityPart((g) => buildBleachers(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/bleachers.js', 'js/allmendinger-fields.js', 'js/allmendinger-stands.js', 'js/metalwork.js', 'data/bleachers.json'] });
   // the docks and boat launches on the river and its ponds, with boats tied up (boat-docks.js)
-  const docksPart = await live.keep('boatDocks', () => cityPart((g) => buildBoatDocks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/boat-docks.js', 'js/dock-fit.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js', 'data/boat-docks.json'] });
+  const docksPart = await live.keep('boatDocks', () => cityPart((g) => buildBoatDocks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/boat-docks.js', 'js/barton-site.js', 'js/wetlands.js', 'js/wetland-mesh.js', 'js/wetland-sites.js', 'js/dock-fit.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js', 'data/boat-docks.json'] });
   // the Ann Arbor Skatepark in Veterans Memorial Park (skate-park.js)
   const skatePart = await live.keep('skatePark', () => cityPart((g) => buildSkatePark(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/skate-park.js', 'js/tsl-materials.js', 'data/skate-park.json'] });
   // what's on the mountain bike trails: rocks, roots, logs, berms, tabletops and trail posts (mtb-trails.js)
@@ -494,8 +494,9 @@ async function initApp() {
     { inputs: [heights, barriersPart], from: ['js/utility-poles.js', 'js/rail-grid.js', 'js/wheel-support.js', 'js/timber.js', 'js/surface-tile.js'] });
   // Ann Arbor Municipal Airport south of town, with helicopters parked by the FBO to fly (airport.js)
   const airportPart = live.keep('airport', () => cityPart((g) => createAirport(g)), { inputs: [heights], from: ['js/airport.js', 'js/airport-data.js'] });
-  // Lamp: the moon in its real phase (moon.js)
-  const moonPart = live.keep('moon', () => cityPart((g) => createMoon(g)), { from: ['js/moon.js'] });
+  // The Moon as seen from the city at the hour on the clock.
+  const moonPart = live.keep('moon', () => cityPart((g) => createMoon(g)),
+    { from: ['js/moon.js', 'js/sky-coordinates.js', 'js/lunar-orbit.js'] });
   // the stars where they really are over Ann Arbor at the game's time (sky-stars.js)
   const starsPart = live.keep('stars', () => cityPart((g) => createStars(g)), { from: ['js/sky-stars.js', 'js/star-catalog.js'] });
   // how dark the sky is round a camera: the town's glow washes out the faint stars downtown, less out in the country
@@ -503,7 +504,7 @@ async function initApp() {
   const starsAt = (cam) => {
     const p = cam.position, away = Math.hypot(p.x, p.z);
     const dark = Math.max(Math.min(1, Math.max(0, (away - 2500) / 4000)), Math.min(1, Math.max(0, (p.y - 150) / 600)));
-    return { night: lightingSystem.uNightFactor.value, cover: lightingSystem.sky.cloudCoverage.value, dark, time: performance.now() / 1000 };
+    return { night: lightingSystem.uNightFactor.value, cover: lightingSystem.cloudCover.value, dark, time: performance.now() / 1000 };
   };
   await showLoadingStage('Laying out the hills of Washtenaw County...');
   const outskirtsPart = live.keep('outskirts', () => cityPart((g) => buildOutskirts(g), { cull: setupSceneCulling, still: true }),
@@ -511,15 +512,16 @@ async function initApp() {
   const outskirts = outskirtsPart.made;
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
-  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
+  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/landmark-masonry.js', 'js/league-front.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
+      'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
       'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
-      'js/market-site.js', 'js/market-stalls.js', 'js/farmers-market.js',
+      'js/market-site.js', 'js/market-stalls.js', 'js/market-displays.js', 'js/market-produce.js', 'js/market-walk.js', 'js/farmers-market.js',
       'js/buhr-park.js', 'js/buhr-site.js', 'js/buhr-arena.js', 'js/buhr-bath.js', 'js/buhr-play.js', 'js/buhr-farm.js', 'js/park-play-tools.js',
       'js/park-model.js', 'js/park-fence.js', 'js/burns-park.js', 'js/burns-buildings.js', 'js/burns-play.js', 'js/burns-site.js', 'js/gallup-boathouse.js', 'js/gallup-site.js', 'js/timber.js', 'js/ball-diamonds.js'] });
   // the parking structures, to drive up floor by floor; they stand in for the survey's blocks (parking-structures.js)
   const parkingPart = await live.keep('parkingStructures', () => cityPart((g) => buildParkingStructures(g), { cull: setupSceneCulling, still: true }),
-    { inputs: [heights], from: ['js/parking-structures.js', 'data/parking-structures.json'] });
+    { inputs: [heights], from: ['js/parking-structures.js', 'js/glen-skywalk.js', 'data/parking-structures.json'] });
   // the West Park Band Shell, closed and fenced in, in place of the survey's block (band-shell.js)
   const bandShellPart = live.keep('bandShell', () => cityPart((g) => buildBandShell(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/band-shell.js'] });
   // the town's public restrooms and portable toilets, where the map has them (restrooms.js)
@@ -574,10 +576,10 @@ async function initApp() {
   // Lamp: trees, lamps and street furniture were placed on the ground as they were built; the street level under them
   // is set on it here
   const details = await live.keep('streetDetails', () => cityPart(async (g) => {
-    const made = await buildStreetDetails(g, allColliders, streetFurniture, parkingPart.made.inside, draftedPart.made.yard || [], bleachersPart.made.colliders || [], paved, pavilions.sites, skatePart.made);
+    const made = await buildStreetDetails(g, allColliders, streetFurniture, parkingPart.made.inside, draftedPart.made.yard || [], bleachersPart.made.colliders || [], paved, pavilions.sites, skatePart.made, docksPart.made);
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
-  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
+  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart, docksPart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
     'js/bandemer-site.js', 'js/disc-golf-courses.js', 'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
@@ -598,9 +600,9 @@ async function initApp() {
     ...(seatingPart.made.obstacles || []).map((o) => ({ minX: o.x - o.r, maxX: o.x + o.r, minZ: o.z - o.r, maxZ: o.z + o.r, pedestrianOnly: true })),
     ...allColliders.filter((c) => !c.obb
       && (c.minY ?? 0) - groundHeight((c.minX + c.maxX) * 0.5, (c.minZ + c.maxZ) * 0.5) < 3.5)
-  ], details.made.signalIntersections, await closuresReady, await busFeeds)), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, details, seatingPart, polesPart, busFeeds, rackData], from: [CITY_MAP, 'data/city-closures.json', 'js/pedestrian-system.js', 'js/pedestrians.js',
-    'js/traffic.js', 'js/downtown-counts.js', 'js/downtown-riders.js', 'js/b2b-riders.js', 'js/town-clock.js', 'js/car-horn.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/traffic-controls.js', 'js/ped-signals.js', 'js/bus-bays.js', 'js/bus-sites.js', 'js/transit-shelter.js', 'js/shelter-locations.js',
-    'js/shelter-display.js', 'js/transit-prints.js', 'js/shelter-model.js', 'js/shelter-finish.js', 'js/rack-layout.js', 'js/theride.js', 'js/stop-routes.js', 'js/stop-sign.js', 'js/stop-art.js', 'js/metalwork.js', ...busFiles, 'js/bus-people.js', 'js/crowd-props.js', 'js/dog-stride.js', 'js/dog-model.js', 'js/dog-walking.js', 'js/pedestrian-routes.js', 'js/road-network.js', 'js/curb-parking.js', 'js/street-plan.js', 'js/street-sites.js'] });
+  ], details.made.signalIntersections, await closuresReady, await busFeeds)), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, details, seatingPart, polesPart, busFeeds, rackData], from: [CITY_MAP, 'data/city-closures.json', 'js/pedestrian-system.js', 'js/pedestrian-arrivals.js', 'js/arcade-walk.js', 'js/street-attention.js', 'js/pedestrians.js',
+    'js/traffic.js', 'js/downtown-counts.js', 'js/downtown-riders.js', 'js/b2b-riders.js', 'js/trail-turns.js', 'js/traffic-cycles.js', 'js/cycle-transfer.js', 'js/player-bicycle.js', 'js/town-clock.js', 'js/car-horn.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/traffic-controls.js', 'js/ped-signals.js', 'js/bus-bays.js', 'js/bus-sites.js', 'js/transit-shelter.js', 'js/shelter-locations.js',
+    'js/shelter-display.js', 'js/transit-prints.js', 'js/shelter-model.js', 'js/shelter-finish.js', 'js/rack-layout.js', 'js/theride.js', 'js/stop-routes.js', 'js/stop-sign.js', 'js/stop-art.js', 'js/metalwork.js', ...busFiles, 'js/bus-people.js', 'js/bus-step.js', 'js/bus-aisle.js', 'js/bus-boarding.js', 'js/transit-riders.js', 'js/crowd-props.js', 'js/dog-stride.js', 'js/dog-model.js', 'js/dog-walking.js', 'js/pedestrian-routes.js', 'js/road-network.js', 'js/curb-parking.js', 'js/street-plan.js', 'js/street-sites.js'] });
   const trafficSystem = traffic.made;
   const busBays = trafficSystem.network.busBays;
   const laneWear = createLaneWear(trafficSystem.network);
@@ -642,7 +644,7 @@ async function initApp() {
   const mirrorPaint = createMirrorPaint(roadPaint.made);
   markInit('roadPaint');
   // the protected bike lanes' flex posts and curbs, the boardwalks and steps, and the BIKE ROUTE signs (bike-routes.js)
-  const bikeRoutesPart = await live.keep('bikeRoutes', () => cityPart((g) => buildBikeRoutes(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: [CITY_MAP, 'js/bike-routes.js', 'js/street-edges.js', 'js/street-plan.js', 'js/street-sites.js', 'js/gallup-docks.js', 'js/timber.js'] });
+  const bikeRoutesPart = await live.keep('bikeRoutes', () => cityPart((g) => buildBikeRoutes(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: [CITY_MAP, 'js/bike-routes.js', 'js/trail-stairs.js', 'js/hiking-trails.js', 'js/park-model.js', 'js/street-edges.js', 'js/street-plan.js', 'js/street-sites.js', 'js/gallup-docks.js', 'js/timber.js'] });
   // The snapshot of every pre-routing lane is only used to build the
   // paint and bikeways. Keep it for live edits and higher tiers' lane wear.
   if (mobile && !window.webkit?.messageHandlers?.lampLive) trafficSystem.network.paintEdges = null;
@@ -792,6 +794,7 @@ async function initApp() {
   allColliders.push(...specials.colliders);
   allColliders.push(...airportPart.made.colliders);
   allColliders.push(...bleachersPart.made.colliders);
+  allColliders.push(...liveryPart.made.colliders);
   const tailgates = createTailgates(scene, allColliders, parkedCars, trafficSystem);
   const santaCon = createSantaCon(scene, allColliders, trafficSystem);
   allColliders.push(...barriersPart.made.colliders);
@@ -800,7 +803,8 @@ async function initApp() {
   allColliders.push(...(poolsPart.made.colliders || []));
   // the drafted yards' fence panels (drafted-yards.js)
   const draftEntries = draftedPart.made.entries || [];
-  setDraftedEntries(draftEntries);
+  // Hand-built landmark entrances use the same treads as surveyed homes.
+  setDraftedEntries(draftEntries.concat(landmarks.made.colliders.filter(c => c.walk)));
   allColliders.push(...(draftedPart.made.fences || []), ...draftEntries);
   // the diamonds' backstops, dugouts and fences (ball-diamonds.js)
   allColliders.push(...(diamondsPart.made.colliders || []));
@@ -869,7 +873,6 @@ async function initApp() {
   });
   log(`[seats] ${seatSpots.count} places to sit`);
   seatingPart.made.bindColliders?.((o) => knockBoxOf.get(o)); // put away out of season and overnight (street-life.js)
-  setSitSpots(seatSpots); // the town's people sit at them too (pedestrian-system.js)
   // streamed, the trees near the camera come and go, and their trunks with them (trees.js)
   const lying = new Set();
   const treeField = details.made.treeField;
@@ -1035,12 +1038,12 @@ async function initApp() {
   }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
   // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
-  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g))), { inputs: [heights, details], from: ['js/animals.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/bird-steps.js', 'js/campus-grounds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/bird-plumage.js', 'js/bird-habitats.js', 'js/bark.js', 'js/bird-months.js', 'js/deer.js'] });
+  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g, docksPart.made.flowers))), { inputs: [heights, details, docksPart], from: ['js/animals.js', 'js/monarchs.js', 'js/monarch-rig.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/bird-steps.js', 'js/campus-grounds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/bird-plumage.js', 'js/bird-habitats.js', 'js/bark.js', 'js/bird-months.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
-  const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
+  const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-mirror.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
   // their furniture in full only near the player
-  const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js'] });
+  const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, walkInsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, snowBanksPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, metersPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   pack = null; // the static city is complete, release its packing workspace
   for (const part of parts) {
@@ -1090,8 +1093,8 @@ async function initApp() {
     }).catch(() => ({ lawns: [], paved: [] })));
     return lawnSquares.get(key);
   };
-  const shoeContacts = createShoeContacts(scene);
-  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons));
+  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons), roots?.pressure);
+  const shoeContacts = createShoeContacts(scene, blades);
   // where on the tree lawn it stands: from the curb in toward the house (yaw faces the street) to the grass's near
   // edge, if that's within a metre and a half (any further is a front yard's, behind the sidewalk), and a little in
   // from it, with a hand's breadth of grass all round its foot; or null, where there's no tree lawn
@@ -1230,6 +1233,7 @@ async function initApp() {
   const dogParks = buildDogParks(scene, allColliders);
   allColliders.forEach((c, i) => { c._at = i; });
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
+  controllerManager.traffic = trafficSystem;
   const avatars = new AvatarProfiles(undefined, random);
   controllerManager.agilityTop = dogParks.top;
   colliderManagers.push(controllerManager);
@@ -1276,13 +1280,15 @@ async function initApp() {
   // the parked cars driven off by someone who walks up and gets in, and traffic pulling in to park (parked-life.js): their
   // paths kept off the buildings, and the posts and trees round them
   const gameDays = createGameDays(scene, seatSpots, trafficSystem);
+  const gatherings = [walkInsPart.made, landmarks.made.market, gameDays, santaCon, tailgates];
   const parkedLifeGroup = new THREE.Group();
   parkedLifeGroup.name = 'ParkedLife';
   scene.add(parkedLifeGroup);
   const parkedLife = createParkedLife(parkedLifeGroup, { parked: parkedCars, traffic: trafficSystem,
     blockedAt: (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z) || controllerManager.nearColliders(x, z, 0.3).some((k) => !k.parked && !k.knock && !k.onHit
       && k.maxX - k.minX < 2 && k.maxZ - k.minZ < 2 && (k.maxY ?? 9) - (k.minY ?? 0) > 0.6 && x > k.minX - 0.1 && x < k.maxX + 0.1 && z > k.minZ - 0.1 && z < k.maxZ + 0.1),
-    playerAt: () => controllerManager.getActiveEntity()?.position, player: trafficSystem.playerBody, onHit: trafficSystem.walkerHit });
+    playerAt: () => controllerManager.getActiveEntity()?.position, player: trafficSystem.playerBody, onHit: trafficSystem.walkerHit,
+    onShut: at => audioSystem.cue('door', at, .9) });
   controllerManager.livery = liveryPart.made;
   controllerManager.riverPeople = riverPeoplePart.made;
   controllerManager.docks = docksPart.made;
@@ -1300,13 +1306,19 @@ async function initApp() {
   controllerManager.houseSteps = cityBlocks.shopStep
     ? (x, z, y) => Math.max(entryTop(x, z, y), cityBlocks.shopStep(x, z, y)) : entryTop;
   controllerManager.onHouseStair = onEntryStair;
-  controllerManager.stairAt = entryStair;
+  const trailSteps = bikeRoutesPart.made.steps;
+  controllerManager.stairAt = (x, z, y) => trailSteps.at(x, z) ?? entryStair(x, z, y);
+  controllerManager.entryWheel = (x, z, ux, uz, r, limit) =>
+    Math.max(trailSteps.wheel(x, z, ux, uz, r), entryWheel(x, z, ux, uz, r, limit));
   controllerManager.paved = paved;
   controllerManager.pavilionTop = (x, z, h) => Math.max(streetDetails.pavilionTop(x, z, h), boarding.top(x, z));
   controllerManager.mtbTrails = mtbPart.made;
   controllerManager.bikeRoutes = bikeRoutesPart.made;
+  trafficSystem.setBikeRoutes(bikeRoutesPart.made);
   controllerManager.parking = parkingPart.made;
   controllerManager.walkIns = walkInsPart.made;
+  setSitSpots(seatSpots, controllerManager);
+  trafficSystem.setArcade(walkInsPart.made.arcade);
   controllerManager.bikeRacks = racksPart.made;
   racksPart.made.confine = f => controllerManager.confineLoose(f);
   controllerManager.pools = poolsPart.made;
@@ -1354,10 +1366,10 @@ async function initApp() {
     person: { x: 845, z: 242, heading: Math.atan2(797 - 845, 23 - 242) },
     // Main St at William, in the northbound lane, looking up downtown's shopfronts
     car: { x: -23, z: 228, heading: Math.atan2(14.8, -378) },
-    // on the Border to Border Trail in Gallup Park, the Huron on the right and the trail's sign ahead (b2b-route.js),
-    // 15 m back along it from the Teleport menu's "Border to Border Trail" arrival (on that very spot, the bike left
-    // there pushed the next arrival off the path, onto the bench beside it)
-    cyclist: { x: 3912.1, z: 520.3, heading: TELEPORT_LOCATIONS.b2b.heading },
+    // At Gallup, leave the touring bike on the grass beside the trail,
+    // clear of both riding lanes and the teleport landing. Face down
+    // the straight so the first few pedal strokes roll onto the path.
+    cyclist: { x: 3892.15, z: 511.51, heading: -1.89 },
     // in a helicopter on the airport's apron, in the row by the FBO (airport.js; `atAirport` takes the middle one)
     helicopter: { x: 130, z: 6075, heading: 0.15, atAirport: 1, face: { x: -29, z: 1529 } },
     // in the Argo Cascades' channel just above its first drop, facing down it (cascades.js)
@@ -1571,7 +1583,7 @@ async function initApp() {
   updateSoundButton();
   // storms, the live wind, fireflies and the sounds of outdoors (outdoors.js)
   const outdoors = createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray,
-    addColliders, removeColliders, nearGround });
+    addColliders, removeColliders, nearGround, gatherings: [santaCon, gameDays] });
   audioSystem.outdoors = outdoors.sound;
   audioSystem.town = new TownSounds(audioSystem, {
     outdoors, groundHeight, life: LIFE, gameDays, tailgates, market: landmarks.made.market, railways,
@@ -1771,7 +1783,7 @@ async function initApp() {
     const sunlight = richLights() && QUALITY.shadows
       ? citySunlight(cameraSystem.camera, scenePass.getTextureNode('depth'), lightingSystem, RENDER_SCALE) : null;
     colorGrade = createPostProcessing(renderer, upscaled(city), vec3(0), {
-      bloom: QUALITY.bloom, ao: aoPass, wetStreet, sunlight,
+      bloom: QUALITY.bloom, ao: aoPass, wetStreet, sunlight, clustered: QUALITY.streetLights, phone: QUALITY.phone,
       depth: scenePass.getTextureNode('depth'), camera: cameraSystem.camera, lighting: lightingSystem
     });
     renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
@@ -1817,6 +1829,7 @@ async function initApp() {
   const reflectionMask = scenePassMetalRough.r.greaterThan(0).select(smoothstep(maxSSRRoughness, 0.55, scenePassMetalRough.g), 0);
   const reflections = ssrPass.mul(reflectionMask);
   colorGrade = createPostProcessing(renderer, upscaled(scenePassColor), reflections, {
+    clustered: QUALITY.streetLights, phone: QUALITY.phone,
     depth: scenePass.getTextureNode('depth'), camera: cameraSystem.camera, lighting: lightingSystem
   });
   renderPipeline = new THREE.RenderPipeline(renderer, colorGrade.outputNode);
@@ -2049,10 +2062,13 @@ async function initApp() {
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return c && !c.sit ? -1 : tee;
   }
-  // the fishing spot F starts at, or -1, as the tee: not while something to get into is in reach
+  // A moored kayak can be in boarding range of the fishing pin. Give
+  // the angler one step on the mark, then let F board as usual.
   function spotToFish(p) {
     const spot = fishing.spotNear(p.position.x, p.position.z);
     if (spot < 0) return -1;
+    const s = fishing.spotsHere()[spot];
+    if (Math.hypot(p.position.x - s.x, p.position.z - s.z) < .85) return spot;
     const c = controllerManager.enterOrExit(parkedCars, trafficSystem, true);
     return c && !c.sit ? -1 : spot;
   }
@@ -2118,7 +2134,7 @@ async function initApp() {
     const cm = controllerManager, p = cm.entities.person;
     if (cm.activeMode === 'dog') return dog.interaction;
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
-    if (p.onBus) return 'Get off';
+    if (p.onBus) return p.busPassenger.stopped ? 'Get off' : p.busPassenger.call ? 'Stop requested' : 'Request stop';
     if (sledding.active) return 'Get off sled';
     if (discGolf.active) return discGolf.on.practice ? 'End practice' : 'End round';
     if (golf.active) return 'Stop golfing';
@@ -2137,10 +2153,12 @@ async function initApp() {
     if (teeToPlay(p) >= 0) return 'Play golf';
     if (spotToFish(p) >= 0) return 'Fish';
     if (hookGameNear(p)) return 'Play Hook Game';
+    const order = cm.walkIns?.counter?.action(p,cameraSystem);
+    if (order) return order;
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
-    if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true)) return 'Board the bus';
+    if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true, cm)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
-    if (!c) return '';
+    if (!c) return cm.walkIns?.counter?.carrying ? 'Eat cone' : '';
     if (c.sit) return 'Sit';
     if (c.swing) return 'Swing';
     if (c.parked?.kind === 'bmx' || (c.mode === 'car' && !c.parked && !c.moving && cm.entities.car.bmx)) return 'Ride BMX';
@@ -2309,7 +2327,9 @@ async function initApp() {
   controllerManager.onModeChange = (mode) => {
     // Both the door and the mode switch come through here, once per entry.
     const car = controllerManager.entities.car;
-    if (mode === 'car' && !car.bike && !car.train && !car.machine) resetChaseView();
+    if (mode === 'car' && !car.bike && !car.train && !car.machine) {
+      resetChaseView(controllerManager.doorMove);
+    }
     if (!selectingMode) showMode(mode);
   };
   function showMode(mode) {
@@ -2765,7 +2785,6 @@ async function initApp() {
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
-    cm.traffic = trafficSystem;
     // a bus: on at a stop, where its driver waits for the player, and off at the next one
     const p = cm.entities.person;
     // golf: from a tee, a round; while playing, stopped
@@ -2785,13 +2804,17 @@ async function initApp() {
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
       if (hookGameNear(p)) { hookGame.start(); return; }
+      if (cm.walkIns?.counter?.action(p,cameraSystem,cm)) return;
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it
     if (was === 'person' && p.sitting) { cm.standUp(); return; }
     if (was === 'person' && p.swing) { cm.leaveSwing(); return; }
     if (was === 'person' && p.onBus) {
       const ride = trafficSystem.busRide();
-      if (ride && !ride.stopped && !ride.gone) { showNotice('The bus will stop at the next stop'); return; }
+      if (ride && !ride.stopped && !ride.gone) {
+        if (trafficSystem.requestBusStop() && ride.nextStop) showNotice(`Stop requested · ${ride.nextStop}`);
+        return;
+      }
       cm.getOffBus(trafficSystem.leaveBus());
       if (dog.companion.activity === 'bus') selectMode('dog');
       audioSystem.cue('door', p.position, 0.7);
@@ -2806,7 +2829,7 @@ async function initApp() {
     if (nearby?.hill) { toSledHill(nearby.hill); return; }
     const atWheel = was === 'person' && !p.fallen && !p.chute && trafficSystem.driveBus(from.x, from.z, 2.5, true);
     if (nearby?.onBus || (was === 'person' && !p.fallen && !atWheel)) {
-      const ride = trafficSystem.boardBus(from.x, from.z, 5);
+      const ride = trafficSystem.boardBus(from.x, from.z, 5, false, cm);
       if (!ride && nearby?.onBus) return;
       if (ride) {
         if (nearby?.onBus || dog.following) {
@@ -2830,6 +2853,7 @@ async function initApp() {
     const choice = was === 'dog' ? nearby : atWheel ? { mode: 'car', bus: true } : cm.enterOrExit(parkedCars, trafficSystem);
     if (!choice) {
       if (was === 'dog') dog.interact();
+      if (was === 'person') cm.walkIns?.counter?.bite();
       return;
     }
     if (choice.bus) { p.riding = 'car'; cm.entities.car.leftEmpty = false; }
@@ -3001,7 +3025,7 @@ async function initApp() {
     if (choice.boat) {
       // a kayak or pedal boat from the Gallup Park livery: the player's boat becomes it, there (gallup-livery.js)
       const k = cm.entities.kayak, put = liveryPart.made.take(choice.boat.i);
-      cm.dressBoat(put.kind);
+      cm.dressBoat(put.kind, put.hex);
       docksPart.made.release();
       kayakLaunches.release();
       k.position.set(put.x, put.y, put.z);
@@ -3082,9 +3106,9 @@ async function initApp() {
     savePlayerState();
   }
 
-  function resetChaseView() {
-    cameraSystem.resetForTeleport();
-    selectCamera('chase', true);
+  function resetChaseView(entry = null) {
+    cameraSystem.resetForTeleport(entry);
+    selectCamera('chase');
   }
 
   function selectCamera(camId, snap = false) {
@@ -3126,6 +3150,7 @@ async function initApp() {
     for (const l of truckRigs.loose) stillList.push(truckRigs.bodyOf(l));
     // what's been knocked down and lies there (layDown)
     for (const b of lying) stillList.push(b);
+    parkedLife.doorways(stillList);
     for (const c of parkedCars.loose?.(looseList) || []) {
       const o = c.collider.obb;
       stillList.push({ position: { x: o.cx, y: c.g + c.y, z: o.cz }, heading: c.yaw, boxW: c.halfW, boxL: c.halfL });
@@ -3434,7 +3459,8 @@ async function initApp() {
       if (!ride?.nextStop) return null;
       // (not for the stop the player got on at)
       if (chimedStop === -2) chimedStop = ride.stopped ? ride.nextStopIx : -1;
-      else if (ride.stopped && chimedStop !== ride.nextStopIx) { chimedStop = ride.nextStopIx; audioSystem.cue('buschime', p.position, 0.8); }
+      else if (ride.stopped && chimedStop !== ride.nextStopIx) { chimedStop = ride.nextStopIx; audioSystem.busChime(p.busFrame, .74); }
+      if (ride.lastStop) return { place: `Last stop · ${ride.nextStop}` };
       return { place: ride.stopped ? ride.nextStop : `Next: ${ride.nextStop}` };
     }
     chimedStop = -2;
@@ -3597,7 +3623,7 @@ async function initApp() {
   });
   const birding = NO_ANIMALS ? null : new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
     ()=>!mapSystem.isFullMapOpen && !championFlying && !golf.active && !discGolf.active &&
-      !fishing.active && !hookGame.active && !sledding.active, scene);
+      !fishing.active && !hookGame.active && !sledding.active, scene, moonPart.made);
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
   // Golf courses close in the snow, the other way round: off the map, the
@@ -4342,9 +4368,7 @@ async function initApp() {
     if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
-    skidEffects.update(dt, controllerManager.entities.car, roadTires, cameraSystem.camera);
     landmarks.made.buhr.update(dt, controllerManager.getActiveEntity().position, controllerManager.activeMode);
-    landmarks.made.market?.update(dt, controllerManager.getActiveEntity().position);
     dogParks.update(dt, controllerManager.getActiveEntity().position,
       controllerManager.activeMode === 'person' || controllerManager.activeMode === 'dog',
       controllerManager.activeMode === 'dog' ? controllerManager.entities.person.position : null);
@@ -4401,6 +4425,8 @@ async function initApp() {
     {
       const cm = controllerManager;
       waterSplash.paddle(cm.activeMode === 'kayak' ? cm.entities.kayak : null, dt);
+      const stroke = waterSplash.swim(cm, dt);
+      if (stroke) audioSystem.cue('splash', stroke, stroke.intensity);
       waterSplash.dogSplash(cm.activeMode === 'dog' || dog.following ? dog : null, dt);
       waterSplash.update(dt, cameraSystem.camera, lensDepth);
     }
@@ -4420,6 +4446,7 @@ async function initApp() {
     midblockPart.made.update(elapsed);
     trafficSystem.setStillBodies?.(stillBodies());
     syncSiren();
+    transitClock.advance(dt);
     trafficSystem.update(
       dt,
       elapsed,
@@ -4429,13 +4456,20 @@ async function initApp() {
       cameraSystem.camera,
       controllerManager.viewInside
     );
+    // Use the current frame's chassis and head poses, including the traffic near us.
+    skidEffects.update(dt, controllerManager.entities.car, roadTires, cameraSystem.camera, controllerManager, trafficSystem);
+    landmarks.made.market?.update(dt, controllerManager.getActiveEntity().position, trafficSystem);
     gameDays.update(dt, cameraSystem.camera);
     santaCon.update(dt, cameraSystem.camera);
     tailgates.update(dt, cameraSystem.camera.position, audioSystem.town.onBag);
     mirrorPaint?.(controllerManager);
     controllerManager.entities.car.cockpit?.mirrors.update(controllerManager, trafficSystem);
+    if (controllerManager.entities.person.onBus) {
+      controllerManager.poseBus(dt, cameraSystem);
+      const rider = controllerManager.entities.person;
+      if (rider.busPassenger.chime) audioSystem.busChime(rider.busFrame, .9);
+    }
     if (cameraSystem.busFrame) cameraSystem.followBus();
-    shoeContacts?.update(controllerManager, trafficSystem.peds, cameraSystem.currentPos, elapsed);
     mark('player & traffic');
     highwayTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity(), controllerManager.activeMode);
     arterialTraffic.update(dt, cameraSystem.camera, controllerManager.getActiveEntity());
@@ -4453,6 +4487,7 @@ async function initApp() {
     planesPart.made.update(dt, lightingSystem.lookId);
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, controllerManager, trafficSystem);
     { const pp = controllerManager.getActiveEntity().position; walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person', audioSystem.town.onOpen); }
+    shoeContacts?.update(controllerManager, trafficSystem.peds, cameraSystem.currentPos, elapsed, gatherings);
     scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     racksPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     airportPart.made.update?.(dt, cameraSystem.currentPos);
@@ -4464,8 +4499,9 @@ async function initApp() {
         c.mesh.visible = !airportPart.made.nearestGround?.(c.position.x, c.position.z, 1, c.machine);
       }
     }
-    moonPart.made.update(cameraSystem.camera);
-    starsPart.made.update(cameraSystem.camera, starsAt(cameraSystem.camera));
+    const sky = starsAt(cameraSystem.camera);
+    moonPart.made.update(cameraSystem.camera, sky);
+    starsPart.made.update(cameraSystem.camera, sky);
     mark('trains & parked');
     animalCtx.player = controllerManager.getActiveEntity();
     animalCtx.mode = controllerManager.activeMode;
@@ -4475,7 +4511,11 @@ async function initApp() {
     animalCtx.evening = lightingSystem.activePresetId !== 'now' || LIFE.hour >= 12;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
     // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
-    if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
+    if (!NO_ANIMALS) {
+      animalsPart.made.update(dt, elapsed, animalCtx);
+      const birds = animalsPart.made.riverBirds?.birds;
+      if (birds) waterSplash.flock(birds, animalCtx.camera.position, dt, controllerManager.entities.kayak?.ripples);
+    }
     birding?.observe(rawDt);
     mark('animals');
     // the dial's name follows whatever the player is in, however they got into it
@@ -4514,9 +4554,9 @@ async function initApp() {
     cartsPart.made.shade?.update(controllerManager, cameraSystem.camera.position);
     streetField?.update(cameraSystem.camera.position);
     gardens?.update(cameraSystem.camera.position);
-    roots?.update(cameraSystem.camera.position);
+    blades?.update(cameraSystem.camera.position, elapsed, roadTires ? controllerManager.entities.car : null);
+    roots?.update(cameraSystem.camera.position, elapsed);
     laneWear?.update(cameraSystem.camera.position);
-    blades?.update(cameraSystem.camera.position);
     parkedCars.shade(!renderer.shadowMap.enabled);
     mark('street details');
     lightingSystem.update(cameraSystem.currentPos);
@@ -4603,6 +4643,7 @@ async function initApp() {
     }
     // Traffic collisions can move the player after controller updates; finalize moving hierarchies here.
     for (const root of dynamicRoots) root.updateMatrixWorld();
+    colorGrade.lamps.update(controllerManager);
     mark('culling');
 
     // Some meshes only become visible on their first update. Pause
@@ -4654,6 +4695,7 @@ async function initApp() {
         const car = controllerManager.entities.car;
         car.cockpit?.mirrors.rear?.render(renderer, scene, car, lightingSystem.sunLight.shadow, now);
       }
+      if (warmedUp) shopRoomsPart.made.reflect?.(renderer, cameraSystem.camera, lightingSystem, controllerManager, trafficSystem);
       renderPipeline.render();
       if (birding?.active) birding.checkDepth(renderer,scenePass);
     }
@@ -4751,7 +4793,8 @@ async function initApp() {
       const geared = dialMode === 'car' && ent.gears !== false ? '1' : '';
       if (document.body.dataset.geared !== geared) document.body.dataset.geared = geared;
       if (document.body.dataset.mode !== dialMode) document.body.dataset.mode = dialMode;
-      const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.abs(ent.speed)) * 2.237;
+      // Seated passengers have no walking speed. Read the coach instead.
+      const mphExact = (dialMode === 'kayak' ? ent.groundSpeed || 0 : Math.abs(ent.busPassenger?.speed ?? ent.speed)) * 2.237;
       const mph = Math.round(mphExact);
       if (elSpeed && mph !== hud.shownMph) { hud.shownMph = mph; elSpeed.textContent = String(mph); }
       // (written only when it moves by a pixel's worth: each new value is a style to work out again)
@@ -4830,7 +4873,7 @@ async function initApp() {
       }
       watchBoat();
       if (mode !== 'dog') watchAction(mode);
-      buildDial(controllerManager.pedalBike ? 'cyclist' : mode, activeEnt.drive);
+      buildDial(activeEnt.onBus ? 'bus' : controllerManager.pedalBike ? 'cyclist' : mode, activeEnt.drive);
       if (elAltitude) elAltitude.textContent = altFt.toLocaleString('en-US');
       // The street corner of the player on the follow cameras, of the camera itself on the scenic ones
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;

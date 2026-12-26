@@ -169,24 +169,22 @@ export function gallupPlay(group,colliders,areas,chain,pivot) {
   // The dog's chase camera sits low enough to go through the stairs.
   // Follow the sightline back to the player and clear the first lip.
   // Allow a dog under the nest to keep looking through the supports.
-  function view(p,eye,look) {
+  function view(p,eye) {
     if(!((p.x>3815 && p.x<3851 && p.z>468 && p.z<497) ||
       (p.x>3996 && p.x<4036 && p.z>253 && p.z<289) ||
       (p.x>4485 && p.x<4563 && p.z>633 && p.z<687))) return;
     const neck=p.y+.42;
-    let height=eye.y;
+    let height=eye.y, lip=-Infinity;
     for(let i=2;i<=12;i++) {
       const t=i/12,x=p.x+(eye.x-p.x)*t,z=p.z+(eye.z-p.z)*t;
       const h=top(x,z,p.y+1.35);
       if (h===-Infinity) continue;
-      height=Math.max(height,neck+(grade(x,z)+h+.18-neck)/t);
+      const floor=grade(x,z)+h+.18;
+      if(i===12) lip=floor;
+      height=Math.max(height,neck+(floor-neck)/t);
     }
-    if(height>eye.y) {
-      const k=Math.min(1,(height-eye.y)*.74);
-      eye.y=Math.max(eye.y,Math.min(height,p.y+3.65));
-      look.x+=(p.x-look.x)*k;
-      look.z+=(p.z-look.z)*k;
-    }
+    eye.y=Math.max(eye.y,Math.min(height,p.y+3.65));
+    return lip;
   }
   return {swings,top,view,update:rotary?.update};
 }

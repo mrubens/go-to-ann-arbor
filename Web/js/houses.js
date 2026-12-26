@@ -1300,7 +1300,11 @@ function entryTopAt(c, x, z, clamp) {
   const a = (px - w.ox) * w.ux + (pz - w.oz) * w.uz;
   return w.y0 - Math.min(w.n, Math.max(1, Math.ceil(a / w.tread - 1e-6))) * w.riser;
 }
-const entryStep = (c) => (x, z, y, mode) => mode !== 'car' && (mode !== 'person' || entryTopAt(c, x, z, true) <= y + STEP_UP);
+const entryStep = (c) => (x, z, y, mode) => {
+  if (mode === 'car') return false;
+  if (mode === 'cyclist') return entryTopAt(c, x, z, true) <= y + .43;
+  return mode !== 'person' || entryTopAt(c, x, z, true) <= y + STEP_UP;
+};
 // the boxes of the houses built now, in 8 m cells, for the ground under someone on foot
 const stepCells = new Map();
 function setEntrySolids(list, on) {
@@ -1331,6 +1335,56 @@ function entryTop(x, z, y = Infinity) {
   if (l) for (const c of l) {
     const t = entryTopAt(c, x, z, false);
     if (t > best && t <= y + STEP_UP) best = t;
+  }
+  return best;
+}
+// Clip the wheel's diameter to the slab in the stair's own frame.
+// Each tread acts on the tyre at its nearest corner. A wheel starts
+// rising before its axle reaches the edge and rolls off just as smoothly.
+function wheelContact(c, x, z, ux, uz, r, limit, best) {
+  const o = c.obb, dx = x - o.cx, dz = z - o.cz;
+  let a = -r, b = r;
+  for (let i = 0; i < 2; i++) {
+    const t = i ? dx*o.sn + dz*o.cs : dx*o.cs - dz*o.sn;
+    const v = i ? ux*o.sn + uz*o.cs : ux*o.cs - uz*o.sn;
+    const half = i ? o.hz : o.hx;
+    if (Math.abs(v) < 1e-8) {
+      if (Math.abs(t) > half) return best;
+    } else {
+      const l = (-half - t)/v, h = (half - t)/v;
+      a = Math.max(a, Math.min(l,h));
+      b = Math.min(b, Math.max(l,h));
+      if (b < a) return best;
+    }
+  }
+  const w = c.walk;
+  const rise = (top, lo, hi) => {
+    if (top <= best || top > limit || hi < lo) return;
+    const d = Math.max(0, lo, -hi);
+    best = Math.max(best, top + Math.sqrt(Math.max(0, r*r - d*d)) - r);
+  };
+  if (w.flat !== undefined) rise(w.flat,a,b);
+  else {
+    const offset = (x-w.ox)*w.ux + (z-w.oz)*w.uz, dot = ux*w.ux + uz*w.uz;
+    if (Math.abs(dot) < 1e-8) rise(entryTopAt(c,x,z,true),a,b);
+    else for (let i = 1; i <= w.n; i++) {
+      const lo = ((i-1)*w.tread-offset)/dot, hi = (i*w.tread-offset)/dot;
+      rise(w.y0 - i*w.riser, Math.max(a,Math.min(lo,hi)), Math.min(b,Math.max(lo,hi)));
+    }
+  }
+  return best;
+}
+export function entryWheel(x, z, ux, uz, r, limit) {
+  let best = -Infinity;
+  const dx = r*Math.abs(ux), dz = r*Math.abs(uz);
+  for (let i = Math.floor((x-dx)/8); i <= Math.floor((x+dx)/8); i++) {
+    for (let j = Math.floor((z-dz)/8); j <= Math.floor((z+dz)/8); j++) {
+      const entries = stepCells.get(i*100000+j);
+      if (entries) for (const c of entries) {
+        if (x+dx < c.minX || x-dx > c.maxX || z+dz < c.minZ || z-dz > c.maxZ) continue;
+        best = wheelContact(c,x,z,ux,uz,r,limit,best);
+      }
+    }
   }
   return best;
 }

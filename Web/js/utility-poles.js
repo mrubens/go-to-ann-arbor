@@ -9,10 +9,11 @@ import { float, smoothstep, length, positionWorld, cameraPosition, color, uv, te
   vec2, mix, abs, max, step } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GEO } from './city-geodata.js';
+import { onB2B } from './b2b-route.js';
 import { railGrid } from './rail-grid.js';
 import { blockAt } from './city-config.js';
 import { curbCuts } from './yards.js';
-import { groundHeight } from './terrain.js';
+import { groundHeight, footbridgeTop, landingDistance } from './terrain.js';
 import { blockLift } from './wheel-support.js';
 import { sawnTimber } from './timber.js';
 import { bumpNormal } from './surface-tile.js';
@@ -184,6 +185,9 @@ function buildUtilityPoles(group, paved, weather, byRail = null) {
           pz += tx * side * .99;
           if (byRail(px, pz)) continue;
         }
+        // Keep the bridge sidewalks clear, including their supports.
+        if (Number.isFinite(footbridgeTop(px, pz)) || landingDistance(px, pz, groundHeight(px, pz)) < 2.6) continue;
+        if (onB2B(px, pz, .2)) continue;
         if (blockAt(px, pz) && !onCut(px, pz) && !underground(px, pz) && !depotFront(px, pz) && !nearTrack(px, pz, 3.1)) { x = px; z = pz; ok = true; break; }
       }
       if (!ok) { if (run.length > 1) runs.push(run); run = []; continue; }

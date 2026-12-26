@@ -10,7 +10,7 @@ const TOUCH_ICONS = {
   Sled: 'i-sled', 'Sled again': 'i-sled', 'Get off sled': 'i-get-out', 'Back to top': 'i-reset',
   Jump: 'i-jump', Hop: 'i-jump', Wheelie: 'i-wheelie', Handbrake: 'i-handbrake', 'Emergency brake': 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
   'Ride bike': 'i-bike', 'Ride BMX': 'i-bike', 'Ride e-scooter': 'i-bike', 'Ride hoverboard': 'i-bike',
-  'Ride in buggy': 'i-get-in', 'Get off': 'i-get-out',
+  'Ride in buggy': 'i-get-in', 'Get off': 'i-get-out', 'Request stop': 'i-bell', 'Stop requested': 'i-bell',
   'Ride in kayak': 'i-kayak', 'Ride in canoe': 'i-kayak', 'Ride in rowboat': 'i-kayak',
   'Ride on tube': 'i-kayak', 'Ride in pedal boat': 'i-kayak', 'Ride in motorboat': 'i-kayak',
   'Ride in plane': 'i-heli', 'Ride in helicopter': 'i-heli',

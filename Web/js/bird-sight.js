@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, floor, mod, perspectiveDepthToViewZ, reference, step, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
 import { animalCenter, animalSize } from './wildlife-focus.js';
+import { cloudOpening } from './clouds.js';
 
 // The collision grid cannot see leaves, the panel of a sign or the
 // roof of a moving bus. Sample the depth the city has already drawn in
@@ -18,20 +19,24 @@ export function sightProbe(camera, scenePass) {
   const delta=z.add(distance);
   const material=new THREE.NodeMaterial();
   material.depthTest=material.depthWrite=material.toneMapped=false;
-  material.fragmentNode=vec4(step(abs(delta),slack),step(delta,slack),0,1);
+  // The quad has its own camera. Use the player's eye for the same
+  // opening in the clouds as the sky, in the spare blue channel.
+  const skyRay=uniform(new THREE.Vector3(0,1,0));
+  material.fragmentNode=vec4(step(abs(delta),slack),step(delta,slack),cloudOpening(skyRay,uniform(camera.position)),1);
   const quad=new THREE.QuadMesh(material), v=new THREE.Vector3();
   let pending=false, last=-Infinity, previous=null, disposed=false;
   return {
     check(renderer,b,done) {
       this.checkPoint(renderer,b,animalCenter(b,v),animalSize(b),done);
     },
-    checkPoint(renderer,b,point,size,done) {
+    checkPoint(renderer,b,point,size,done,sky=null) {
       const now=performance.now();
       // A swipe can cross the next bird before the previous bird's
       // regular check would come due. Still allow only one read in flight.
       if (disposed || pending || now-last<(b===previous ? 165 : 48)) return;
       last=now;
       previous=b;
+      if (sky) skyRay.value.copy(sky);
       v.copy(point).applyMatrix4(camera.matrixWorldInverse);
       const d=distance.value=-v.z;
       if (!(d>camera.near)) return;
@@ -58,7 +63,8 @@ export function sightProbe(camera, scenePass) {
         // A few holes in a crown can show a very distinct silhouette.
         // Require actual pixels at the animal's depth, not just sky
         // behind the branches. A solid obstruction fails both tests.
-        done(found>=5 || (found>=2 && uncovered>=20));
+        if (sky) done(uncovered>=40,data[2]/255);
+        else done(found>=5 || (found>=2 && uncovered>=20));
       },()=>{ if (!disposed) done(null); }).finally(()=>{
         pending=false;
         if (disposed) target.dispose();

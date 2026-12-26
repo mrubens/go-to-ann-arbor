@@ -12,14 +12,16 @@ const foot = {
 // under each individual shoe. Suppress the broad shadow on steps.
 export function seatContacts(item, fade, stamp) {
   const { x, z, yaw, feet, baseY } = item;
-  const table = item.kind === 'picnic', [a, b] = table ? foot.table : foot.bench;
+  const stall = item.kind === 'stall', table = item.kind === 'picnic';
+  const [a, b] = stall ? item.support : table ? foot.table : foot.bench;
   const c = Math.cos(yaw), s = Math.sin(yaw);
   const [l, r, u, v] = feet;
   const dx = (r + v - l - u) / (4 * a), dz = (u + v - l - r) / (4 * b);
   const plane = Math.abs(r - l - v + u) < .048 && Math.abs(dx) < .24 && Math.abs(dz) < .24;
   if (plane) {
     const y = baseY + (l + r + u + v) * .25 + .034;
-    stamp(x, y, z, c, s, table ? 2.92 : 2.67, table ? 2.46 : 1.32, dx, dz, fade * (table ? .62 : .54));
+    if (stall) stamp(x,y,z,c,s,a*3.44,2.13,dx,dz,fade*.69);
+    else stamp(x, y, z, c, s, table ? 2.92 : 2.67, table ? 2.46 : 1.32, dx, dz, fade * (table ? .62 : .54));
   }
   for (let j = 0; j < 4; j++) {
     const w = j & 1 ? a : -a, d = j & 2 ? b : -b;
@@ -71,7 +73,10 @@ export function settleParkSeats(points, ground, depth, water, block, clearance, 
     }
     const original = outline(yaw);
     const onDock = original.some(([u, v]) => nearLiveryDeck(x + u, z + v, .1));
-    const onPath = clearance(x, z) < -.32 || onDock;
+    // Even when the centre is clear, a diagonal bench can jut
+    // across a wheel track. Check the corners during the first
+    // placement as well as when moving to the verge.
+    const onPath = onDock || original.some(([u, v]) => clearance(x + u, z + v) < -.32);
     const nearWater = original.some(([u, v]) => depth(x + u, z + v) > 0)
       || (clearance(x, z) < .8 && original.some(([u, v]) => depth(x + u * 2.5, z + v * 2.5) > 0));
     if (!onPath && (!nearWater || (slope(x, z, original) < .275 && clearance(x, z) > .34))) continue;

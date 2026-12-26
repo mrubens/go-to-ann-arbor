@@ -2,6 +2,7 @@
 // person skeleton, including its planted feet and the hand holding the lead.
 import { Vector3 } from 'three/webgpu';
 import { waterLevel, riverDepth } from './terrain.js';
+import { stairSpeed } from './step-contact.js';
 import { besideLog } from './allmendinger-site.js';
 import { dogParkAt, nearDogPark, GATE_HALF, GATE_DEPTH } from './dog-park-sites.js';
 
@@ -37,6 +38,26 @@ export class ScentTrail {
   read(index) {
     const j = index & (SAMPLES-1);
     return this.at.set(this.x[j], this.y[j], this.z[j]);
+  }
+
+  // On a winding flight, steering at the current heading would
+  // swing the trailing walker off the steps at each bend. Trace a
+  // leash length back through the dog's actual path instead.
+  behind(p, distance, out, blend) {
+    let x = p.x, z = p.z;
+    const start = Math.max(0, this.end-SAMPLES);
+    for (let i = this.end-1; i >= start; i--) {
+      const q = this.read(i);
+      const dx = q.x-x, dz = q.z-z, span = Math.hypot(dx,dz);
+      if (span > 2) return; // a new spawn, not a continuous walk
+      if (span >= distance) {
+        out.x += (x+dx*distance/span-out.x)*blend;
+        out.z += (z+dz*distance/span-out.z)*blend;
+        return;
+      }
+      x = q.x; z = q.z;
+      distance -= span;
+    }
   }
 
   clear(pos, to, radius, ignore = null) {
@@ -327,6 +348,7 @@ export class DogOwner {
       this.effort += (effort - this.effort) * (1-Math.exp(-dt*12));
       const gap = 1.56 + .45*pull;
       to.x -= .87*game.shoulder*cos + gap*sin; to.z += .87*game.shoulder*sin - gap*cos;
+      if (game.onSteps > .01) game.trail.behind(pet,gap,to,game.onSteps);
       pace = Math.min(Math.max(0, (distance - 1.42)*3.64), 3.45)
         + effort * (drag ? 2.75 + 4*(d.breed.scale-.85) : .24);
       if (distance < 1.47) turnToDog = true;
@@ -351,6 +373,7 @@ export class DogOwner {
     // the player pulls away, or if there's too little slack.
     if (greeting && !fetching && distance<2.14 && Math.abs(game.desired)<.4) pace=0;
     const tx = to.x-pos.x, tz = to.z-pos.z, dist = Math.max(.001, Math.hypot(tx,tz));
+    if (game.onSteps > .01 || p.rig.stepLength) pace = stairSpeed(p,pace,this.cm.stairAt);
     this.speed += (pace-this.speed) * (1-Math.exp(-dt*9));
     const step = Math.min(dist, dt*this.speed);
     const face = game.fetch.throwing ? game.fetch.aim : greeting?.handler ?? (turnToDog ? pet : to);

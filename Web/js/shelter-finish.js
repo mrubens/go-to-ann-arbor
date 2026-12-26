@@ -96,7 +96,7 @@ export function shelterDraw(group, sites) {
   group.add(body, glass);
   for (const q of sites) q.matrix = new THREE.Matrix4().makeRotationY(q.yaw).setPosition(q.x, q.y, q.z);
   const active = [];
-  return (points, reach) => {
+  return (points, reach, now) => {
     active.length = 0;
     for (const q of sites) {
       let d2 = Infinity;
@@ -107,7 +107,7 @@ export function shelterDraw(group, sites) {
     body.count = glass.count = active.length;
     if (!body.visible) return;
     active.sort((a, b) => a.d2 - b.d2);
-    display.update(active, Date.now());
+    display.update(active, now);
     for (let i = 0; i < active.length; i++) {
       body.setMatrixAt(i, active[i].matrix);
       glass.setMatrixAt(active.length - 1 - i, active[i].matrix);

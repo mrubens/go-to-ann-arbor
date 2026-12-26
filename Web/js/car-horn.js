@@ -20,6 +20,8 @@ export function createDriverHorn(audio, traffic) {
   function press(car) {
     audio.unlock();
     if (car?.type !== 'car' || car.train || car.quiet) {
+      const steering = car?.bikeFrame?.steering;
+      if (steering && !steering.bell) steering.bell = .45;
       audio.honk(car); // bicycle bell or train air horn
       return;
     }

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { log } from '../lamp-game.js';
 import { TIER, XBOX } from './device-tier.js';
 import { BODY_SPECS } from './cars.js';
+import { parkedSeat, createParkedDoors, curbDoorAngle } from './parked-door.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { groundHeight } from './terrain.js';
 import { LIFE } from './street-life.js';
@@ -21,7 +22,7 @@ import { inLot } from './parked-cars.js';
 const SLOW = XBOX || TIER.name === 'phone';
 // most at once, and seconds between a start and the next try
 const BUDGET = SLOW ? { most: 1, every: 15 } : TIER.name === 'slow' ? { most: 1, every: 10 } : TIER.name === 'light' ? { most: 2, every: 7 } : { most: 3, every: 5 };
-const NEAR = 20, FAR = SLOW ? 95 : 130; // the stalls looked at, metres from the camera
+const NEAR = 11, FAR = SLOW ? 95 : 130; // the stalls looked at, metres from the camera
 const WALK = 1.3; // m/s on foot
 const HIT_SPEED = 2.5, MOST_DOWN = 2; // knocked down by the player: going faster than a walk, and at most this many down at once
 const RISE = 1.15, RISEN = 2.5; // the dive's push-up, from lying flat to stood (PersonRig.update's diveTime)
@@ -31,15 +32,6 @@ const LAWN = 0.184; // a lot's height over the ground, as parked-cars.js stands 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const wrap = (a) => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2;
 const ease = (t) => t * t * (3 - 2 * t);
-// a design curve of cars.js ([z, value], z falling), read at z
-function curve(arr, z) {
-  if (!arr?.length) return 0;
-  if (z >= arr[0][0]) return arr[0][1];
-  for (let i = 1; i < arr.length; i++) {
-    if (z >= arr[i][0]) { const [z0, v0] = arr[i - 1], [z1, v1] = arr[i]; return v1 + (v0 - v1) * (z - z1) / (z0 - z1 || 1); }
-  }
-  return arr[arr.length - 1][1];
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // A path: pieces of cubic curve, each driven forward or backing up, at up to its own speed; the car's place, heading
@@ -91,64 +83,7 @@ function overlap(a, b) {
   return true;
 }
 
-// The door that swings open (the car's own is painted on: cars.js): its skin from the sill up to the belt and the
-// window's frame up to the roof, leaning in with the glass, rounded at its edges; one shape per kind of car
-const doorGeos = new Map();
-function doorOf(kind) {
-  if (doorGeos.has(kind)) return doorGeos.get(kind);
-  const spec = BODY_SPECS[kind];
-  let made = null;
-  if (spec?.doors?.length >= 2) {
-    const z0 = spec.doors[0] - 0.01, z1 = spec.doors[1] + 0.01, zm = (z0 + z1) / 2;
-    let hw = 0;
-    for (let z = z1; z <= z0; z += 0.1) hw = Math.max(hw, curve(spec.halfWidth, z));
-    const sill = curve(spec.sill, zm) + 0.03;
-    const belt = Math.max(sill + 0.3, curve(spec.edge || spec.shoulder, zm) - 0.02);
-    const cab = spec.cabin;
-    const top = cab ? curve(cab.roofY, Math.min(zm, cab.roofFront ?? zm)) - 0.06 : belt + 0.42;
-    // the frame's front edge runs up the windscreen's pillar from where it meets the belt to the roof's front
-    const zA = Math.min(z0, cab?.cowl ?? z0), zR = clamp(cab?.roofFront ?? z0 - 0.3, z1 + 0.3, zA - 0.05);
-    const shape = new THREE.Shape();
-    const r = 0.06;
-    shape.moveTo(z1, sill + r);
-    shape.quadraticCurveTo(z1, sill, z1 + r, sill);
-    shape.lineTo(z0 - r, sill);
-    shape.quadraticCurveTo(z0, sill, z0, sill + r);
-    shape.lineTo(z0, belt);
-    shape.lineTo(zA, belt);
-    shape.lineTo(zR, top);
-    shape.lineTo(z1 + r, top);
-    shape.quadraticCurveTo(z1, top, z1, top - r);
-    shape.lineTo(z1, sill + r);
-    const hole = new THREE.Path();
-    const f = 0.055, slope = (zR - zA) / (top - belt || 1);
-    hole.moveTo(z1 + f, belt + 0.04);
-    hole.lineTo(zA - f * 1.4 + slope * 0.04, belt + 0.04);
-    hole.lineTo(zR - f * 1.4 + slope * -f, top - f);
-    hole.lineTo(z1 + f, top - f);
-    hole.lineTo(z1 + f, belt + 0.04);
-    shape.holes.push(hole);
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 3, curveSegments: 8 });
-    // (shape x, y, depth) to the car's (z, y, x): its outer face at the body's side
-    geo.rotateY(-Math.PI / 2);
-    geo.translate(hw + 0.05, 0, 0);
-    // the frame leaning in with the side glass, toward the roof's rail
-    const rail = cab?.rail?.[0] ?? hw - 0.2, lean = Math.max(0, (hw - rail - 0.04) / Math.max(0.2, top - belt));
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y > belt) pos.setX(i, pos.getX(i) - (y - belt) * lean);
-    }
-    geo.computeVertexNormals();
-    // the dark of the doorway behind it, over the painted door
-    const way = new THREE.PlaneGeometry(z0 - z1 - 0.05, belt - sill - 0.04, 4, 4).rotateY(Math.PI / 2).translate(hw + 0.004, (sill + belt) / 2, zm);
-    made = { geo, way, hinge: [hw + 0.025, z0], z0, z1, hw };
-  }
-  doorGeos.set(kind, made);
-  return made;
-}
-
-function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player = null, onHit = null }) {
+function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player = null, onHit = null, onShut = null }) {
   if (!parked?.streamed || !traffic?.laneBeside) return { update() {}, reset() {}, stats: () => ({}) };
   const jobs = [];
   let wait = 4 + Math.random() * 4, lastKind = 'arrive';
@@ -167,30 +102,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     return p;
   }
   const groundOf = (p, x, z) => groundHeight(x, z) + p.ground(x, z);
-  // the doors: a door and its doorway for each at once, hidden while shut
-  const doors = [];
-  for (let i = 0; i < BUDGET.most; i++) {
-    const mat = new THREE.MeshStandardNodeMaterial({ color: 0x888888, roughness: 0.32, metalness: 0.35 });
-    const door = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-    const way = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardNodeMaterial({ color: 0x17181a, roughness: 0.85 }));
-    for (const m of [door, way]) { m.matrixAutoUpdate = false; m.visible = false; m.frustumCulled = false; group.add(m); }
-    door.castShadow = true;
-    doors.push({ door, way, job: null });
-  }
-  const m4 = new THREE.Matrix4(), hingeM = new THREE.Matrix4(), rotM = new THREE.Matrix4();
-  function drawDoor(j) {
-    const d = j.door, c = j.car;
-    if (!d) return;
-    const g = doorOf(c.kind);
-    if (!g || j.open <= 0.002 || c.gone) { d.door.visible = d.way.visible = false; return; }
-    if (d.made !== g) { d.made = g; d.door.geometry = g.geo; d.way.geometry = g.way; d.door.material.color.setHex(c.hex); }
-    const [hx, hz] = g.hinge;
-    // swung out on its front hinge: car * hinge * turn * back from the hinge
-    m4.copy(c.mat).multiply(hingeM.makeTranslation(hx, 0, hz)).multiply(rotM.makeRotationY(-j.angle * ease(j.open))).multiply(hingeM.makeTranslation(-hx, 0, -hz));
-    d.door.matrixWorld.copy(m4);
-    d.way.matrixWorld.copy(c.mat);
-    d.door.visible = d.way.visible = true;
-  }
+  const atDoor = createParkedDoors(group, parked);
 
   // ---- the car's place, local to world: x to its left (the driver's side), z ahead
   const toWorld = (c, lx, lz, out = {}) => {
@@ -198,9 +110,8 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     out.x = c.x + cs * lx + sn * lz; out.z = c.z - sn * lx + cs * lz;
     return out;
   };
-  // where the driver stands to open the door (behind its swing), and where they sit
-  const doorStand = (c, out = {}) => { const s = BODY_SPECS[c.kind]; return toWorld(c, c.halfW + 0.5, s.doors[1] - 0.2, out); };
-  const doorSeat = (c, out = {}) => { const s = BODY_SPECS[c.kind]; return toWorld(c, c.halfW - 0.1, (s.doors[0] + s.doors[1]) / 2, out); };
+  // Just behind the sweep of the driver's door.
+  const doorStand = (c) => toWorld(c, c.halfW + .59, parkedSeat(c.kind).door.back - .148);
 
   // ---- checking a path before it's driven: the car's box along it clear of the parked cars (not `self`) and of the
   // buildings, posts and trees
@@ -346,6 +257,44 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     return (x, z) => ((x - s.x) * nx + (z - s.z) * nz > w / 2 + 0.05 ? SIDEWALK_Y : ROAD_Y);
   }
   const lotGround = () => LOT_Y;
+  // A car can have a clear path while its driver would have to walk
+  // through the next row of parked cars or the wall across the aisle.
+  const beside = [];
+  function clearStep(a, b, own) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const len = Math.hypot(dx, dz);
+    boxA.x = (a.x + b.x) / 2; boxA.z = (a.z + b.z) / 2; boxA.h = Math.atan2(dx, dz);
+    boxA.hl = len / 2 + .185; boxA.hw = .185;
+    for (const c of beside) {
+      if (c === own || c.deck || c.gone) continue;
+      const ob = c.collider.obb;
+      if (Math.abs(ob.cx - boxA.x) > boxA.hl + 4 || Math.abs(ob.cz - boxA.z) > boxA.hl + 4) continue;
+      boxB.x = ob.cx; boxB.z = ob.cz; boxB.h = c.yaw; boxB.hl = c.halfL; boxB.hw = c.halfW;
+      if (overlap(boxA, boxB)) return false;
+    }
+    const n = Math.max(1, Math.ceil(len / .4));
+    for (let i = 0; i <= n; ++i) {
+      if (blockedAt(a.x + dx * i / n, a.z + dz * i / n)) return false;
+    }
+    return true;
+  }
+  function footpath(c, way, x, z, dx, dz, lot) {
+    parked.carsNear(c.x, c.z, 42, beside);
+    for (let i = 1; i < way.length; ++i) if (!clearStep(way[i - 1], way[i], c)) return null;
+    let pick = null;
+    for (const d of [18, -18, 24, -24, 30, -30, 12, -12]) {
+      const end = { x: x + dx * d, z: z + dz * d };
+      if (lot && !inLot(lot.rings, end.x, end.z)) continue;
+      const hidden = !traffic.inView(end.x, end.z, 1.5);
+      if ((pick && !hidden) || !clearStep(way[way.length - 1], end, c)) continue;
+      pick = end;
+      if (hidden) break;
+    }
+    if (!pick) return null;
+    way.push(pick);
+    return way;
+  }
+
   // the way between a curb stall's car's door and the sidewalk 15-20 m off (the end out of sight if it can be): around
   // the car's front, which has room (the way it pulls out)
   function curbWalk(s, c) {
@@ -363,14 +312,12 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     const last = way[way.length - 1];
     const along = (last.x - s.x) * fx + (last.z - s.z) * fz;
     way.push({ x: s.x + fx * along + nx * side, z: s.z + fz * along + nz * side });
-    let pick = null;
-    for (const d of [18, -18, 24, -24, 14]) {
-      const x = s.x + fx * (along + d) + nx * side, z = s.z + fz * (along + d) + nz * side;
-      if (!pick) pick = { x, z };
-      if (!traffic.inView(x, z, 1.5)) { pick = { x, z }; break; }
-    }
-    way.push(pick);
-    return way;
+    const walk = way[way.length - 1];
+    // Some marked bays are on islands between two carriageways.
+    // The strip one parking lane over can be a second travel lane.
+    if (traffic.laneBeside(walk.x, walk.z, fx, fz, 1.52) ||
+        traffic.laneBeside(walk.x, walk.z, -fx, -fz, 1.52)) return null;
+    return footpath(c, way, walk.x, walk.z, fx, fz);
   }
   // in a lot: from the door out to the aisle at the car's end facing it, and down the aisle 16-22 m
   function lotWalk(s, c) {
@@ -379,16 +326,8 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     const end = fx * (aisle.x - c.x) + fz * (aisle.z - c.z) > 0 ? 1 : -1;
     const way = [doorStand(c), toWorld(c, c.halfW + 0.45, c.mid + end * (c.halfL + 0.8))];
     const b = way[1];
-    let pick = null;
-    for (const d of [19, -19, 24, -24, 15]) {
-      const x = aisle.x + lot.ax * d, z = aisle.z + lot.az * d;
-      if (!inLot(lot.rings, x, z) || blockedAt(x, z)) continue;
-      if (!pick) pick = { x, z };
-      if (!traffic.inView(x, z, 1.5)) { pick = { x, z }; break; }
-    }
     way.push({ x: aisle.x + (b.x - aisle.x) * 0.15, z: aisle.z + (b.z - aisle.z) * 0.15 });
-    way.push(pick || { x: aisle.x + lot.ax * 15, z: aisle.z + lot.az * 15 });
-    return way;
+    return footpath(c, way, aisle.x, aisle.z, lot.ax, lot.az, lot);
   }
   // how wide the door can swing: all the way with room beside it, partly beside another car
   function swing(c) {
@@ -404,40 +343,60 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
   }
 
   // ---- starting one
-  const stalls = [];
+  const stalls = [], recent = [];
   const stats = { out: 0, in: 0, tries: 0 };
   function start(cx, cz, still) {
     const leaving = lastKind === 'arrive';
     parked.stallsNear(cx, cz, FAR, stalls);
     // looked at in a shuffled order, the ones in view first
     for (let i = stalls.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [stalls[i], stalls[k]] = [stalls[k], stalls[i]]; }
+    // The large search radius favors far-off parking lots by area.
+    // Give the block in front of us first choice, without rotating
+    // through the same few spaces or conjuring a driver in view.
+    let front = 0;
+    for (let i = 0; i < stalls.length; ++i) {
+      const s = stalls[i];
+      if (leaving !== !!s.occ || recent.includes(s) || (s.x - cx) ** 2 + (s.z - cz) ** 2 > 42 ** 2 ||
+          !traffic.inView(s.x, s.z, 3)) continue;
+      stalls[i] = stalls[front];
+      stalls[front++] = s;
+    }
     let tries = SLOW ? 4 : 8;
     for (const s of stalls) {
       if (tries <= 0) break;
       const d = Math.hypot(s.x - cx, s.z - cz);
-      if (d < NEAR || reserved(s)) continue;
+      // Let a car backing down a parking aisle finish before sending
+      // another driver on foot down that same aisle.
+      if (d < NEAR || reserved(s) || recent.includes(s) ||
+          jobs.some(j => Math.hypot(j.stall.x - s.x, j.stall.z - s.z) < (s.lot && s.lot === j.stall.lot ? 38 : 10))) continue;
       // (a car driven off where the player can see it go; one comes in to park wherever near: it's seen coming)
       if (leaving && d > 50 && !traffic.inView(s.x, s.z, 3)) continue;
       if (leaving) {
         const c = s.occ;
-        if (!c || c.gone || c.tumble || c.charge || (c.cargo && c.cargoOn) || parked.isDriven(c) || !BODY_SPECS[c.kind] || !doorOf(c.kind)) continue;
+        if (!c || c.gone || c.tumble || c.charge || (c.cargo && c.cargoOn) || parked.isDriven(c) || !BODY_SPECS[c.kind] || !parkedSeat(c.kind)) continue;
         if (Math.hypot(c.x - s.x, c.z - s.z) > 0.3) continue; // (shoved off its stall)
+        // A small fleet can be missing the only matching body entirely.
+        if (!traffic.canDepart(c.kind)) continue;
         tries--;
         if (!stallFree(s, still)) continue;
         const plan = s.street ? curbPlan(s, c.kind) : s.aisle ? lotPlan(s, c.kind, true) : null;
         if (!plan) continue;
         if (s.street) plan.pieces = [plan.out];
+        const way = s.street ? curbWalk(s, c) : lotWalk(s, c);
+        if (!way) continue;
+        way.reverse();
+        if (Math.hypot(way[0].x - cx, way[0].z - cz) < 62 && traffic.inView(way[0].x, way[0].z, 1.5)) continue;
         const p = person(0, 0, 0, s.street ? curbGround(s) : lotGround);
-        const way = (s.street ? curbWalk(s, c) : lotWalk(s, c)).reverse();
         p.x = way[0].x; p.z = way[0].z;
-        p.rig.reset(p.x, p.z, Math.atan2(way[1].x - p.x, way[1].z - p.z), groundOf, p);
+        p.yaw = Math.atan2(way[1].x - p.x, way[1].z - p.z);
+        p.rig.reset(p.x, p.z, p.yaw, groundOf, p);
         p.way = way; p.at = 1;
-        jobs.push({ kind: 'out', stage: 'walk', stall: s, car: c, plan, p, t: 0, open: 0, angle: swing(c), d: 0, v: 0, piece: 0, waited: 0 });
+        jobs.push({ kind: 'out', stage: 'walk', stall: s, car: c, plan, p, t: 0, angle: swing(c), d: 0, v: 0, piece: 0, waited: 0 });
         lastKind = 'leave';
         stats.out++;
         return true;
       }
-      if (s.occ || !doorOf('sedan')) continue;
+      if (s.occ) continue;
       if (!stallFree(s, still)) continue;
       // a car coming along the lane beside it, of a kind that can park, at an easy speed; then the way in checked for
       // its kind
@@ -451,7 +410,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
       }
       if (!ln || Math.abs(ln.off) < 1.6) continue;
       let v = traffic.carComing(ln.e, ln.lane, at - 200, at - 26);
-      if (!v || !doorOf(v.bodyType)) continue;
+      if (!v || !parkedSeat(v.bodyType)) continue;
       tries--;
       const plan = s.street ? curbPlan(s, v.bodyType, false) : lotPlan(s, v.bodyType, false);
       if (!plan) continue;
@@ -462,10 +421,10 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
       // in was checked for)
       if (traffic.comingAt(v, e, lane) > stopAt - 25) {
         v = traffic.carComing(e, lane, stopAt - 200, stopAt - 25);
-        if (!v || !doorOf(v.bodyType) || BODY_SPECS[v.bodyType].zFront - BODY_SPECS[v.bodyType].zRear > 5) continue;
+        if (!v || !parkedSeat(v.bodyType) || BODY_SPECS[v.bodyType].zFront - BODY_SPECS[v.bodyType].zRear > 5) continue;
       }
       v.parking = true;
-      jobs.push({ kind: 'in', stage: 'come', stall: s, car: null, veh: v, e, lane, stopAt, plan, p: null, t: 0, open: 0, angle: 1.1, d: 0, v: 0, piece: 0 });
+      jobs.push({ kind: 'in', stage: 'come', stall: s, car: null, veh: v, e, lane, stopAt, plan, p: null, t: 0, angle: 1.1, d: 0, v: 0, piece: 0 });
       lastKind = 'arrive';
       stats.in++;
       return true;
@@ -521,35 +480,65 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     const step = WALK * dt;
     if (d <= step) { p.x = w.x; p.z = w.z; p.at++; return p.at >= p.way.length; }
     p.x += (dx / d) * step; p.z += (dz / d) * step;
-    p.yaw = Math.atan2(dx, dz);
+    p.yaw += clamp(wrap(Math.atan2(dx, dz) - p.yaw), -dt * 6, dt * 6);
     return false;
   }
-  function drawPerson(p, dt, cx, cz) {
+  function drawPerson(p, dt, cx, cz, posed = false) {
     if (!p || !p.shown) return;
-    p.rig.update(dt, p.x, p.z, p.yaw, groundOf, p, 0, true);
+    if (!posed) p.rig.update(dt, p.x, p.z, p.yaw, groundOf, p, 0, true);
     crowd.add(p.rig, Math.hypot(p.x - cx, p.z - cz));
   }
 
   function finish(j, why = null) {
     if (j.veh?.parking) j.veh.parking = false;
     if (j.car && parked.isDriven(j.car)) parked.stop(j.car);
-    if (j.door) { j.door.job = null; j.door.door.visible = j.door.way.visible = false; }
+    j.door?.close();
     if (why) log(`[parked-life] ${why}`);
     jobs.splice(jobs.indexOf(j), 1);
   }
-  function takeDoor(j) {
-    if (j.door) return true;
-    const d = doors.find((t) => !t.job);
-    if (!d) return false;
-    d.job = j; j.door = d;
-    d.made = null; // (set to the car's own on its first draw)
+  function changeSeats(j, dt, cx, cz, entering) {
+    const { car: c, p } = j;
+    if (!j.door) {
+      // Turn toward the latch before reaching for it. Someone coming
+      // around the hood can arrive facing almost due backwards.
+      const angle = wrap(c.yaw - .7 - p.yaw);
+      if (entering && Math.abs(angle) > .06) {
+        p.yaw += clamp(angle, -dt * 6, dt * 6);
+        return false;
+      }
+      const angleLimit = j.stall.street ? curbDoorAngle(c, j.plan.lane, j.angle) : j.angle;
+      if (!angleLimit && j.t < 6) return false;
+      const { x, z } = entering ? p : p.way[0];
+      j.door = atDoor(c, angleLimit || .5, new THREE.Vector3(x, groundOf(p, x, z), z));
+      j.t = 0;
+      p.shown = true;
+    }
+    const t = Math.min(1, j.t / 1.83);
+    const distance = Math.hypot(c.x - cx, c.z - cz);
+    j.door.step(p, entering ? 1 - t : t, distance);
+    if (!j.latched && t >= (entering ? .916 : .961)) {
+      j.latched = true;
+      if (onShut && distance < 30) {
+        const latch = toWorld(c, c.halfW, parkedSeat(c.kind).door.back);
+        latch.y = c.g + c.y + .49;
+        onShut(latch);
+      }
+    }
+    if (t < 1) return false;
+    j.door.close();
+    j.door = null;
+    p.shown = !entering;
+    j.t = 0;
     return true;
   }
   function stepJob(j, dt, cx, cz) {
     j.t += dt;
     const c = j.car;
     // (the car shoved by a crash or taken by the player: whoever's about leaves it be)
-    if (c && (c.gone || (j.stage !== 'walk' && j.stage !== 'away' && j.stage !== 'come' && !parked.isDriven(c) && j.started))) {
+    const displaced = j.stage === 'open' && (c.tumble || Math.hypot(c.x - j.stall.x, c.z - j.stall.z) > .4);
+    if (c && (c.gone || displaced || (j.stage !== 'walk' && j.stage !== 'away' && j.stage !== 'come' && !parked.isDriven(c) && j.started))) {
+      j.door?.close();
+      j.door = null;
       if (j.p && j.p.shown && j.stage !== 'away') { j.stage = 'away'; j.p.way = [{ x: j.p.x + Math.sin(j.p.yaw) * 25, z: j.p.z + Math.cos(j.p.yaw) * 25 }]; j.p.at = 0; return; }
       if (j.stage !== 'away') return finish(j);
     }
@@ -559,27 +548,13 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
         case 'walk':
           // (the car taken meanwhile, or someone parked across its way out: the walk goes on by)
           if (c.gone) { j.stage = 'away'; p.way = [{ x: p.x + Math.sin(p.yaw) * 25, z: p.z + Math.cos(p.yaw) * 25 }]; p.at = 0; break; }
-          if (walkOn(p, dt)) { j.stage = 'open'; j.t = 0; takeDoor(j); }
+          if (walkOn(p, dt)) { j.stage = 'open'; j.t = 0; }
           break;
-        case 'open': {
-          const s = doorSeat(c);
-          p.yaw += wrap(Math.atan2(s.x - p.x, s.z - p.z) - p.yaw) * Math.min(1, dt * 5);
-          if (j.t < 0.35) break;
-          j.open = Math.min(1, j.open + dt / 0.8);
-          if (j.open >= 1) { j.stage = 'in'; j.t = 0; j.from = { x: p.x, z: p.z }; }
-          break;
-        }
-        case 'in': {
-          // stepping in between the door and the car, turning to sit facing ahead
-          const s = doorSeat(c), k = ease(Math.min(1, j.t / 0.9));
-          p.x = j.from.x + (s.x - j.from.x) * k; p.z = j.from.z + (s.z - j.from.z) * k;
-          p.yaw += wrap(c.yaw - p.yaw) * Math.min(1, dt * 4);
-          if (j.t > 0.9) { p.shown = false; j.stage = 'shut'; j.t = 0; }
-          break;
-        }
-        case 'shut':
-          j.open = Math.max(0, j.open - dt / 0.45);
-          if (j.open <= 0) { j.stage = 'start'; j.t = 0; j.started = true; parked.drive(c, c.x, c.z, c.yaw, c.y, 0, [1, 0, 0]); }
+        case 'open':
+          if (changeSeats(j, dt, cx, cz, true)) {
+            j.stage = 'start'; j.started = true;
+            parked.drive(c, c.x, c.z, c.yaw, c.y, 0, [1, 0, 0]);
+          }
           break;
         case 'start': {
           // the engine on, lamps lit, signalling out; then off once the lane's clear (or the stall's way out stays shut)
@@ -588,7 +563,8 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
           if (j.t < 1.6) break;
           const ln = j.plan.lane;
           const ok = s.street ? traffic.laneFree(ln.e, ln.lane, ln.s - 6, j.plan.sj + 6) : true;
-          if (ok) { j.stage = 'drive'; j.t = 0; j.v = 0; }
+          if (ok) j.veh = traffic.reserveDeparture(c.kind);
+          if (j.veh) { j.stage = 'drive'; j.t = 0; j.v = 0; }
           else if (j.t > 40) { finish(j, 'gave up waiting to pull out'); }
           break;
         }
@@ -613,18 +589,10 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
             // on the road: one of the town's cars from here, as it looks
             const ln = j.plan.lane;
             const look = { kind: c.kind, hex: c.hex, style: c.style, deco: c.deco || 0, ...(c.rack ? { rack: c.rack, bikeHex: c.bikeHex, bike: c.bike } : {}) };
-            const v = traffic.joinFromPark(look, ln.e, ln.lane, j.plan.sj, Math.max(3, j.v));
-            if (v) { parked.depart(c); return finish(j); }
-            j.stage = 'strand'; j.t = 0;
+            traffic.joinFromPark(j.veh, look, ln.e, ln.lane, j.plan.sj, Math.max(3, j.v));
+            parked.depart(c);
+            return finish(j);
           }
-          break;
-        }
-        case 'strand': {
-          // (none of the town's cars free to be it: on down the lane until it's out of sight)
-          const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
-          j.v = Math.min(9, j.v + 1.5 * dt);
-          parked.drive(c, c.x + fx * j.v * dt, c.z + fz * j.v * dt, c.yaw, 0, 0, lampsOf(j, false, false));
-          if ((!traffic.inView(c.x, c.z, 4) && j.t > 1) || j.t > 25) { parked.depart(c); return finish(j); }
           break;
         }
         case 'away':
@@ -648,7 +616,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
         if (along > brakeAt + 6) return finish(j); // (onto the street too late to stop for it)
         const look = traffic.leaveToPark(v);
         if (!look) return finish(j);
-        v.parking = false;
+        v.parking = false; j.veh = null;
         const c = parked.arrive(j.stall, look, look.x, look.z, look.yaw);
         if (!c) { j.stage = 'gone'; return finish(j, 'no room to draw one more parked car'); }
         j.car = c; j.started = true;
@@ -700,38 +668,33 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
         // the driver gets out and walks off
         const s = j.stall;
         const way = s.street ? curbWalk(s, c) : lotWalk(s, c);
-        const seat = doorSeat(c);
+        if (!way) return finish(j);
+        const seat = way[0];
         const p = j.p = person(seat.x, seat.z, c.yaw, s.street ? curbGround(s) : lotGround);
         p.shown = false;
         p.way = way; p.at = 0;
         j.angle = swing(c);
-        takeDoor(j);
         j.stage = 'open'; j.t = 0; j.started = false;
         break;
       }
-      case 'open': {
-        const c = j.car, p = j.p;
-        j.open = Math.min(1, j.open + dt / 0.8);
-        if (j.open > 0.6 && !p.shown) { p.shown = true; p.rig.reset(p.x, p.z, c.yaw, groundOf, p); }
-        if (p.shown) {
-          // stepping out to stand beside the car
-          const w = p.way[0];
-          const k = Math.min(1, dt * 1.6);
-          p.x += (w.x - p.x) * k; p.z += (w.z - p.z) * k;
-          p.yaw += wrap(Math.atan2(w.x - p.x, w.z - p.z) - p.yaw) * Math.min(1, dt * 4);
-          if (Math.hypot(w.x - p.x, w.z - p.z) < 0.08) { p.at = 1; j.stage = 'shut'; j.t = 0; }
+      case 'open':
+        if (changeSeats(j, dt, cx, cz, false)) {
+          j.p.at = 1;
+          j.stage = 'away';
         }
-        break;
-      }
-      case 'shut':
-        j.open = Math.max(0, j.open - dt / 0.45);
-        if (j.open <= 0) { j.stage = 'away'; j.t = 0; }
         break;
       case 'away': {
         const p = j.p;
         const done = walkOn(p, dt);
         if ((done && !traffic.inView(p.x, p.z, 1.5)) || (p.at >= p.way.length - 1 && !traffic.inView(p.x, p.z, 1.5) && j.t > 4) || j.t > 60) return finish(j);
-        if (done) { p.way.push({ x: p.x + Math.sin(p.yaw) * 10, z: p.z + Math.cos(p.yaw) * 10 }); }
+        if (done) {
+          // Continue down a clear aisle or turn back at its end.
+          parked.carsNear(p.x, p.z, 14, beside);
+          const next = { x: p.x + Math.sin(p.yaw) * 9, z: p.z + Math.cos(p.yaw) * 9 };
+          if ((!j.stall.lot || inLot(j.stall.lot.rings, next.x, next.z)) && clearStep(p, next, null)) p.way.push(next);
+          else if (p.at > 1) p.way.push(p.way[p.at - 2]);
+          else return finish(j);
+        }
         break;
       }
     }
@@ -778,7 +741,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
       if (!seen) return false;
       // up through the dive's push-up, facing the way they lay
       rig.ragdolling = false; rig.rag.done = false;
-      p.yaw = rig.ragdollHeading();
+      p.yaw = rig.yaw = rig.ragdollHeading();
       p.rise = RISE;
     }
     if (p.rise >= 0) {
@@ -818,7 +781,7 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
       const p = fallen[i];
       if (Math.hypot(p.x - cx, p.z - cz) > FAR + 120 || !stepFallen(p, dt, cx, cz)) fallen.splice(i, 1);
     }
-    for (const j of jobs) { drawPerson(j.p, dt, cx, cz); drawDoor(j); }
+    for (const j of jobs) drawPerson(j.p, dt, cx, cz, !!j.door);
     crowd.end();
     wait -= dt;
     if (wait > 0 || !low || jobs.length >= BUDGET.most) return;
@@ -826,16 +789,40 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     const night = h < 6 || h >= 23 ? 3 : h < 7 || h >= 21 ? 1.6 : 1;
     wait = BUDGET.every * night * (0.7 + Math.random() * 0.6);
     stats.tries++;
-    start(cx, cz, still);
+    if (start(cx, cz, still)) {
+      recent.push(jobs[jobs.length - 1].stall);
+      if (recent.length > 4) recent.shift();
+    }
+  }
+  // Give riders and approaching traffic time to clear the opening
+  // before the driver reaches the traffic side of a parked car. Only
+  // the active part of the errand projects into the street.
+  function doorways(list) {
+    for (const j of jobs) {
+      const { car: c, p, stage } = j;
+      if (!j.stall.street || !c || c.gone) continue;
+      const walking = (stage === 'walk' || stage === 'away') && p.shown &&
+        Math.hypot(p.x - c.x, p.z - c.z) < c.halfL + 2.4;
+      if (!walking && stage !== 'open' && stage !== 'off') continue;
+      const { door } = parkedSeat(c.kind);
+      const end = walking ? c.mid + c.halfL + 1 : door.front;
+      const start = door.back - .44;
+      const space = j.clearance ??= { position: {}, boxW: .5 };
+      toWorld(c, c.halfW + .53, (start + end) * .5, space.position);
+      space.position.y = c.g + c.y;
+      space.heading = c.yaw;
+      space.boxL = (end - start) * .5;
+      list.push(space);
+    }
   }
   const reserved = stall => jobs.some(j => j.stall === stall);
 
   function reset() {
     for (const j of [...jobs]) finish(j);
-    fallen.length = 0;
+    fallen.length = recent.length = 0;
   }
   const debugPeople = () => [...jobs.map((j) => j.p).filter(Boolean), ...fallen];
-  return { update, reset, reserved, debugPeople, stats: () => ({ ...stats, now: jobs.map((j) => `${j.kind} ${j.stage}`) }) };
+  return { update, reset, reserved, doorways, debugPeople, stats: () => ({ ...stats, now: jobs.map((j) => `${j.kind} ${j.stage}`) }) };
 }
 
 export { createParkedLife };

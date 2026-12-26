@@ -1,6 +1,7 @@
 // node Assets/Tools/check-cameras.mjs
 import assert from 'node:assert/strict';
 import { noop } from './offline-scene.mjs';
+import { hullAt } from '../../Web/js/hull-contact.js';
 const THREE = await import('three/webgpu');
 const { CameraSystem, FOLLOW_CAMERAS, nextFollowCamera } = await import('../../Web/js/cameras.js');
 
@@ -68,6 +69,52 @@ for (const view of ['chase','pov']) {
     return frames;
   }
   assert.deepEqual(drive({ phase: 1, out: 1 }), drive(null), view);
+}
+
+// Both sides of the car, including reversing the move just as the
+// driver is clearing the sill. A reset at F used to move the camera
+// several metres from one frame to the next.
+for (const hz of [30,60,120]) for (const side of [-1,1]) for (const exit of [.43,1]) {
+  const truck = { ...car, speed:0, chaseDistance:8, chaseHeight:2.8 };
+  const feet = new THREE.Vector3(side*1.68,0,-.3);
+  const person = { type:'person', heading:0, speed:0, position:feet, cameraTargetOffset:new THREE.Vector3(0,1.3,0) };
+  const cross = side<0 ? .365 : 0;
+  const door = { t:0, span:1+cross, cross, walk:0, feet, heading:0, out:true, door:{ side } };
+  let player = truck, t = 0;
+  const lens = new THREE.PerspectiveCamera(56,16/9);
+  const scene = { ...cm, entities:{ car:truck, person }, getActiveEntity:()=>player };
+  const cam = new CameraSystem({ style:{}, addEventListener:noop }, scene, lens);
+  cam.resetForTeleport();
+  cam.update(1/hz,t);
+  const chase = lens.position.clone();
+  const step = () => {
+    const last = lens.position.clone();
+    cam.update(1/hz,t+=1/hz);
+    assert(last.distanceTo(lens.position)*hz < 12, [hz,side,exit,t].join(' '));
+  };
+  player = person;
+  scene.doorMove = door;
+  const count = Math.round(hz * door.span * exit / .87);
+  for (let i=1;i<=count;i++) {
+    door.t = exit*i/count;
+    step();
+  }
+  if (exit === 1) {
+    scene.doorMove = null;
+    for (let i=0;i<hz;i++) step();
+    assert(lens.position.distanceTo(chase)>3);
+  }
+  player = truck;
+  door.out = false;
+  scene.doorMove = door;
+  cam.resetForTeleport(door);
+  for (let i=count-1;i>=0;i--) {
+    door.t = exit*i/count;
+    step();
+  }
+  scene.doorMove = null;
+  for (let i=0;i<hz;i++) step();
+  assert(lens.position.distanceTo(chase)<.001);
 }
 
 // Dog flight keeps the side window in view at close zoom. On exit
@@ -269,6 +316,62 @@ for (const speed of [0, 6]) {
     assert.equal(cs.camera.near, near);
   }
 
+  // The cockpit belongs at the occupied seat, including on a turn
+  // as the hull rises. A centreline camera cuts through the rider.
+  kayak.tiltPivot = new THREE.Group();
+  kayak.paddlerRig = {s:.85};
+  kayak.heading = Math.PI / 2;
+  cs.setCameraPreset('pov',true);
+  for (const [boat,x,y,z] of [['paddleboat',.32,.35,-.205],['motorboat',-.52,.4,-.36]]) {
+    kayak.boat = boat;
+    kayak.seat = new THREE.Vector3(x,y,z);
+    if (boat === 'motorboat') {
+      kayak.tiltPivot.position.y = .14;
+      kayak.tiltPivot.rotation.set(-.105,0,.155);
+    }
+    cs.update(1/60, elapsed += 1/60);
+    const local=cs.currentPos.clone().applyAxisAngle(new THREE.Vector3(0,1,0),-kayak.heading);
+    kayak.tiltPivot.worldToLocal(local);
+    assert.equal(cs.camera.near,.075);
+    assert(Math.abs(local.x-x)<.002, boat+' cockpit on wrong side');
+    assert(Math.abs(local.y-y-.79*.85)<.002, boat+' cockpit height');
+    assert(local.z>z && local.z<z+.24);
+  }
+  kayak.heading = 0;
+  delete kayak.paddlerRig;
+  delete kayak.seat;
+  delete kayak.tiltPivot;
+  cs.setCameraPreset('chase',true);
+  // At close zoom the old aim point was five metres ahead of the
+  // solo paddler, sending the boat off screen in a side view. Project
+  // each waterline, the helm and the rider through a complete orbit.
+  const orbit = new CameraSystem({ style: {}, addEventListener: noop }, cm, new THREE.PerspectiveCamera(56, 16/9));
+  const projected = new THREE.Vector3();
+  for (const [boat, chaseDistance] of Object.entries({
+    kayak:7.6, canoe:8.4, rowboat:8.4, paddleboat:7.6, tube:6.4, motorboat:11
+  })) {
+    Object.assign(kayak,{boat,chaseDistance});
+    const outline = hullAt(0, 0, 0, boat).points;
+    for (const pair of [false,true]) for (const zoom of [.45,.6,1,1.5,2.4])
+      for (let k=0; k<48; k++) for (const tilt of [0,.09,.31,.48,.68]) {
+        kayak.dogRider = pair;
+        orbit.orbitYawOffset = k * Math.PI / 24;
+        orbit.orbitPitchOffset = tilt;
+        orbit.zoomMultiplier = zoom;
+        orbit._snap = true;
+        orbit.update(1/60, elapsed += 1/60);
+        orbit.camera.updateMatrixWorld(true);
+        for (let i=0; i<outline.length; i+=2) {
+          const p = projected.set(outline[i],.18,outline[i+1]).project(orbit.camera);
+          assert(Math.abs(p.x)<.95 && p.y>-.78 && p.y<.93 && p.z<1,boat+' hull lost');
+        }
+        for (const y of [.55,boat==='motorboat'?1.49:1.12]) {
+          const p = projected.set(0,y,0).project(orbit.camera);
+          assert(Math.abs(p.x)<.72 && p.y>-.68 && p.y<.89 && p.z<1,boat+' rider lost');
+        }
+      }
+  }
+
   // Both directions including X. Until both ends pass the deck, the
   // sightline must clear its .69 m beams and the camera's near plane.
   const span = (x, z) => Math.abs(z) <= 1.5 ? 2.75 : -Infinity;
@@ -333,6 +436,47 @@ for (const speed of [0, 6]) {
 const person = { type: 'person', speed: 0, heading: 0, position: new THREE.Vector3(), chaseDistance: 4.8,
   chaseHeight: 2.4, cameraTargetOffset: new THREE.Vector3(0, -.35, 0), rig: {} };
 cm.getActiveEntity = () => person;
+// In first person both the serving hand and the player's sleeve
+// are in the near field. Bound their parallax on transfer, when
+// finishing the cone and when cutting the reach short.
+for (const fps of [24, 30, 60, 120]) for (const interrupted of [false, true]) {
+  const counter = { lean:0, carrying:false };
+  const camera = new THREE.PerspectiveCamera(56, 16/9);
+  const system = new CameraSystem({ style: {}, addEventListener: noop }, { ...cm, walkIns:{ counter } }, camera);
+  system.setCameraPreset('pov', true);
+  const eye = new THREE.Vector3();
+  for(let k=0;k<=4*fps;k++) {
+    const t=k/fps;
+    const { smoothstep } = THREE.MathUtils;
+    counter.lean = interrupted && t>1.65 ? 0 : .316*smoothstep(t,1.02,1.63)*(1-smoothstep(t,1.75,2.19));
+    counter.carrying = !interrupted && t>1.75 && t<3;
+    system.update(1/fps,t);
+    if(k) assert(eye.distanceTo(camera.position)*fps<1.3, 'one-frame step at the counter');
+    eye.copy(camera.position);
+    if(t===2.5) assert(Math.abs(eye.z-(interrupted?.24:.169))<.001);
+  }
+  assert(Math.abs(eye.z-.24)<.001);
+  system.release();
+}
+// Leave room for the street, a passer-by ahead, and the bottom control
+// strip. Check screen coordinates after the moving camera has settled.
+for (const speed of [0, 1.6, 5.5]) {
+  for (const heading of [0, 1, -2.8]) {
+    const camera = new THREE.PerspectiveCamera(56, 16/9);
+    const system = new CameraSystem({ style: {}, addEventListener: noop }, cm, camera);
+    system.setCameraPreset('chase', true);
+    Object.assign(person, { speed, heading });
+    for (let j = 0; j < 100; j++) system.update(1/60, elapsed += 1/60);
+    camera.updateMatrixWorld();
+    const toe = person.position.clone().project(camera);
+    const head = person.position.clone().setY(1.78).project(camera);
+    assert(toe.y > -.69 && toe.y < -.46, 'boots above the keyboard hints');
+    assert(head.y - toe.y > .70 && head.y - toe.y < .95, 'walk fills 35–48% of the view');
+    assert(head.x < -.08 && head.x > -.18, 'open sightline along the sidewalk');
+    system.release();
+  }
+}
+person.speed = 0;
 cm.solidAt = (x, y, z) => z > .48;
 cm.keys = {};
 const lens = cs.camera;
@@ -357,6 +501,149 @@ for (const aspect of [16/9, 9/16, 32/9]) {
       }
     }
   }
+}
+
+// Rotate beside a window and zoom through the transition. A rider
+// carrying a dog in the basket looks several metres down the road.
+for (const hz of [30, 60, 120]) {
+  const e = { type:'cyclist', dogRider:{}, heading:0, speed:0, chaseDistance:4.8, chaseHeight:2.05,
+    position:new THREE.Vector3(), cameraTargetOffset:new THREE.Vector3(0,.94,0) };
+  const camera = new THREE.PerspectiveCamera(56, 16/9);
+  const m = { getActiveEntity:() => e, keys:{}, solidAt:(x,y,z) => z > .65 };
+  const sys = new CameraSystem({ style:{}, addEventListener:noop }, m, camera);
+  sys.setCameraPreset('chase', true);
+  sys.isDragging = true;
+  const previous = new THREE.Quaternion();
+  let peak = 0;
+  for (let i = 0; i <= hz*6; ++i) {
+    const a = i * Math.PI / (3*hz);
+    sys.orbitYawOffset = a;
+    sys.orbitPitchOffset = .09+.33*Math.sin(2*a);
+    sys.zoomMultiplier = 1+.46*Math.sin(3*a);
+    sys.update(1/hz, elapsed += 1/hz);
+    assert(camera.position.z < .65);
+    if (i) peak = Math.max(peak, previous.angleTo(camera.quaternion)*hz);
+    previous.copy(camera.quaternion);
+  }
+  assert(peak < 7, `rapid turn at the window, ${peak} radians/sec at ${hz} Hz`);
+  sys.release();
+}
+
+// At speed the tyres should still be in the lower part of the shot.
+for (const hz of [30, 60, 120]) {
+  for (const e of [
+    { type: 'car', bodySpec: {}, chaseDistance: 6.9, chaseHeight: 2.12, boxL: 2.18 },
+    { type: 'cyclist', chaseDistance: 4.8, chaseHeight: 2.05, boxL: 1 },
+    { type: 'car', bike: true, chaseDistance: 3.91, chaseHeight: 1.53, boxL: 1 }
+  ]) {
+    const camera = new THREE.PerspectiveCamera(56, 16/9);
+    let wall = Infinity;
+    const m = { getActiveEntity: () => e, keys:{}, solidAt: (x,y,z) => z < -wall };
+    const sys = new CameraSystem({ style:{}, addEventListener:noop }, m, camera);
+    sys.setCameraPreset('chase', true);
+    Object.assign(e, { position:new THREE.Vector3(), heading:0, cameraTargetOffset:new THREE.Vector3(0,.96,0) });
+    for (const speed of [0, 9, 28, 60]) {
+      e.speed = speed;
+      for (let i = 0; i < hz*2; i++) sys.update(1/hz, elapsed += 1/hz);
+      camera.updateMatrixWorld();
+      const rear = new THREE.Vector3(0,0,-e.boxL).project(camera);
+      assert(rear.y < -.42 && rear.y > -.88, [e.type, speed, rear.y].join(' '));
+    }
+    e.speed = 12;
+    e.angularVel = .8;
+    for (let i = 0; i < hz; i++) sys.update(1/hz, elapsed += 1/hz);
+    assert(sys.currentLookAt.x > .45 && sys.currentLookAt.x < 1.3, 'look into turn');
+    m.keys.lookBack = true;
+    sys.update(1/hz, elapsed += 1/hz);
+    assert(Math.abs(sys.currentLookAt.x) < .001, 'manual look overrides steering');
+    m.keys.lookBack = false;
+    wall = e.boxL + .22;
+    sys.update(1/hz, elapsed += 1/hz);
+    assert(camera.position.z > -wall && camera.position.y > 2.45, 'clear garage and roof');
+    sys.release();
+  }
+}
+
+// The brick piers along Depot St are thinner than the spacing between
+// the camera's height samples. A diagonal orbit must stop in front of one
+// even when only the side of a wide lens is crossing it.
+{
+  const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
+  const { polygonStripEntry } = await import('../../Web/js/building-collision.js');
+  const points = coords => coords.map(([x,z]) => ({x,z}));
+  const pier = { minX: .124, maxX: 1.8, minY: -.4, maxY: 4.6, minZ: -2.82, maxZ: -2.14,
+    polygon: { outer: points([[.124,-2.26],[.165,-2.14],[1.8,-2.7],[1.76,-2.82]]), holes: [] } };
+  const arm = Object.create(ThirdPersonControllerManager.prototype);
+  arm.nearColliders = () => [pier];
+  assert.equal(arm.cameraWallLimit(0,1,0,0,1,-7,.09,[pier]), Infinity);
+  assert.equal(arm.cameraWallLimit(0,1,0,0,1,-7,.23,[pier]), 2.14/7);
+  assert.equal(arm.cameraWallLimit(0,6,0,0,1,-7,.23,[pier]), Infinity);
+  assert.equal(arm.cameraWallLimit(0,1,0,0,1,-7,.23,[{...pier,stepOn:true}]), Infinity);
+  const court = {
+    outer: points([[-5,-6],[5,-6],[5,6],[-5,6]]),
+    holes: [points([[-2,-2],[2,-2],[2,2],[-2,2]])]
+  };
+  assert.equal(polygonStripEntry(court,0,0,-10,0,.16,0,1), .2);
+  const sys = new CameraSystem({style:{},addEventListener:noop},arm,new THREE.PerspectiveCamera(58,32/9,.12,500));
+  sys.currentPos.set(0,2,-7);
+  sys.currentLookAt.set(0,1,1);
+  sys.pullClear({type:'car',bodySpec:{},speed:16,boxL:1.92,chaseHeight:2,position:new THREE.Vector3()},1/30);
+  assert(sys.currentPos.z > -2.14 && sys.currentPos.z < -1.6, 'lens at Depot St pier');
+  sys.release();
+}
+
+// Orbiting a resting player near the curb. All samples use the same
+// grid query, including thin corners of the lens and the car roof.
+{
+  const v = (...xyz) => new THREE.Vector3(...xyz);
+  const trunk = {knock:{kind:'tree'}, minX:-.32, maxX:.32, minY:0, maxY:7, minZ:-4.2, maxZ:-3.56};
+  const car = {parked:{pitch:.1,roll:-.03}, obb:{cx:0,cz:-4,hx:.95,hz:2,cs:1,sn:0}, minY:0,maxY:1.6,cameraRoof:2.3};
+  let calls=0, wall=Infinity, nearby=[trunk];
+  const manager = {
+    nearColliders(x,z,reach,ordered) {
+      assert.equal(ordered,false);
+      calls++;
+      return nearby;
+    },
+    solidAt(x,y,z,list) {
+      assert.equal(list,nearby);
+      return z < -wall;
+    }
+  };
+  const lens = new THREE.PerspectiveCamera(56,16/9,.1);
+  const sys = new CameraSystem({style:{},addEventListener:noop}, manager, lens);
+  function aim(e) {
+    sys.currentPos.set(0,1.48,-5);
+    sys.currentLookAt.set(0,1.15,2);
+    const n = calls;
+    sys.pullClear(e,1/60);
+    assert.equal(calls,n+1);
+  }
+  for (let f=0; f<36; f++) aim(person);
+  assert(sys.currentPos.z > -3.55 && sys.currentPos.z < -2.6);
+  nearby=[car];
+  for (let f=0; f<180; f++) aim(person);
+  // The roof slopes up toward the player. Just clearing the lens
+  // at the rear of the van still puts their head behind the front.
+  for (const z of [-2, -4, -5]) {
+    const roof = car.cameraRoof + car.parked.pitch*(z-car.obb.cz);
+    const ray = 1.27 + (sys.currentPos.y-1.27)*z/sys.currentPos.z;
+    assert(ray > roof + .08, 'line to the player clears the high end of the roof');
+  }
+  assert(sys.currentPos.y <= 1.48 + 3.6, 'bounded arm lift');
+  nearby=[];
+  for (let f=0; f<180; f++) aim(person);
+  assert(sys.currentPos.y < 1.49 && sys.currentPos.z < -4.98);
+  wall=.65;
+  const bike = {type:'cyclist', speed:0, position:v(), dogRider:{}, chaseHeight:2.05};
+  aim(bike);
+  lens.position.copy(sys.currentPos);
+  lens.lookAt(sys.currentLookAt);
+  lens.updateMatrixWorld();
+  assert(lens.position.z > -wall && lens.position.y > 2.5);
+  const head = v(0,1.58,0).project(lens);
+  assert(Math.abs(head.y) < .53 && head.z < 1);
+  sys.release();
 }
 
 // A superbike hitting a wall cannot launch its rider through the
@@ -441,6 +728,41 @@ assert(lens.position.distanceTo(person.position) < 9);
     assert(pos.distanceTo(sys.currentPos) < 1e-6 && at.distanceTo(sys.currentLookAt) < 1e-6);
   }
   sys.release();
+}
+
+// A shoulder check keeps the eye close enough for the helmet mask
+// on a bicycle, an e-scooter and a motorbike. At a shop wall all
+// four corners of the lens stay on the pavement.
+for (const ride of ['cyclist','escooter','superbike']) {
+  const bike = {type:'cyclist',heading:0,speed:8,position:new THREE.Vector3(),chaseDistance:4.8,
+    chaseHeight:2.05,cameraTargetOffset:new THREE.Vector3(0,1.35,0),riderRig:{headPosition:new THREE.Vector3()}};
+  const head = bike.riderRig.headPosition;
+  if (ride !== 'cyclist') {
+    delete bike.riderRig;
+    Object.assign(bike,{type:'car', bike:true, quiet:ride === 'escooter', riderMesh:{visible:true, position:head}});
+  }
+  const controller = {getActiveEntity:()=>bike,keys:{},getGroundHeight:()=>0};
+  for (const aspect of [9/16,16/9,32/9]) {
+    const lens = new THREE.PerspectiveCamera(56,aspect);
+    const sys = new CameraSystem({style:{}, addEventListener:noop},controller,lens);
+    sys.setCameraPreset('pov',true);
+    sys.isDragging = true;
+    for (let i=0; i<360; i++) {
+      const a = i*Math.PI/180;
+      const h = head.set(.42*Math.sin(a*3),1.54,.11);
+      sys.orbitYawOffset = a;
+      controller.keys.lookBack = +(i>=180);
+      sys.update(1/60,elapsed+=1/60);
+      assert(lens.position.distanceTo(h)<.32, 'looking through own helmet');
+      assert.equal(lens.near,.1);
+      const w = lens.near * Math.tan(lens.fov * Math.PI/360);
+      for (const x of [-1,1]) for (const y of [-1,1]) {
+        const q = new THREE.Vector3(x*w*aspect,y*w,-lens.near).applyQuaternion(lens.quaternion).add(lens.position);
+        assert(Math.hypot(q.x,q.z)<.65, 'looking through a wall on the bicycle');
+      }
+    }
+    sys.release();
+  }
 }
 
 // A glance changes the rider's head and helmet without moving their

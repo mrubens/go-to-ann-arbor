@@ -1,4 +1,4 @@
-// The driver's hand, modelled around a 40 mm grip. +X runs along the
+// The skinned hand, modelled around a 40 mm grip. +X runs along the
 // rim toward the right index finger, +Y to the wrist, +Z over the
 // knuckles. Mirror X for the left hand. Profiles below are in mm.
 import * as THREE from 'three/webgpu';
@@ -10,7 +10,7 @@ const oval = a => Math.sign(a) * Math.abs(a) ** .78;
 // Build two shapes on the same connected surface. A loop cut into the
 // ball of the palm grows into the thumb. The last palm ring splits into
 // four loops at the webs between the fingers.
-function model(open, flat = false) {
+function model(open, flat = false, relaxed = false) {
   const xyz = [], index = [], finish = [];
   function point(x, y, z, warmth = 0, nail = 0, occlusion = 0) {
     const d = Math.hypot(y, z);
@@ -111,6 +111,7 @@ function model(open, flat = false) {
     [40, 3.4, -32.2, 4.8, 4.2], [40, 2.6, -32, 2.2, 2.1]
   ].map(([x, y, z, ...rest], i) => {
     const t = open * clamp(i / 9);
+    if (relaxed) return [x + 6 + 3 * t, y - 11 * t, -11 - 9 * t, ...rest];
     if (flat) return [x + 7 + 13 * t, y - 11 * t, -10 + 5 * t, ...rest];
     return [x + 6 * t, y + 26 * t, z - 20 * t, ...rest];
   }), 8, true);
@@ -148,8 +149,12 @@ function model(open, flat = false) {
       if (flat) {
         // Draw the rings closer at the fingertips for rounded pads.
         const f = [0, .11, .22, .33, .44, .55, .65, .75, .83, .914, .97, 1][j];
-        const curl = (i < 2 ? 14 : 19) * f ** 3;
-        path.push([x + (1.5 - i) * f * 2.6, 7 - f * length, 4 * Math.sin(f * Math.PI) - curl,
+        // At rest the index finger hangs loose. The other fingers fold
+        // successively into the palm, with most bend past the first joint.
+        const bend = relaxed ? [22, 30, 36, 34][i] : 0;
+        const curl = relaxed ? bend * (.16 * f + .84 * f * f) : (i < 2 ? 14 : 19) * f ** 3;
+        const reach = f * length - (relaxed ? .36 * bend * f ** 3 : 0);
+        path.push([x + (1.5 - i) * f * (relaxed ? .8 : 2.6), 7 - reach, 4 * Math.sin(f * Math.PI) - curl,
           w, w * .94, j === 3 || j === 6 ? .72 : .4]);
       } else path.push([x + (1.5 - i) * loose * 4, y + loose * (12 * i - 57 - y),
         z + loose * (22 - z), w, w * .98, j === 3 || j === 6 ? .72 : .4]);
@@ -163,13 +168,13 @@ function model(open, flat = false) {
   return { geo, finish };
 }
 
-// The driver uses the existing skinned-person material. Both influences
-// are the same grip bone. Its blend weight now opens the fingers in
-// grip space, with no per-frame mesh edits or additional draw calls.
-export function drivingHand(side, grip, part) {
+// Both poses share a single unbroken skin from the cuff to each nail.
+// The driver opens the left palm over the horn, the right over the brake.
+// A walker uses a more relaxed finger profile around the same knuckles.
+export function drivingHand(side, grip, part, forearm = null) {
   const { geo, finish } = model(false);
-  // Left opens flat over the horn, right cups the handbrake.
-  const { geo: loose } = model(true, side > 0);
+  const walking = forearm !== null;
+  const { geo: loose } = model(true, walking || side > 0, walking);
   if (side > 0) {
     for (const g of [geo, loose]) {
       g.scale(-1, 1, 1);
@@ -183,7 +188,7 @@ export function drivingHand(side, grip, part) {
   }
   const n = geo.attributes.position.count;
   const skin = new THREE.BufferAttribute(new Float32Array(n * 4), 4);
-  for (let i = 0; i < n; i++) skin.setXYZW(i, grip, grip, 1, part);
+  for (let i = 0; i < n; i++) skin.setXYZW(i, grip, forearm ?? grip, 1, part);
   geo.setAttribute('skin', skin);
   geo.setAttribute('extra', loose.attributes.normal);
   geo.setAttribute('hairDelta', loose.attributes.position);

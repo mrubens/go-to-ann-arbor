@@ -1159,11 +1159,11 @@ function bodyRake(spec) {
   return spec._rake;
 }
 
-// z of a body's nose (front) or tail surface on the centreline at height y, for plates & badges mounted on the tips
-function carTipZ(spec, y, front = true) {
+// Nose or tail surface at a given height, on centre for plates or out at a lamp.
+function carTipZ(spec, y, front = true, x = 0) {
   const rake = bodyRake(spec);
   const z = front ? spec.zFront : spec.zRear;
-  return rake ? rake(0, y, z) : z;
+  return rake ? rake(x, y, z) : z;
 }
 
 // Closes a raked body tip with a grid that follows the rake (a flat loft cap can't bow out at the bumper): each
@@ -2371,12 +2371,14 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
       const extent = max(max(q.x, q.z), q.y);
       return smoothstep(1.11, 0.88, mix(extent, length(q), 0.24));
     };
-    const seatZ = Math.max(cab.roofRear + 0.18, cab.roofFront - 0.38);
-    const seatY = Math.min(rf.y - 0.164, bc.y + 0.26);
+    const layout = drivingPosition(spec,L);
+    const { eye: occupant, dashY, dashZ, mirror } = layout;
+    const seatZ = occupant.z - .185;
+    const seatY = occupant.y;
     const pair = (side) => {
-      const x = side * bc.x * 0.53;
-      const head = occ(vec3(x, seatY - 0.053, seatZ), vec3(0.121, 0.091, 0.085));
-      const shoulder = occ(vec3(x, seatY - 0.371, seatZ + 0.04), vec3(0.238, 0.193, 0.107));
+      const x = side * occupant.x;
+      const head = occ(vec3(x, seatY - .04, seatZ), vec3(.127, .116, .084));
+      const shoulder = occ(vec3(x, seatY - .468, seatZ + .04), vec3(.241, .322, .117));
       return max(head, shoulder);
     };
     const seat = max(pair(-1), pair(1));
@@ -2389,12 +2391,30 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
     // Live and parked cars share one material. Brake lights can change
     // in a queue, but only an empty parked car writes the engine-off flag.
     if (!fixed) If(engineOn, () => {
-      const driver = trafficDriver(p,ray,drivingPosition(spec,L),vPlate,
+      const driver = trafficDriver(p,ray,layout,vPlate,
         max(isPolice,max(isPoliceEV,isAmbulance)),day,localReflections);
       const behind = seat.mul(smoothstep(.1,.65,ray.z));
       const cover = driver.a.mul(behind.oneMinus());
-      interior.assign(mix(interior,vec4(driver.rgb,.65),cover));
+      interior.assign(mix(interior,vec4(driver.rgb,.19),cover));
     });
+    if (!fixed && localReflections) {
+      // Looking down through the windscreen, the dashboard and gauge
+      // hood hide the bottom of the wheel and the driver's lap. Attenuate
+      // the reflection across the whole pane, never just the driver.
+      const front = smoothstep(-.1,-.57,ray.z).mul(smoothstep(dashZ-.18,dashZ,p.z));
+      const atDash = p.add(ray.mul(p.z.sub(dashZ).div(ray.z.negate().max(.05))));
+      const hood = smoothstep(.271,.105,abs(atDash.x.sub(occupant.x))).mul(.079);
+      const across = atDash.y.sub(dashY).sub(hood);
+      const dash = smoothstep(.01,-.007,across).mul(front);
+      const edge = smoothstep(-.13,.015,across);
+      const trim = vec3(.011,.014,.018).mul(day.mul(.94).add(.06)).mul(edge.add(.7));
+      interior.assign(mix(interior,vec4(trim,.16),dash));
+      if (mirror) {
+        const back = occ(vec3(0,mirror.y,mirror.z),vec3(.119,.037,.027));
+        const stalk = occ(vec3(0,mirror.y+.047,mirror.z),vec3(.015,.063,.017));
+        interior.assign(mix(interior,vec4(.004,.005,.007,.14),max(back,stalk).mul(smoothstep(.16,-.45,ray.z))));
+      }
+    }
     return interior;
   };
 
@@ -2974,7 +2994,7 @@ function createLoftedCarMaterial(spec, fixedColorHex = null, { slot = null, styl
           const frit = smoothstep(-0.052, -0.006, edge);
           const pass = glass.mul(frit.mul(-0.8).add(1)).mul(lines.mul(-0.58).add(1));
           light.assign(cabin.rgb.mul(pass));
-          const silver = fresnel.mul(0.51).add(0.123).mul(cabin.a.oneMinus());
+          const silver = fresnel.mul(0.46).add(0.101).mul(cabin.a.oneMinus());
           amount.assign(mix(amount, silver.mul(frit.mul(-0.6).add(1)).mul(lines.mul(-0.34).add(1)), glass));
         });
       }).ElseIf(isMirror.greaterThan(0.5), () => {

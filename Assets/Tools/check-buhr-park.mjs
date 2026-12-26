@@ -95,7 +95,7 @@ const hall=follow(t=>[3153.25,3783.005-4.89*t],77);
 assert(hall-groundHeight(3153.25,3767)>2.66);
 
 // A nearby scent or squirrel can attract a glance, without turning
-// a dog away from the ramp, deck or entrance to the pit.
+// a dog away from the ramp, deck, pit entrance or the open lawn.
 const {cm,dog}=setup();
 cm.keys.forward=1;
 cm.playTop=park.top;
@@ -112,14 +112,15 @@ for(const radius of [.19,.32,.38]){
   }
   assert(p.y>hall-.16);
 }
-for (const [x,z,yaw,wantsTurn] of [[3153.25,3784.85,Math.PI,false],[3001.13,3705.78,-Math.PI/2,false],
-    [3017.35,3709.6,Math.PI/2,false],[3029,3688,0,true]]) {
+for (const [x,z,yaw] of [[3153.25,3784.85,Math.PI],[3001.13,3705.78,-Math.PI/2],
+    [3017.35,3709.6,Math.PI/2],[3029,3688,0]]) {
   dog.position.set(x,grade(x,z),z);
   dog.heading=yaw;
   dog.nose.next=1;
   dog.nose.prey={x:x+3*Math.sin(yaw+.77),z:z+3*Math.cos(yaw+.77),y:dog.position.y};
   dog.nose.update(1/30);
-  assert.equal(dog.nose.tug!==0,wantsTurn,'automatic steering at '+[x,z]);
+  assert.equal(dog.nose.tug,0,'automatic steering at '+[x,z]);
+  assert.equal(dog.nose.step,0,'automatic pursuit at '+[x,z]);
   assert(dog.nose.look>0);
 }
 const [cx,cz,radius]=gaga;

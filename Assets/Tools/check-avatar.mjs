@@ -20,6 +20,22 @@ globalThis.__menorahWatch?.unref();
 const near = (a, b, e, what) => assert.ok(Math.abs(a - b) <= e, `${what}: ${a} vs ${b}`);
 const INFO = 34 * 4; // the look vec4 at the end of a rig's pose (STRIDE - 1)
 
+// Editing a custom swatch can leave the name of its preset untouched.
+// The face needs the same new tint as the ears, neck, hair and hands.
+{
+  const { paintPortrait } = await import('../../Web/js/avatar-skin.js');
+  const look = { ...L.DEFAULT_LOOK };
+  const tile = paintPortrait(L.resolveLook(look));
+  for (const key of ['irisHex','hairColorHex','skinHex']) {
+    const before = tile.version;
+    look[key] = '#875531';
+    assert.equal(paintPortrait(L.resolveLook(look)), tile);
+    assert.equal(tile.version, before+1, key);
+    paintPortrait(L.resolveLook(look));
+    assert.equal(tile.version, before+1, 'reused tile');
+  }
+}
+
 // A manager with the player's three rigs and their head pieces, as controllers.js makes them
 function player() {
   const scene = new THREE.Group();
@@ -76,6 +92,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       assert.deepEqual(avatarLook.cut.value.toArray(), [r.bald, r.tailored, r.hood, r.quilt]);
       assert.deepEqual(avatarLook.wear.value.toArray(), [r.maizeBlue, r.sneaker, r.hasPack, r.stubble]);
       assert.deepEqual(avatarLook.trim.value.toArray(), [r.coatTrim, r.stripes, r.bootTrim]);
+      assert.deepEqual(avatarLook.hems.value.toArray(), [Number(r.look.top === 'tee'), Number(r.look.legwear === 'shorts')]);
       // worn by every rig's set
       for (const set of [cm.entities.person.avatar, cm.entities.cyclist.avatar, cm.entities.kayak.avatar]) {
         assert.equal(set.worn.headwear, r.headwear === 'none' ? null : r.headwear);
@@ -370,7 +387,7 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
       const hands = [new THREE.Vector3(0.36, 0.55, 0.2), new THREE.Vector3(-0.36, 0.55, 0.2)];
       const rig = new PersonRig();
       rig.applyLook(look);
-      rig.paddle(root, new THREE.Vector3(0, 0.02, -0.14), hands, 0.2, false, true);
+      rig.paddle(root, new THREE.Vector3(0, 0.02, -0.14), hands, 0.2, 'kayak');
       for (let i = 0; i < 2; i++) assert.ok(handGap(rig, i) < 0.01, `kayak hand ${i} at ${scale}`);
       // the shaft within the short paddler's reach once they've slid forward
       const grip = new THREE.Vector3(rig.pose[15 * 8 + 4], rig.pose[15 * 8 + 5], rig.pose[15 * 8 + 6]);
@@ -683,6 +700,21 @@ const looks = Array.from({ length: 32 }, (_, i) => L.normalizeLook({
   const neutral = shape.array.slice(), head = part(walking, 5), torso = part(walking, 0);
   const grips = part(driving, 4);
   const feet = part(walking, 2), sleeves = part(walking, 3);
+  const legs = part(walking, 1);
+  const summer = { top: 'tee', legwear: 'shorts' };
+  for (const { top, legwear } of [summer, { top: 'tee' }, { legwear: 'shorts' }, {}]) {
+    apply({ top, legwear });
+    assert.deepEqual(avatarLook.hems.value.toArray(), [Number(top === 'tee'), Number(legwear === 'shorts')]);
+    if (top) assert.notDeepEqual(part(walking, 3), sleeves);
+    else assert.deepEqual(part(walking, 3), sleeves);
+    if (legwear) assert.notDeepEqual(part(walking, 1), legs);
+    else assert.deepEqual(part(walking, 1), legs);
+    assert.deepEqual(part(driving, 4), grips);
+    assert.deepEqual(part(walking, 2), feet);
+    assert.deepEqual(part(walking, 5), head);
+    assert.ok(shape.array.every(Number.isFinite));
+  }
+  assert.deepEqual(shape.array, neutral, 'switching out of shorts and a tee restores the full silhouette');
   for (const pieces of Object.values(L.OUTFITS)) {
     apply(pieces);
     assert.deepEqual(part(walking, 5), head, 'costumes preserve the face');

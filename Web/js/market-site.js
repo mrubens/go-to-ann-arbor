@@ -28,6 +28,13 @@ export const MARKET_SHEDS = [
   { a: [191.75, -511.5], b: [191.75, -502.5], w: 8.5, trim: 4 }
 ];
 
+// Follow the grade from post to post with a straight roof. The
+// longest shed climbs more than a metre from Fourth toward Detroit.
+export const MARKET_TIE_HEIGHT = 3.36;
+export function shedSlope(a,b,ground) {
+  return (ground(...b)-ground(...a))/Math.hypot(b[0]-a[0],b[1]-a[1]);
+}
+
 // Hardscape for the grass pass and clearance for the overhang of a
 // parked car. The surrounding lots stay available for drivers.
 export const marketAprons = MARKET_SHEDS.map(({a,b,w}) => {

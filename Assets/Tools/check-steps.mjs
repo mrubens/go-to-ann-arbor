@@ -4,29 +4,14 @@ import './offline-scene.mjs';
 const THREE = await import('three/webgpu');
 const { PersonRig, PERSON_BONES: B } = await import('../../Web/js/pedestrians.js');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
+const { gap } = await import('./sole-gap.mjs');
 const { stairSpeed } = await import('../../Web/js/step-contact.js');
 const { createShoeContacts } = await import('../../Web/js/shoe-contact.js');
 const { soleField, STRIDE_MAP, PRESSURE } = await import('../../Web/js/sole-field.js');
 const { entryTop, entryStair, onEntryStair, setEntrySolids } = await import('../../Web/js/houses.js');
 globalThis.__menorahWatch?.unref();
 
-// The ankle can be clear while the separate toe bone intersects a tread.
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), origin = new THREE.Vector3();
-const sole = [-.078, -.045, 0, .04, .09, .13, .165, .192, .203];
-function gap(rig, i, ground) {
-  const ankle = i ? B.FOOT_R : B.FOOT_L, a = rig.pose;
-  let clearance = Infinity;
-  for (const t of sole) {
-    const b = t <= .13 ? ankle : ankle + 1;
-    const o = b * 8;
-    v.copy(rig.bind[ankle]);
-    v.y -= t > .2 ? .075 : t > .19 ? .079 : .08;
-    v.z += t;
-    v.applyQuaternion(q.fromArray(a, o)).multiplyScalar(a[o + 7]).add(origin.fromArray(a, o + 4));
-    clearance = Math.min(clearance, v.y - ground(v.x, v.z));
-  }
-  return clearance;
-}
 
 function walk(fps, n, rate, down, yaw, start = 1.78, tread = .3) {
   // Approach a flight along +z. The top landing starts at the origin.

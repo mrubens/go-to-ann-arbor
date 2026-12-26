@@ -3,6 +3,8 @@
 // Evaluate each axle independently, leaving the jump and collision
 // coordinates alone, including where something else supports the bike.
 import { blockAt } from './city-config.js';
+import { footbridgeTop, landingRise, riverbedHeight } from './terrain.js';
+import { b2bTop } from './b2b-trail.js';
 import { LIFT } from './ground-lifts.js';
 import { curbCuts } from './yards.js';
 import { drivewayCuts } from './driveway-cuts.js';
@@ -73,10 +75,53 @@ function rise(x, z, ux, uz, radius, paved) {
   return lift;
 }
 
-export function fitBicycle(t, p, yaw, halfBase, radius, ground, paved, dockLift) {
+// A tyre at the end of a bridge can still be on the timber while
+// the other is on the path. Fit the two contacts at their actual
+// height, including the deck even when it's metres above the bank.
+export function fitCrossing(t, p, yaw, halfBase, radius, ground, paved, routes) {
+  const deck = footbridgeTop(p.x, p.z);
+  if (Math.abs(p.y - deck) > 0.48 && !landingRise(p.x, p.z, p.y)) return false;
+  const ux = Math.sin(yaw),
+    uz = Math.cos(yaw);
+  const tyre = (d) => {
+    const x = p.x + ux * d,
+      z = p.z + uz * d;
+    const top = footbridgeTop(x, z);
+    let bank = ground(x, z);
+    if (bank > p.y + 1) bank = riverbedHeight(x, z);
+    // At the Maiden Lane junction the curb starts less than one
+    // wheelbase from the path. Roll up its corner as on the street.
+    const lift = top >= bank && top <= p.y + 1
+      ? blockLift(x, z, paved)
+      : rise(x, z, ux, uz, radius, paved);
+    return Math.max(
+      bank + lift,
+      routes?.top(x, z) ?? -Infinity,
+      b2bTop(x, z),
+      top > p.y + 1 ? -Infinity : top
+    );
+  };
+  let angle = 0,
+    height;
+  for (let k = 0; k < 3; k++) {
+    const run = halfBase * Math.cos(angle),
+      offset = radius * Math.sin(angle);
+    const f = tyre(run - offset),
+      b = tyre(-run - offset);
+    if (Math.abs(f - p.y) > 0.76 || Math.abs(b - p.y) > 0.76) return false;
+    height = (f + b) * 0.5 + radius * (1 - Math.cos(angle));
+    angle = Math.asin(Math.max(-0.74, Math.min(0.74, (f - b) / (2 * halfBase))));
+  }
+  t.pitch = angle;
+  t.rise = height - p.y;
+  return true;
+}
+
+export function fitBicycle(t, p, yaw, halfBase, radius, ground, paved, dockLift, entryWheel, routes) {
+  const oldRise = t.rise || 0;
   t.rise = 0;
-  // On a deck, trail, ramp, in a pool or under a bridge use the
-  // controller's existing height and tilt.
+  if (fitCrossing(t, p, yaw, halfBase, radius, ground, paved, routes)) return;
+  // Keep the controller's height on other raised surfaces.
   if (Math.abs(ground(p.x, p.z) - p.y) > .035) return;
   const ux = Math.sin(yaw), uz = Math.cos(yaw);
   const dx = halfBase * ux, dz = halfBase * uz;
@@ -90,6 +135,24 @@ export function fitBicycle(t, p, yaw, halfBase, radius, ground, paved, dockLift)
   }
   t.rise = (f + b) * .5 - p.y;
   t.pitch = Math.atan2(f - b, halfBase * 2);
+  if (!entryWheel) return;
+  const limit = p.y + Math.max(.2, oldRise) + .49;
+  const wheel = (d) => entryWheel(p.x + ux*d, p.z + uz*d, ux, uz, radius, limit);
+  if (wheel(halfBase) <= f && wheel(-halfBase) <= b) return;
+  // On a short, steep flight both axle centres move downhill as
+  // the frame pitches. Fit one rigid wheelbase to the two contacts.
+  let lo = -.66, hi = .66;
+  for (let i = 0; i < 11; i++) {
+    const angle = (lo + hi)*.5, s = Math.sin(angle), c = Math.cos(angle);
+    const front = Math.max(f, wheel(halfBase*c-radius*s));
+    const rear = Math.max(b, wheel(-halfBase*c-radius*s));
+    const error = (front-rear)*.5 - halfBase*s;
+    t.pitch = angle;
+    t.rise = (front+rear)*.5 + radius*(1-c) - p.y;
+    if (Math.abs(error) < .0004) break;
+    if (error > 0) lo = angle;
+    else hi = angle;
+  }
 }
 
 // Same continuous drive plane as the bike, at all four tyre centres.

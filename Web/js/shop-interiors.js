@@ -6,6 +6,7 @@ import { TIER } from './device-tier.js';
 import { cityUniforms } from './tsl-materials.js';
 import { shopLighting } from './shop-light.js';
 import { reflectedTraffic } from './reflected-traffic.js';
+import { createShopMirror } from './shop-mirror.js';
 import { localReflections, shopGlass } from './street-reflections.js';
 import { polygonContains, polygonBoxOverlaps } from './building-collision.js';
 import { SHOP_TYPES, SHOP_CUISINES, SHOP, shopBays, shopOutlines, shopHour, shopOpenShares, bayDoorLeft, markBayRoom, shopLookOf } from './shop-types.js';
@@ -15,6 +16,8 @@ import { festive, menorahNight } from './holidays.js';
 import { holidayKit, treeSpot } from './shop-holiday.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
 import { LIFE } from './street-life.js';
+import { staffSpan } from './shop-kit-core.js';
+import { workCounter } from './counter-staff.js';
 
 // Lamp: the rooms behind the shopfronts' glass. Near the camera a named business's bay is a real room: the shopfront's
 // shader leaves its glass out (createStorefront's `open`, tsl-materials.js, within cityUniforms.uShopGlass metres),
@@ -376,7 +379,7 @@ function createRoomMaterial(field) {
 }
 
 // The panes: one quad a bay, a little behind the wall's face, clear but for the sky in it
-function createPaneMaterial(rows) {
+function createPaneMaterial(rows, mirror) {
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const P = attribute('paneA', 'vec4'), Q = attribute('paneB', 'vec4');
   const p = positionGeometry;
@@ -389,7 +392,7 @@ function createPaneMaterial(rows) {
   const result = Fn(() => {
     const view = normalize(cameraPosition.sub(vWorld));
     const n = normalize(vOut);
-    if (localReflections) return shopGlass(cityUniforms, vWorld, n, view, vUV.x.div(1.82), vUV.y.add(0.18), rows);
+    if (localReflections) return shopGlass(cityUniforms, vWorld, n, view, vUV.x.div(1.82), vUV.y.add(0.18), rows, mirror);
     const fres = pow(float(1).sub(abs(dot(view, n))).clamp(0, 1), 2.2);
     const r = reflect(view.negate(), n);
     const sky = mix(cityUniforms.uSkyHorizonColor, cityUniforms.uSkyTopColor, clamp(r.y.mul(1.6), 0, 1));
@@ -428,6 +431,7 @@ function busyAt(name, h, weekend) {
 }
 
 // Someone's pose at a moment, for PersonRig.perch: by what they're doing there, never quite still
+const flat = [0,0];
 const POSE = { hip: [0, 0, 0], shoulder: [0, 0, 0], hand: [0.2, 0.9, 0.05], foot: [0.1, 0, 0], standing: false, hands: [[0, 0, 0], [0, 0, 0]], head: [0, 0] };
 // a slow pulse now and then: 0 mostly, rising to 1 and back for `len` seconds every `every` or so
 const nowAndThen = (t, every, len, phase) => {
@@ -499,6 +503,11 @@ function poseOf(person, t) {
       }
     }
   }
+  // Coordinates here are relative to the floor. The rig takes the
+  // ankle centre plus a centimetre, not the bottom of the shoe.
+  const onFloor = sp.pose !== 'bar';
+  P.footOffsets = onFloor ? flat : null;
+  if (onFloor) P.foot[1] = .08 * (person.rig?.s ?? 1) - .01;
   return P;
 }
 
@@ -578,7 +587,9 @@ export function createShopInteriors(group) {
   paneGeo.instanceCount = 1;
   paneGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
   const glassTraffic = localReflections && TIER.name === 'full' ? reflectedTraffic() : null;
-  const panes = new THREE.Mesh(paneGeo, createPaneMaterial(glassTraffic?.rows));
+  const mirror = localReflections ? createShopMirror(TIER.name === 'full' ? 448 : 320) : null;
+  const panes = new THREE.Mesh(paneGeo, createPaneMaterial(glassTraffic?.rows, mirror));
+  if (mirror) panes.material.addEventListener('dispose', mirror.dispose);
   panes.name = 'ShopGlass';
   panes.frustumCulled = false;
   panes.matrixAutoUpdate = false;
@@ -697,6 +708,12 @@ export function createShopInteriors(group) {
                 hair: female ? (hair < 0.68 ? 1 : 0.3 + hair * 0.25) : hair < 0.08 ? 1 : hair * 0.35 }) };
             // (staff in plain dark clothes mostly; nobody in a backpack look matters here)
             place(r, sp, person);
+            if (sp.roam) {
+              const roam = staffSpan(sp, k.kit.spots, r.halfW, r.depth);
+              // The kit is shared. Each worker walks in their own world-space aisle.
+              const { x, z, rx, rz, yaw } = person;
+              person.spot = { ...sp, x, y: r.y, z, rx, rz, yaw, roam };
+            }
           }
           keep.set(id, person);
           nPeople++;
@@ -739,16 +756,12 @@ export function createShopInteriors(group) {
     for (let i = 0; i < active.length; i++) {
       const p = active[i], r = p.room;
       const d = Math.hypot(p.x - cam.x, p.z - cam.z);
-      // (the far ones move a few times a second)
-      if (d < 26 || (frame + i) % 5 === 0 || p.posed < 0) {
-        const sp = p.spot;
-        let off = 0;
-        if (sp.roam) {
-          // along the counter and back, stopping at each end
-          const u = clock * 0.11 + p.phase * 7, k = u - Math.floor(u);
-          off = sp.roam * (k < 0.5 ? smooth((k - 0.1) / 0.25) * 2 - 1 : 1 - smooth((k - 0.6) / 0.25) * 2);
-        }
-        root.position.set(p.x + p.rx * off, r.y, p.z + p.rz * off);
+      // A walking rig needs consecutive foot plants. Seated or stationary
+      // guests can keep the slower pose cadence through distant windows.
+      if (p.spot.roam) {
+        workCounter(p, dt, clock);
+      } else if (d < 26 || (frame + i) % 5 === 0 || p.posed < 0) {
+        root.position.set(p.x, r.y, p.z);
         root.rotation.set(0, p.yaw, 0);
         p.rig.perch(root, poseOf(p, clock));
         p.posed = frame;
@@ -760,6 +773,9 @@ export function createShopInteriors(group) {
 
   return {
     rooms,
+    reflect(renderer, view, lights, cm, traffic) {
+      mirror?.render(renderer, view, lights, cm, traffic, paneArray, on && panes.visible ? shownCount : 0);
+    },
     update,
     // (for looking at them and measuring: main.js)
     setShown(v) {

@@ -1632,6 +1632,16 @@ function buildWaterfrontPiers(group) {
   B.build(group, new Set([BL, PA]));
 }
 
+// uv.x carries pool height and uv.y blends exposed soil into turf.
+function shoreGeometry(pos, coords) {
+  const ground = new THREE.BufferGeometry();
+  ground.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  ground.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2));
+  ground.setAttribute('rootShade', new THREE.BufferAttribute(new Float32Array(pos.length / 3), 1));
+  ground.computeVertexNormals();
+  return ground;
+}
+
 // Gallup's two banks beside the B2B, the livery and the facing islands. The block
 // lawns stop short of the cut waterline, exposing the asphalt underneath.
 // Follow the actual water rings, including the long edge by the fishing dock.
@@ -1640,7 +1650,7 @@ function gallupBanks(plant) {
   const clumps = [[], []], lift = LIFT.curb - 0.025;
   let seed = 747;
   const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  const dockDistance = (x, z) => Math.hypot(x - 3901, z - 508);
+  const dockDistance = (x, z) => Math.min(Math.hypot(x - 3901, z - 508), Math.hypot(x - 3882, z - 305));
   const reeds = (cx, cz) => {
     // Leave the deck and both approaches clear at the fishing dock.
     if (dockDistance(cx, cz) < 10 || nearLiveryDeck(cx, cz, 3) || rand() > 0.12) return;
@@ -1684,12 +1694,7 @@ function gallupBanks(plant) {
     vertex(x, z); vertex(x, z + step); vertex(x + step, z);
     vertex(x + step, z); vertex(x, z + step); vertex(x + step, z + step);
   }
-  const ground = new THREE.BufferGeometry();
-  ground.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  ground.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2));
-  ground.setAttribute('rootShade', new THREE.BufferAttribute(new Float32Array(pos.length / 3), 1));
-  ground.computeVertexNormals();
-  return { ground, clumps };
+  return { ground: shoreGeometry(pos, coords), clumps };
 }
 
 // `yards`: the whole city's lawns, driveways and curb cuts (yards.js allYards), or none to stream them square by square
@@ -1792,7 +1797,20 @@ async function buildCityGrid(scene, yards = null) {
   const SW_TOP = LIFT.slab;
   // Ann Arbor: a park's or a golf course's slab (an odd-shaped lawn block) is only its sidewalk ring (and a little under the lawn's edge), so on a hill the
   // concrete, draped on the ground apart from the lawn, can't show through it
-  const bankLawn = []; // the lawn's edge along the river, where the ring has no sidewalk
+  const bankLawn = []; // the unpaved edge of a block
+  const soil = [], soilUV = [];
+  const shoreFace = (a, b, c, u, v, w) => {
+    // The soil starts at the water side and blends into the adjoining
+    // park lawn by its inner edge, even on a very flat island.
+    const put = (p, weight) => {
+      const bed = riverbedHeight(p.x, p.z), level = waterLevel(p.x, p.z) ?? bed;
+      soil.push(p.x, LIFT.bank, p.z);
+      soilUV.push(level, weight * (1 - THREE.MathUtils.smoothstep(bed - level, .66, 1.72)));
+    };
+    put(a, u);
+    if ((b.z - a.z) * (c.x - a.x) > (b.x - a.x) * (c.z - a.z)) { put(b, v); put(c, w); }
+    else { put(c, w); put(b, v); }
+  };
   // The map splits large parks at the ponds. Each cut has an exact
   // reverse in the adjoining lawn. Paving both sides produced a wide
   // concrete stripe across the woods, even hundreds of metres from a
@@ -1831,7 +1849,7 @@ async function buildCityGrid(scene, yards = null) {
   // a rectangle instead, cut to the block's outline, so none reaches past the curb into the street. Each face is laid once,
   // the way it's seen (up, or out over the curb), and carries no uv (the sidewalk's material doesn't read one).
   const ringSlab = (b) => {
-    const ring = offsetPolygonInward(b.poly, 0.25);
+    const inset = 0.25, ring = offsetPolygonInward(b.poly, inset);
     if (!ring || ring.length < 3) return false;
     const W = 5, y0 = 0.03, y1 = SW_TOP, n = ring.length;
     let inner = offsetPolygonInward(ring, W);
@@ -1876,11 +1894,30 @@ async function buildCityGrid(scene, yards = null) {
         else face([A.x, y1, A.z], [B.x, y1, B.z], [C.x, y1, C.z], 0, 1, 0);
       }
     };
+    const wet = normals.map((m, i) => m && !sharedLawn.has(b.poly[i]) &&
+      facesWater(ring[i], ring[(i + 1) % n], m.x, m.z));
+    // Extend the original 25 cm inset back across the boundary to one
+    // shared corner. Extending each strip along its own normal instead
+    // left a sliver of the underlying curb between every two strips.
+    const extension = 0.60 / inset;
+    const toe = i => ({
+      x: ring[i].x + (b.poly[i].x - ring[i].x) * extension,
+      z: ring[i].z + (b.poly[i].z - ring[i].z) * extension
+    });
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n, p = ring[i], q = ring[j], N = normals[i];
       if (!N) continue;
       const nx = N.x, nz = N.z;
       const pi = inner ? inner[i] : { x: p.x + nx * W, z: p.z + nz * W }, qi = inner ? inner[j] : { x: q.x + nx * W, z: q.z + nz * W };
+      // At an inside bend, unmitred strips fan apart. Include the
+      // triangle between them, even at the transition to a path.
+      const M = normals[j], r = ring[(j + 1) % n];
+      const outward = (r.x - q.x) * nx + (r.z - q.z) * nz > 0;
+      if (!inner && M && !outward && (wet[i] || wet[j])) {
+        const next = { x: q.x + M.x * W, z: q.z + M.z * W };
+        if (wet[i] && wet[j]) shoreFace(toe(j), qi, next, 1, 0, 0);
+        else top([q, qi, next], true);
+      }
       if (sharedLawn.has(b.poly[i])) {
         // Run to the common boundary, clipped to the lot even at a
         // sharp corner with a street. Do not leave a gap for a curb.
@@ -1897,11 +1934,11 @@ async function buildCityGrid(scene, yards = null) {
         continue;
       }
       // no sidewalk along the riverbank: the lawn runs down to the water there
-      if (facesWater(p, q, nx, nz)) {
+      if (wet[i]) {
         // lawn instead, from the block's edge in to where the lawn starts
-        const ox = -nx * 0.6, oz = -nz * 0.6, g = LIFT.bank;
-        const a = [p.x + ox, g, p.z + oz], b2 = [q.x + ox, g, q.z + oz], c = [qi.x, g, qi.z], d = [pi.x, g, pi.z];
-        bankLawn.push(...a, ...c, ...b2, ...a, ...d, ...c);
+        const a = toe(i), b2 = toe(j);
+        shoreFace(a, b2, qi, 1, 1, 0);
+        shoreFace(a, pi, qi, 1, 0, 0);
         continue;
       }
       if (inner) {
@@ -1911,9 +1948,7 @@ async function buildCityGrid(scene, yards = null) {
         top([p, q, qi, pi]);
         // filling the corner to the next edge's strip (at an outward corner sharper than a right angle the two strips
         // already overlap there)
-        const M = normals[j], r = ring[(j + 1) % n];
-        const outward = (r.x - q.x) * nx + (r.z - q.z) * nz > 0;
-        if (M && !sharedLawn.has(b.poly[j]) && !(outward && M.x * nx + M.z * nz < 0) && !facesWater(q, r, M.x, M.z) && !facesFreeway(q, r, M.x, M.z)) top([q, qi, { x: q.x + M.x * W, z: q.z + M.z * W }]);
+        if (M && !sharedLawn.has(b.poly[j]) && !(outward && M.x * nx + M.z * nz < 0) && !wet[j] && !facesFreeway(q, r, M.x, M.z)) top([q, qi, { x: q.x + M.x * W, z: q.z + M.z * W }]);
       }
       // the slab's face above the curb
       const a0 = [p.x, y0, p.z], b0 = [q.x, y0, q.z], A = [p.x, y1, p.z], B = [q.x, y1, q.z];
@@ -1962,7 +1997,7 @@ async function buildCityGrid(scene, yards = null) {
       const q = P[(i + 1) % n], L = Math.hypot(q.x - p.x, q.z - p.z);
       if (L < 0.01) return true;
       const nx = -(q.z - p.z) / L * sgn, nz = (q.x - p.x) / L * sgn;
-      if (sharedLawn.has(p) || facesFreeway(p, q, nx, nz)) return false;
+      if (sharedLawn.has(p) || facesFreeway(p, q, nx, nz) || facesWater(p, q, nx, nz)) return false;
       const spans = openings(p, q, nx, nz, L);
       if (spans) {
         gates[i] = spans;
@@ -2323,21 +2358,22 @@ async function buildCityGrid(scene, yards = null) {
     }
     return out;
   };
-  // These two reaches use the waterline shader.
+  // The wet edges share the waterline shader, including the Cascade pools.
   const W = woodsTrees();
   const bank = cascadeBanks(LIFT.lawn + 0.01, waterLevel, riverbedHeight, WATER_POLYGONS, W);
   const shore = createParkLawnMaterial(false, null, true);
   // Allow for interpolation across the drops. Leave the deeper riverbed visible.
   shore.maskNode = positionWorld.y.greaterThan(uv().x.sub(0.30));
   const plant = TIER.name === 'full' || TIER.name === 'light', gallup = gallupBanks(plant);
-  mergeInto([bank.ground, gallup.ground], shore);
+  const shoreLayers = [bank.ground, gallup.ground];
+  if (soil.length) shoreLayers.push(shoreGeometry(soil, soilUV));
+  mergeInto(shoreLayers, shore);
   if (plant) {
     plantCascadeBanks(group, { waterLevel, riverbedHeight, bank,
       onTrail: (x, z, margin) => onB2B(x, z, margin) || Number.isFinite(footbridgeTop(x, z)),
       otherBanks: [['Gallup', gallup.clumps]],
       lift: LIFT.lawn, dormant: cityUniforms.uLawnDormant, wind: treeWind });
   }
-  // The lawn down the rest of the river's banks, drawn whole.
   if (bankLawn.length) {
     // (Lamp: each triangle turned to face up, whichever way its block's outline runs: along a freeway some were laid
     // face down, unseen, and the town's road deck showed through as a grey strip like a sidewalk)

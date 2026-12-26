@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { cameraPosition, positionWorld, smoothstep, uniform } from 'three/tsl';
 import { createCarSnow, writeCarSnow } from './car-snow.js';
-import { carCasters, shadeCapacity, SHADE_REACH } from './car-shade.js';
+import { carCasters, carRoofHeight, shadeCapacity, SHADE_REACH } from './car-shade.js';
 import { SHADOW_PROXY_LAYER } from './scene-culling.js';
 import { footprint, instancedFootprints, parkedFootprint } from './axle-contact.js';
 import { log } from '../lamp-game.js';
@@ -47,6 +47,7 @@ const KINDS = ['sedan', 'evsedan', 'suv', 'sedan', 'suv', 'minivan', 'evhatch', 
   'evsedan', 'suv', 'sedan', 'evsuv', 'wedgetruck', 'sedan', 'suv', 'minivan', 'evpickup', 'sedan'];
 // a car's body, or a two-wheeler's (a bike the player rode, left standing where they got off it)
 const specOf = (kind) => BODY_SPECS[kind] || MOTO_SPECS[kind];
+const roofs = Object.fromEntries(Object.entries(BODY_SPECS).map(([key,s]) => [key, carRoofHeight(s)]));
 const hash = (x, z, k = 0) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
 
 function inside(ring, x, z) {
@@ -352,7 +353,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     const cx = s.x + sn * mid, cz = s.z + cs * mid;
     const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
     car.collider = { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: g + car.y, maxY: g + car.y + 1.6,
-      obb: { cx, cz, hx, hz, cs, sn }, parked: car };
+      obb: { cx, cz, hx, hz, cs, sn }, cameraRoof: roofs[kind], parked: car };
     if (s.spot) car.spot = s.spot;
     // A car hit on an overpass keeps the road it was on. A car passing
     // underneath must stay on the lower street, even as the body flips.
@@ -571,11 +572,21 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   group.name = 'ParkedCars';
   group.userData.terrain = 'set';
 
+  // During a boarding animation a jointed version of this same shell
+  // takes its place. Keep wheels, contact shadows and colliders live,
+  // including if a camera move changes the parked-car instance order.
+  const hidden = new THREE.Matrix4().makeTranslation(0, -10000, 0);
+  function showShell(c, visible) {
+    c.doorOpen = !visible;
+    if (!c.slot || c.gone) return;
+    c.slot.setMatrixAt(c.n, visible ? c.mat : hidden);
+    c.slot.instanceMatrix.needsUpdate = true;
+  }
   const put = (mesh, i, set, k) => {
     const n = mesh.count++;
     const c = set.cars[k];
     c.slot = mesh; c.n = n;
-    mesh.setMatrixAt(n, c.mat);
+    mesh.setMatrixAt(n, c.doorOpen ? hidden : c.mat);
     mesh.geometry.attributes.paintColor.array.set(c.paint, n * 3);
     const st = mesh.geometry.attributes.carState.array;
     // -1: engine off, lamps dark (a bike's tail lamp just unlit: its material reads the brake as a brightness); a
@@ -1019,7 +1030,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       if (c.tumble) { tumbleMatrix(c.tumble, c.mat); c.dirty = true; }
       if (c.wheelMats) (c.tumble ? tumbleWheels(c) : wheelsOf(c, c.wheelMats));
       if (c.slot) {
-        c.slot.setMatrixAt(c.n, c.mat);
+        c.slot.setMatrixAt(c.n, c.doorOpen ? hidden : c.mat);
         c.slot.instanceMatrix.needsUpdate = true;
         if (c.lamps) {
           const st = c.slot.geometry.attributes.carState;
@@ -1282,7 +1293,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   const shade = (noSunShadows) => { strength.value = noSunShadows ? 1 : .74; };
   const leftRide = (kind,hex) => sets.find(s => s.kind === kind)?.left.find(c => !c.gone && (hex == null || c.hex === hex)) ?? null;
   return { group, colliders, shade, leftRide, canWreck, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
-    streamed, setEventParking, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven,
+    streamed, setEventParking, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven, showShell,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set onCrash(fn) { onCrash = fn; }, set near(fn) { near = fn; } };
 }
 

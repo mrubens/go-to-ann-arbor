@@ -1,4 +1,7 @@
 import { bumpNormal, gravel } from './surface-tile.js';
+import { bankFinish } from './river-finish.js';
+import { LIFT } from './ground-lifts.js';
+import { puddleWaves } from './puddle-rings.js';
 import { earthMaterial } from './forest-tread.js';
 import { asphaltTile, sewerTile } from './road-finish.js';
 import { pitTile, PIT_SIZE } from './tree-pits.js';
@@ -2700,6 +2703,16 @@ function createTreeGrateMaterial() {
   return mat;
 }
 
+// A curved wave face catches the bright part of the sky even when it
+// reflects past the edge of the scene. Only brighten the slope that tips
+// towards the horizon. The opposite side keeps the asphalt's dark tone.
+function rippleGlint(wave, view) {
+  if (TIER.name !== 'full' && TIER.name !== 'light') return vec3(0);
+  const angle = dot(wave.xz, view.xz).negate().max(0);
+  const sky = cityUniforms.uSkyHorizonColor;
+  return sky.mul(angle.min(.21)).mul(view.y.oneMinus().clamp().mul(.28).add(.066));
+}
+
 // Post-rain puddle field (organic standing rainwater pools) shared by every road surface channel
 function roadPuddleField(wx, wz) {
   const nMacro = noise2D(vec2(wx.mul(0.095), wz.mul(0.075)));
@@ -3066,6 +3079,7 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
   markWetPaving(mat, wet, puddleField, cityUniforms.uSnow, .76);
   const damp = wet.x;
   const puddle = wet.y;
+  const rings = puddleWaves(positionWorld.xz, puddle, pixelSize).toVar();
   const film = wet.z;
   const viewDir = normalize(cameraPosition.sub(positionWorld));
   const waterFresnel = pow(float(1.0).sub(clamp(viewDir.y, 0.0, 1.0)), 5.0).mul(0.98).add(0.02);
@@ -3151,7 +3165,7 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
   // ruts & ripples, 6 mm ravelled coarse texture + 2.2 mm & 1.6 mm aggregate grit, stone chips, hairline cracks, raised
   // patches with their tar seals, tar-snake beads, pothole bowls and the manhole covers' rims & rings. Steps ramp over
   // >= 2 px so no edge sparkles; the finest relief fades before it shrinks to a pixel. Flattens to mirror-smooth 0.0
-  // inside standing rainwater puddles so SSR reflections stay crisp!
+  // under standing water, where only the disturbed surface has relief.
   mat.normalNode = Fn(() => {
     const wx = positionWorld.x;
     const wz = positionWorld.z;
@@ -3180,7 +3194,7 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
     const height = swell.add(ripples).add(coarseGrit.mul(age.mul(.42).add(1))).add(midGrit).add(fineGrit).add(chipRelief).add(snakeBead).sub(crackGroove)
       .add(patchStep).add(sealBead).sub(bowl);
     const relief = mix(height, swell.add(iron.height), iron.band);
-    return bumpNormal(relief.sub(polish.mul(0.007)).mul(float(1.0).sub(puddle)));
+    return bumpNormal(relief.sub(polish.mul(0.007)).mul(float(1.0).sub(puddle)).add(rings.y));
   })();
 
   mat.emissiveNode = Fn(() => {
@@ -3188,7 +3202,8 @@ function createRoadSurfaceMaterial({ potholes = false } = {}) {
 
     const skyMirror = mix(cityUniforms.uSkyHorizonColor, cityUniforms.uSkyTopColor, 0.40).mul(0.10);
 
-    return skyMirror.mul(max(puddle, film.mul(0.35))).mul(roadFresnel).mul(cityUniforms.uInteriorGlow).mul(0.055);
+    return skyMirror.mul(max(puddle, film.mul(0.35))).mul(roadFresnel).mul(cityUniforms.uInteriorGlow).mul(0.055)
+      .add(rippleGlint(rings, viewDir));
   })();
 
   mat.userData.snow = 0.18; // plowed: only a little slush (snow-cover.js)
@@ -3399,6 +3414,8 @@ function createSidewalkMaterial() {
   const swFresnel = pow(float(1.0).sub(clamp(normalize(cameraPosition.sub(positionWorld)).y, 0.0, 1.0)), 5.0).mul(0.98).add(0.02);
   const pixelSize = length(fwidth(positionWorld.xz));
 
+  const rings = puddleWaves(positionWorld.xz, swPuddle, pixelSize).toVar();
+  mat.emissiveNode = rippleGlint(rings, normalize(cameraPosition.sub(positionWorld)));
   // 5 ft (1.524 m) flags poured in place: the flag, where in it (-0.5 .. 0.5) and how far to its tooled joints (m)
   const FLAG = 1.524;
   const wxz = positionWorld.xz;
@@ -3518,7 +3535,7 @@ function createSidewalkMaterial() {
       noise2D(vec2(wx.mul(38.0), wz.mul(38.0))).sub(0.5).mul(0.0008).mul(smoothstep(0.012, 0.004, px)));
     const height = grain.add(pores).add(tilt).sub(groove).sub(crack.mul(0.0015)).add(gum.mul(0.0008))
       .mul(detail).mul(float(1.0).sub(swPuddle));
-    return bumpNormal(height);
+    return bumpNormal(height.add(rings.y));
   })();
 
   return mat;
@@ -4257,11 +4274,13 @@ function waterReflection(waterNormal, viewDir, fresnel, foam) {
       const ray = cameraViewMatrix.transformDirection(reflect(viewDir.negate(), normal)).toVar();
       const lo = float(0).toVar(), hi = float(0).toVar(), t = float(0.35).toVar();
       const hit = vec2(0).toVar(), gap = float(0).toVar();
-      Loop(16, () => {
+      // The last stride reaches the trees across Argo Pond. Keep
+      // enough iterations to refine their silhouettes at grazing angles.
+      Loop(19, () => {
         const point = positionView.add(ray.mul(t)).toVar();
         const at = getScreenPosition(point, cameraProjectionMatrix).toVar();
         const edge = abs(at.sub(0.5));
-        If(point.z.greaterThan(-0.1).or(max(edge.x, edge.y).greaterThan(0.498)).or(t.greaterThan(145)), () => { Break(); });
+        If(point.z.greaterThan(-0.1).or(max(edge.x, edge.y).greaterThan(0.498)).or(t.greaterThan(630)), () => { Break(); });
         const z = perspectiveDepthToViewZ(depth.sample(at).level(0).r, cameraNear, cameraFar).toVar();
         If(z.greaterThan(point.z).and(z.lessThan(positionView.z)), () => {
           hi.assign(t);
@@ -4288,7 +4307,7 @@ function waterReflection(waterNormal, viewDir, fresnel, foam) {
         // Leave more of the river showing through sunlit banks. Snow in
         // particular used to read as a second strip of land on the water.
         const bright = smoothstep(0.08, 0.76, dot(light, vec3(0.2126, 0.7152, 0.0722)));
-        const reflected = strength.mul(mix(1.0, 0.60, bright));
+        const reflected = strength.mul(mix(1.0, 0.60, bright)).mul(smoothstep(115, 520, hi).oneMinus());
         result.assign(mix(result, light.mul(vec3(0.79, 0.9, 0.95)), reflected));
       });
     });
@@ -4325,16 +4344,38 @@ function createWaterMaterial() {
   // thick where the rapids churn it up; more of the river covered the more PFAS there is (waterDisturb.pfas)
   const pfasFoam = Fn(() => {
     const amt = waterDisturb.pfas;
+    // Break up even a large band into individual flecks. Use the same
+    // two scales of ripples and cells as the paddle splashes. Mipmaps
+    // let the gaps between bubbles persist at shallow viewing angles.
     const p = positionWorld.xz;
-    const drift = vec2(time.mul(0.35), time.mul(-0.22));
-    const big = noise2D(p.mul(0.045).add(drift.mul(0.045)));
-    const lines = noise2D(vec2(p.x.mul(0.11), p.y.mul(0.32)).add(drift.mul(0.12)).add(11.7));
-    const fine = noise2D(p.mul(0.9).add(drift.mul(0.9)).add(5.1));
-    const field = big.mul(0.55).add(lines.mul(0.45));
-    const edge = float(1).sub(amt.mul(0.5));
-    const rafts = smoothstep(edge, edge.add(0.08), field).mul(smoothstep(0.25, 0.6, fine).mul(0.45).add(0.55));
-    const churned = smoothstep(0.05, 0.4, rapids.z).mul(amt).mul(smoothstep(0.3, 0.7, fine));
-    return max(rafts, churned).mul(smoothstep(0.0, 0.05, amt)).mul(0.92);
+    const drift = attribute('riverCurrent', 'vec2').mul(4.8);
+    // Sample two overlapping drifts so that ripples turn the bend
+    // without stretching farther and farther as the session goes on.
+    const phase = fract(time.div(14));
+    const other = fract(phase.add(.5));
+    const a = p.sub(drift.mul(phase.sub(.5)));
+    const b = p.sub(drift.mul(other.sub(.5)));
+    const weight = smoothstep(0, .5, abs(phase.sub(.5)));
+    const swirl = (q) => texture(gravel(), q.mul(vec2(.085, .139)));
+    const cellsAt = (q, ink) => {
+      const r = vec2(q.x.sub(q.y.mul(.27)), q.y.add(q.x.mul(.27)));
+      return texture(gravel(), r.mul(.82).add(ink.g.mul(.21)));
+    };
+    const first = swirl(a), second = swirl(b);
+    const swirls = mix(first, second, weight);
+    const curl = swirls.g.sub(.5);
+    const froth = mix(cellsAt(a, first), cellsAt(b, second), weight);
+    const big = noise2D(p.mul(.045));
+    const lines = noise2D(p.mul(vec2(.11, .32)).add(11.7).add(curl.mul(.47)));
+    const field = big.mul(.55).add(lines.mul(.45)).add(curl.mul(.22));
+    const edge = float(.97).sub(amt.mul(.38));
+    const raft = smoothstep(edge.sub(.039), edge.add(.072), field);
+    const lace = swirls.g.mul(.46).add(froth.g.mul(.39)).add(swirls.a.mul(.15));
+    const coverage = smoothstep(.46, .66, lace.add(raft.mul(.048)));
+    const cells = froth.r.oneMinus().mul(.59).add(froth.b.mul(.39)).add(.1);
+    const churned = smoothstep(.05, .4, rapids.z).mul(amt);
+    const density = max(raft, churned).mul(smoothstep(0, .05, amt));
+    return density.mul(coverage).mul(cells).mul(.73);
   })();
   const foam = max(rapids.z, pfasFoam);
   mat.positionNode = positionLocal.add(vec3(0, rapidsField(positionLocal.xz).w, 0));
@@ -4401,11 +4442,11 @@ function createWaterMaterial() {
     const lake = mix(color(0x142e28), color(0x304432), silt);
     const crestTint = smoothstep(0.6, 2.4, waves.w).mul(0.35).add(1.0);
     // white water bluish-white, PFAS froth a creamy off-white
-    const froth = mix(color(0xdfe8e4), color(0xe9e3d2), smoothstep(rapids.z, rapids.z.add(0.2), pfasFoam));
+    const froth = mix(color(0xdfe8e4), color(0xd8d2b8), smoothstep(rapids.z, rapids.z.add(0.2), pfasFoam));
     return mix(mix(body, lake, pond).mul(crestTint), froth, foam);
   })();
 
-  if (richLights()) mat.outputNode = waterReflection(waterNormal, viewDir, fresnel, foam);
+  if (TIER.ao) mat.outputNode = waterReflection(waterNormal, viewDir, fresnel, foam);
 
   mat.userData.snow = 0; // open water (snow-cover.js)
   return mat;
@@ -4581,7 +4622,16 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
 
   if (localReflections) mat.aoNode = groundSky(cityUniforms, positionWorld);
   mat.userData.snowSurface = bank ? 'bank' : 'grass';
-  if (bank) mat.userData.snow = smoothstep(0.06, 0.56, positionWorld.y.sub(uv().x));
+  // Use one height datum, gravel pattern and snow line where the
+  // park lawn ends over the excavated riverbed. The two surface
+  // meshes overlap at different lifts above the same ground.
+  const tide = bank && positionWorld.y.sub(uv().x).sub(LIFT.bank - LIFT.riverbed);
+  const soil = bank && bankFinish(cityUniforms, tide);
+  const exposure = bank && smoothstep(0.0, 0.86, uv().y);
+  if (bank) {
+    mat.userData.snow = smoothstep(0.09, 0.48, tide);
+    mat.roughnessNode = mix(0.86, float(0.96).sub(soil.wet.mul(0.4)), exposure);
+  }
 
   // (a yard's or park's grass is olive, a little yellow, not emerald: Ann Arbor's lawns are mixed bluegrass, fescue
   // and clover, unwatered by midsummer; a golf course's watered turf keeps the deeper green)
@@ -4704,26 +4754,18 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
         const chips = mix(color(0x2b241d), color(0x927458), strength);
         const mulch = mix(earth, chips, smoothstep(0.07, 0.45, roots.r)).mul(microBlade.mul(0.6).add(0.7));
         const contact = smoothstep(0.39, 1, roots.r).mul(0.47).add(roots.g.mul(0.2));
-        ground = mix(ground, mulch, turf).mul(contact.oneMinus());
+        // Compressed blades expose more of their darker bases. The same
+        // pressure stays visible between tufts at a low viewing angle.
+        const pressed = length(roots.ba).min(1).mul(.36).mul(turf.oneMinus());
+        ground = mix(ground, mulch, turf).mul(contact.oneMinus()).mul(pressed.oneMinus());
       }
     }
     const turf = lean ? ground : mix(ground, leafCol, litter.mul(smoothstep(0.0, 0.72, cover)));
     const grass = bank ? turf : turf.mul(hydrantWater().mul(-.36).add(1));
     if (bank) {
-      // At the Cascades, follow the pool level, including the steps at each weir.
-      // A broken edge of dark wet gravel, olive sedges and drier tussocks uphill.
-      const rise = positionWorld.y.sub(uv().x);
-      const tuft = midClover.sub(0.5).mul(0.75).add(microBlade.sub(0.5).mul(0.25)).add(slow.y.mul(0.6));
-      const line = rise.add(tuft.mul(0.62));
-      const damp = smoothstep(0.35, 2.8, line.add(slow.x.mul(1.5))).oneMinus();
-      const peat = mix(color(0x2f281f), color(0x766143), smoothstep(-0.12, 0.75, line));
-      const grit = mix(peat, color(0xa39579), smoothstep(0.61, 0.94, microBlade).mul(0.43));
-      const moss = mix(color(0x394621), color(0x787337), smoothstep(-0.38, 0.38, tuft));
-      const bankGrass = mix(grass.mul(tuft.mul(0.46).add(0.81)), moss.mul(relief), damp.mul(0.58));
-      const shore = mix(grit.mul(relief.mul(0.77).add(0.23)), bankGrass, smoothstep(0.12, 1.05, line));
-      const roots = smoothstep(0.05, 0.98, attribute('rootShade', 'float').add(tuft.mul(0.4)));
+      const roots = smoothstep(0.05, 0.98, attribute('rootShade', 'float').add(midClover.sub(0.5).mul(0.4)));
       const mulch = mix(color(0x39321e), color(0x62532d), midClover).mul(relief);
-      return mix(grass, mix(shore, mulch, roots.mul(0.74)), uv().y);
+      return mix(grass, mix(soil.tint, mulch, roots.mul(0.74)), exposure);
     }
     if (!mown) return grass;
     const angle = attribute('mow', 'float');
@@ -4739,7 +4781,7 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
     const camDist = length(positionWorld.sub(cameraPosition));
     const detail = smoothstep(85.0, 10.0, camDist);
     const turf = noise2D(wp.mul(7.5)).sub(0.5).mul(0.008);
-    return bumpNormal(turf.mul(detail));
+    return bumpNormal(bank ? mix(turf.mul(detail), soil.relief, exposure) : turf.mul(detail));
   })();
 
   // Grass is a canopy of blades that shadow each other, not a flat dielectric: at grazing angles a plain F0 = 0.04 /
@@ -4754,24 +4796,17 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
 }
 
 /**
- * Synthesizes a 256x256 procedural domain-warped multi-octave turbulent smoke/steam cloud texture
+ * Synthesizes a procedural domain-warped multi-octave turbulent smoke/steam cloud texture
  * for camera-facing SpriteNodeMaterial particles (following webgpu_particles.html):
  * - R: local 3D cloud billow illumination (top-left warm sun catch)
  * - G: vertical hemisphere self-shadowing gradient (1 at top rim, 0 at shadowed belly)
  * - B: inner core vapor density
  * - A: soft, wispy, multi-lobe cloud silhouette that feathers to 0.0 well inside the quad edges
  */
-let _smokeCloudTexture = null;
-function getSmokeCloudTexture() {
-  if (_smokeCloudTexture) return _smokeCloudTexture;
-
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const imgData = ctx.createImageData(size, size);
-  const data = imgData.data;
+const smokeTextures = new Map();
+function getSmokeCloudTexture(size = 256) {
+  if (smokeTextures.has(size)) return smokeTextures.get(size);
+  const data = new Uint8Array(size * size * 4);
 
   // Adjacent texels and fBm samples reuse the same lattice points. Keep full-precision hashes for this bake only.
   const hashRows = [];
@@ -4855,12 +4890,15 @@ function getSmokeCloudTexture() {
     }
   }
 
-  ctx.putImageData(imgData, 0, 0);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  // These are four independent signals. Avoid losing the shadow
+  // channels to the canvas's premultiplied alpha at low density.
+  const tex = new THREE.DataTexture(data, size, size);
+  tex.flipY = true;
+  tex.generateMipmaps = true;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.needsUpdate = true;
-  _smokeCloudTexture = tex;
+  smokeTextures.set(size, tex);
   return tex;
 }
 
@@ -4888,6 +4926,21 @@ function createPuffMaterial(tint, emissive, exponent, strength) {
     transparent: true, depthWrite: false });
   const d = uv().sub(0.5).length().mul(2);
   mat.opacityNode = smoothstep(1, 0, d).pow(uniform(exponent)).mul(attribute('fade', 'float')).mul(uniform(strength));
+  return mat;
+}
+
+// The existing batch also carries road spray, radiator steam, powder
+// and nitrous. Leave their colour and density alone. Only dry rubber
+// casts a grey shadow across the folds of the rolling plume.
+function createSkidMistMaterial() {
+  const mat = createPuffMaterial(0xe4e4e2, 0x101010, 1.6, .42);
+  const curl = attribute('curl', 'vec2');
+  const vapor = texture(getSmokeCloudTexture(96), rotateUV(uv(), curl.x));
+  const shade = clamp(vapor.r.mul(.68).add(vapor.g.mul(.32)), 0, 1);
+  const smoke = mix(color(0x8793a1), color(0xdde1e2), shade);
+  mat.colorNode = mix(color(0xe4e4e2), smoke, curl.y);
+  mat.opacityNode = mix(mat.opacityNode, vapor.a.mul(attribute('fade', 'float')).mul(.42), curl.y);
+  mat.mrtNode = _transparentEffectMRT;
   return mat;
 }
 
@@ -5130,6 +5183,7 @@ export {
   createTrailMaterials,
   createSteamMaterial,
   createPuffMaterial,
+  createSkidMistMaterial,
   createGodRayMaterial,
   createContactShadowMaterial,
   createCarFlareMaterial

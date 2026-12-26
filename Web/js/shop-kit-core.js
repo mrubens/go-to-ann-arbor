@@ -15,6 +15,27 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 export const anchorX = (x) => clamp(x / (H0 - 1), -1, 1);
 export const anchorZ = (z) => clamp((z - 1) / (D0 - 2), 0, 1);
 
+// Work in the furnished room's coordinates, before the whole bay is mirrored.
+// A walk runs across the person's front. Share any shortage of space between
+// two workers in proportion to how far they can walk towards each other.
+export function staffSpan(sp, spots, halfW, depth) {
+  const x = sp.x + sp.ax * (halfW - H0), z = sp.z + sp.az * (depth - D0);
+  let span = sp.roam;
+  if (Math.abs(sp.fz) > .001) span = Math.min(span, (halfW - .36 - Math.abs(x)) / Math.abs(sp.fz));
+  if (Math.abs(sp.fx) > .001) span = Math.min(span, (Math.min(z, depth - z) - .36) / Math.abs(sp.fx));
+  for (const other of spots) {
+    if (other === sp) continue;
+    const dx = other.x + other.ax * (halfW - H0) - x;
+    const dz = other.z + other.az * (depth - D0) - z;
+    const d = Math.hypot(dx, dz);
+    const closing = sp.roam * Math.abs(dx * sp.fz - dz * sp.fx)
+      + (other.roam || 0) * Math.abs(dx * other.fz - dz * other.fx);
+    if (closing > .001) span = Math.min(span, sp.roam * d * (d - .54) / closing);
+  }
+  // Stay at the till if even one shoe would barely move.
+  return span >= .13 ? 2 * span : 0;
+}
+
 const _c = new THREE.Color(), _v = new THREE.Vector3(), _n = new THREE.Vector3(), _m3 = new THREE.Matrix3();
 const _L = new THREE.Matrix4(), _W = new THREE.Matrix4(), _e = new THREE.Euler(), _q = new THREE.Quaternion();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _one = new THREE.Vector3(1, 1, 1);

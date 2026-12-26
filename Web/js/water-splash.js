@@ -1,9 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { gravel } from './surface-tile.js';
+import { swimmerTrail } from './swimmer-trail.js';
+import { waterfowlTrail } from './waterfowl-trail.js';
 import { createRiverBubbles } from './river-bubbles.js';
 import { riverDepth, waterLevel } from './terrain.js';
 import { random } from '../lamp-game.js';
-import { createPuffMaterial, transparentEffectMRT } from './tsl-materials.js';
+import { createPuffMaterial, transparentEffectMRT, waterDisturb } from './tsl-materials.js';
 import { float, vec2, vec3, texture, positionWorld, uv, time, sin, positionLocal, normalView, positionViewDirection, dot, abs, smoothstep, attribute, uniform } from 'three/tsl';
 
 // The player's car, sport bike or bicycle meeting the river (main.js): going in, a crown of water thrown up and out
@@ -237,11 +239,11 @@ function createWaterSplash(scene, night) {
     if (!dry) ring(x, level, z, 0.5, 0.8 + s, 2.2, 0.5 + 0.3 * Math.min(1, s));
   }
 
-  // Sample both blade tips in world space. With a little hysteresis,
+  // Sample each blade tip in world space. With a little hysteresis,
   // each crossing sheds a fan, then a rapidly dwindling line of drops
   // leaving the lifted blade. Use the same pool as the rapids.
   const tips = Array.from({ length: 2 }, () => ({
-    last: new THREE.Vector3(), ready: false, wet: false, film: 0, carry: 0
+    last: new THREE.Vector3(), pole: null, ready: false, wet: false, film: 0, carry: 0
   }));
   const tip = new THREE.Vector3(), speed = new THREE.Vector3();
   let seed = 7948;
@@ -284,12 +286,17 @@ function createWaterSplash(scene, night) {
 
   function paddle(k, dt) {
     if (dt <= 0) return;
-    const pole = k?.boat === 'kayak' && !k.beached && k.strokeAmp > .02 ? k.paddle : null;
-    if (pole) pole.updateWorldMatrix(true, false);
+    const moving = k && !k.beached && k.strokeAmp > .02;
+    const shaft = moving && k.boat === 'kayak' ? k.paddle : null;
+    if (shaft) shaft.updateWorldMatrix(true, false);
     for (let i = 0; i < 2; i++) {
       const a = tips[i];
-      if (!pole) { a.ready = false; continue; }
-      tip.set(i ? 1.24 : -1.24, 0, .01).applyMatrix4(pole.matrixWorld);
+      const blade = moving && k.open?.blades?.[i];
+      const pole = shaft || blade?.object;
+      if (pole !== a.pole) { a.pole = pole; a.ready = false; }
+      if (!pole) continue;
+      if (shaft) tip.set(i ? 1.24 : -1.24, 0, .01).applyMatrix4(shaft.matrixWorld);
+      else pole.localToWorld(tip.copy(blade.tip));
       speed.subVectors(tip, a.last).multiplyScalar(1 / dt);
       a.last.copy(tip);
       const level = waterLevel(tip.x, tip.z);
@@ -457,7 +464,8 @@ function createWaterSplash(scene, night) {
     ringFade.needsUpdate = true;
   }
 
-  return { group, update, track, spray, paddle, dogSplash };
+  return { group, update, track, spray, paddle, dogSplash, swim: swimmerTrail(drop, toss),
+    flock: waterfowlTrail(waterDisturb.ripples, drop, ring, toss) };
 }
 
 export { createWaterSplash };

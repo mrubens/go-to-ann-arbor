@@ -11,10 +11,56 @@ const TREAD = 3.05;
 // Both the mesh and a ride over the mural follow the same curved path.
 export const paintedTrail = t=>b2bNearest(4469.84+53.9*t,678.87+27.08*t,3,true);
 
+// At Maiden Lane the mapped bridge way leaves the deck about eight
+// metres early. Round its northwest parapet before turning west. Both
+// ends of the Fuller crossing also have to carry a lane in each direction
+// clear of the rail. Move the shared nodes on the approaches as well,
+// so the asphalt, signs, route distances and riders agree.
+function fitCrossings(p) {
+  const [ax, az] = p[0],
+    last = p.at(-1);
+  if (ax === 1275.54 && az === -820.03 && last[0] === 1240.89) {
+    return [
+      p[0],
+      [1271.61, -829.66],
+      [1268.54, -835.46],
+      [1265.22, -841.23],
+      [1258.71, -851.09],
+      [1250.27, -861.94],
+      [1240.58, -873.52],
+      [1237.06, -877.44],
+      [1235.78, -878.47]
+    ];
+  }
+  if (ax === 1240.89 && az === -871.3) {
+    return [[1235.78, -878.47], [1234.5, -878.58], [1233.43, -877.96], [1232.6, -876.3], ...p.slice(2)];
+  }
+  if (ax === 169.8 && az === -1445.17) {
+    // The short span by Argo uses an extra seven metres of rail
+    // on each bank (b2bMissingBridges). Stay between the rails
+    // until the whole bike has reached the path again.
+    p.splice(1, 1, [171.9, -1453.92], [171.77, -1455.74], [169.44, -1461.34], [169.24, -1463.24]);
+  }
+  if (last[0] === 166.7 && last[1] === -1432.25) p.splice(-1, 0, [164.64, -1423.67]);
+  if (ax === 1845.72 && az === -837.38)
+    return [
+      [1845.72, -836.2],
+      [1905.79, -838.89]
+    ];
+  if (last[0] === 1845.72 && last[1] === -837.38) p.splice(-1, 1, [1835.6, -837.17], [1845.72, -836.2]);
+  if (ax === 1905.79 && az === -839.96) p.splice(0, 1, [1905.79, -838.89], [1915.61, -840.21]);
+  // Keep the seam between the two mapped approaches south of
+  // Maiden Lane on the straight, outside the turning circle.
+  if (ax === 1293.26 && az === -773.81) p[0] = [1294.95, -774.36];
+  if (last[0] === 1293.26 && last[1] === -773.81) p[p.length - 1] = [1294.95, -774.36];
+  return p;
+}
+
 // Each way: its flags, width and points, with the distance along it at each point
 const WAYS = B2B_WAYS.map((w, i) => {
-  const pts = [];
-  for (let k = 2; k + 1 < w.length; k += 2) pts.push([w[k], w[k + 1]]);
+  const raw = [];
+  for (let k = 2; k + 1 < w.length; k += 2) raw.push([w[k], w[k + 1]]);
+  const pts = fitCrossings(raw);
   const cum = [0];
   for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
   const flags = w[0];

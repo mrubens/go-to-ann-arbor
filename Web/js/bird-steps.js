@@ -6,6 +6,8 @@ const strides = {
   goose: [.42, .063], mallard: [.205, .035], woodduck: [.19, .031], heron: [.89, .17]
 };
 export const walks = kind => !!strides[kind];
+// The legs and the wave each foot leaves behind share a stroke.
+export const paddlePhase = pose => pose.time * 7 + pose.seed;
 const limit = (x, r) => Math.max(-r, Math.min(x, r));
 
 // Heading is the direction sought by the flock. Face the way the feet

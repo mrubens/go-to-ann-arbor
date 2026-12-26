@@ -281,19 +281,32 @@ function cycleFittings(b, s, electric) {
   }
   if (!b.detail) return;
   const y = electric ? 0.95 : 0.9, z = f - (electric ? 0.12 : 0.10);
-  b.box(0.056, 0.046, 0.1, 0, y, z - 0.048, BLACK, DARKMETAL);
-  b.box(0.035, 0.04, 0.08, 0, electric ? 0.826 : 0.82, electric ? -f - 0.12 : -0.218, BLACK, DARKMETAL);
+  (b.fork ?? b).box(0.056, 0.046, 0.1, 0, y, z - 0.048, BLACK, DARKMETAL);
+  const rear = electric ? b : b.post ?? b;
+  rear.box(0.035, 0.04, 0.08, 0, electric ? 0.826 : 0.82, electric ? -f - 0.12 : -0.218, BLACK, DARKMETAL);
   b.disc(0.042, 0.021, -0.045, s.rr, -f, ALU, DARKMETAL, 10);
   if (b.wheels) b.disc(0.067, 0.011, -0.05, 0.3, 0.02, 0x25262a, DARKMETAL, 12);
+  // A checked-out bike has independently hinged brake levers.
+  const fixed = !b.post;
+  b = b.fork ?? b;
   const h = electric ? 1.045 : 0.98, bars = f - (electric ? 0.31 : 0.22);
   for (const sign of [-1, 1]) {
-    b.tube([sign * 0.155, h, bars], [sign * 0.215, h - 0.042, bars + 0.052], 0.009, METAL, DARKMETAL);
+    if (fixed) b.tube([sign * 0.155, h, bars], [sign * 0.215, h - 0.042, bars + 0.052], 0.009, METAL, DARKMETAL);
     const curve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(sign * 0.155, h, bars), new THREE.Vector3(sign * 0.138, h - 0.086, f - 0.093),
       new THREE.Vector3(sign * 0.08, 0.78, f - 0.072), new THREE.Vector3(sign * 0.013, 0.74, f - 0.166)
     ]);
     b.parts.push(finish(new THREE.TubeGeometry(curve, 7, 0.0045, 3), BLACK));
   }
+}
+
+// A sloping top tube leaves room to lower the seat for shorter riders.
+// The post telescopes inside the tube along the line to the bottom bracket.
+function seatTube(b, z) {
+  const top = [0, .67, .02 + (z - .02) * .37 / .58];
+  b.post.tube([0, .63, .02 + (z - .02) * .33 / .58], [0, .88, z], .013, ALU, SHINY);
+  b.disc(.016, .054, 0, top[1], top[2], BLACK, DARKMETAL, 12);
+  return top;
 }
 
 const MODELS = {
@@ -351,36 +364,36 @@ const MODELS = {
     rider(b, { hip: [0, .91, -.154], shoulder: [0, 1.32, .06], knee: [.125, .705, .134], foot: [.103, .303, .092] });
   },
   bicycle(b, s) {
-    const f = s.wb / 2, r = s.rr;
+    const f = s.wb / 2, r = s.rr, fork = b.fork ?? b;
     b.wheel(s.rf, f, s.wf, s.wheel, 0); b.wheel(s.rr, -f, s.wr, s.wheel, 0);
     // diamond frame in its paint: head tube, top and down tubes, seat tube, the stays to the rear axle
-    const head = [0, 0.86, f - 0.2], headLow = [0, 0.72, f - 0.16], bb = [0, 0.3, 0.02], seatTop = [0, 0.83, -0.18];
+    const head = [0, 0.86, f - 0.2], headLow = [0, 0.72, f - 0.16], bb = [0, 0.3, 0.02], seatTop = b.post ? seatTube(b, -.22) : [0, 0.83, -0.18];
     b.tube(headLow, head, 0.022, 0xffffff, PAINT);
     b.tube(head, seatTop, 0.017, 0xffffff, PAINT);
     b.tube(headLow, bb, 0.02, 0xffffff, PAINT);
     b.tube(bb, seatTop, 0.018, 0xffffff, PAINT);
     for (const x of [-0.05, 0.05]) {
       b.tube([x, r, -f], [x * 0.4, 0.3, 0.02], 0.009, 0xffffff, PAINT);
-      b.tube([x, r, -f], [x * 0.4, 0.8, -0.17], 0.009, 0xffffff, PAINT);
-      b.tube([x, s.rf, f], [x * 0.6, 0.72, f - 0.16], 0.011, 0xffffff, PAINT);
+      b.tube([x, r, -f], b.post ? seatTop : [x * 0.4, 0.8, -0.17], 0.009, 0xffffff, PAINT);
+      fork.tube([x, s.rf, f], [x * 0.6, 0.72, f - 0.16], 0.011, 0xffffff, PAINT);
     }
     // bars and stem, saddle and post, cranks and chainring, pedals
-    b.tube(head, [0, 0.98, f - 0.24], 0.013, METAL, DARKMETAL);
-    b.tube([-0.22, 0.98, f - 0.22], [0.22, 0.98, f - 0.22], 0.012, BLACK, DARKMETAL);
-    grips(b, [.169, .98, f - .22], [.271, .98, f - .22], .017);
-    b.tube(seatTop, [0, 0.88, -0.22], 0.013, ALU, SHINY);
-    b.shell([[-0.08, 0.90, 0.03, 0.02], [-0.18, 0.90, 0.05, 0.022], [-0.32, 0.91, 0.075, 0.03]], SEAT, { rough: 0.8 });
+    fork.tube(head, [0, 0.98, f - 0.24], 0.013, METAL, DARKMETAL);
+    fork.tube([-0.22, 0.98, f - 0.22], [0.22, 0.98, f - 0.22], 0.012, BLACK, DARKMETAL);
+    grips(fork, [.169, .98, f - .22], [.271, .98, f - .22], .017);
+    if (!b.post) b.tube(seatTop, [0, 0.88, -0.22], 0.013, ALU, SHINY);
+    (b.post ?? b).shell([[-0.08, 0.90, 0.03, 0.02], [-0.18, 0.90, 0.05, 0.022], [-0.32, 0.91, 0.075, 0.03]], SEAT, { rough: 0.8 });
     cycleFittings(b, s, false);
-    b.blob(0.03, 0.025, 0.02, 0, 0.9, f - 0.1, 0xfff6e0, { lamp: 1, rough: 0.15 });
-    b.blob(0.02, 0.02, 0.012, 0, 0.82, -0.26, 0x6a0a0e, { lamp: 2, rough: 0.2 });
+    fork.blob(0.03, 0.025, 0.02, 0, 0.9, f - 0.1, 0xfff6e0, { lamp: 1, rough: 0.15 });
+    (b.post ?? b).blob(0.02, 0.02, 0.012, 0, 0.82, -0.26, 0x6a0a0e, { lamp: 2, rough: 0.2 });
     rider(b, { hip: [0, 1.04, -0.25], shoulder: [0, 1.5, -0.02],
       knee: [0.13, 0.78, 0.0], foot: [0.12, 0.4, 0.06] });
   },
   ebike(b, s) {
-    const f = s.wb / 2, r = s.rr;
+    const f = s.wb / 2, r = s.rr, fork = b.fork ?? b;
     b.wheel(s.rf, f, s.wf, s.wheel, 0); b.wheel(s.rr, -f, s.wr, s.wheel, 0);
     // a low step-over frame in its paint: a stout down tube swept to the bottom bracket, the seat tube, the stays
-    const head = [0, 0.9, f - 0.2], headLow = [0, 0.7, f - 0.15], bb = [0, 0.3, 0.02], seatTop = [0, 0.82, -0.2];
+    const head = [0, 0.9, f - 0.2], headLow = [0, 0.7, f - 0.15], bb = [0, 0.3, 0.02], seatTop = b.post ? seatTube(b, -.24) : [0, 0.82, -0.2];
     b.tube(headLow, head, 0.026, 0xffffff, PAINT);
     b.tube(headLow, [0, 0.42, 0.22], 0.032, 0xffffff, PAINT, bb);
     b.tube(bb, seatTop, 0.022, 0xffffff, PAINT);
@@ -388,8 +401,8 @@ const MODELS = {
     b.tube([0, .762, f - .18], [0, .587, .24], .022, 0xffffff, PAINT, [0, .447, -.045]);
     for (const x of [-0.055, 0.055]) {
       b.tube([x, r, -f], [x * 0.4, 0.3, 0.02], 0.011, 0xffffff, PAINT);
-      b.tube([x, r, -f], [x * 0.4, 0.78, -0.19], 0.011, 0xffffff, PAINT);
-      b.tube([x, s.rf, f], [x * 0.6, 0.7, f - 0.15], 0.013, 0xffffff, PAINT);
+      b.tube([x, r, -f], b.post ? seatTop : [x * 0.4, 0.78, -0.19], 0.011, 0xffffff, PAINT);
+      fork.tube([x, s.rf, f], [x * 0.6, 0.7, f - 0.15], 0.013, 0xffffff, PAINT);
     }
     // the battery along the down tube, the motor in the rear hub, the controller box by the cranks
     b.shell([[0.4, 0.6, 0.045, 0.045], [0.25, 0.47, 0.05, 0.05], [0.1, 0.37, 0.045, 0.045]], 0x1f2124, { rough: 0.35, metal: 0.2 }, { e: 3.2 });
@@ -397,19 +410,19 @@ const MODELS = {
     b.disc(0.085, 0.09, 0, r, -f, 0x2a2c30, { metal: 0.6, rough: 0.35 }, 20);
     b.box(0.07, 0.07, 0.12, 0, 0.27, 0.08, 0x1f2124, { rough: 0.5 });
     // fenders and the rear rack
-    b.fender(s.rf + 0.04, 0.07, s.rf, f, 0.5, 2.5, 0x1a1b1d, DARKMETAL);
+    fork.fender(s.rf + 0.04, 0.07, s.rf, f, 0.5, 2.5, 0x1a1b1d, DARKMETAL);
     b.fender(s.rr + 0.04, 0.07, s.rr, -f, 0.55, 2.75, 0x1a1b1d, DARKMETAL);
     b.box(0.15, 0.012, 0.36, 0, 0.82, -f + 0.02, 0x1a1b1d, DARKMETAL);
     for (const x of [-0.07, 0.07]) b.tube([x, 0.82, -f + 0.16], [x, r, -f], 0.008, 0x1a1b1d, DARKMETAL);
     // upright bars on a riser stem with a little display, saddle and post, cranks and chainring, pedals
-    b.tube(head, [0, 1.04, f - 0.27], 0.015, METAL, DARKMETAL);
-    b.tube([-0.26, 1.05, f - 0.33], [0, 1.04, f - 0.27], 0.012, BLACK, DARKMETAL, [0.26, 1.05, f - 0.33]);
-    grips(b, [.19, 1.05, f - .315], [.29, 1.05, f - .345], .018);
-    b.box(0.06, 0.012, 0.04, 0.07, 1.06, f - 0.27, 0x141518, { rough: 0.2, metal: 0.3 });
-    b.tube(seatTop, [0, 0.88, -0.24], 0.014, BLACK, DARKMETAL);
-    b.shell([[-0.1, 0.90, 0.04, 0.025], [-0.2, 0.90, 0.07, 0.03], [-0.33, 0.91, 0.095, 0.035]], SEAT, { rough: 0.8 });
+    fork.tube(head, [0, 1.04, f - 0.27], 0.015, METAL, DARKMETAL);
+    fork.tube([-0.26, 1.05, f - 0.33], [0, 1.04, f - 0.27], 0.012, BLACK, DARKMETAL, [0.26, 1.05, f - 0.33]);
+    grips(fork, [.19, 1.05, f - .315], [.29, 1.05, f - .345], .018);
+    fork.box(0.06, 0.012, 0.04, 0.07, 1.06, f - 0.27, 0x141518, { rough: 0.2, metal: 0.3 });
+    if (!b.post) b.tube(seatTop, [0, 0.88, -0.24], 0.014, BLACK, DARKMETAL);
+    (b.post ?? b).shell([[-0.1, 0.90, 0.04, 0.025], [-0.2, 0.90, 0.07, 0.03], [-0.33, 0.91, 0.095, 0.035]], SEAT, { rough: 0.8 });
     cycleFittings(b, s, true);
-    b.blob(0.035, 0.03, 0.025, 0, 0.95, f - 0.12, 0xfff6e0, { lamp: 1, rough: 0.15 });
+    fork.blob(0.035, 0.03, 0.025, 0, 0.95, f - 0.12, 0xfff6e0, { lamp: 1, rough: 0.15 });
     b.blob(0.03, 0.015, 0.012, 0, 0.84, -f - 0.15, 0x6a0a0e, { lamp: 2, rough: 0.2 });
     // sat more upright than on a bicycle
     rider(b, { hip: [0, 1.04, -0.27], shoulder: [0, 1.53, -0.1],
@@ -731,6 +744,17 @@ function buildMotoGeometry(spec, detail = true, wheels = true) {
   const geo = mergeGeometries(b.parts);
   geo.computeBoundingSphere();
   return geo;
+}
+
+// The moving commuters steer around the head tube. Parked and distant
+// bikes keep their fork, drive and wheels in one rigid mesh.
+export function movingCycle(spec, adjustable = false) {
+  const b = makeBuilder(true, false);
+  if (adjustable) b.post = makeBuilder(true, false);
+  b.fork = makeBuilder(true, false);
+  MODELS[spec.name](b, spec);
+  return { frame: mergeGeometries(b.parts), fork: mergeGeometries(b.fork.parts),
+    post: b.post && mergeGeometries(b.post.parts) };
 }
 
 // Beyond the first 45 m of a rack the tyre and rim resolve as one line.

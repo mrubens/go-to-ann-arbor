@@ -227,8 +227,8 @@ function buildPlaygrounds(group, list, flatGeo, toRing, y) {
     return Math.max(grove?.top(x,z,feet) ?? -Infinity,gallup?.top(x,z,feet) ?? -Infinity);
   };
   const view = (p,eye,look) => {
-    grove?.view(p,eye,look);
-    gallup?.view(p,eye,look);
+    const ledge = grove?.view(p,eye,look);
+    return ledge === undefined ? gallup?.view(p,eye) : ledge;
   };
   return { count: towers.length + Number(!!grove) + customLots + areas.size, top, view, colliders, chipBeds,
     swings: seats.length ? swingSeats(seatMesh,seats,move) : null };

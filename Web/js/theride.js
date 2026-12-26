@@ -276,12 +276,22 @@ function createSchedule(data, network) {
     if (pieceCache.has(shapeIx)) return pieceCache.get(shapeIx);
     const flat = data.shapes[shapeIx];
     const Q = [];
+    let distance = 0;
     for (let i = 0; i + 3 < flat.length; i += 2) {
       const x0 = flat[i], z0 = flat[i + 1], x1 = flat[i + 2], z1 = flat[i + 3];
       const L = Math.hypot(x1 - x0, z1 - z0);
-      for (let d = 0; d < L; d += STEP) Q.push([x0 + (x1 - x0) * d / L, z0 + (z1 - z0) * d / L]);
+      for (let d = 0; d < L; d += STEP) Q.push([x0 + (x1 - x0) * d / L, z0 + (z1 - z0) * d / L, distance + d]);
+      distance += L;
     }
-    if (flat.length >= 2) Q.push([flat[flat.length - 2], flat[flat.length - 1]]);
+    if (flat.length >= 2) Q.push([flat[flat.length - 2], flat[flat.length - 1], distance]);
+    // Budget the search in metres. At the CCTC a single edge crosses
+    // a wide junction plus several tiny shape segments at the curb.
+    // Counting each of those as 4 m split the ride at Ruthven Museum.
+    const ahead = (i, metres) => {
+      const limit = Q[i][2] + metres;
+      while (i + 1 < Q.length && Q[i][2] < limit) i++;
+      return i;
+    };
     const nearest = (x, z, i0, i1) => {
       let best = Infinity, bi = i0;
       for (let i = Math.max(0, i0); i <= Math.min(Q.length - 1, i1); i++) {
@@ -314,7 +324,7 @@ function createSchedule(data, network) {
       let e = e0, qi = i;
       const seen = new Set([e0]);
       while (list.length < 600) {
-        const end = nearest(e.sx + e.dx * e.len, e.sz + e.dz * e.len, qi, qi + Math.ceil((e.len + 40) / STEP));
+        const end = nearest(e.sx + e.dx * e.len, e.sz + e.dz * e.len, qi, ahead(qi, e.len + 64));
         // the edge's end must be on the path, further along it: else the road has left the path, or circles back
         if (end.d > 14 || (end.i <= qi && list.length > 1)) break;
         qi = end.i;
@@ -322,9 +332,17 @@ function createSchedule(data, network) {
         let best = null, bs = 14;
         for (const m of e.moves) {
           const f = m.to;
-          const reach = qi + Math.ceil((f.len + 60) / STEP);
+          const reach = ahead(qi, f.len + 64);
+          // A terminus like Pierpont can be halfway down the block.
+          // Match the part the bus drives, up to the last point.
+          let length = f.len;
+          if (reach === Q.length - 1) {
+            const x = Q[reach][0] - f.sx, z = Q[reach][1] - f.sz;
+            const s = x * f.dx + z * f.dz;
+            if (s >= 8 && s < length && Math.abs(x * f.rx + z * f.rz) < 14) length = s;
+          }
           let worst = 0;
-          for (const t of [Math.min(6, f.len * 0.3), f.len * 0.5, f.len * 0.92]) {
+          for (const t of [Math.min(6, length * 0.3), length * 0.5, length * 0.92]) {
             worst = Math.max(worst, nearest(f.sx + f.dx * t, f.sz + f.dz * t, qi - 2, reach).d);
             if (worst >= bs) break;
           }
@@ -477,7 +495,7 @@ function createSchedule(data, network) {
   }
   const stopName = (stop) => cleanStopName(data.stops[stop]?.[0] || '');
 
-  return { activeTrips, secondsInto, placeAt, label, applyLive, delayOf, liveStamp, departures, stopName, service, stops: data.stops };
+  return { activeTrips, secondsInto, placeAt, label, applyLive, clearLive: () => live.clear(), delayOf, liveStamp, departures, stopName, service, stops: data.stops };
 }
 
 // ---- The stop signs ---------------------------------------------------------------------------------------------------
@@ -687,9 +705,9 @@ function createStopSigns(group) {
 // Asks the app around the page for TheRide's live positions and moves the schedule's trips to them; how many buses
 // it placed, or null where there's no live feed (Lamp's preview, or the feed not answering)
 const THERIDE_VEHICLES = 'https://rt.theride.org/gtfsrt/vehicles';
-async function fetchTheRideLive(sched) {
+async function fetchTheRideLive(sched, current = () => true) {
   const bytes = await nativeFeed(THERIDE_VEHICLES);
-  if (!bytes) return null;
+  if (!bytes || !current()) return null;
   try {
     return sched.applyLive(decodeVehiclePositions(bytes), Date.now());
   } catch (error) {

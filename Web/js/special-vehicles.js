@@ -10,7 +10,7 @@ import { createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.
 import { dumpTruckGeo, TRUCK_WHEELS } from './road-work.js';
 import { outfitBuses } from './bus-finish.js';
 import { seatedDriver, steeringMotion } from './cockpit-layout.js';
-import { DRIVER, busDriver, fleetNumber } from './bus-layout.js';
+import { DRIVER, busDriver, fleetNumber, stepBusLoops } from './bus-layout.js';
 import { BUS_SPEC, BUS_PAINT, buildLoftedBusBodyGeometry, buildBusSignGeometry, buildBusWheelGeo, createBusWheelMaterial, createLoftedBusMaterial } from './bus.js';
 import {
   ROLLBACK, rollbackCab, rollbackGeo, rollbackSpots, piece, box, cyl, rod, merge, lofted, truckTyre, SHINE, PAINT, GLOSS,
@@ -418,6 +418,7 @@ function busParts(hex, body, wheelsTo = body, wheels = null, number = 0) {
   const coach = outfitBuses(body, 1);
   coach.state.setW(0, (wheels ? 1 : -1) * (number || fleetNumber(hex === BUS_PAINT.um)));
   body.userData.busMotion = coach.state;
+  if (wheels) body.userData.busSway = coach.sway;
   const wm = createBusWheelMaterial();
   for (const sx of [-1, 1]) for (const z of [S.wheelZ, -S.wheelZ]) {
     const tire = new THREE.Mesh(GEO[`bw${sx}`] ??= buildBusWheelGeo(sx), wm);
@@ -498,7 +499,7 @@ function createSpecialEntity(look, root, reuseLights, roadWorkMat) {
     seat.position.set(DRIVER.x, DRIVER.y, DRIVER.z);
     chassisPivot.add(seat);
     extra = { busState: state, carState: { value: new THREE.Vector4() },
-      cab: { seat, pose: busDriver(), motion: chassisPivot.userData.busMotion } };
+      cab: { seat, pose: busDriver(), motion: chassisPivot.userData.busMotion, sway: chassisPivot.userData.busSway } };
   } else {
     add(tinted(GEO.buggy ??= buggyGeo(false), hex));
     const rim = add(GEO.rim ??= tinted(buggyWheel(), 0xffffff));
@@ -581,11 +582,18 @@ function stepSpecial(c, dt, cm) {
   if (c.special === 'snowplow') plowStep(c, dt, cm);
   else if (c.special === 'wrecker') liftStep(c, dt, cm);
   else if (c.special === 'buggy') buggyStep(c, dt, cm);
-  else if (c.special === 'bus') busStep(c);
+  else if (c.special === 'bus') busStep(c, dt);
 }
 // The bus's brake lamps: lit braking or standing, as traffic.js lights a bus's
-function busStep(c) {
+function busStep(c, dt) {
   const m = c.cab.motion;
+  if (c.cab.sway && dt > 0) {
+    const acc = (c.speed - (c.cab.prevSpeed ?? c.speed)) / dt;
+    c.cab.prevSpeed = c.speed;
+    const loops = stepBusLoops(c.cab, dt, acc, c.speed * (c.angularVel || 0));
+    c.cab.sway.setXY(0, loops.x, loops.z);
+    c.cab.sway.needsUpdate = true;
+  }
   const turn = Math.fround(-c.steerAngle * 4.7), mph = Math.fround(c.speed * 2.237);
   if (m.getY(0) !== turn || m.getZ(0) !== mph) {
     m.setXYZ(0, 0, turn, mph);

@@ -373,3 +373,71 @@ for (const [kind, spec] of Object.entries(MOTO_SPECS)) {
   }
   console.log('Crashed bicycles and motorbikes, dog flight, ground contact, lift and reset');
 }
+
+// The two kinds taken from racks and bike lanes. Include a short rider
+// and an avatar change while holding the same bike. Check actual bones.
+{
+  const { PersonRig, PERSON_BONES: B } = await import('../../Web/js/pedestrians.js');
+  const { PEDALLED } = await import('../../Web/js/cycle-transfer.js');
+  const v = (...p) => new THREE.Vector3(...p), q = new THREE.Quaternion();
+  let poses = 0, worstShoe = 0, worstPedal = 0, worstGrip = 0, worstArm = 0;
+  for (const kind of ['bicycle', 'ebike']) {
+    const { cm, c, reset, run } = track(kind);
+    const { seat, steering, post } = c.bikeFrame;
+    const standard = PEDALLED[kind].seat.clone();
+    const p = cm.entities.person = cm.createPersonEntity();
+    p.riding = 'car';
+    assert.equal(c.wheels[0].steerPivot.parent, steering.pivot);
+    assert.equal(c.wheels[1].steerPivot.parent, c.chassisPivot);
+    assert.equal(c.headLights[0].parent, steering.pivot);
+    for (const hz of [15, 30, 60]) for (const scale of [1, .76, .824, .88, .93, 1.08]) {
+      reset();
+      const rig = p.rig = new PersonRig({ seed: 5.4, scale, girth: 1, hair: .15 });
+      const bone = b => rig.boneTransform(b, v(), q);
+      let braked = false, rang = false, stood = false, rolled = false;
+      for (let n = 0; n < 6 * hz; n++) {
+        const t = n / hz;
+        const brake = t >= 3 && t < 4.5 && c.speed > .13;
+        cm.keys = { forward: t >= .8 && t < 3 || t > 5, left: t < 1.6, right: t > 2 && t < 2.5, backward: brake };
+        if (n === hz) steering.bell = .45;
+        cm.updateCar(1 / hz);
+        c.mesh.position.copy(c.position);
+        c.mesh.rotation.y = c.heading;
+        cm.poseCharacters(1 / hz);
+        assert.ok(rig.pose.every(Number.isFinite));
+        assert.equal(steering.angle, c.steerAngle);
+        braked ||= steering.brake > .8;
+        rang ||= Math.abs(steering.striker.rotation.y) > .22;
+        stood ||= t > 3.5 && c.bikeFrame.rest === 1;
+        rolled ||= t > 5 && c.bikeFrame.rest === 0 && c.speed > .8;
+        const across = v(1, 0, 0).applyQuaternion(c.wheels[0].tire.getWorldQuaternion(q));
+        const light = c.headLights[0];
+        const aim = light.target.getWorldPosition(v()).sub(light.getWorldPosition(v())).normalize();
+        assert.ok(Math.abs(aim.dot(across)) < 1e-6);
+        for (const i of [0, 1]) {
+          const palm = bone(i ? B.GRIP_R : B.GRIP_L);
+          const wrist = v(0, .07 * scale, 0).applyQuaternion(q).add(palm);
+          worstGrip = Math.max(worstGrip, palm.distanceTo(c.chassisPivot.localToWorld(steering.grips[i].clone())));
+          worstArm = Math.max(worstArm, Math.abs(bone(i ? B.FOREARM_R : B.FOREARM_L).distanceTo(wrist) - .255 * scale));
+          const ankle = bone(i ? B.FOOT_R : B.FOOT_L);
+          if (!c.bikeFrame.rest || c.bikeFrame.support.side !== (i ? -1 : 1)) {
+            const toe = v(0, -.06 * scale - .012, .135 * .85 * scale).applyQuaternion(q).add(ankle);
+            worstPedal = Math.max(worstPedal, toe.distanceTo(c.cranks.pedals[i].getWorldPosition(v())));
+          } else if (c.bikeFrame.rest === 1) {
+            worstShoe = Math.max(worstShoe, Math.abs(ankle.y - .08 * scale));
+          }
+        }
+        poses++;
+      }
+      run(.48, { backward: true }, hz);
+      assert.ok(c.speed > -.02, 'Braking should stop before backing');
+      run(1.2, { backward: true }, hz);
+      assert.ok(Math.abs(c.speed + 1.2) < .01, 'Back at walking pace');
+      assert.deepEqual(PEDALLED[kind].seat, standard);
+      assert.deepEqual(seat, standard.clone().add(post.position));
+      assert.ok(braked && rang && stood && rolled, JSON.stringify({ kind, hz, scale, braked, rang, stood, rolled }));
+    }
+  }
+  console.log('Riding a borrowed bike', { poses, worstPedal, worstShoe, worstGrip, worstArm });
+  assert.ok(Math.max(worstPedal, worstShoe, worstGrip, worstArm) < .001);
+}

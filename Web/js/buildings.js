@@ -394,7 +394,7 @@ async function buildCityBlocks(scene, landmarkColliders = [], addresses = null, 
       && b.polygons.some((p) => polygonBoxOverlaps(p, (c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2,
         (c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2))));
   const landmarkReserves = [...LANDMARK_RESERVE, ...landmarkColliders.map((c) =>
-    ({ x0: c.minX, x1: c.maxX, z0: c.minZ, z1: c.maxZ, height: c.maxY ?? Infinity }))];
+    ({ x0: c.minX, x1: c.maxX, z0: c.minZ, z1: c.maxZ, height: c.maxY ?? Infinity, polygon: c.polygon }))];
   const hitR = (a, x0, x1, z0, z1) => a.x0 < x1 && a.x1 > x0 && a.z0 < z1 && a.z1 > z0;
   const buildingReserves = [];
   const reserveCells = new Map();
@@ -432,7 +432,7 @@ async function buildCityBlocks(scene, landmarkColliders = [], addresses = null, 
   }
 
   for (const r of landmarkReserves) {
-    addReserve({ ...r, polygons: [{ outer: [
+    addReserve({ ...r, polygons: r.polygon ? [r.polygon] : [{ outer: [
       { x: r.x0, z: r.z0 }, { x: r.x1, z: r.z0 }, { x: r.x1, z: r.z1 }, { x: r.x0, z: r.z1 }
     ], holes: [] }] });
   }

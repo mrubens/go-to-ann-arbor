@@ -66,8 +66,8 @@ export function setQualityChoice(v) {
 // The tier in use, chosen as this module loads (before anything that imports it builds the city): read by everything
 // that builds it, at the top of its module too
 export const TIER = { ...TIERS.full };
-// The street, shop and car lights lighting what's near them (clustered lighting) and the water's reflections: on the
-// full setting only, where a Mac has the most to spare (each costs frame time every frame)
+// Clustered street, shop and car lights run on full. Water reflections
+// also work on light and only read the screen near visible water.
 export const richLights = () => TIER.name === 'full' && !!TIER.ao;
 
 // A picture painted at its full size (a sign sheet, a mural), made smaller where memory is short (a phone, the

@@ -1,3 +1,4 @@
+import { b2bNearest } from './b2b-route.js';
 import { GEO } from './city-geodata.js';
 import { streetEdges } from './street-plan.js';
 import { staticGrid } from './static-grid.js';
@@ -146,6 +147,14 @@ function curbStalls() {
           const nx = -tz * side, nz = tx * side, off = w / 2 - lane / 2;
           const x = x0 + tx * s + nx * off, z = z0 + tz * s + nz * off;
           if (streetEdges.keepOut(x, z)) continue;
+          // The trail follows the curb on Island Drive. Keep its
+          // riding line open, including both ends of a parked car.
+          const trail = b2bNearest(x, z, 4.8, true);
+          if (trail && !trail.way.bridge) {
+            const across = Math.abs(trail.tx * tz - trail.tz * tx);
+            const along = Math.abs(trail.tx * tx + trail.tz * tz);
+            if (trail.d < trail.way.width / 2 + across * 2.5 + along) continue;
+          }
           stalls.push({ x, z, tx, tz, nx, nz, side, length: STALL, lane, marked: park.marked });
         }
       }

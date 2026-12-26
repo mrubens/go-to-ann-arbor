@@ -241,7 +241,8 @@ for (const forceWebGL of [true, false]) {
   const [, volumeSource] = build(quad);
   assert.ok(volumeSource.includes(forceWebGL ? 'uniform sampler2DShadow' : 'textureSampleCompare'));
   assert.ok(effect.volume.getResolutionScale() < 0.31);
-  quad.material.fragmentNode = vec4(effect.shade.add(effect.rays), 1);
+  assert.ok(volumeSource.includes(forceWebGL ? 'uniform sampler3D' : 'texture_3d'));
+  quad.material.fragmentNode = vec4(effect.shade.mul(effect.air.a).add(effect.air.rgb), 1);
   assert.ok(build(quad)[1].includes(forceWebGL ? 'dFdx' : 'dpdx'));
   effect.dispose();
   city.dispose();

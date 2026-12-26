@@ -187,6 +187,64 @@ function circleContact(polygon, x, z, radius, contact) {
   return true;
 }
 
+// First edge across the width of a moving lens. Work in the horizontal
+// frame of its arm, clipping each edge to the strip between the two
+// corners. A doorway's jamb can fall entirely between two point samples.
+function polygonStripEntry(polygon, x, z, dx, dz, width, start, end) {
+  const length2 = dx*dx + dz*dz;
+  if (length2 < 1e-8) return Infinity;
+  const margin = width * Math.sqrt(length2);
+  let hit = Infinity;
+  for (let r = -1; r < polygon.holes.length; r++) {
+    const ring = r < 0 ? polygon.outer : polygon.holes[r];
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const ax = ring[j].x-x, az = ring[j].z-z, bx = ring[i].x-x, bz = ring[i].z-z;
+      const a = ax*dz - az*dx, b = bx*dz - bz*dx;
+      if (Math.min(a,b) > margin || Math.max(a,b) < -margin) continue;
+      let u = 0, v = 1;
+      if (Math.abs(b-a) > 1e-9) {
+        const u0 = (-margin-a)/(b-a), u1 = (margin-a)/(b-a);
+        u = Math.max(0, Math.min(u0,u1));
+        v = Math.min(1, Math.max(u0,u1));
+      }
+      const along = ax*dx + az*dz, step = (bx-ax)*dx + (bz-az)*dz;
+      const lo = (along + step*(step < 0 ? v : u)) / length2;
+      const hi = (along + step*(step < 0 ? u : v)) / length2;
+      if (hi >= start && lo <= end) hit = Math.min(hit, Math.max(start,lo));
+    }
+  }
+  return hit;
+}
+
+// Sweep the horizontal near-plane segment along the arm past a rotated
+// box. In the box's frame there are just three separating directions:
+// the two box axes and the normal to the moving segment. Intersect the
+// time intervals on all three without building a four-corner polygon.
+function boxStripEntry(box, x, z, dx, dz, width, start, end) {
+  const { cs = 1, sn = 0 } = box;
+  const cx = box.cx ?? (box.minX + box.maxX)*.5, cz = box.cz ?? (box.minZ + box.maxZ)*.5;
+  const hx = box.hx ?? (box.maxX - box.minX)*.5, hz = box.hz ?? (box.maxZ - box.minZ)*.5;
+  const length = Math.hypot(dx, dz);
+  if (length < 1e-4) return Infinity;
+  const u = (x-cx)*cs - (z-cz)*sn, v = (x-cx)*sn + (z-cz)*cs;
+  const du = dx*cs - dz*sn, dv = dx*sn + dz*cs;
+  const a = Math.abs(du), b = Math.abs(dv);
+  for (let axis = 0; axis < 3; axis++) {
+    const p = axis === 0 ? u : axis === 1 ? v : u*du + v*dv;
+    const d = axis === 0 ? du : axis === 1 ? dv : du*du + dv*dv;
+    const r = axis === 0 ? hx + width*b/length : axis === 1 ? hz + width*a/length : hx*a + hz*b;
+    if (Math.abs(d) < 1e-10) {
+      if (Math.abs(p) > r) return Infinity;
+      continue;
+    }
+    const lo = (-r-p)/d, hi = (r-p)/d;
+    start = Math.max(start, Math.min(lo,hi));
+    end = Math.min(end, Math.max(lo,hi));
+    if (start > end) return Infinity;
+  }
+  return start;
+}
+
 // Fraction of a ray's clipped interval inside the footprint, used by the low-rate audio probes.
 function polygonSegmentFraction(polygon, ax, az, dx, dz, enter, exit) {
   if (exit <= enter) return 0;
@@ -211,4 +269,4 @@ function polygonSegmentFraction(polygon, ax, az, dx, dz, enter, exit) {
   return fraction;
 }
 
-export { polygonContains, polygonBoxOverlaps, polygonContact, polygonSegmentFraction };
+export { polygonContains, polygonBoxOverlaps, polygonContact, polygonSegmentFraction, polygonStripEntry, boxStripEntry };

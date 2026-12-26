@@ -209,7 +209,7 @@ console.log('a car: stopped at 9 mph, through a wood panel at 27 mph, chain link
 // the player's dog's own jump (player-dog.js move/advance): up at (a + b * scale), gravity g
 const dogSrc = readFileSync(new URL('../../Web/js/player-dog.js', import.meta.url), 'utf8');
 const [, va, vb] = dogSrc.match(/this\.vy = \(([\d.]+) \+ ([\d.]+)\*scale\)/).map(Number);
-const gravity = Number(dogSrc.match(/this\.advance\(dt,(\d+)\)/)[1]);
+const gravity = Number(dogSrc.match(/this\.advance\(dt,\s*(\d+)(?=[,)])/)[1]);
 // a sprinting dog leaping at a fence panel from the best spot it could choose: whether it gets over
 function clears(c, scale) {
   const radius = 0.14 + 0.18 * scale, speed = 7.2 + 4.65 * scale, height = 0.79 * scale;

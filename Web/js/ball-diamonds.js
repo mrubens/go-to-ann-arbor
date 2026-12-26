@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { uv, positionWorld, cameraPosition, fract, abs, min, float, smoothstep, mix, step, vec3 } from 'three/tsl';
+import { uv, positionWorld, cameraPosition, fract, fwidth, smoothstep } from 'three/tsl';
+import { filteredPulse } from './tsl-materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
@@ -56,17 +57,17 @@ function benchGeometry() {
   return mergeGeometries(p.map(flat));
 }
 export function chainLinkMaterial() {
-  // chain link: a diamond weave up close, fading to a grey haze far off as a fence does
-  const linkMat = new THREE.MeshStandardNodeMaterial({ color: 0x9aa0a4, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide, transparent: true, depthWrite: false });
-  {
-    const p = uv().mul(1 / 0.055);
-    const ua = p.x.add(p.y), ub = p.x.sub(p.y);
-    const wa = min(fract(ua), float(1).sub(fract(ua))), wb = min(fract(ub), float(1).sub(fract(ub)));
-    const wire = float(1).sub(step(0.16, min(wa, wb)));
-    const far = smoothstep(6, 30, positionWorld.distance(cameraPosition));
-    linkMat.opacityNode = mix(wire.mul(0.9), float(0.32), far);
-    linkMat.colorNode = vec3(0.62, 0.64, 0.66);
-  }
+  const linkMat = new THREE.MeshStandardNodeMaterial({ color: 0xa1a7ab, metalness: 0.46, roughness: 0.56, side: THREE.DoubleSide, transparent: true, depthWrite: false });
+  // A 2.8 mm wire on a 50 mm pitch, measured perpendicular to
+  // each diagonal. Filter each strand independently at grazing angles
+  // and count crossings once. A distant fence stays mostly open.
+  const p = uv().mul(1 / (.05 * Math.SQRT2));
+  const strand = u => filteredPulse(fract(u.add(.5)), .472, .528, fwidth(u));
+  const a = strand(p.x.add(p.y)), b = strand(p.x.sub(p.y));
+  const wire = a.add(b).sub(a.mul(b));
+  // Soften the mesh immediately in front of a passing camera.
+  const near = smoothstep(.07, 1.32, positionWorld.distance(cameraPosition));
+  linkMat.opacityNode = wire.mul(near.mul(.84).add(.13));
   return linkMat;
 }
 

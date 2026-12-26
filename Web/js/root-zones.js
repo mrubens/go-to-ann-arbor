@@ -1,3 +1,5 @@
+import { texture, vec4 } from 'three/tsl';
+import { lawnPressure } from './lawn-pressure.js';
 import { hot } from '../lamp-game.js';
 import { localSurface, moveSurface, sampleSurface } from './local-surface.js';
 
@@ -5,7 +7,11 @@ import { localSurface, moveSurface, sampleSurface } from './local-surface.js';
 // under planted stems. G keeps blades off front walks and steps.
 const WIDTH = 64, DENSITY = 6, SIZE = WIDTH * DENSITY;
 const local = hot(import.meta).keep('rootZones', () => localSurface('RootsAndPaths', SIZE));
-export const rootZonesAt = (xz) => sampleSurface(local, xz, WIDTH, 19, 27, null, true);
+function read(uv) {
+  const s = texture(local.map, uv).level(0);
+  return vec4(s.rg, s.ba.mul(255).sub(128).div(127));
+}
+export const rootZonesAt = (xz) => sampleSurface(local, xz, WIDTH, 19, 27, read, true);
 
 // Raster coordinates are relative to the first pixel centre. Snap every
 // update to whole texels so the soil doesn't slide as the camera moves.
@@ -70,8 +76,13 @@ export function createRootZones(near, beds, understory) {
     paintRoots(data, channel, x, z, near(x, z, WIDTH / 2 + 32), beds, understory);
   });
   const c = local.center.value;
+  const pressure = lawnPressure(local.map.image.data, SIZE, DENSITY);
   return {
-    update: surface.update,
+    pressure,
+    update(at, now) {
+      surface.update(at);
+      if (pressure.paint(now, c.x, c.y)) local.map.needsUpdate = true;
+    },
     invalidate: surface.invalidate,
     changed(items) {
       // Terrain can be streaming a kilometre away while we stand still.

@@ -20,19 +20,25 @@ export function stairSpeed(p, input, stairAt) {
     const tx = x + sign * sn * t, tz = z + sign * cs * t;
     const stands = stadiumTread(tx, tz, row) !== null;
     const f = stands ? row : stairAt(tx, tz, y);
-    if (!f?.tread || f.riser < .08 || (!stands && y > f.y0 + .25)) continue;
+    if (!f?.tread || f.riser < (f.trail ? .038 : .08) || (!stands && y > f.y0 + .25)) continue;
     const downhill = (f.ux * sn + f.uz * cs) * sign;
     const along = Math.abs(downhill);
     if (along < (stands ? .04 : .58)) continue;
     // The stadium has broad, deep steps. Take one row per footfall,
     // naturally lengthening the stride when crossing the rows obliquely.
     // Short porch stairs can still be climbed two at a time.
-    const stride = f.tread / along * (!stands && Math.abs(input) > 3.1 ? 1.65 : 1);
+    const running = Math.abs(input) > 3.1;
+    const descending = f.trail && downhill > 0;
+    const depth = f.tread / along;
+    const stride = depth * (!stands && !descending && running ? 1.65 : 1);
     if (t < 1.02) {
       p.rig.stepLength = stride;
-      if (stands) p.rig.stairGrade = -Math.sign(downhill) * f.riser / stride;
+      if (stands || f.trail) p.rig.stairGrade = -Math.sign(downhill) * f.riser / depth;
     }
-    const pace = stride * (sign < 0 ? 2.4 : stands ? 3.75 : 3.4);
+    // Taking two rows downhill would strand the heel above the
+    // lower one. Run down at a faster cadence instead.
+    const cadence = descending && running ? 3.8 : f.trail && !running ? 3 : 3.4;
+    const pace = stride * (sign < 0 ? 2.4 : stands ? 3.75 : cadence);
     limit = Math.min(limit, Math.sqrt(pace * pace + 24 * Math.max(0, t - .84)));
     // The next section can be steeper around a corner. Start braking
     // before reaching it, even when already crossing another section.
@@ -41,22 +47,40 @@ export function stairSpeed(p, input, stairAt) {
   return sign * limit;
 }
 
+// Follow a continuous grade. A curb or stair puts the ankle over one
+// level or the other, well away from the line between heel and toe.
+export function solePitch(back, center, front, heel, toe) {
+  const grade = (front - back) / (heel + toe);
+  return Math.abs(grade) <= .5 && Math.abs(back + grade * heel - center) < .006 ? -Math.atan(grade) : 0;
+}
+
 // Choose a landing for the entire sole before the weight transfers.
 export function fitStep(foot, s, floor, stairAt, grade = 0) {
   const sn = Math.sin(foot.tyaw), cs = Math.cos(foot.tyaw);
   const x = foot.tx, z = foot.tz;
+  foot.targetPitch = 0;
   const stairs = stairAt?.(x + sn * .064 * s, z + cs * .064 * s, foot.ty);
   if (stairs?.tread > .14) {
     const { ux, uz, ox, oz, tread } = stairs;
-    const d = (x - ox) * ux + (z - oz) * uz, along = sn * ux + cs * uz;
+    const along = sn * ux + cs * uz;
     // The stair direction points downhill. Leave clearance at the
     // riser, allowing the heel or toe to overhang the open edge.
-    const middle = d + .064 * s * along;
-    const near = Math.floor(middle / tread) * tread;
-    // The lip of the porch can extend 3 cm over the first tread.
-    const inset = Math.max(.218 * -along, .091 * along) * s + (near === 0 ? .045 : .01);
-    const target = near + Math.max(inset, tread * .5 - .064 * s * along);
-    const move = target - d;
+    let move;
+    if (stairs.trail) {
+      // On a bend the inside foot has less room than the outside
+      // one. Intersect this ankle's line with the two actual risers.
+      const edge = p => ((p.x - x) * p.nx + (p.z - z) * p.nz) / (ux * p.nx + uz * p.nz);
+      const a = edge(stairs.sides[0]), b = edge(stairs.sides[2]);
+      const room = Math.max(.224 * -along, .119 * along) * s;
+      move = Math.max(Math.min(a, b) + room, (a + b) * .5 - .064 * s * along);
+    } else {
+      const d = (x - ox) * ux + (z - oz) * uz;
+      const middle = d + .064 * s * along;
+      const near = Math.floor(middle / tread) * tread;
+      // The lip of the porch can extend 3 cm over the first tread.
+      const inset = Math.max(.218 * -along, .091 * along) * s + (near === 0 ? .045 : .01);
+      move = near + Math.max(inset, tread * .5 - .064 * s * along) - d;
+    }
     if (Math.abs(move) <= .198 * s && Math.abs(along) > .45) {
       foot.tx += ux * move;
       foot.tz += uz * move;
@@ -69,6 +93,10 @@ export function fitStep(foot, s, floor, stairAt, grade = 0) {
   const heel = grade < 0 ? .152 : .082;
   let lo = -heel * s, hi = .211 * s;
   const back = floor(x + sn * lo, z + cs * lo), front = floor(x + sn * hi, z + cs * hi);
+  if (!stairs && !grade) {
+    foot.targetPitch = solePitch(back, foot.ty, front, -lo, hi);
+    if (foot.targetPitch) return;
+  }
   const diff = front - back;
   if (Math.abs(diff) < .055 || Math.abs(diff) > .44) return;
   const level = (back + front) * .5;

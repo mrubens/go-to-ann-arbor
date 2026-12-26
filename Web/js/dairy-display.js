@@ -3,7 +3,7 @@
 // use its second draw.
 import { TIER } from './device-tier.js';
 import { LIFE } from './street-life.js';
-import { FRONT, TILL, flavors } from './dairy-layout.js';
+import { FRONT, TILL, flavors, cases, ledge } from './dairy-layout.js';
 import { bright, chrome, enamel, light, pane, silvered } from './dairy-surface.js';
 
 const steel = 0xbac0c2, brass = 0xcba96a, dark = 0x292222, oak = 0x97572d;
@@ -220,27 +220,28 @@ function tub({ art, body }, x, z, k) {
   }
   dipped(body, rows, tint, art.food[tile], x, z, .192, k * 1.71);
 }
-function dipping(m, a, b, k) {
+function dipping(m, { a, b, tubs }, k) {
   const { slab, west, windows, art } = m;
   const mid = (a + b) / 2, w = b - a;
   slab(3.41, FRONT, .066, .843, a, b, white);
   slab(3.425, 4.275, .836, .866, a + .03, b - .03, 0x625a4d);
   slab(4.272, 4.319, .771, .91, a, b, steel, chrome);
-  slab(3.39, 3.75, 1.327, 1.37, a, b, steel, chrome);
-  slab(3.74, 3.785, 1.281, 1.37, a, b, steel, chrome);
+  const { back, front, height } = ledge;
+  slab(back, front, height - .035, height, a, b, steel, chrome);
+  slab(front - .045, front, height - .069, height - .035, a, b, steel, chrome);
   west(4.322, mid, .852, w - .045, .087, art.lips[k], 0xffffff, bright);
   west(4.303, a + .356, .158, .507, .21, art.vent);
-  for (let j = 0; j < 10; j++) tub(m, j < 5 ? 3.632 : 4.061, b - (.5 + j % 5) * w / 5, 10 * k + j);
+  for (const t of tubs) tub(m, t.x, t.z, t.flavor);
   // Two flat glass lids and the stainless lip the cones rest on.
-  const lower = z => [4.29, .932, z], upper = z => [3.763, 1.329, z];
+  const lower = z => [4.29, .932, z], upper = z => [front - .022, height - .042, z];
   for (const [s, t] of [[a, mid], [mid, b]]) {
     windows.face(lower(t), lower(s), upper(s), upper(t), 0xffffff, pane);
   }
   for (const pos of [a, mid, b]) m.body.rod(lower(pos), upper(pos), .014, steel, chrome, 6);
   for (const pos of [a, b]) {
     slab(3.41, FRONT, .84, .943, pos - .016, pos + .016, white);
-    slab(3.406, 3.47, .841, 1.336, pos - .017, pos + .017, steel, chrome);
-    windows.face([3.43, .929, pos], lower(pos), upper(pos), [3.43, 1.339, pos], 0xffffff, pane);
+    slab(back, back + .041, .841, height - .033, pos - .017, pos + .017, steel, chrome);
+    windows.face([back + .02, .929, pos], lower(pos), upper(pos), [back + .02, height - .034, pos], 0xffffff, pane);
   }
 }
 
@@ -317,7 +318,7 @@ export function serviceCounter(m) {
   const { body, slab, cylinder, south, west, art } = m;
   slab(3.405, 4.234, 0, .137, .49, 16.314, 0x29292a);
   slab(3.42, FRONT, .107, .92, .49, 1.541, ivory);
-  for (let k = 0; k < 3; k++) dipping(m, 1.548 + k * 2.516, 4.054 + k * 2.516, k);
+  cases.forEach((row, k) => dipping(m, row, k));
   pastryCase(m, 10.01, 12.465);
   // The checkout, reader, coffee and counter bell.
   slab(3.4, FRONT, .06, .967, 9.09, 10.003, white);
@@ -347,11 +348,11 @@ export function serviceCounter(m) {
     cylinder(x, y + .177, z, .055, .054, .003, 0x935326);
   }
   for (let i = 0; i < 5; i++) body.box(.006, .169, .085, 3.91 - i * .01, 1.149, 9.289, ivory, enamel, i * .066);
-  // Stacks of portion cups along the serving rail.
+  // Keep the portion cups at the till, clear of the handoff.
   for (let i = 0; i < 3; i++) {
-    const z = 7.96 + .184 * i, h = .08 + .019 * i;
-    cylinder(3.565, 1.37, z, .048, .071, h, ivory);
-    for (let j = 0; j < 3; j++) cylinder(3.565, 1.37 + h - .015 * j, z, .072, .072, .005, j ? white : navy);
+    const x = 3.509 + .184 * i, h = .08 + .019 * i;
+    cylinder(x, .996, 9.891, .048, .071, h, ivory);
+    for (let j = 0; j < 3; j++) cylinder(x, .996 + h - .015 * j, 9.891, .072, .072, .005, j ? white : navy);
   }
   // Low grocery counter and bag shelves, then the swing gate.
   slab(3.416, 4.191, .09, .955, 12.475, 15.125, 0x544233);

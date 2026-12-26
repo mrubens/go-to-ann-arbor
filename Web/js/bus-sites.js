@@ -1,5 +1,5 @@
 import { blockAt, nearestRoads } from './city-config.js';
-import { groundHeight } from './terrain.js';
+import { groundHeight, footbridgeTop, landingDistance } from './terrain.js';
 import { polygonBoxOverlaps } from './building-collision.js';
 import { curbCutTest } from './yards.js';
 import { shelterPlan } from './transit-shelter.js';
@@ -87,7 +87,9 @@ function pole(st, space) {
       if (distance >= best) break;
       const x = st.x + nx * back + nz * d, z = st.z + nz * back - nx * d;
       if (!fits(x, z)) continue;
-      const score = distance + (space.nearCut(x, z, 2.9) ? 7 : 0);
+      // Prefer a furnishing strip off the walking line on a viaduct.
+      const onWalk = Number.isFinite(footbridgeTop(x, z)) || landingDistance(x, z, groundHeight(x, z)) < 1.75;
+      const score = distance + (space.nearCut(x, z, 2.9) ? 7 : 0) + (onWalk ? 12 : 0);
       if (score < best) { best = score; chosen = { x, z }; }
     }
   }

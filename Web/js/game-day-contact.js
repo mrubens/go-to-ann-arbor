@@ -14,7 +14,7 @@ function crossed(x0,z0,x1,z1,w,l) {
     Math.abs(x0*dz-z0*dx) <= w*Math.abs(dz) + l*Math.abs(dx);
 }
 
-export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit) {
+export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit, lane = null) {
   const rig = p.rig;
   if (rig.ragdolling) {
     if (rig.stepRagdoll(dt,ground,p)) {
@@ -56,7 +56,15 @@ export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit) {
     if (Math.abs(along) < l+room && Math.abs(across) < w) {
       const side = Math.sign(dx*fz - dz*fx) || ((p.id ?? p.seed)%2 ? -1 : 1);
       const fraction = fast ? 1 : Math.min(1, (l+room-Math.abs(along))/room);
-      const dodge = (side*w - across)*fraction;
+      let desired = side*w - across;
+      // In a bounded aisle, choose the open side before getting close
+      // enough to be squeezed between the player and a stall.
+      const excess = lane && lane.offset(x+fz*desired,z-fx*desired);
+      if (excess) {
+        const other = -side*w - across;
+        if (Math.abs(lane.offset(x+fz*other,z-fx*other)) < Math.abs(excess)) desired = other;
+      }
+      const dodge = desired*fraction;
       tx += fz*dodge;
       tz -= fx*dodge;
     }
@@ -92,6 +100,11 @@ export function moveSupporter(p, x, z, yaw, dt, ground, player, onHit) {
         nx += b.fx*d; nz += b.fz*d;
       }
     }
+  }
+  if (lane) {
+    const correction = lane.offset(nx,nz);
+    nx += lane.nx*correction;
+    nz += lane.nz*correction;
   }
   p.detour = Math.abs(nx-x)+Math.abs(nz-z) > .001;
   if (!p.detour) return false;

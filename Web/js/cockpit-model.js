@@ -424,8 +424,19 @@ function cabin(a, l, spec, shape, fine, doors) {
 export function cockpitModel(spec, shape, l, art, fine) {
   const a = metalwork(), doors = {};
   cabin(a, l, spec, shape, fine, doors);
-  cluster(a, l, art);
-  consoleStack(a, l, art);
+  if (art) {
+    cluster(a, l, art);
+    consoleStack(a, l, art);
+  } else {
+    // The view through a parked car's doorway needs the rim and
+    // steering column. No instruments, texture atlas or map.
+    const { x, y, z, r, tilt } = l.wheel;
+    const point = t => [x + r * Math.cos(t), y + r * Math.sin(t) * Math.cos(tilt), z + r * Math.sin(t) * Math.sin(tilt)];
+    for (let i = 0; i < 24; i++) a.rod(point(i * TAU / 24), point((i + 1) * TAU / 24), .017, black, rubber, 6);
+    a.rod([x, y, z], [x, y - .04, l.dashZ + .056], .053, coal, rubber);
+    a.box(r * 2, .053, .047, x, y, z, graphite, leather);
+    a.box(r * .75, r * .59, .076, x, y, z, coal, leather);
+  }
   const fittings = a.geometry();
   fittings.userData.doors = doors;
   const p = fittings.attributes.position;
@@ -436,5 +447,6 @@ export function cockpitModel(spec, shape, l, art, fine) {
     const h = shape.body(p.getZ(i)).ySill + .01;
     if (p.getY(i) < h) p.setY(i, h);
   }
+  if (!art) return { fittings };
   return { fittings, rim: wheelRim(l, art, fine), lever: handbrake(l, fine) };
 }

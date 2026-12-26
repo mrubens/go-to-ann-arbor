@@ -178,7 +178,7 @@ function surfaces() {
       tx /= tl; tz /= tl;
       // (a street it crosses: its middle on the street; beside one, as along Fuller Rd, it's laid right up to the curb,
       // and over a park drive or lot aisle the map runs along it, as at Gallup, it's laid whole)
-      const ok = inTown(x, z) && !crossesRoad(x, z, tx, tz) && footbridgeTop(x, z) === -Infinity;
+      const ok = inTown(x, z) && !crossesRoad(x, z, tx, tz) && footbridgeTop(x, z, tx, tz, true) === -Infinity;
       if (ok) {
         if (rows.length) length += len / n;
         rows.push({ x, z, half, v: s / DASH });

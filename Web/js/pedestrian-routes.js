@@ -2,6 +2,74 @@ import { CROSSWALK } from './road-network.js';
 import { bikeway } from './downtown-counts.js';
 import { alongOpenSpan, footbridgeTop, groundUnderStreets, riverBridges, riverDepth, waterLevel } from './terrain.js';
 
+// A walker passing someone can be a metre off the path centreline.
+// Carry the whole displacement through a corner. Its component along
+// the outgoing leg may already be partway down the block. If it is
+// behind the start, ease onto the new line as after a shoulder bump.
+export function turnOnto(p, leg, kerb) {
+  const { track, dir } = leg;
+  const across = p.ux * track.ux + p.uz * track.uz;
+  const along = (p.shift + (p.keep || 0)) * (p.uz * track.ux - p.ux * track.uz);
+  if (p.shift) {
+    p.shift *= across;
+    p.shiftTarget = p.shift;
+  }
+  if (p.keep) p.keep *= across;
+  if (p.pass) p.pass *= across;
+  // Never advance past a red light or skip a connector on the corner.
+  const reach = track.node ? Math.min(kerb, track.len) : track.len;
+  // A connecting path from a bus door joins partway along the block.
+  const start = track.node || leg.at == null ? 0 : dir > 0 ? leg.at : track.len - leg.at;
+  const step = Math.min(reach, Math.max(0, start + dir * along));
+  const extra = along - dir * (step - start);
+  if (extra) {
+    p.bx = (p.bx || 0) + extra * track.ux;
+    p.bz = (p.bz || 0) + extra * track.uz;
+  }
+  Object.assign(p, track);
+  p.route = track;
+  p.dir = dir;
+  p.t = dir > 0 ? step : track.len - step;
+}
+
+// The tail of a wide turn and a shoulder bump share the same offset.
+// Trim it only when it would push a walker into a solid object. Keep
+// the component parallel to a wall if there is room to follow it.
+export function fitOffset(p, walkable) {
+  const x = p.x, z = p.z;
+  const free = (dx, dz) => walkable(x + dx - .25, x + dx + .25, z + dz - .25, z + dz + .25);
+  if (free(p.bx, p.bz)) return;
+  let bx = 0, bz = 0;
+  if (p.bx && free(p.bx, 0)) bx = p.bx;
+  else if (p.bz && free(0, p.bz)) bz = p.bz;
+  else if (!free(0, 0)) return;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 5; i++) {
+    const t = (lo + hi) * .5;
+    if (free(bx + (p.bx - bx) * t, bz + (p.bz - bz) * t)) lo = t;
+    else hi = t;
+  }
+  p.bx = bx + (p.bx - bx) * lo;
+  p.bz = bz + (p.bz - bz) * lo;
+}
+
+// A free spot beyond another walker is only useful if the intervening
+// strip is clear too. Check the swept shoulders in short sections so a
+// diagonal block doesn't pick up a whole row of furniture in one box.
+export function passingRoom(p, offset, run, walkable) {
+  const end = Math.min(run, p.dir > 0 ? p.len - p.t : p.t);
+  const n = Math.max(1, Math.ceil(end / .65));
+  const dx = p.ux * p.dir * end / n, dz = p.uz * p.dir * end / n;
+  const w = .3 + Math.abs(p.uz * offset) * .5 + Math.abs(dx) * .5;
+  const d = .3 + Math.abs(p.ux * offset) * .5 + Math.abs(dz) * .5;
+  let x = p.ax + p.ux * p.t + (p.uz * offset + dx) * .5;
+  let z = p.az + p.uz * p.t + (dz - p.ux * offset) * .5;
+  for (let i = 0; i < n; i++, x += dx, z += dz) {
+    if (!walkable(x - w, x + w, z - d, z + d)) return false;
+  }
+  return true;
+}
+
 // The survey ends most park paths at a bridge and starts them again
 // on the opposite bank. Connect those exact ends only where the
 // constructed deck actually supports the path along its entire length.
@@ -91,37 +159,45 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
     if (other) sidewalks.set(other, result);
     // (Lamp: none along a freeway or its ramps, which have no sidewalks: road-network.js `freeway`)
     if (e.freeway) return result;
-    // Two walking lines on each side leave room for people to pass or stop together.
+    // Two passing lanes on open sidewalks. Around a
+    // pinch point, share one way through instead of doubling a detour
+    // back on itself (two paths around the same lamp could be 10 cm apart).
     const counted = e.general && bikeway(e);
     for (const sign of [-1, 1]) {
       const first = result.length;
-      for (const inset of [1.7, 2.8, 3.45]) {
-        // On wide walks like William by St Mary, both lines can be blocked
-        // at the corner. Only try the back of the walk if it is actually paved.
-        const wide = inset > 3;
-        if (wide && (!counted || result.length !== first)) break;
+      const line = (inset, bend = false) => {
         const off = sign * (e.half + inset);
         const a = { x: e.sx + e.rx * off, z: e.sz + e.rz * off };
         const b = { x: a.x + e.dx * e.len, z: a.z + e.dz * e.len };
         const block = blockAt(a.x, a.z);
-        // (no walking along a road's median: it's crossed at a crosswalk, not walked)
-        if (!block || block.median || blockAt(b.x, b.z) !== block) continue;
-        if (!e.general && (!onSidewalk(a.x, a.z) || !onSidewalk(b.x, b.z))) continue;
-        if (wide) {
-          let paved = true;
+        if (!block || block.median || blockAt(b.x, b.z) !== block) return;
+        if (!e.general && (!onSidewalk(a.x, a.z) || !onSidewalk(b.x, b.z))) return;
+        if (inset > 3) {
+          // A wide counted walk like William by St Mary. Only try the
+          // back of the walk if it is actually paved.
           for (let s = 1; s < e.len - 1; s++) {
-            if (!onSidewalk(a.x + e.dx * s, a.z + e.dz * s)) { paved = false; break; }
+            if (!onSidewalk(a.x + e.dx * s, a.z + e.dz * s)) return;
           }
-          if (!paved || !clear(a, b, block)) continue;
         }
-        const points = wide || clear(a, b, block) ? [a, b] : detour(a, b, block, counted ? sign * inset : 0);
+        let points;
+        if (clear(a, b, block)) points = [a, b];
+        else if (bend) points = detour(a, b, block, e.general ? sign * inset : 0);
+        else return;
         for (let i = 1, previous = null; i < points.length; i++) {
           const track = segment(points[i - 1], points[i], { edge: e, from: e.from, to: e.to, block });
           if (previous) { previous.after = track; track.before = previous; }
           result.push(track);
           previous = track;
         }
-      }
+      };
+      line(1.7, !e.general);
+      line(2.8, !e.general);
+      if (!e.general || result.length !== first) continue;
+      line(2);
+      if (result.length === first) line(2.4);
+      if (result.length === first) line(1.4);
+      if (result.length === first) line(1.95, true);
+      if (result.length === first && counted) line(3.45);
     }
     return result;
   }
@@ -212,34 +288,33 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
   // Search a small sidewalk strip only when its usual walking line is blocked. The edge keeps the result.
   function detour(a, b, block, curb = 0) {
     const len = Math.hypot(b.x - a.x, b.z - a.z), ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
-    const rows = Math.max(2, Math.ceil(len / 2)), width = 9, middle = 4;
-    const step = len / rows;
-    // Surveyed walks can end just short of the corner rectangles (William at
-    // Thompson). Stay inside the same narrow strip as a straight walk there,
-    // checking the whole detour for buildings, street furniture and the curb.
-    const inStrip = p => {
-      const inset = Math.abs(curb + (p.z - a.z) * ux - (p.x - a.x) * uz);
-      return inset >= 1.05 && inset <= 2.85;
+    const rows = Math.max(2, Math.ceil(len / 2)), width = curb ? 5 : 9, middle = (width - 1) / 2;
+    const step = len / rows, stride = curb ? .45 : .6;
+    // The traffic graph's curb rectangles often end before the actual
+    // curb on an angled street. For surveyed streets stay in the same
+    // narrow strip and on the same island as for a straight walk. Allow
+    // the two ends to move clear of street furniture as well.
+    const sidewalkClear = (p, q) => curb ? clear(p, q, block) : cornerClear(p, q, block, true);
+    const at = (i, j) => {
+      const offset = (j - middle) * stride;
+      return { x: a.x + ux * step * i - uz * offset, z: a.z + uz * step * i + ux * offset };
     };
-    const sidewalkClear = (p, q) => curb ? inStrip(p) && inStrip(q) && clear(p, q, block) : cornerClear(p, q, block, true);
-    if (!sidewalkClear(a, a) || !sidewalkClear(b, b)) return [];
-    const lead = Math.min(8, len / 3);
-    for (const offset of [0.6, -0.6, 1.2, -1.2]) {
-      const c = { x: a.x + ux * lead - uz * offset, z: a.z + uz * lead + ux * offset };
-      const d = { x: b.x - ux * lead - uz * offset, z: b.z - uz * lead + ux * offset };
-      if (sidewalkClear(c, d) && sidewalkClear(a, c) && sidewalkClear(d, b)) return [a, c, d, b];
+    let previous = new Array(width).fill(null);
+    for (let j = 0; j < width; j++) {
+      if (!curb && j !== middle) continue;
+      const p = at(0, j);
+      if (sidewalkClear(p, p)) previous[j] = { ...p, cost: Math.abs(j - middle) * .05, previous: null };
     }
-    let previous = Array.from({ length: width }, (_, j) => j === middle ? { ...a, cost: 0, previous: null } : null);
     for (let i = 1; i <= rows; i++) {
       const row = new Array(width).fill(null);
       for (let j = 0; j < width; j++) {
-        if (i === rows && j !== middle) continue;
-        const offset = (j - middle) * 0.6;
-        const p = { x: a.x + ux * step * i - uz * offset, z: a.z + uz * step * i + ux * offset,
-          cost: Infinity, previous: null };
-        if (!sidewalkClear(p, p)) continue;
-        for (let k = Math.max(0, j - 1); k <= Math.min(width - 1, j + 1); k++) {
-          const q = previous[k];
+        if (!curb && i === rows && j !== middle) continue;
+        const offset = (j - middle) * stride;
+        const p = { ...at(i, j), cost: Infinity, previous: null };
+        // Prefer straight ahead so a clear continuation can rule out
+        // both diagonals on cost, before doing either collision check.
+        for (const delta of [0, -1, 1]) {
+          const q = previous[j + delta];
           if (!q) continue;
           const cost = q.cost + Math.hypot(p.x - q.x, p.z - q.z) + Math.abs(offset) * 0.02;
           if (cost >= p.cost || !sidewalkClear(q, p)) continue;
@@ -250,7 +325,8 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
       if (!row.some(Boolean)) return [];
       previous = row;
     }
-    let end = previous[middle];
+    let end = null;
+    for (const p of previous) if (p && (!end || p.cost < end.cost)) end = p;
     if (!end) return [];
     const points = [];
     while (end) { points.push(end); end = end.previous; }
@@ -308,6 +384,20 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
       result.push(path);
     }
     return result;
+  }
+
+  // A passage between streets can meet an existing sidewalk at
+  // either end, regardless of which traffic direction laid it out.
+  // The cached junction can be disconnected when rebuilding a landmark.
+  function join(a, dirA, b, dirB) {
+    const from = links(a, dirA), to = links(b, -dirB);
+    const forward = [{ track: b, dir: dirB }], reverse = [{ track: a, dir: -dirA }];
+    from.push(forward);
+    to.push(reverse);
+    return () => {
+      from.splice(from.indexOf(forward), 1);
+      to.splice(to.indexOf(reverse), 1);
+    };
   }
 
   function next(track, dir, goalX, goalZ, penalty = null) {
@@ -424,7 +514,7 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
   // How much of a road an edge stands for, to spread people by sidewalk length: half of a two-way road
   const share = (e) => (twin(e) ? 0.5 : 1);
 
-  return { along, across, next, canDodge, trailsNear, share };
+  return { along, across, next, canDodge, trailsNear, share, join, clear };
 }
 
 export { createPedestrianRoutes };

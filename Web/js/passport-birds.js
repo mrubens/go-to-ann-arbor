@@ -65,7 +65,7 @@ export const birdPage = {
     return {id:'bird.'+kind, kind, icon:'bird-'+kind, name,label, place,x,z,hint,fact,replay};
   })
 };
-const otherWildlife={foxSquirrel:'Fox Squirrel',graySquirrel:'Eastern Gray Squirrel',deer:'White-tailed Deer'};
+const otherWildlife={foxSquirrel:'Fox Squirrel',graySquirrel:'Eastern Gray Squirrel',deer:'White-tailed Deer',monarch:'Monarch Butterfly'};
 
 // The birds out on open water are far from the street and the map's
 // landmark pins. Record the stretch of river instead of a nearby district.

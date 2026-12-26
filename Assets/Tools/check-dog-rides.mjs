@@ -300,8 +300,9 @@ function dismount(cm,dog) {
       cm.viewInside = !!(i%2);
       dog.afterPose(.04);
       bus.frame.makeRotationY(i*1.47).setPosition(2+i,1,112);
+      cm.poseBus(.04,{orbitYawOffset:.64,orbitPitchOffset:.12});
       dog.drawDogs(batch);
-      assert.equal(p.mesh.visible,!cm.viewInside);
+      assert.equal(p.mesh.visible,true);
       assert.ok(dog.rig.pose.every(Number.isFinite) && p.rig.pose.every(Number.isFinite));
       inv.copy(bus.frame).invert();
       const dogHead = v(0,.78,.39).applyMatrix4(dog.rig.head).applyMatrix4(inv);

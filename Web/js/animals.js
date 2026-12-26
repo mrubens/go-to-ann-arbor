@@ -16,6 +16,7 @@
 // run along them: down its tree, over to the pole and up it, out along the phone line in bursts, stopping to sit and
 // flick its tail, on past a pole or two, then down a pole and back to a tree. Up on the wire nothing reaches it.
 import * as THREE from 'three/webgpu';
+import { createMonarchs } from './monarchs.js';
 import { groundHeight } from './terrain.js';
 import { GEO } from './city-geodata.js';
 import { blockLift } from './wheel-support.js';
@@ -96,7 +97,8 @@ function makeHabitat() {
 // ============================================================================
 // THE PART
 // ============================================================================
-function buildAnimals(group) {
+function buildAnimals(group, flowers) {
+  const monarchs = createMonarchs(group, flowers);
   group.name = 'Animals';
   const birdsOnly = TIER.name === 'phone';
   const kit = birdsOnly ? null : createSquirrelKit({ farCount: MAX });
@@ -292,7 +294,7 @@ function buildAnimals(group) {
       const r = mode === 'car' && ent.bike ? 1.1 : RADIUS[mode] ?? 1;
       const vehicle = mode === 'car' || mode === 'cyclist';
       if (mode === 'dog') return dogThreat(ent);
-      threats.push({ x: p.x, y: p.y, z: p.z, vx: player.vx, vz: player.vz, speed, r, loud: vehicle && speed > 2, air: mode === 'helicopter', player: true, foot: mode === 'person', bike: mode === 'cyclist', still: player.still,
+      threats.push({ x: p.x, y: p.y, z: p.z, vx: player.vx, vz: player.vz, speed, r, loud: vehicle && speed > 2, air: mode === 'helicopter', player: true, foot: mode === 'person', bike: mode === 'cyclist' || (mode === 'car' && !!ent.bike && !!ent.quiet), still: player.still,
         lawn: vehicle && speed > 2 && habitat.lawnAt(p.x, p.z) });
     }
   }
@@ -870,15 +872,16 @@ function buildAnimals(group) {
   // The phone skips the city-wide tree index and the two mammal rigs.
   // Use the same player and traffic threats to drive the local flocks.
   if (birdsOnly) return {
-    cityBirds, riverBirds,
+    cityBirds, riverBirds, monarchs: monarchs.active,
     update(dt, elapsed, ctx) {
       dt = Math.min(dt, .1);
       gatherThreats(ctx, dt);
       threatsAround(ctx);
+      monarchs.update(dt, elapsed, ctx, threats);
       cityBirds.update(dt, elapsed, ctx, threats, player);
       riverBirds.update(dt, elapsed, ctx, threats);
     },
-    dispose() { cityBirds.dispose(); riverBirds.dispose(); }
+    dispose() { cityBirds.dispose(); riverBirds.dispose(); monarchs.dispose(); }
   };
   let reported = false, lastLog = 0;
   function update(dt, elapsed, ctx) {
@@ -908,6 +911,7 @@ function buildAnimals(group) {
     for (const m of Object.values(kit.far)) { m.instanceMatrix.needsUpdate = m.count > 0; m.visible = m.count > 0; }
     riverBirds.update(dt, elapsed, ctx, threats);
     deer.update(dt, elapsed, ctx, threats);
+    monarchs.update(dt, elapsed, ctx, threats);
     cityBirds.update(dt, elapsed, ctx, threats, player);
 
     if (!reported && treeCount > 0) {
@@ -938,7 +942,8 @@ function buildAnimals(group) {
     riverBirds,
     deer,
     cityBirds,
-    dispose() { kit.dispose(); riverBirds.dispose(); deer.dispose(); cityBirds.dispose(); }
+    monarchs: monarchs.active,
+    dispose() { kit.dispose(); riverBirds.dispose(); deer.dispose(); cityBirds.dispose(); monarchs.dispose(); }
   };
 }
 

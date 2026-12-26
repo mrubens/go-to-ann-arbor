@@ -7,6 +7,16 @@ import { driverView } from './cockpit-layout.js';
 
 const { lerp, clamp, smoothstep } = THREE.MathUtils;
 
+// Each moving driver needs their own targets. Guided street parking and
+// player control use the same joint and latch constraints.
+export function transferPose() {
+  return {
+    frame: new THREE.Object3D(),
+    pose: { hip: [0, 0, 0], shoulder: [0, .505, 0], foot: [0, 0, 0],
+      hands: [[], []], handAxes: [[], []], ankles: [[], []], knees: [[], []], footTurns: [0, 0], head: [0, 0] }
+  };
+}
+
 export function beginTransfer(cm, car, p, out, previous) {
   const cp = car.cockpit, at = car.position;
   if (cm.viewInside && globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return null;
@@ -46,9 +56,7 @@ export function beginTransfer(cm, car, p, out, previous) {
   const move = {
     cockpit: cp, door, angle, swing: openDoor(cp, door), out, t: out ? 0 : 1,
     latch, walk, cross, span: 1 + walk + cross, opened: false,
-    feet: p.position.clone(), heading: p.heading, frame: new THREE.Object3D(),
-    pose: { hip: [0, 0, 0], shoulder: [0, .505, 0], foot: [0, 0, 0],
-      hands: [[], []], handAxes: [[], []], ankles: [[], []], knees: [[], []], footTurns: [0, 0], head: [0, 0] }
+    feet: p.position.clone(), heading: p.heading, ...transferPose()
   };
   move.feet.y = cm.personFloor(p.position.x, p.position.z, true);
   return move;

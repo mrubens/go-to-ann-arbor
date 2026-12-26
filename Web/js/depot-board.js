@@ -3,17 +3,17 @@ import { localTime } from './theride.js';
 import { stationGeometry, signs, X, Z } from './depot-site.js';
 
 // Follow the simulation's service calendar, including the last schedule
-// repeating on its normal weekdays once the bundled feed expires.
-export function runsOn(trip, now, last) {
+// repeating on its normal weekdays outside the bundled feed's dates.
+export function runsOn(trip, now, last, first) {
   const [, , , , , days, from, to] = trip;
-  return days[now.weekday] === '1' && (now.date > last ? to === last : now.date >= from && now.date <= to);
+  return days[now.weekday] === '1' && (now.date < first || now.date > last ? to === last : now.date >= from && now.date <= to);
 }
 function clock(sec) {
   return (Math.floor(sec / 3600) % 12 || 12) + ':' + String(Math.floor(sec / 60) % 60).padStart(2, '0')
     + (sec < 43200 ? ' AM' : ' PM');
 }
 function draw(c, t, now) {
-  const today = t.timetable.filter(row => runsOn(row, now, t.lastDay)).sort((a, b) => a[4] - b[4]);
+  const today = t.timetable.filter(row => runsOn(row, now, t.lastDay, t.firstDay)).sort((a, b) => a[4] - b[4]);
   const next = today.findIndex(row => row[4] > now.sec);
   const text = (s, x, y, size, col, weight = 'bold') => {
     c.font = weight + ' ' + size + 'px Arial';
@@ -67,9 +67,9 @@ export function departureBoard(group, train) {
   mesh.userData.cullDistance = 105;
   group.add(mesh);
   let minute = -1;
-  return near => {
+  return (near, stamp) => {
     if (!near || Math.abs(near.x - X) > 130 || Math.abs(near.z - Z) > 130) return;
-    const stamp = Date.now(), m = Math.floor(stamp / 60000);
+    const m = Math.floor(stamp / 60000);
     if (m === minute) return;
     minute = m;
     draw(ctx, train, localTime(stamp));

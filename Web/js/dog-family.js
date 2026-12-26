@@ -144,13 +144,15 @@ export class FamilyDog {
   heelSpot() {
     const g = this.game, o = g.owner, h = o.human, p = h.position, b = g.rig.breed;
     const sx = Math.sin(h.heading), sz = Math.cos(h.heading);
-    const side = o.side*(o.fastening ? .48*h.rig.s : .61+.34*b.scale);
+    const spread = .61+.34*b.scale;
+    const side = o.side*(o.fastening ? .48*h.rig.s : spread+(.435-spread)*g.onSteps);
     const ahead = o.fastening ? .25*h.rig.s : this.free ? .73 + .12*Math.abs(h.speed) : -.26;
     const beside = h.sitting?.seat?.beside;
     const aim = beside ? this.goal.set(beside[0],p.y,beside[1]) :
       this.goal.set(p.x+sx*ahead+sz*side,p.y,p.z+sz*ahead-sx*side);
     aim.y = g.cm.getGroundHeight(aim.x,aim.z,'person',p.y,true);
-    if ((!h.swimming && Math.abs(aim.y-p.y) > .66) ||
+    const base = g.onSteps > .1 ? g.ground(p.x,p.z) : p.y;
+    if ((!h.swimming && Math.abs(aim.y-base) > .66) ||
         g.cm.dogContact(aim,g.radius,.8*b.scale,true) || !g.trail.clear(p,aim,g.radius)) return null;
     return aim;
   }

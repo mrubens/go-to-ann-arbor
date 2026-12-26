@@ -3,6 +3,9 @@
 export const ORIGIN_X = -162, ORIGIN_Z = 632, CEILING = 3.08;
 export const FRONT = 4.3, TILL = 9.54;
 
+// Slim upper shelf leaves room for the server to lean over the case.
+export const ledge = { back: 3.63, front: 3.785, height: 1.32 };
+
 const west = -Math.PI / 2;
 export const queue = [
   [FRONT + .48, TILL, west, 'counter', { h: 1.05 }],
@@ -31,6 +34,14 @@ export const fixtures = [
     ? [x - .295, x + .295, z - .67, z + .67, 1.1]
     : [x - .21, x + .21, z - .21, z + .21, .87])
 ];
+
+// The order prompt and the glass cases use the very same tub centres.
+export const cases = Array.from({ length: 3 }, (_, k) => {
+  const a = 1.548 + k * 2.516, b = a + 2.506;
+  return { a, b, tubs: Array.from({ length: 10 }, (_, j) => ({
+    x: j < 5 ? 3.632 : 4.061, z: b - (.5 + j % 5) * (b - a) / 5, flavor: 10 * k + j
+  })) };
+});
 
 // Listed south to north, left to right as seen from the aisle. The
 // two rows in the case, the rail labels and the slats share one list.

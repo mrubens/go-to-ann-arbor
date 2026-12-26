@@ -10,12 +10,15 @@ import { b2bTop } from './b2b-trail.js';
 import { createSnowPrints, simplePawPrints } from './snow-prints.js';
 import { cityUniforms, createContactShadowMaterial } from './tsl-materials.js';
 import { seatContacts } from './park-ground.js';
+import { createPuddleSteps } from './puddle-rings.js';
 
-const CAP = 224;
+const CAP = 480;
 const REACH = 22;
-export function createShoeContacts(scene) {
+export function createShoeContacts(scene, blades) {
   if (TIER.name !== 'full' && TIER.name !== 'light') return simplePawPrints(scene, cityUniforms.uSnow, groundHeight);
   const snow = createSnowPrints();
+  const puddles = createPuddleSteps();
+  let when = 0;
   const geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const weights = new THREE.InstancedBufferAttribute(new Float32Array(CAP), 1);
   weights.setUsage(THREE.DynamicDrawUsage);
@@ -44,11 +47,12 @@ export function createShoeContacts(scene) {
     weights.array[mesh.count] = alpha;
     mesh.setMatrixAt(mesh.count++, m);
   }
-  function add(rig, fade, seated = false) {
+  function add(rig, fade, seated = false, level = false, body = false) {
     // The upper body keeps easing out of a jump after the first shoe
     // has planted. At a sprint that shoe can lift again before it ends.
     if (seated ? !rig.seatedFeet : !rig.placed || rig.diving || rig.ragdolling || rig.wasAirborne) return;
     const s = rig.s;
+    let load = 0, height = 0;
     for (const f of seated ? rig.seatedFeet : rig.feet) {
       if (f.swing || f.contact < .08 || mesh.count >= CAP) continue;
       const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
@@ -58,14 +62,30 @@ export function createShoeContacts(scene) {
       // Follow the continuous terrain only. A curb or tread between
       // the two feet needs two distinct contact planes.
       const x = f.px, z = f.pz;
-      const ground = groundHeight(x, z);
+      const ground = level ? f.py : groundHeight(x, z);
       const path = Math.abs(f.py - ground) > .22 ? b2bTop(x, z) : -Infinity;
       const onPath = Math.abs(path - f.py) < .03;
       const floor = onPath ? b2bTop : groundHeight, y = onPath ? path : ground;
-      if (!seated) snow.stamp(f, s, y, rig.landImpact);
-      const up = slope(floor, x, y, z, fx, fz), across = slope(floor, x, y, z, fz, -fx);
+      if (!seated && !level) {
+        snow.stamp(f, s, y, rig.landImpact);
+        if (f.contact > .6 && !f.swing && !onPath && Math.abs(f.py-y)<.22) puddles.plant(f,x,z,s);
+        if (f.contact > .3 && !onPath) blades?.step(f, x, f.py, z, f.yaw, s, false, when);
+      }
+      const up = level ? 0 : slope(floor, x, y, z, fx, fz);
+      const across = level ? 0 : slope(floor, x, y, z, fz, -fx);
+      load += f.contact;
+      height += f.py * f.contact;
       stamp(x + fx * forward, f.py + .009 + up * forward, z + fz * forward,
         fz, fx, w, d, across, up, fade * (.24 + .76 * f.contact));
+    }
+    // A cooler, broad penumbra anchors a figure under cover or in
+    // shade. Average planted soles only, never the swinging shoe.
+    if (body && load > .1 && mesh.count < CAP) {
+      const {x,z} = rig, h = height/load;
+      const ground = level ? h : groundHeight(x,z);
+      const dx = level ? 0 : slope(groundHeight,x,ground,z,1,0);
+      const dz = level ? 0 : slope(groundHeight,x,ground,z,0,1);
+      stamp(x,h+.014,z,1,0,1.22*s,1.14*s,dx,dz,fade*.41*Math.min(1,load*1.6));
     }
   }
   function paws(d, fade) {
@@ -84,6 +104,10 @@ export function createShoeContacts(scene) {
       const { x, y, z } = foot.p;
       stamp(x + .029 * scale * s, foot.ground + .011, z + .029 * scale * c, c, s,
         .194 * scale, .262 * scale, 0, 0, fade * foot.load);
+      if (foot.load > .33 && !foot.swing && (!d.play || foot.plant)) {
+        blades?.step(foot,x,y,z,d.yaw,scale,true,when);
+        puddles.plant(foot,x,z,.64*scale);
+      }
       if (cityUniforms.uSnow.value > .06 && !foot.swing && (!d.play || foot.plant)) {
         const mark = foot.print;
         if (mark.px !== x || mark.pz !== z) mark.floor = groundHeight(x, z);
@@ -117,7 +141,9 @@ export function createShoeContacts(scene) {
       if (k?.feet && (k.kind === 'bench' || k.kind === 'picnic')) seats.add(k);
     }
   }
-  function update(cm, people, eye, now) {
+  function update(cm, people, eye, now, gatherings) {
+    when = now;
+    puddles.begin(now, cityUniforms.uRoadWetness.value > .2 || cityUniforms.uHydrantLevels.value.x > 0, eye);
     snow.begin(now, cityUniforms.uSnow.value, center(cm, eye, focus));
     mesh.count = 0;
     player(cm);
@@ -140,7 +166,7 @@ export function createShoeContacts(scene) {
       const r = near(p, eye);
       if (r < REACH * REACH) {
         const fade = Math.min(1, (REACH * REACH - r) / 295);
-        add(p.rig, fade, !!p.seat);
+        add(p.rig, fade, !!p.seat, false, !!p.route?.arcade);
         if (p.dog?.active) paws(p.dog, fade);
       }
     }
@@ -153,6 +179,18 @@ export function createShoeContacts(scene) {
       const r = near(item, eye);
       if (r < 441) seatContacts(item, Math.min(1, (441 - r) / 272), stamp);
     }
+    // Event crowds have separate lifetimes and pose buffers. Include
+    // only the people submitted this frame, in this same instanced draw.
+    if (gatherings) for (const group of gatherings) {
+      const actors = group?.contacts;
+      if (!actors) continue;
+      for (const rig of actors) {
+        const r = near(rig,eye);
+        if (r < REACH*REACH) add(rig, Math.min(1,(REACH*REACH-r)/273),rig.perched,group.level,true);
+      }
+      group.contactPads?.(eye,stamp);
+    }
+    puddles.end();
     snow.end(now);
     mesh.visible = mesh.count > 0;
     if (mesh.visible) {

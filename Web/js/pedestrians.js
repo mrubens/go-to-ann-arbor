@@ -1,5 +1,9 @@
+import { pedalSlide } from './boat-seat.js';
+import { GroundRecovery } from './get-up.js';
 import * as THREE from 'three/webgpu';
-import { fitStep, soleLift } from './step-contact.js';
+import { SHADOW_PROXY_LAYER } from './scene-culling.js';
+import { fitStep, soleLift, solePitch } from './step-contact.js';
+import { mouthOpening } from './street-attention.js';
 import {
   Fn,
   If,
@@ -38,11 +42,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { outdoorClothes, OUTFIT, OUTFIT_UNIT } from './outdoor-clothes.js';
 import { prepareShape, sculptAvatar, HAIR_SLICES, DRAPE_SLICES } from './avatar-shape.js';
 import { paintPortrait, avatarPortrait } from './avatar-skin.js';
-import { portrait, roundHead, sculptHead } from './portrait.js';
+import { eyeMotion, portrait, roundHead, sculptHead, partLips } from './portrait.js';
 import { drivingHand } from './driving-hands.js';
 import { bumpNormal } from './surface-tile.js';
 import { hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
-import { addCollar, addStraps, addFingers, grasp, jacketFold, trouserFold, trouserRise, sleeveFold } from './tailoring.js';
+import { addCollar, addStraps, jacketFold, trouserFold, trouserRise, sleeveFold } from './tailoring.js';
 
 // Skinned characters for pedestrian-system.js and the player controllers.
 // Each crowd level uses one instanced draw, with 17-bone poses in a storage buffer and seeded appearance.
@@ -74,6 +78,10 @@ const BONE = {
 const BONE_COUNT = 17;
 // vec4s per person in the pose buffer: (quaternion) and (translation, scale) per bone, then (seed, female, girth, hair)
 const STRIDE = BONE_COUNT * 2 + 1;
+// The low byte holds the rig's style and smile. The next three bits
+// are the outfit. Store six bits of gaze and five bits of jaw movement
+// above both in the near draw. Even the largest code fits in 22 bits.
+const EXPRESSION_UNIT = OUTFIT_UNIT * 8;
 
 // Bind pose (metres, a 1.75 m person standing at the origin facing +Z, +X on their left): legs straight down, arms
 // hanging 8 degrees out from the body
@@ -235,7 +243,7 @@ class BodyBuilder {
     this.geometries = [];
   }
 
-  // rows: { pts, ptsF (female), ptsH (more hair volume), ptsL (long hair), ptsG (closed hand), skin: [boneA, boneB, weightB], axis }
+  // rows: { pts, ptsF (female), ptsH (more hair volume), ptsL (long hair), skin: [boneA, boneB, weightB], axis }
   // flattenBelow: normals of vertices lower than this face less downwards (the crotch of the trousers reads as cloth,
   // not as a dark gap between the legs)
   loft(rows, part, { capStart = false, capEnd = false, flattenBelow = -1 } = {}) {
@@ -244,7 +252,6 @@ class BodyBuilder {
     const fem = variant('ptsF');
     const vol = variant('ptsH');
     const long = variant('ptsL');
-    const grip = variant('ptsG');
 
     const geo = new THREE.BufferGeometry();
     if (rows[0].rise) {
@@ -289,25 +296,7 @@ class BodyBuilder {
     const extra = new Float32Array(count * 3);
     const femaleDelta = new Float32Array(count * 3);
     const hairDelta = new Float32Array(count * 3);
-    // The hands use neither the girth nor the hair channels. Store their
-    // second normal and position there in bar space, with the same topology.
     const hair = vol || long;
-    if (grip) {
-      const held = new THREE.BufferGeometry();
-      held.setIndex(lo.indices);
-      held.setAttribute('position', new THREE.Float32BufferAttribute(grip, 3));
-      held.computeVertexNormals();
-      const n = held.attributes.normal;
-      // Blend both halves of each split seam in the grip pose too.
-      for (let i = 0; i < lo.rows; i++) {
-        const a = i * lo.per, b = a + lo.per - 1;
-        _seam.set(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize();
-        n.setXYZ(a, _seam.x, _seam.y, _seam.z);
-        n.setXYZ(b, _seam.x, _seam.y, _seam.z);
-      }
-      extra.set(n.array);
-      hairDelta.set(grip);
-    }
     for (let v = 0; v < count; v++) {
       const row = rows[lo.rowOf[v]];
       skin[v * 4] = row.skin[0];
@@ -334,7 +323,7 @@ class BodyBuilder {
           extra[v * 3 + 1] = lo.uvs[v * 2] ** 2 * fore * (.018 - .012 * Math.cos(angle * 4) + .008 * Math.cos(angle));
         }
       }
-      if (!grip) extra[v * 3 + 2] = row.strand ?? lo.uvs[v * 2];
+      extra[v * 3 + 2] = row.strand ?? lo.uvs[v * 2];
       for (let k = 0; k < 3; k++) {
         if (fem) femaleDelta[v * 3 + k] = fem[v * 3 + k] - pos[v * 3 + k];
         if (hair) hairDelta[v * 3 + k] = hair[v * 3 + k] - pos[v * 3 + k];
@@ -657,7 +646,7 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
   const nTorso = personal ? 40 : close ? 24 : hi ? 12 : 8;
   const nLeg = personal ? 16 : close ? 12 : hi ? 8 : 6;
   const nArm = driving ? 22 : personal ? 20 : close ? 12 : hi ? 8 : 6;
-  const nHand = close ? 8 : 4;
+  const nHand = 4;
   const nHead = personal ? HAIR_SLICES : close ? 40 : hi ? 20 : 8;
   const nShoe = close ? 12 : 6;
 
@@ -731,14 +720,13 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
     }
     B.loft(sleeve, PART.ARM, { capStart: true, capEnd: true });
 
-    if (driving) {
-      B.geometries.push(drivingHand(side, LIMB.grip[k], PART.HAND));
+    if (close) {
+      B.geometries.push(drivingHand(side, LIMB.grip[k], PART.HAND, driving ? null : LIMB.forearm[k]));
       return;
     }
     const hand = [];
     const twist = -side * HAND_TWIST;
     for (const r of HAND) {
-      if (close && r[0] > .64) break;
       if (!keep(r, 4)) continue;
       const [d, rx, rz, oz] = r;
       hand.push({
@@ -748,28 +736,7 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
         axis: null
       });
     }
-    if (close) grasp(hand, LIMB.grip[k], side);
     B.loft(hand, PART.HAND, { capStart: true, capEnd: true });
-
-    if (close) {
-      addFingers(B, PART.HAND, LIMB.forearm[k], LIMB.grip[k], limbRing, shM, shF, dir, side, twist);
-      // Thumb, along the front edge of the (turned) palm
-      const thumb = [
-        [.563, .017, .009], [.576, .024, .014], [.590, .030, .015],
-        [.604, .038, .012], [.617, .044, .010], [.634, .047, .0099],
-        [.644, .047, .0088], [.649, .046, .004]
-      ].map(([d, oz, r]) => {
-        const off = new THREE.Vector3(side * -0.006, 0, oz).applyAxisAngle(_yAxis, twist);
-        return {
-          pts: limbRing(shM.clone().addScaledVector(dir, d).add(off), dir, r, r, 8),
-          ptsF: limbRing(shF.clone().addScaledVector(dir, d * 0.985).addScaledVector(off, 0.9), dir, r * 0.88, r * 0.88, 8),
-          skin: [LIMB.forearm[k], LIMB.forearm[k], 0],
-          axis: null
-        };
-      });
-      grasp(thumb, LIMB.grip[k], side, true);
-      B.loft(thumb, PART.HAND, { capStart: true, capEnd: true });
-    }
   });
 
   if (hi) {
@@ -901,6 +868,7 @@ const AVATAR_SEED = -1;
 const AVATAR_FACE_SEED = 4.2;
 const avatarLook = {
   gray: uniform(0),
+  live: uniform(1),
   skin: uniform(new THREE.Color(0xc68863)),
   hair: uniform(new THREE.Color(0x3a2a1a)),
   top: uniform(new THREE.Color(0x6a6a66)),
@@ -911,6 +879,7 @@ const avatarLook = {
   pack: uniform(new THREE.Color(0x1f2a44)),
   cut: uniform(new THREE.Vector4(0, 0, 0, 1)), // bald, tailored, hood, quilt
   wear: uniform(new THREE.Vector4(0, 1, 0, .35)), // maize and blue trim, sneaker, backpack, stubble
+  hems: uniform(new THREE.Vector2()), // short sleeves / shorts, independent of dyes
   trim: uniform(new THREE.Vector3()), // coat, striped tights, boots (player material only)
   style: uniform(new THREE.Vector4(.3, .5, .955, 0)) // hair curl, hair wave, jacket hem height, hair pressed flat by headwear
 };
@@ -921,6 +890,7 @@ function setAvatarLook(r, still = false) {
   u.skin.value.setHex(r.skin);
   u.hair.value.setHex(r.hair);
   u.gray.value = r.look.gray / 100;
+  u.live.value = still ? 0 : 1;
   u.top.value.setHex(r.top);
   u.shirt.value.setHex(r.shirt);
   u.legs.value.setHex(r.legs);
@@ -933,6 +903,7 @@ function setAvatarLook(r, still = false) {
   paintPortrait(r, still);
   u.style.value.set(r.curl, r.wave, r.hem, r.flat || 0);
   u.trim.value.set(r.coatTrim, r.stripes, r.bootTrim);
+  u.hems.value.set(r.shortSleeves, r.shorts);
 }
 
 // Branchless TSL palette selector from an array of hex colors and a [0..1) hash value
@@ -955,14 +926,15 @@ const qrot = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2
  * the near LOD (`detail = 1`) adds fine procedural facial/jacket/shoe detail per body part in the fragment stage,
  * while the far LOD (`detail = 0`) shades its part colours directly in the vertex stage.
  */
-function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vector4(0, 0, 0, -1)), leftOpen = uniform(0), personal = false, festive = false) {
+function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vector4(0, 0, 0, -1)), leftOpen = uniform(0), personal = false, festive = false, soak = null) {
   const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
   const base = int(instanceIndex).mul(STRIDE);
   const info = pose.element(base.add(STRIDE - 1)); // seed, female (+ style flags: STYLE), girth, hair
   // Lamp: female is the 1s bit of info.y, wearing maize or Michigan blue the 2s, dressed casually (no tailored jacket
   // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out
   const femaleOf = fract(info.y.mul(0.5)).mul(2.0);
-  // Only the driver's hands have a grip as their primary bone. Store
+  const jaw = detail === 1 ? info.y.div(EXPRESSION_UNIT * 64).floor().div(31) : float(0);
+  // Detailed hands have a grip as their primary bone. Store
   // their skin shading in the unused body-shape channel.
   const fitted = detail === 1 ? step(BONE.GRIP_L - .5, attribute('skin', 'vec4').x) : float(0);
   // Lamp: the player as dressed in the avatar creator (avatarLook), only for seed AVATAR_SEED
@@ -978,18 +950,23 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const hairAmount = mix(festive ? float(0) : clamp(info.w.mul(2.0), 0.0, 1.0).mul(isCustom.mul(avatarLook.style.w).oneMinus()).mul(knit.oneMinus()), clamp(info.w.mul(2.0).sub(1.0), 0.0, 1.0), isLong);
     const hair = step(abs(skin.w.sub(6.5)), .51);
     const headShape = mix(hairAmount, lane(11).mul(1.6).sub(.51), isHead);
-    const grip = detail === 1 ? isHand : float(0);
     const variant = attribute('hairDelta', 'vec3');
     const p = attribute('position', 'vec3')
-      .add(vec3(extra.x, 0.0, extra.y).mul(info.z.sub(1.0).mul(hair.add(grip).oneMinus())))
+      .add(vec3(extra.x, 0.0, extra.y).mul(info.z.sub(1.0).mul(hair.add(fitted).oneMinus())))
       .add(attribute('femaleDelta', 'vec3').mul(femaleOf).mul(fitted.oneMinus()))
-      .add(variant.mul(detail ? mix(headShape, hood, isCollar).mul(grip.oneMinus()) : hairAmount))
+      .add(variant.mul(detail ? mix(headShape, hood, isCollar).mul(fitted.oneMinus()) : hairAmount))
       .toVar();
     // The model and its normals are fitted once per edit, in bind space. A second
     // person in the same draw keeps the standard shape and ink.
     const portraitPart = isHead.add(hair).mul(isCustom);
     if (personal) {
       p.assign(p.mul(portraitPart.oneMinus()).add(attribute('avatarShape', 'vec3').mul(isCustom)));
+    }
+    if (detail === 1) {
+      // Drop the chin around the hinge by the ear. Keep the upper lip
+      // fixed to the face, even when the avatar's chin is shorter.
+      const hinge = smoothstep(-.006, .077, posAttr.z).mul(smoothstep(1.539, 1.556, posAttr.y).oneMinus());
+      p.addAssign(vec3(0, -.0049, -.0018).mul(hinge).mul(jaw).mul(isHead));
     }
     const noPack = isPack.mul(hasPack.oneMinus());
     p.assign(mix(p, vec3(0.0, 1.3, -0.05), noPack));
@@ -999,6 +976,19 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       const fringe = hair.mul(extra.y).mul(lane(53).mul(1.88).sub(1));
       p.addAssign(vec3(0, fringe, fringe.mul(-.35)).mul(personal ? isCustom.oneMinus() : 1));
       p.assign(mix(p, vec3(0, 1.62, -.01), hair.mul(bald)));
+    }
+    if (personal) {
+      // Fit the crown under the vented liner in helmets.js. Work in
+      // the head joint's bind frame before the helmet and head turn
+      // together. The sloping rim leaves the face and nape untouched.
+      If(driver.w.greaterThan(2.5), () => {
+        const center = vec3(0, 1.642, -.025);
+        const q = p.sub(center).div(vec3(.108, .120, .137));
+        const y = q.y.sub(q.z.mul(.022/.12));
+        const radius = length(vec3(q.x, y, q.z));
+        const press = float(1).sub(float(.947).div(max(.947, radius)));
+        p.assign(mix(p, center, press.mul(smoothstep(-.22, -.01, y)).mul(isHead.add(hair))));
+      });
     }
     if (!personal) {
       const torso = isPart(PART.BODY);
@@ -1016,23 +1006,40 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
       // A folded knit collar over some winter coats.
       p.y.addAssign(smoothstep(1.46, 1.51, p.y).mul(isCollar).mul(scarf).mul(.037));
       p.assign(mix(p, vec3(0, 1.635, -.013), isHat.mul(knit.oneMinus())));
-      p.assign(mix(p, vec3(0, 1.46, -.012), isCollar.mul(tee)));
     }
+    // A T-shirt has a knit neckline in the body fabric, no raised collar.
+    const crew = personal ? avatarLook.hems.x.mul(isCustom) : tee;
+    p.assign(mix(p, vec3(0, 1.46, -.012), isCollar.mul(crew)));
     const normal = attribute('normal', 'vec3');
-    const n = personal ? mix(normal, attribute('avatarNormal', 'vec3'), portraitPart) : normal;
+    let n = personal ? mix(normal, attribute('avatarNormal', 'vec3'), portraitPart) : normal;
+    if (personal) {
+      // The bind mesh still has ridges for the jacket cuffs. Soften those
+      // normals on bare wrists using the arm axis, before skinning.
+      const forearm = smoothstep(.39, .79, extra.z).mul(isArm).mul(crew);
+      n = mix(n, vec3(extra.x, 0, extra.y).mul(25), forearm.mul(.92));
+    }
     const ia = base.add(int(skin.x).mul(2));
     const ib = base.add(int(skin.y).mul(2));
     const qa = pose.element(ia);
     const ta = pose.element(ia.add(1));
     const qb = pose.element(ib);
     const tb = pose.element(ib.add(1));
-    // The second transform of a hand is enabled only while grasping a bar.
-    const weight = skin.z.mul(grip.mul(step(.001, tb.w).oneMinus()).oneMinus());
-    const w = detail === 1 ? mix(weight, mix(leftOpen, driver.w, step(BONE.GRIP_R - .5, skin.x)), fitted) : weight;
-    const other = detail === 1 ? mix(n, extra, grip) : n;
-    const shape = detail === 1 ? mix(p, variant, grip) : p;
-    normalLocal.assign(normalize(mix(qrot(qa, n), qrot(qb, other), w)));
-    const world = mix(qrot(qa, p).mul(ta.w).add(ta.xyz), qrot(qb, shape).mul(tb.w).add(tb.xyz), w);
+    // Both surfaces of a detailed hand share its wrist transform.
+    // Walking hands read their scale from the forearm, leaving the grip
+    // scale slot free to signal a relaxed palm (negative opening).
+    const second = detail === 1 ? mix(qb, qa, fitted) : qb;
+    const other = detail === 1 ? mix(n, extra, fitted) : n;
+    const shape = detail === 1 ? mix(p, variant, fitted) : p;
+    const origin = detail === 1 ? mix(tb.xyz, ta.xyz, fitted) : tb.xyz;
+    const scale = detail === 1 ? mix(ta.w, tb.w, fitted) : ta.w;
+    let w = skin.z;
+    if (detail === 1) {
+      const wheel = mix(leftOpen, driver.w, step(BONE.GRIP_R - .5, skin.x));
+      const open = mix(max(0, ta.w.negate()), wheel, step(BONE.GRIP_L - .5, skin.y));
+      w = mix(skin.z, open, fitted);
+    }
+    normalLocal.assign(normalize(mix(qrot(qa, n), qrot(second, other), w)));
+    const world = mix(qrot(qa, p).mul(scale).add(ta.xyz), qrot(second, shape).mul(tb.w).add(origin), w);
     if (detail !== 1) return world;
     // Looking down through one's own collar exposed the inside of
     // the jacket. Hide the torso and head only for that eye, leaving
@@ -1074,7 +1081,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   // A dedicated winter crowd uses the outfit byte for the same trim codes
   // as avatar-looks (0 ordinary coat, 1 Santa, 2 elf). Keep the costume
   // shader out of the everyday pedestrian draw.
-  const code = info.y.div(OUTFIT_UNIT).floor();
+  const code = fract(info.y.div(EXPRESSION_UNIT)).mul(8).floor();
   const outfit = festive ? float(OUTFIT.COAT) : code;
   const smile = fract(info.y.div(OUTFIT_UNIT)).mul(32).floor().mul(.0625);
   const tee = step(.5, outfit).mul(step(outfit, OUTFIT.SHORTS));
@@ -1177,11 +1184,14 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   // Every lofted sub-mesh has a constant `partId` across its triangles, so each triangle only needs the colours &
   // style flags of its own body part.
   const outer = mix(mix(coatCol, wool, isHat.add(isCollar.mul(scarf))), handCol, isHand);
+  // Tint and skin type share one channel across the face. Reserve
+  // the remaining one for a small lead of the eyes into a head turn.
+  const faceType = isCustom.mul(2).add(lane(43));
   const vPartA = varying(
     vertexStage(
       vec4(
         mix(mix(mix(mix(mix(outer, legsCol, isLeg), upperCol, isShoe), skinCol, isHead), hairCol, isHairPart), packCol, isPack),
-        mix(mix(mix(mix(tailored, sneaker, isShoe), bald, isHairPart), isCustom, isHead), fitted, isHand)
+        mix(mix(mix(tailored, sneaker, isShoe), bald, isHairPart), faceType, isHead)
       )
     ),
     'vPersonPartA'
@@ -1189,20 +1199,28 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   // Reuse B.w and C.rgb on clothing triangles for the sleeve/shorts
   // cut and exposed skin, leaving the vertex and varying counts alone.
   const crowdCut = festive ? code : mix(tee, shorts, isLeg);
+  const expression = jaw.greaterThan(0).select(jaw.negate(), smile);
   const vPartB = varying(
     vertexStage(
-      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(isCustom, smile, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(crowdCut, smile, isHead))
+      vec4(mix(mix(mix(mix(shirtCol, soleCol, isShoe), cuffCol, isArm), hairCol, isHead), skinCol, isHairPart), personal ? mix(mix(isCustom, expression, isHead), mix(-1, avatarLook.gray, isCustom), isHairPart) : mix(crowdCut, expression, isHead))
     ),
     'vPersonPartB'
   );
   const stubble = av(mix(.22, .92, smoothstep(.24, .88, lane(77))).mul(female.oneMinus()), avatarLook.wear.w);
-  const blink = step(.968, fract(time.mul(lane(33).mul(.11).add(.19)).add(lane(61))));
-  const features = vec3(stubble, lane(43), blink);
+  // A fast close and slower release, staggered by face. Measure in
+  // seconds so the quick blinkers don't get a shorter lid movement.
+  const rate = lane(33).mul(.13).add(.177);
+  const cycle = time.mul(rate).add(lane(61)).add(sin(time.mul(.67).add(laneSeed)).mul(.054));
+  const phase = fract(cycle).div(rate);
+  const blink = smoothstep(0, .071, phase).mul(smoothstep(.092, .225, phase).oneMinus());
+  const glance = fract(info.y.div(EXPRESSION_UNIT).floor().div(64).add(.5)).sub(.5).mul(2);
+  const live = personal ? avatarLook.live : float(1);
+  const features = vec3(stubble, glance.mul(live), blink.mul(live));
   const hairId = isHairPart.sub(isPack);
   const style = mix(mix(legsCol, skinCol, step(1.18, posAttr.y)), features, isHead);
   const accent = mix(style, vec3(av(lane(31), avatarLook.style.x), av(lane(47), avatarLook.style.y), info.w), hairId);
-  const held = step(.001, pose.element(base.add(int(skinAttr.y).mul(2)).add(1)).w);
-  const handDetail = mix(attribute('hairDelta', 'vec3').mul(held), attribute('femaleDelta', 'vec3'), fitted);
+  // Cover the skin and nails when the pedestrian is wearing knit gloves.
+  const handDetail = attribute('femaleDelta', 'vec3').mul(vec3(1, knit.oneMinus(), knit.oneMinus()));
   const across = mix(mix(accent, skinCol, isArm.add(isLeg)), handDetail, isHand);
   const vPartC = varying(vertexStage(vec4(across, partId)), 'vPersonPartC');
   const vCut = varying(vertexStage(vec4(hood, quilt, maizeBlue, hasPack)), 'vPersonCut');
@@ -1226,7 +1244,8 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     // to keep edits off other actors sharing the player's draw.
     const trim = personal ? avatarLook.trim.mul(vPartB.w)
       : festive ? vec3(vPartB.w, step(1.5, vPartB.w), vPartB.w) : null;
-    const short = personal || festive ? null : vPartB.w;
+    const short = festive ? null : personal ? avatarLook.hems.x.mul(vPartB.w) : vPartB.w;
+    const shortsHem = personal ? avatarLook.hems.y.mul(vPartB.w) : short;
     const q = vLocal.xyz;
     const outCol = vec3(colA).toVar();
     const dx = dFdx(q).toVar(), dy = dFdy(q).toVar();
@@ -1238,8 +1257,8 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     })
       .ElseIf(pId.lessThan(1.5), () => {
         outCol.assign(trousers(q, colA, param0, dx, dy, px, height, trim, festive ? upperCol : avatarLook.upper));
-        if (short) {
-          const bare = smoothstep(.60, .614, q.y).oneMinus().mul(short);
+        if (shortsHem) {
+          const bare = smoothstep(.60, .614, q.y).oneMinus().mul(shortsHem);
           const sock = smoothstep(.146, .155, q.y).oneMinus();
           const calf = vPartC.xyz.mul(smoothstep(.53, .607, q.y).mul(-.25).add(1));
           outCol.assign(mix(outCol, mix(calf, color(0xd9d6cb), sock), bare));
@@ -1259,21 +1278,17 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         }
       })
       .ElseIf(pId.lessThan(4.5), () => {
-        const cuff = smoothstep(.843, .891, q.y);
-        const tips = smoothstep(.725, .78, q.y).oneMinus();
-        const hand = colA.mul(tips.mul(vec3(-.055, -.24, -.19)).add(1)).mul(cuff.mul(-.39).add(1));
-        // A short thumbnail and warm knuckles at the wheel or paddle.
-        const g = vPartC.xyz;
-        const oval = length(vec2(g.x.abs().sub(.038), g.y.sub(.012)).div(vec2(.0069, .0074)));
-        const nail = smoothstep(1.09, .75, oval).mul(smoothstep(-.034, -.04, g.z));
-        const joint = smoothstep(.018, .002, g.y.sub(.035).abs()).mul(smoothstep(-.012, -.026, g.z));
-        const tint = hand.mul(joint.mul(vec3(.043, -.14, -.117)).add(1));
-        const plate = colA.mul(vec3(1.14, 1.23, 1.24)).add(vec3(.074, .033, .026));
-        const regular = mix(tint, plate, nail.mul(.78));
-        const warm = colA.mul(g.y.mul(vec3(.033, -.17, -.14)).add(1)).mul(.93);
-        const cuticle = g.z.mul(g.z.oneMinus()).mul(.73);
-        const fittedSkin = mix(warm, plate, smoothstep(.35, .96, g.z)).mul(g.x).mul(cuticle.oneMinus());
-        outCol.assign(mix(regular, fittedSkin, param0));
+        if (detail === 1) {
+          const g = vPartC.xyz;
+          const plate = colA.mul(vec3(1.14, 1.23, 1.24)).add(vec3(.074, .033, .026));
+          const warm = colA.mul(g.y.mul(vec3(.033, -.17, -.14)).add(1)).mul(.93);
+          const cuticle = g.z.mul(g.z.oneMinus()).mul(.73);
+          outCol.assign(mix(warm, plate, smoothstep(.35, .96, g.z)).mul(g.x).mul(cuticle.oneMinus()));
+        } else {
+          const cuff = smoothstep(.843, .891, q.y);
+          const tips = smoothstep(.725, .78, q.y).oneMinus();
+          outCol.assign(colA.mul(tips.mul(vec3(-.055, -.24, -.19)).add(1)).mul(cuff.mul(-.39).add(1)));
+        }
       })
       .ElseIf(abs(pId.sub(PART.COLLAR)).lessThan(.5), () => {
         outCol.assign(collar(q, colA, colB, param0, vCut, dx, dy, px, height, trim?.x));
@@ -1291,8 +1306,13 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         outCol.assign(hairSurface(q, colA, colB, vPartC.xyz, step(6.5, pId), dx, dy, height, personal ? vPartB.w : null));
       })
       .ElseIf(pId.greaterThan(4.5), () => {
-        const regular = portrait(q, colA, colB, vPartC.xyz, dx.xy, dy.xy, vPartB.w);
-        outCol.assign(personal ? mix(regular, avatarPortrait(q, colA, vPartC.z, dx.xy, dy.xy, vPartB.w), param0) : regular);
+        const custom = step(1.5, param0);
+        const traits = vec2(vPartC.x, param0.sub(custom.mul(2)));
+        const eye = eyeMotion(q, vPartC.y, vPartC.z);
+        const grin = max(0, vPartB.w);
+        const regular = portrait(q, colA, colB, traits, dx.xy, dy.xy, grin, eye);
+        outCol.assign(personal ? mix(regular, avatarPortrait(q, colA, eye, dx.xy, dy.xy, grin), custom) : regular);
+        if (detail === 1) partLips(q, vPartB.w, outCol, px);
       });
     return vec4(outCol, height);
   })();
@@ -1300,6 +1320,19 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   mat.colorNode = fabric.xyz;
   mat.normalNode = bumpNormal(fabric.w);
   mat.roughnessNode = vLocal.w;
+  if (soak) {
+    // Sample the waterline on the standing figure so a damp cuff
+    // travels with the leg. In window reflections only the first
+    // instance belongs to the player.
+    const below = mix(soak.x, soak.y, smoothstep(.09, .32, posAttr.y));
+    const waist = mix(below, soak.z, smoothstep(.77, 1.12, posAttr.y));
+    const wet = mix(waist, soak.w, smoothstep(1.42, 1.6, posAttr.y));
+    const skin = isHead.add(isHand);
+    const damp = varying(vertexStage(wet.mul(float(instanceIndex).lessThan(.5).select(1, 0))
+      .mul(skin.mul(-.7).add(1))), 'vRiverWater');
+    mat.colorNode = fabric.xyz.mul(damp.mul(-.48).add(1));
+    mat.roughnessNode = mix(vLocal.w, .38, damp);
+  }
 
   return mat;
 }
@@ -1307,15 +1340,53 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
 // ============================================================================
 // 4. CROWD: ONE INSTANCED, SKINNED DRAW PER LEVEL OF DETAIL
 // ============================================================================
+// The rig leaves a zero scale on a free grip. Supply its transform
+// only to the close mesh. Props still see the actual palm via handAt,
+// and a grip authored by the paddle, leash, handlebars etc. always wins.
+const freeHands = SIDES.map(side => {
+  const arm = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), side * ARM_BIND_ABDUCTION);
+  const along = new THREE.Vector3(0, -FOREARM - .074, 0).applyQuaternion(arm);
+  const palm = arm.multiply(new THREE.Quaternion().setFromAxisAngle(_yAxis, side * (Math.PI / 2 - HAND_TWIST)));
+  return { along, palm };
+});
+const wristPosition = new THREE.Vector3(), wristRotation = new THREE.Quaternion();
+function relaxHands(rig, data, offset, grasp) {
+  const stride = Math.sin(rig.phase * 2 * Math.PI);
+  const loosen = .96 - rig.gait * .067 - rig.run * .52 + rig.airBlend * .16;
+  for (let i = 0; i < 2; i++) {
+    const grip = offset + 8 * LIMB.grip[i];
+    if (data[grip + 7] !== 0) continue;
+    const bone = LIMB.forearm[i], forearm = offset + 8 * bone;
+    const { along, palm } = freeHands[i];
+    wristRotation.fromArray(data, forearm);
+    wristPosition.copy(rig.bind[bone]).add(along).applyQuaternion(wristRotation).multiplyScalar(data[forearm + 7]);
+    wristRotation.multiply(palm);
+    if (rig.glide) {
+      // Roll the knuckles upward as the arms extend. Keep the wrist
+      // attached to the forearm throughout the pull.
+      const dorsal = _v.copy(_yAxis).applyQuaternion(_q.copy(wristRotation).invert());
+      const angle = Math.atan2(dorsal.x,dorsal.z) * rig.glide;
+      wristRotation.multiply(_q.setFromAxisAngle(_yAxis,angle));
+    }
+    wristRotation.toArray(data, grip);
+    data[grip + 4] = data[forearm + 4] + wristPosition.x;
+    data[grip + 5] = data[forearm + 5] + wristPosition.y;
+    data[grip + 6] = data[forearm + 6] + wristPosition.z;
+    const open = Math.min(1, loosen + SIDES[i] * stride * rig.gait * .047);
+    data[grip + 7] = -open * (i === 1 ? 1 - .91 * grasp : 1);
+  }
+}
+
 class PersonCrowd {
   /**
    * @param {number} maxCount - most people drawn at once
-   * @param {{ farDistance?: number, castShadow?: boolean, player?: boolean, weather?: object, festive?: boolean }} options - beyond farDistance (m) people use the far LOD
+   * @param {{ farDistance?: number, castShadow?: boolean | 'silhouette', player?: boolean, weather?: object, festive?: boolean, contacts?: boolean }} options - beyond farDistance (m) people use the far LOD
    */
-  constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null, festive = false } = {}) {
+  constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null, festive = false, contacts = false } = {}) {
     this.player = player;
     this.festive = festive;
     this.weather = player ? null : weather;
+    this.contacts = contacts ? [] : null;
     this.farDistance = farDistance;
     this.updates = 0;
     const levels = Number.isFinite(farDistance) ? [1, .5, 0] : [1];
@@ -1324,23 +1395,46 @@ class PersonCrowd {
       // texture fetched by texel; without that the buffer is bound as a plain vertex attribute and every
       // `pose.element(i)` ignores its index, so each vertex skins from whatever vec4 shares its vertex number.
       const pose = attributeArray(maxCount * STRIDE, 'vec4').setPBO(true).toReadOnly();
-      // Head position and right hand opening. Negative w for normal views, 2 for a helmet.
+      // Head position and right hand opening. A negative w is on foot,
+      // 2 is a bareheaded rider and 3 fits the rider's hair to a helmet.
       const driver = uniform(new THREE.Vector4(0, 0, 0, -1));
       const leftOpen = uniform(0);
       const personal = player && detail === 1;
-      const mesh = new THREE.Mesh(buildPersonGeometry(detail, false, personal), createPersonMaterial(pose, detail, driver, leftOpen, personal, festive));
+      const soak = personal ? uniform(new THREE.Vector4(0, 0, 0, 0)) : null;
+      const mesh = new THREE.Mesh(buildPersonGeometry(detail, false, personal), createPersonMaterial(pose, detail, driver, leftOpen, personal, festive, soak));
       mesh.name = detail === 1 ? 'PeopleNear' : detail ? 'PeopleMiddle' : 'PeopleFar';
       mesh.count = 1; // one (degenerate) person until warm-up finishes, so the pipelines compile up front
       mesh.frustumCulled = false;
       mesh.castShadow = Boolean(castShadow && detail > 0);
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
-      return { pose, mesh, driver, leftOpen, count: 0, max: maxCount, hasZero: true };
+      return { pose, mesh, driver, leftOpen, soak, count: 0, max: maxCount, hasZero: true };
     });
     this.meshes = this.lods.map((l) => l.mesh);
+    // A game-day crowd can put dozens of detailed figures within a
+    // single sun cascade. Skin the shared low-poly body from each
+    // batch's existing pose buffer for the depth pass. The proxy is a
+    // child so time, event visibility and LOD all switch together.
+    if (castShadow === 'silhouette' && levels.length > 1) {
+      for (const l of this.lods) if (l.mesh.castShadow) {
+        const shape = this.lods.at(-1).mesh.geometry;
+        const caster = new THREE.Mesh(shape, createPersonMaterial(l.pose, 0, l.driver, l.leftOpen, false, festive));
+        caster.name = 'CrowdShadows';
+        caster.count = 1;
+        caster.layers.set(SHADOW_PROXY_LAYER);
+        caster.userData.shadowProxy = true;
+        caster.castShadow = true;
+        caster.frustumCulled = false;
+        caster.matrixAutoUpdate = false;
+        l.mesh.castShadow = false;
+        l.mesh.add(caster);
+        l.caster = caster;
+      }
+    }
   }
 
-  begin(driver = null, riderHead = null) {
+  begin(driver = null, riderHead = null, helmet = false, passenger = null) {
+    this.grasp = passenger?.grasp || 0;
     // Only the player's one-person mesh switches. Keep crowds, walking
     // and handlebars on their ordinary relaxed/grasping geometry.
     if (driver || this.driving || riderHead || this.riding) {
@@ -1350,17 +1444,25 @@ class PersonCrowd {
         l.mesh.geometry = buildPersonGeometry(1, this.driving, this.player);
       }
       this.riding = !!riderHead;
-      if (riderHead) l.driver.value.set(riderHead.x, riderHead.y, riderHead.z, 2);
+      // A bus passenger needs the normal sleeve length to pull the
+      // cord overhead. Only handlebar riders tuck both sleeves.
+      if (riderHead) l.driver.value.set(riderHead.x, riderHead.y, riderHead.z, passenger ? 1.25 : helmet ? 3 : 2);
       else l.driver.value.w = driver ? driver.open : -1;
       l.leftOpen.value = driver?.openLeft || 0;
     }
+    if (this.contacts) this.contacts.length = 0;
     for (const l of this.lods) l.count = 0;
   }
 
-  add(rig, distance = 0, trim = 0) {
+  add(rig, distance = 0, trim = 0, frame = null) {
     const l = this.lods.length === 1 || distance <= Math.min(11, this.farDistance) ? this.lods[0]
       : distance <= this.farDistance ? this.lods[1] : this.lods[2];
     if (l.count >= l.max) return;
+    if (l.soak && !l.count) {
+      if (rig.damp) l.soak.value.copy(rig.damp);
+      else l.soak.value.set(0, 0, 0, 0);
+    }
+    if (this.contacts && distance < 28) this.contacts.push(rig);
     if (this.driving) {
       const h = rig.headPosition, view = l.driver.value;
       view.set(h.x, h.y, h.z, view.w);
@@ -1368,7 +1470,25 @@ class PersonCrowd {
     const offset = l.count * STRIDE * 4;
     const data = l.pose.value.array;
     data.set(rig.pose, offset);
-    if (this.festive) {
+    if (l === this.lods[0] && !this.driving) relaxHands(rig, data, offset, this.grasp ?? 0);
+    // A gait solved on a moving floor stays local to that floor.
+    // Place only the draw copy in town, including both solved hands.
+    if (frame) {
+      _qRoot.setFromRotationMatrix(frame);
+      for (let i = offset; i < offset + BONE_COUNT * 8; i += 8) {
+        if (!data[i + 7]) continue;
+        _q.fromArray(data, i).premultiply(_qRoot).toArray(data, i);
+        _v.fromArray(data, i + 4).applyMatrix4(frame).toArray(data, i + 4);
+      }
+    }
+    if (l === this.lods[0] && (rig.gaze?.eyes || rig.dogChat || rig.speech || rig.tasting)) {
+      const turn = Math.round((rig.gaze?.eyes || 0) * 31);
+      const jaw = Math.round((rig.tasting || mouthOpening(rig)) * 31);
+      data[offset + (STRIDE - 1) * 4 + 1] += ((turn & 63) + jaw*64) * EXPRESSION_UNIT;
+    }
+    // A specified style (e.g. a short sleeve uniform in a shop) takes
+    // precedence over the weather. Festive crowds use their own codes.
+    if (this.festive || trim) {
       data[offset + (STRIDE - 1) * 4 + 1] += OUTFIT_UNIT * trim;
     } else if (this.weather && rig.seed !== AVATAR_SEED) {
       data[offset + (STRIDE - 1) * 4 + 1] += OUTFIT_UNIT * outdoorClothes(this.weather, rig.seed);
@@ -1379,6 +1499,7 @@ class PersonCrowd {
   end() {
     const hideEmpty = ++this.updates > 2;
     for (const l of this.lods) {
+      if (l.caster) l.caster.count = !hideEmpty && !l.count ? 1 : l.count;
       if (l.count === 0) {
         if (!hideEmpty) {
           if (!l.hasZero) {
@@ -1460,10 +1581,20 @@ const DIVE_POSES = [
   [0.55, 0.50,  1.45,  1.46, 1.05, 0.10, 0.72, 0.32, 0.32, -0.70, 0.41, -0.64, 1.35],
   [0.72, 0.135, 1.49,  1.45, 1.10, 0.08, 0.60, 0.32, 0.16, -0.80, 0.19, -0.76, 1.4],
   [1.15, 0.135, 1.49,  1.45, 1.10, 0.08, 0.60, 0.32, 0.16, -0.80, 0.19, -0.76, 1.4],
-  [1.55, 0.40,  1.10,  1.00, 0.25, 0.11, 0.57, 0.30, 0.10, -0.44, 0.12, -0.50, 0.9],
-  [1.90, 0.65,  0.55,  0.60, 0.10, 0.62, 0.40, 0.27, 0.08, 0.15,  0.12, -0.35, 0.3],
-  [2.20, 0.83,  0.20,  0.30, 0.08, 0.80, 0.20, 0.25, 0.08, 0.03,  0.08, -0.03, 0],
+  [1.55, 0.40,  1.10,  1.00, 0.25, 0.09, 0.58, 0.30, 0.22, -0.44, 0.12, -0.50, 0.9],
+  [1.90, 0.65,  0.55,  0.60, 0.10, 0.62, 0.40, 0.27, 0.08,  0,    0.12, -0.50, 0],
+  [2.20, 0.83,  0.20,  0.30, 0.08, 0.80, 0.20, 0.25, 0.08,  0,    0.08,  0,    0],
   [PEDESTRIAN_DIVE_DURATION, 0.957, 0.035, 0.05, 0.05, 0.82, 0.03, 0.23, 0.08, 0, 0.08, 0, 0]
+];
+
+// When a fall ends face up, brace on the palms behind the hips,
+// draw the feet in and rise through a squat facing the feet.
+const SIT_UP = [
+  [1.15, .134, -1.45, -1.38, -1.04, .08, -.29, .34, .132, .795, .114, .75, -1.15],
+  [1.46, .146, -.96, -.66, -.25, .069, -.357, .33, .11, .57, .12, .41, -.36],
+  [1.739, .302, -.24, .20, .12, .12, -.275, .33, .08, .214, .08, 0, 0],
+  [2.015, .585, .34, .64, .14, .669, .44, .315, .08, .214, .08, 0, 0],
+  DIVE_POSES.at(-2), DIVE_POSES.at(-1)
 ];
 
 // The limp body: 16 joints (see startRagdoll), bones of fixed length, braces that keep the trunk and head a solid
@@ -1474,12 +1605,15 @@ const RAG_N = 16;
 const RAG_STEP = 1 / 120;
 const RAG_RADIUS = [0.12, 0.13, 0.08, 0.1, 0.06, 0.05, 0.05, 0.08, 0.06, 0.05, 0.06, 0.05, 0.05, 0.08, 0.06, 0.05];
 const RAG_LINKS = (() => {
+  // Keep a folding leg below the shoulders, even if the original
+  // pose was sitting. A chest-to-ankle link alone let the feet
+  // settle next to the head after a forward roll.
   const links = [[0, 1], [1, 2], [2, 3], [1, 3], [0, 2]];
   for (let i = 0; i < 2; i++) {
     const k = 4 + i * 6;
     links.push([1, k], [2, k], [0, k], [k, k + 1], [k + 1, k + 2], [0, k + 3], [1, k + 3], [k + 3, k + 4], [k + 4, k + 5],
       [k, k + 2, .28], [k + 3, k + 5, .45], [3, k],
-      [2, k + 4, .42], [1, k + 5, .63]);
+      [2, k + 4, .555], [1, k + 5, .65], [2, k + 5, .82], [1, k + 2, .21]);
   }
   links.push([4, 10], [7, 13], [4, 13], [10, 7]); // shoulders and hips across, and the trunk's diagonals
   links.push([8, 14, .13, .68], [9, 15, .12, 1.12]); // knees and ankles apart
@@ -1494,9 +1628,22 @@ const smooth = (e0, e1, x) => {
   return t * t * (3 - 2 * t);
 };
 const lerp = (a, b, t) => a + (b - a) * t;
-// a breaststroke, as hand and foot targets through one stroke (phase 0 to 1): [phase, x, y, z] in the chest's and the
-// pelvis's frames, eased between
-const SWIM_ARMS = [[0, 0.07, 0.62, 0.1], [0.35, 0.44, 0.38, 0.2], [0.6, 0.14, 0.06, 0.27], [0.8, 0.06, 0.3, 0.18], [1, 0.07, 0.62, 0.1]];
+// Breaststroke in the chest frame. Glide with straight arms, sweep
+// out, gather under the chin and reach forward together just below the
+// surface. Carry hand velocity through the corners of the stroke.
+const SWIM_ARMS = [
+  [.084,.853,.207], [.166,.834,.226], [.436,.725,.266], [.596,.501,.273],
+  [.472,.283,.249], [.131,.243,.215], [.087,.470,.199], [.079,.772,.204]
+];
+function breaststroke(phase, out) {
+  const n = SWIM_ARMS.length, f = phase * n, j = Math.floor(f), t = f - j;
+  const a = SWIM_ARMS[(j+n-1)%n], b = SWIM_ARMS[j], c = SWIM_ARMS[(j+1)%n], d = SWIM_ARMS[(j+2)%n];
+  for (let i = 0; i < 3; i++) {
+    const u = (c[i]-a[i])*.5, v = (d[i]-b[i])*.5;
+    out[i] = lerp(b[i],c[i],t*t*(3-2*t)) + t*(1-t)*(u*(1-t)-v*t);
+  }
+  return out;
+}
 const SWIM_LEGS = [[0, 0.1, -0.9, -0.03], [0.45, 0.11, -0.88, -0.04], [0.7, 0.3, -0.52, -0.3], [0.85, 0.4, -0.84, -0.06], [1, 0.1, -0.9, -0.03]];
 const _armKey = [0, 0, 0], _legKey = [0, 0, 0];
 const keyed = (frames, ph, out) => {
@@ -1577,7 +1724,7 @@ function makeFoot(side) {
     side,
     swing: false,
     // planted: ground point under the ankle (foot flat), heading
-    px: 0, py: 0, pz: 0, yaw: 0,
+    px: 0, py: 0, pz: 0, yaw: 0, groundPitch: 0, targetPitch: 0,
     // current ankle, foot pitch (+ heel up), toe bend (relative), heading while swinging, ground contact 0..1,
     // stance progress (0 at the ends, 1 at mid-stance)
     ax: 0, ay: 0, az: 0, pitch: 0, toe: 0, swingYaw: 0, contact: 1, stance: 0,
@@ -1587,15 +1734,26 @@ function makeFoot(side) {
   };
 }
 
+function localPitch(x, y, z, yaw, s, ground, owner) {
+  const sn = Math.sin(yaw), cs = Math.cos(yaw);
+  const heel = .08 * s, toe = .21 * s;
+  return solePitch(ground(owner, x - sn * heel, z - cs * heel), y,
+    ground(owner, x + sn * toe, z + cs * toe), heel, toe);
+}
+
 // Ankle of a foot standing at ground point (px, py, pz) heading `yaw`, pitched by `pitch` about `pivot` (heel or toe
 // joint, from the ankle) for a person of scale s
-function ankleAt(px, py, pz, yaw, pitch, pivot, s, out) {
+function ankleAt(px, py, pz, yaw, pitch, pivot, s, out, slope) {
   const pyl = pivot.y * s;
   const pzl = pivot.z * s;
   const cp = Math.cos(pitch);
   const sp = Math.sin(pitch);
-  const forward = pzl - pyl * sp - pzl * cp;
-  return out.set(px + Math.sin(yaw) * forward, py + pyl + ANKLE_H * s - pyl * cp + pzl * sp, pz + Math.cos(yaw) * forward);
+  const along = pzl - pyl * sp - pzl * cp;
+  const above = pyl + ANKLE_H * s - pyl * cp + pzl * sp;
+  // The heel roll and toe push both happen in the plane of the hill.
+  const c = Math.cos(slope), d = Math.sin(slope);
+  const forward = along * c + above * d;
+  return out.set(px + Math.sin(yaw) * forward, py + above * c - along * d, pz + Math.cos(yaw) * forward);
 }
 
 class PersonRig {
@@ -1730,7 +1888,7 @@ class PersonRig {
   // transform in the pose (as the shader skins it), a little on into the palm
   handAt(i, out) {
     const grip = LIMB.grip[i] * 8;
-    if (this.pose[grip + 7] > 0) return out.fromArray(this.pose, grip + 4);
+    if (this.pose[grip + 7] !== 0) return out.fromArray(this.pose, grip + 4);
     const b = LIMB.forearm[i], o = b * 8, a = this.pose, side = SIDES[i], f = FOREARM + 0.06;
     const j = this.bind[b];
     _v2.set(j.x + side * Math.sin(ARM_BIND_ABDUCTION) * f, j.y - Math.cos(ARM_BIND_ABDUCTION) * f, j.z);
@@ -1740,6 +1898,28 @@ class PersonRig {
 
   get legLength() {
     return (THIGH + SHIN) * this.s;
+  }
+
+  // Layer a one-handed action onto a solved walk or seated pose. Work
+  // from the chest we actually drew (including breathing and leaning),
+  // and stop at the end of the arm so the prop cannot detach the wrist.
+  reachHand(i, point, weight = 1, axis = null, lift = 0, open = 0, elbow = null, wrist = null) {
+    if (weight <= 0) return;
+    const side = SIDES[i], s = this.s;
+    this.boneTransform(BONE.CHEST, _chest, _qChest);
+    this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
+    this.handAt(i, _target).lerp(point, weight);
+    if (elbow) _pole.subVectors(elbow, _shoulder);
+    else _pole.set(side * (.54 + lift), -1 + 1.64*lift, -.46).applyQuaternion(_qChest);
+    _fwd.set(0, 0, 1).applyQuaternion(_qChest);
+    this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target,
+      UPPER_ARM * s, (FOREARM + .06) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
+    if (axis) {
+      this.grip(i, _target.copy(_ankle), axis, 0, 0, 0, wrist);
+      // Open the fingers on a solved wrist as it takes or lets go of an object.
+      const grip = LIMB.grip[i] * 8 + 7;
+      if (open > 0 && this.pose[grip]) this.pose[grip] = -open;
+    }
   }
 
   // Pelvis height standing straight over feet at ground height y
@@ -1756,7 +1936,9 @@ class PersonRig {
     this.glanceTime = 1.48;
   }
 
-  reset(x, z, yaw, ground, owner = null) {
+  reset(x, z, yaw, ground, owner = null, updatePose = true) {
+    if (this.rag) this.rag.rest = false;
+    this.glide = 0;
     this.perched = false;
     this.x = x;
     this.z = z;
@@ -1772,6 +1954,8 @@ class PersonRig {
     this.pelvisTilt = 0.025;
     this.diving = false;
     this.phase = this.stepLength = this.stairGrade = 0;
+    this.hillSpeed = 0;
+    this.lastFloor = ground(owner, x, z);
     for (const foot of this.feet) {
       this.restPoint(foot, x, z, yaw, _v);
       foot.px = _v.x;
@@ -1782,6 +1966,7 @@ class PersonRig {
       foot.swing = false;
       foot.w = foot.w0 = foot.pitch = foot.toe = foot.stance = 0;
       foot.contact = 1;
+      foot.groundPitch = localPitch(foot.px, foot.py, foot.pz, foot.yaw, this.s, ground, owner);
       this.plant(foot, 0, HEEL);
       foot.rx = foot.ax - x;
       foot.ry = foot.ay - foot.py;
@@ -1789,7 +1974,7 @@ class PersonRig {
     }
     this.pelvisY = this.basePelvisY = this.standY = this.standingHeight((this.feet[0].py + this.feet[1].py) * 0.5);
     this.placed = true;
-    this.solve();
+    if (updatePose) this.solve();
   }
 
   restPoint(foot, x, z, yaw, out) {
@@ -1803,12 +1988,12 @@ class PersonRig {
   }
 
   // Ankle of the planted foot, pitched by `pitch` about `pivot`
-  plant(foot, pitch, pivot) {
-    ankleAt(foot.px, foot.py, foot.pz, foot.yaw, pitch, pivot, this.s, _v);
+  plant(foot, pitch, pivot = HEEL) {
+    ankleAt(foot.px, foot.py, foot.pz, foot.yaw, pitch, pivot, this.s, _v, foot.groundPitch);
     foot.ax = _v.x;
     foot.ay = _v.y;
     foot.az = _v.z;
-    foot.pitch = pitch;
+    foot.pitch = pitch + foot.groundPitch;
   }
 
   /**
@@ -1819,6 +2004,7 @@ class PersonRig {
    */
   // Posed on a ride (ride, perch and the like), sitting where its root is
   seat() {
+    this.glide = 0;
     this.perched = true;
     this.headroom = Infinity;
     this.landImpact = 0;
@@ -1828,6 +2014,7 @@ class PersonRig {
 
   update(dt, x, z, heading, ground, owner = null, air = 0, updatePose = true, diveTime = -1) {
     this.perched = false;
+    this.glide = 0;
     this.landImpact = 0;
     const dx = x - this.x;
     const dz = z - this.z;
@@ -1854,7 +2041,10 @@ class PersonRig {
       this.z = z;
       this.yaw = wrap(this.yaw + clampAbs(wrap(heading - this.yaw), 10 * dt));
       this.vx = this.vz = this.tvx = this.tvz = this.speed = this.gait = this.run = 0;
-      if (updatePose) this.solveDive(diveTime, this.diveGround);
+      if (updatePose) {
+        if (this.rag?.rest && diveTime >= 1.15 - 1e-6) this.getUp(diveTime, this.diveGround);
+        else this.solveDive(diveTime, this.diveGround);
+      }
       return;
     }
     if (this.diving) {
@@ -1923,6 +2113,8 @@ class PersonRig {
       this.landImpact = impact;
       const gndY = ground(owner, x, z);
       const standH = this.standingHeight(gndY);
+      this.hillSpeed = 0;
+      this.lastFloor = gndY;
       this.standY = standH;
       const contDrop = Math.max(0, standH - (gndY + this.airPelvisOff));
       this.landDrop = Math.max((0.03 + 0.016 * impact) * this.s, Math.min(0.085 * this.s, contDrop));
@@ -1945,6 +2137,7 @@ class PersonRig {
       leadFoot.px = leadFoot.ax;
       leadFoot.pz = leadFoot.az;
       leadFoot.py = ground(owner, leadFoot.px, leadFoot.pz);
+      leadFoot.groundPitch = localPitch(leadFoot.px, leadFoot.py, leadFoot.pz, leadFoot.yaw, this.s, ground, owner);
       this.phase = speed > 0.25 ? (leadIdx * 0.5 + 0.04) % 1 : 0;
       const duty = lerp(GAIT.dutyWalk, lerp(GAIT.dutyRun, 0.225, this.sprint), this.run);
       const trailLp = (this.phase + (1 - leadIdx) * 0.5) % 1;
@@ -1958,6 +2151,7 @@ class PersonRig {
         trailFoot.px = trailFoot.ax;
         trailFoot.pz = trailFoot.az;
         trailFoot.py = ground(owner, trailFoot.px, trailFoot.pz);
+        trailFoot.groundPitch = localPitch(trailFoot.px, trailFoot.py, trailFoot.pz, trailFoot.yaw, this.s, ground, owner);
       }
     } else {
       this.jumpPrep = prepRaw > 0 ? prepRaw : this.jumpPrep * (1 - _e045);
@@ -2098,6 +2292,15 @@ class PersonRig {
     const turning = smooth(0.15, 1.2, turnSignal); // how sharp a turn the body is making
     const settleSq = (0.07 * s) * (0.07 * s);
 
+    const floorY = ground(owner, x, z);
+    const rise = floorY - this.lastFloor;
+    this.lastFloor = floorY;
+    // Keep abrupt curbs and individual treads out of the continuous
+    // grade. Use travel along the hill for cadence and landing reach.
+    const onSlope = !this.stairGrade && !this.stepLength && Math.abs(rise) <= speed * dt * .52;
+    const verticalTravel = onSlope && Math.abs(rise - this.hillSpeed * dt) < .075 * s ? rise : 0;
+    this.hillSpeed += ((onSlope ? rise / dt : 0) - this.hillSpeed) * _e07;
+
     // Cadence: the walking gait cycle shortens with speed (step length ~0.68 m at 1.45 m/s); running scales from
     // ~1.45 Hz jogging to ~2.1 Hz sprinting so ground contact sweep stays matched to leg length while flight lengthens.
     let f = 0;
@@ -2139,6 +2342,7 @@ class PersonRig {
     }
 
     if (this.stepLength && speed > .2) f = Math.max(f, Math.min(1.9, speed / (2 * this.stepLength)));
+    else f *= 1 + .14 * smooth(.05, .38, Math.abs(this.hillSpeed) / Math.max(.5, speed));
 
     // Advance the cycle: feet lift off when their phase passes the duty factor, land when it wraps
     const prev = this.phase;
@@ -2205,12 +2409,14 @@ class PersonRig {
     // mechanics (lowest at mid-stance compression, highest in aerial flight).
     const stepWeights = left.contact + right.contact;
     const footGround = stepWeights > 0.01 ? (left.contact * left.py + right.contact * right.py) / stepWeights : (left.py + right.py) * 0.5;
-    const groundAvg = lerp(footGround, ground(owner, x, z), 0.35 * g + 0.35 * run);
-    // Carry the height filters down the flight with the body. Otherwise
-    // the hips lag a tread behind and the leading foot hangs in the air.
-    const descent = Math.min(0, Math.max(-1.3, speed * this.stairGrade)) * dt;
-    this.standY += descent;
-    this.basePelvisY += descent;
+    // Both planted points can be a stride behind a runner. Follow
+    // the ground under the body as the stride develops a flight phase.
+    const groundAvg = lerp(footGround, floorY, lerp(.35 * g, 1, smooth(.05, .4, run)));
+    // Move both height filters along the hillside or down the flight.
+    // Otherwise the hips lag behind and the leading foot hangs in the air.
+    const lift = this.stairGrade ? Math.min(0, Math.max(-1.3, speed * this.stairGrade)) * dt : verticalTravel;
+    this.standY += lift;
+    this.basePelvisY += lift;
     this.standY += (this.standingHeight(groundAvg) - this.standY) * ease(dt, 0.085);
     const stepRatio = f > 0 ? Math.min(1.2, speed / (2 * f * 0.72 * s)) : 0;
     const walkWave = 0.5 + 0.5 * Math.cos(4 * Math.PI * (this.phase - 0.13));
@@ -2264,6 +2470,7 @@ class PersonRig {
     foot.py = foot.ty;
     foot.pz = foot.tz;
     foot.yaw = foot.tyaw;
+    foot.groundPitch = foot.targetPitch;
   }
 
   liftOff(foot, x, z, w0 = 0) {
@@ -2337,7 +2544,9 @@ class PersonRig {
     const lat = foot.side * GAIT.spread * s;
     const baseLead = lerp(GAIT.landLeadWalk, lerp(GAIT.landLeadRun, 0.37, sprint), run);
     const leadShare = lerp(baseLead, 0.56, this.back) * (1 - GAIT.turnShorten * turning);
-    const leadTime = tStance * leadShare;
+    const incline = clampAbs(this.hillSpeed / Math.max(.5, this.speed), .4);
+    // Plant closer to the body downhill so the heel reaches the dirt.
+    const leadTime = tStance * (leadShare + incline * (incline < 0 ? .54 * Math.sqrt(run) : .16 * run));
     foot.tx = x + this.tvx * (tRem + leadTime) + cs * lat;
     foot.tz = z + this.tvz * (tRem + leadTime) - sn * lat;
     // left of the other foot for the left foot, right for the right (in the body's predicted frame)
@@ -2350,12 +2559,14 @@ class PersonRig {
     foot.ty = ground(owner, foot.tx, foot.tz);
     foot.tyaw = yawPred + foot.side * GAIT.toeOut;
     if (this.soleFloor) fitStep(foot, s, this.soleFloor, owner?.stairAt, this.stairGrade);
+    else if (owner?.nearFeet === false) foot.targetPitch = -Math.atan(incline) * (1 - 2 * this.back);
+    else foot.targetPitch = localPitch(foot.tx, foot.ty, foot.tz, foot.tyaw, s, ground, owner);
 
     const stepScale = smooth(0.15, 1.35, this.speed);
     const fStrike = GAIT.heelStrike * g * (1 - run * (0.52 + 0.36 * sprint));
     const bStrike = 0.22 * g * (0.5 + 0.5 * stepScale);
     const strike = lerp(fStrike, bStrike, this.back);
-    ankleAt(foot.tx, foot.ty, foot.tz, foot.tyaw, strike, strike > 0 ? TOE_JOINT : HEEL, s, _v);
+    ankleAt(foot.tx, foot.ty, foot.tz, foot.tyaw, strike, strike > 0 ? TOE_JOINT : HEEL, s, _v, foot.targetPitch);
     foot.ex = _v.x;
     foot.ey = _v.y;
     foot.ez = _v.z;
@@ -2391,10 +2602,12 @@ class PersonRig {
     const stepLen = Math.hypot(drx, drz);
     const liveRun = smooth(1.8, 3.2, this.speed) * run;
     const runClear = lerp(0.18, 0.28, sprint) * (1 - 0.45 * this.back) * s;
-    const rise = foot.ty - foot.lground;
-    const stepChange = this.soleFloor
-      ? Math.min(.19 * s, Math.max(0, rise) * .75 + Math.max(0, -rise) * .25)
-      : Math.max(0, rise) * 1.15 + Math.max(0, -rise) * .25;
+    // A hill already raises the swing arc along its whole length. Only
+    // add stair clearance to the discontinuous part of the rise.
+    const hill = smooth(.006, .04, Math.abs(foot.groundPitch) + Math.abs(foot.targetPitch));
+    const rise = (foot.ty - foot.lground) * (1 - hill);
+    const stepChange = Math.min(.19 * s, Math.max(0, rise) * (this.soleFloor ? .75 : 1.15) + Math.max(0, -rise) * .25)
+      + Math.max(0, -foot.groundPitch - foot.targetPitch) * .095 * s;
     const walkClear = (0.022 + 0.036 * Math.min(1, stepLen / (0.8 * s))) * s;
     const walkBump = 0.72 * Math.sin(Math.PI * Math.pow(w, 0.72)) + 0.28 * Math.sin(Math.PI * w);
     const runBump = Math.sin(Math.PI * Math.pow(w, 0.68)) * (1 - 0.22 * w2);
@@ -2411,12 +2624,14 @@ class PersonRig {
 
     // Base swing foot pitch from push-off to touchdown (refined against actual shin angle in solve())
     const midLift = lerp(-0.12 * (1 - run), 0.06, this.back) * g * Math.sin(Math.PI * w);
-    foot.pitch = foot.lpitch * (1 - smooth(0, 0.5, w)) + strike * smooth(0.55, 1, w) + midLift;
+    foot.pitch = foot.lpitch * (1 - smooth(0, 0.5, w)) + (strike + foot.targetPitch) * smooth(0.55, 1, w) + midLift;
     foot.toe = lerp(foot.ltoe, 0, smooth(0, 0.3, w));
     const eYaw = w2 * (3 - 2 * w);
     foot.swingYaw = foot.lyaw + wrap(foot.tyaw - foot.lyaw) * eYaw;
-    const solePitch = Math.sin(foot.pitch);
-    const minAnkleY = ground(owner, foot.ax, foot.az) + ANKLE_H * s + Math.max(solePitch * 0.14 * s, -solePitch * 0.08 * s);
+    const soleAngle = Math.sin(foot.pitch - lerp(foot.groundPitch, foot.targetPitch, eYaw));
+    const groundY = ground(owner, foot.ax, foot.az);
+    foot.ay += hill * clampAbs(groundY - lerp(foot.lground, foot.ty, eY), .22 * s);
+    const minAnkleY = groundY + ANKLE_H * s + Math.max(soleAngle * 0.14 * s, -soleAngle * 0.08 * s);
     if (foot.ay < minAnkleY) foot.ay = minAnkleY;
     foot.contact = Math.max(0.25 * (1 - smooth(0, 0.2, w)), smooth(0.82, 1, w));
   }
@@ -2442,11 +2657,13 @@ class PersonRig {
   // lead the shoulders, then relax as the camera orbits in front.
   lookAround(dt, yaw=0, pitch=0) {
     if (!this.gaze && !yaw && !pitch) return;
-    const g = this.gaze ??= {yaw:0,pitch:0,shoulder:0};
+    const g = this.gaze ??= {yaw:0,pitch:0,shoulder:0,eyes:0};
     const turn = wrap(yaw);
     const follow = 1-smooth(1.9,Math.PI,Math.abs(turn));
     const head = clampAbs(turn,1.36)*follow;
     const shoulder = Math.sign(head)*Math.max(0,Math.abs(head)-.38)*.32;
+    const eyes = clampAbs(1.75*(head-g.yaw) + head*.14, 1);
+    g.eyes = THREE.MathUtils.lerp(g.eyes || 0, eyes, ease(dt,.035));
     g.yaw += (head-g.yaw)*ease(dt,.095);
     g.pitch += (Math.max(-.58,Math.min(.5,pitch))*follow-g.pitch)*ease(dt,.11);
     g.shoulder += (shoulder-g.shoulder)*ease(dt,.19);
@@ -2499,9 +2716,10 @@ class PersonRig {
 
   // After solving an arm, align its knuckles to the actual shaft. Its
   // axis and the elbow determine the plane of the back of the hand.
-  grip(i, target, across, roll = 0, press = 0, tilt = 0) {
+  grip(i, target, across, roll = 0, press = 0, tilt = 0, wrist = null) {
     _bx.copy(across).normalize();
-    _by.subVectors(_knee, target);
+    if (wrist) _by.copy(wrist);
+    else _by.subVectors(_knee, target);
     _bz.crossVectors(_bx, _by);
     if (_bz.lengthSq() < 1e-7) return;
     _bz.normalize();
@@ -2554,7 +2772,7 @@ class PersonRig {
    * `front`, keeping the lower segment on the upper segment's hinge axis, then turned back by the limb's bind-pose tilt
    * about Z) and returns the end joint reached (in _ankle).
    */
-  limb(upper, lower, root, target, l1, l2, pole, front, tilt = 0, soft = 0) {
+  limb(upper, lower, root, target, l1, l2, pole, front, tilt = 0, soft = 0, hinge = false) {
     _dir.subVectors(target, root);
     const length = _dir.length();
     _dir.divideScalar(length || 1);
@@ -2576,7 +2794,10 @@ class PersonRig {
     const cosA = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist);
     _knee.copy(root).addScaledVector(_dir, l1 * cosA).addScaledVector(_bend, l1 * Math.sqrt(Math.max(0, 1 - cosA * cosA)));
     _ankle.copy(root).addScaledVector(_dir, dist);
-    this.basis(_v2.subVectors(root, _knee), front, _qUpper);
+    _v2.subVectors(root, _knee);
+    // Rising out of a squat, the thigh can align with the chest.
+    // In that case the fixed lateral axis is a better reference.
+    this.basis(_v2, hinge ? _v.crossVectors(front, _v2) : front, _qUpper);
     _ux.copy(_bx);
     if (tilt) _qUpper.multiply(qZ(_q, -tilt));
     this.writeBone(upper, _qUpper, root);
@@ -2622,6 +2843,10 @@ class PersonRig {
     // Kilometres from downtown a float's rounding can keep a resting
     // limb moving above the sleep threshold for the whole 12 s timeout.
     const P = this.rag || (this.rag = { p: new Float64Array(RAG_N * 3), o: new Float64Array(RAG_N * 3), len: new Float32Array(RAG_LINKS.length), time: 0, still: 0 });
+    P.rest = false;
+    P.rise = null;
+    P.poseAt = -1;
+    P.swings ??= Array.from({length: 6}, () => new THREE.Quaternion());
     P.floorReady = false; // (each joint's ground looked up afresh on the first step: stepRagdoll)
     const joint = (b, out) => {
       const o = b * 8;
@@ -2680,6 +2905,8 @@ class PersonRig {
       P.o[i * 3 + 2] -= vz * RAG_STEP;
     }
     P.still = 0;
+    P.rest = false;
+    P.rise = null;
     P.done = false;
   }
 
@@ -2691,16 +2918,18 @@ class PersonRig {
     const pp = P.p, po = P.o, h = RAG_STEP, g = 9.81 * h * h, fl = P.floor || (P.floor = new Float32Array(RAG_N));
     P.time += dt;
     P.carry = Math.min((P.carry || 0) + dt, h * 8);
-    let motion = 0;
     for (; P.carry >= h; P.carry -= h) {
-      motion = 0;
+      let motion = 0, fastest = 0, pelvis = 0;
       for (let i = 0; i < RAG_N; i++) {
         const k = i * 3;
         const x = pp[k], y = pp[k + 1], z = pp[k + 2];
         const vx = (x - po[k]) * 0.999, vy = (y - po[k + 1]) * 0.999, vz = (z - po[k + 2]) * 0.999;
         po[k] = x; po[k + 1] = y; po[k + 2] = z;
         pp[k] = x + vx; pp[k + 1] = y + vy - g; pp[k + 2] = z + vz;
-        motion = Math.max(motion, vx * vx + vy * vy + vz * vz);
+        const stepSq = vx * vx + vy * vy + vz * vz;
+        motion += stepSq;
+        fastest = Math.max(fastest, stepSq);
+        if (!i) pelvis = stepSq;
         // the ground under it, looked up once a step (the joints move millimetres between the passes below)
         const was = fl[i];
         let f = ground(owner, pp[k], pp[k + 2]) + RAG_RADIUS[i] * this.s;
@@ -2756,13 +2985,25 @@ class PersonRig {
           }
         }
       }
+      // A shoulder can rock slightly as a seated rider settles on
+      // their side. Test the pelvis and whole-body RMS speed at each
+      // physics step. A fast-moving limb still rules out getting up.
+      const quiet = pelvis < .1 ** 2 * h * h &&
+        motion < RAG_N * .1 ** 2 * h * h && fastest < .24 ** 2 * h * h;
+      P.still = quiet ? P.still + h : 0;
     }
-    if (motion) P.still = motion < 0.01 * h * h ? P.still + dt : 0;
     this.x = pp[0];
     this.z = pp[2];
     this.pelvisY = pp[1];
     if (updatePose) this.solveRagdoll();
-    return P.still > settle || P.time > 12;
+    P.rest = P.still > settle || P.time > 12;
+    if (P.rest) {
+      this.placed = true; // a fall can also start on a seat
+      // Y component of the cross product of the shoulder line
+      // (joints 4 and 10) with the spine (joints 0 and 2).
+      P.back = (pp[14]-pp[32]) * (pp[6]-pp[0]) > (pp[12]-pp[30]) * (pp[8]-pp[2]);
+    }
+    return P.rest;
   }
 
   // Release from a tumble at the pelvis's current velocity, not the
@@ -2773,10 +3014,11 @@ class PersonRig {
     return out.set(p[0] - o[0], p[1] - o[1], p[2] - o[2]).multiplyScalar(1 / RAG_STEP);
   }
 
-  // The heading from the limp body's pelvis to its head, along the ground (for getting up where it fell)
+  // Push up toward the head or sit up toward the feet.
   ragdollHeading() {
     const pp = this.rag.p;
-    return Math.atan2(pp[6] - pp[0], pp[8] - pp[2]);
+    const dir = this.rag.back ? -1 : 1;
+    return Math.atan2(dir * (pp[6] - pp[0]), dir * (pp[8] - pp[2]));
   }
 
   // Bones from the limp body's joints
@@ -2784,6 +3026,26 @@ class PersonRig {
     const pp = this.rag.p;
     const at = (i, out) => out.set(pp[i * 3], pp[i * 3 + 1], pp[i * 3 + 2]);
     const L = (i, k) => 4 + i * 6 + k;
+    // Swing each segment from its parent's frame. Looking along the
+    // trunk to set roll let an entire shoe snap around when a leg
+    // swung through that line.
+    const swing = (parent, from, to, out) => {
+      _v.copy(_yAxis).applyQuaternion(parent);
+      return out.setFromUnitVectors(_v, _dir.subVectors(from, to).normalize()).multiply(parent);
+    };
+    const {time, poseAt, swings} = this.rag;
+    const dt = poseAt < 0 ? Infinity : time - poseAt;
+    this.rag.poseAt = time;
+    const swivel = (i, target) => {
+      const last = swings[i];
+      if (dt < .2) {
+        _v.copy(_yAxis).applyQuaternion(last);
+        _v2.copy(_yAxis).applyQuaternion(target);
+        last.premultiply(_q.setFromUnitVectors(_v, _v2));
+        last.rotateTowards(target, dt*9);
+        target.copy(last);
+      } else last.copy(target);
+    };
     at(0, _pelvis);
     at(1, _chest);
     // trunk: up along the spine, front from the shoulders' and hips' line across it (left is +x in the bind pose)
@@ -2806,19 +3068,40 @@ class PersonRig {
       at(L(i, 0), _shoulder);
       at(L(i, 1), _knee);
       at(L(i, 2), _ankle);
-      this.basis(_dir.subVectors(_shoulder, _knee), _front, _qUpper).multiply(qZ(_q, -tilt));
-      this.writeBone(LIMB.upperArm[i], _qUpper, _shoulder);
-      this.basis(_dir.subVectors(_knee, _ankle), _front, _q2).multiply(qZ(_q, -tilt));
-      this.writeBone(LIMB.forearm[i], _q2, _knee);
+      // An arm can sweep past the head in a dive. Follow the
+      // swing, blending any residual twist back toward the
+      // shoulder only as fast as the joint can turn.
+      swing(_qChest, _shoulder, _knee, _qUpper);
+      swivel(i, _qUpper);
+      swing(_qUpper, _knee, _ankle, _q2);
+      this.writeBone(LIMB.upperArm[i], _qUpper.multiply(qZ(_q, -tilt)), _shoulder);
+      this.writeBone(LIMB.forearm[i], _q2.multiply(qZ(_q, -tilt)), _knee);
       at(L(i, 3), _hip);
       at(L(i, 4), _knee);
       at(L(i, 5), _ankle);
-      this.basis(_dir.subVectors(_hip, _knee), _fwd, _qUpper);
+      swing(_qPelvis, _hip, _knee, _qUpper);
+      swivel(i+2, _qUpper);
       this.writeBone(LIMB.thigh[i], _qUpper, _hip);
-      this.basis(_dir.subVectors(_knee, _ankle), _fwd, _q2);
-      this.writeBone(LIMB.shin[i], _q2, _knee);
-      // the foot stands off the shin, toes the way the hips face
-      this.writeFoot(i, _ankle, this.basis(_dir.subVectors(_knee, _ankle), _fwd, _qa), 0.1);
+      swing(_qUpper, _knee, _ankle, _qa);
+      this.writeBone(LIMB.shin[i], _qa, _knee);
+      // Ease the instep down along the ground on a prone landing.
+      const k = L(i, 5);
+      const ankle = swings[i+4];
+      if (dt < .2) _qa.copy(ankle.rotateTowards(_qa, dt*21));
+      if (this.rag.floorReady) {
+        const height = (_ankle.y - this.rag.floor[k]) / this.s + RAG_RADIUS[k];
+        _v.set(0, -.08, .207).applyQuaternion(_qa);
+        if (_v.y < -height) {
+          // Project the tip onto the circle of possible contacts,
+          // then tilt the boot just enough to reach it.
+          const reach = Math.sqrt(Math.max(0, _v.lengthSq() - height**2));
+          _v2.set(_v.x, 0, _v.z).setLength(reach);
+          _v2.y = -height;
+          _qa.premultiply(_q.setFromUnitVectors(_v.normalize(), _v2.normalize()));
+        }
+      }
+      ankle.copy(_qa);
+      this.writeFoot(i, _ankle, _qa, 0);
     }
   }
 
@@ -2899,7 +3182,8 @@ class PersonRig {
     _qa.copy(_qRoot).multiply(qX(_q, lerp(0.05, 0.23, k) + 0.08 * Math.sin(ph * Math.PI * 2) * k));
     this.writeBone(BONE.HEAD, _qa, neck);
     _front.set(0, 0, 1).applyQuaternion(_qChest);
-    const arm = keyed(SWIM_ARMS, ph, _armKey), leg = keyed(SWIM_LEGS, ph, _legKey);
+    this.glide = k * (1 - smooth(.15, .37, ph) + smooth(.75, .92, ph));
+    const arm = breaststroke(ph, _armKey), leg = keyed(SWIM_LEGS, ph, _legKey);
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];
       const scull = Math.sin(t * 4.2 + i * Math.PI), cycle = Math.sin(t * 3.1 + i * Math.PI);
@@ -2907,7 +3191,7 @@ class PersonRig {
       this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
       _target.set(side * lerp(0.4 + 0.08 * scull, arm[0], k), lerp(0.275 + .035 * scull, arm[1], k), lerp(0.3 + 0.05 * scull, arm[2], k))
         .multiplyScalar(s).applyQuaternion(_qChest).add(_chest);
-      _pole.set(side * 0.8, -0.3, -0.5).applyQuaternion(_qChest);
+      _pole.set(side * .85, -.37, lerp(-.5, .1, k)).applyQuaternion(_qChest);
       this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _front, side * ARM_BIND_ABDUCTION);
       this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
       _target.set(side * lerp(0.17, leg[0], k), lerp(-0.72 + 0.07 * cycle, leg[1], k), lerp(0.06 * cycle, leg[2], k))
@@ -2921,17 +3205,33 @@ class PersonRig {
   }
 
   // Grounded escape animation, independent of the walking gait and evaluated only for visible people.
-  solveDive(time, groundY) {
+  getUp(time, groundY) {
+    const rag = this.rag;
+    const start = 1.15, take = 1.56, push = 1.25;
+    if (time < take) {
+      rag.rise ??= new GroundRecovery(this, BONE, push, groundY, rag.back);
+      rag.rise.pose(this, BONE, LIMB, smooth(start, take, time), groundY);
+    } else {
+      // Keep the overall time until the player can move unchanged.
+      const f = (time - take) / (PEDESTRIAN_DIVE_DURATION - take);
+      this.solveDive(lerp(push, PEDESTRIAN_DIVE_DURATION, f), groundY, rag.back);
+      rag.rise = null;
+    }
+  }
+
+  solveDive(time, groundY, back = false) {
     const s = this.s;
+    const frames = back ? SIT_UP : DIVE_POSES;
     let frame = 0;
-    while (frame < DIVE_POSES.length - 2 && time > DIVE_POSES[frame + 1][0]) frame++;
-    const a = DIVE_POSES[frame];
-    const b = DIVE_POSES[frame + 1];
+    while (frame < frames.length - 2 && time > frames[frame + 1][0]) frame++;
+    const a = frames[frame];
+    const b = frames[frame + 1];
     const t = smooth(a[0], b[0], time);
     const key = (k) => lerp(a[k], b[k], t);
     const pitch = key(2);
-    const footPitch = key(12);
-    const footClearance = ANKLE_H * Math.cos(footPitch) + 0.208 * Math.sin(footPitch);
+    // Bring the hips back over the heels, then onto the planted
+    // foot. The trailing step finishes as the torso straightens.
+    const squat = smooth(1.24, 1.81, time) * (1 - smooth(1.86, 2.29, time));
     // a point given in the escape frame (metres before scaling), on the ground under the person
     const local = (out, lx, ly, lz) => {
       out.set(lx, ly, lz).multiplyScalar(s).applyQuaternion(_qRoot);
@@ -2942,7 +3242,7 @@ class PersonRig {
     };
     qY(_qRoot, this.yaw);
     _qPelvis.copy(_qRoot).multiply(qX(_q, pitch));
-    _pelvis.set(this.x, groundY + key(1) * s, this.z);
+    local(_pelvis, 0, key(1), -(back ? .151 : .115) * squat);
     this.pelvisY = _pelvis.y;
     this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     _qChest.copy(_qRoot).multiply(qX(_q, key(3)));
@@ -2955,15 +3255,31 @@ class PersonRig {
       const side = SIDES[i];
       this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
       local(_target, side * key(7), key(5), key(6));
-      _pole.set(side * 0.9, 0.25, -0.5).applyQuaternion(_qRoot);
-      this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _front, side * ARM_BIND_ABDUCTION);
+      _pole.set(side * (back ? .49 : .9), .25, back ? -.91 : -.5).applyQuaternion(_qRoot);
+      _across.set(1, 0, 0).applyQuaternion(_qRoot);
+      this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, back ? _across : _front, side * ARM_BIND_ABDUCTION, .022, back);
 
       this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
-      local(_target, side * GAIT.spread, Math.max(footClearance, key(8 + i * 2)), key(9 + i * 2));
+      let footPitch = key(12), forward = key(9 + i * 2), lift = 0;
+      if (!back && i === 1 && time >= 1.55) {
+        const step = smooth(1.99, 2.34, time);
+        footPitch = .9 * (1-step);
+        forward = -.50 * (1-step);
+        lift = .074 * Math.sin(Math.PI*step);
+      } else if (!back && i === 0) {
+        lift = .092 * Math.sin(Math.PI*smooth(1.52, 1.89, time));
+      } else if (back && i === 0 && time >= 2.015) {
+        const step = smooth(2.02, 2.34, time);
+        forward = .214 * (1-step);
+        lift = .061 * Math.sin(Math.PI*step);
+      }
+      const clearance = ANKLE_H * Math.cos(footPitch) + (footPitch < 0 ? -.07 : .208) * Math.sin(footPitch);
+      local(_target, side * GAIT.spread, Math.max(clearance, key(8 + i * 2)) + lift, forward);
       // Knees fold towards the chest, then tuck beneath the hips for the rise. A little outward bend keeps
       // the knees clear of the pavement when the body is lying flat.
-      _pole.set(side * 0.45 * Math.sin(pitch), -0.2 * Math.sin(pitch), Math.cos(pitch)).applyQuaternion(_qRoot);
-      const ankle = this.limb(LIMB.thigh[i], LIMB.shin[i], _hip, _target, THIGH * s, SHIN * s, _pole, _front);
+      if (back) _pole.set(side * .25, Math.max(.08, -Math.sin(pitch)), Math.max(.2, Math.cos(pitch))).applyQuaternion(_qRoot);
+      else _pole.set(side * 0.45 * Math.sin(pitch), -0.2 * Math.sin(pitch), Math.cos(pitch)).applyQuaternion(_qRoot);
+      const ankle = this.limb(LIMB.thigh[i], LIMB.shin[i], _hip, _target, THIGH * s, SHIN * s, _pole, _across, 0, .008, true);
       this.writeFoot(i, ankle, _qa.copy(_qRoot).multiply(qX(_q, footPitch)), 0);
     }
   }
@@ -2984,8 +3300,12 @@ class PersonRig {
     const pet = this.pet;
     const sport = this.sport || pet?.disc;
     if (sport?.fold) _qPelvis.multiply(qX(_q,sport.fold));
+    // Transfer weight over the toes to reach across a counter. Leave
+    // the planted feet where they are and solve both knees below.
+    const lean = this.counterLean || 0;
+    if (lean) _qPelvis.multiply(qX(_q,lean*.85));
     const squat = pet ? (.385*pet.kneel + .045*pet.brace) * s : (sport?.drop || 0)*s;
-    const sitBack = squat * (pet?.target ? .05 : .41);
+    const sitBack = squat * (pet?.target ? .05 : .41) - lean*.18*s;
     _pelvis.set(this.x + cosY*this.sway - sinY*sitBack, this.pelvisY - squat,
       this.z - sinY*this.sway - cosY*sitBack);
     this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
@@ -3021,8 +3341,9 @@ class PersonRig {
           const w = foot.w;
           const followW = Math.sin(Math.PI * w) * (0.5 + 0.5 * run) * (1 - 0.55 * this.back);
           const naturalPitch = shinPitch * 0.9 + 0.12 * run * (1 - this.back);
+          // The shin only steers a free foot. Ease out at both ends to
+          // preserve the planted angles even backing down a hill.
           pitch = lerp(pitch, naturalPitch, followW);
-          pitch = Math.max(shinPitch - 0.42, Math.min(shinPitch + 0.6, pitch));
         } else {
           const airClear = smooth(0.06 * s, 0.22 * s, ankle.y - (foot.py + ANKLE_H * s));
           const airNatural = Math.max(shinPitch - 0.36, Math.min(shinPitch + 0.68, pitch + shinPitch * 0.45));
@@ -3057,7 +3378,9 @@ class PersonRig {
     // Two short beats with the free hand. Aim the head and shoulders at
     // the other walker without changing a player's steering or leash grip.
     const chat = this.dogChat;
-    let greeting = 0, answer = 0, glance = 0;
+    const speech = !chat && !pet && !sport && this.speech;
+    let greeting = speech ? speech.hand * idle : 0;
+    let answer = speech ? speech.nod * idle : 0, glance = 0;
     if (chat && chat.a.conversation===chat && chat.b.conversation===chat) {
       const first=chat.a.rig===this;
       const self=first?chat.a:chat.b, other=first?chat.b:chat.a;
@@ -3074,8 +3397,8 @@ class PersonRig {
     const gaze = pet || sport || chat || this.smile || this.portraitPose ? null : this.gaze;
     _qChest.copy(_qPelvis)
       .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0) + .37*glance + (gaze?.shoulder || 0)))
-      .multiply(qX(_q, chestLean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
-      .multiply(qZ(_q, -0.8 * this.pelvisRoll));
+      .multiply(qX(_q, chestLean + lean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
+      .multiply(qZ(_q, -0.8 * this.pelvisRoll + (speech ? speech.tilt * idle : 0)));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = this.portraitPose ? 0 : (Math.sin(this.time * 0.37 + this.seed) * 0.22 + this.crossingLook) * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
@@ -3120,7 +3443,8 @@ class PersonRig {
       const hold = i === 1 ? this.hold : 0;
       const lead = this.leash === side ? .83 : 0;
       const gesture = pet && side === (this.leash || -1);
-      const speaking = !lead && !hold && side===(this.leash || -1)*-1 ? greeting : 0;
+      const freeSide = this.leash ? -this.leash : this.hold ? 1 : speech?.side || 1;
+      const speaking = !lead && !hold && side === freeSide ? greeting : 0;
       let flex = lerp(lerp(lerp(groundFlex, airFlex, airB), 0.42, hold), .025, lead);
       flex += .48*speaking;
       if (gesture) {
@@ -3213,7 +3537,7 @@ class PersonRig {
    * Riding a bicycle: `root` (Object3D) is the bike frame (pose in its parent's space, e.g. the scene), `crank` the
    * pedal crank angle. Seat, bars and bottom bracket in the frame's space (metres, +Z forward).
    */
-  ride(root, crank, { seat, bars, gripHalf = .22, sweep = 0, bracket, crankLength = .17, counterLean = 0 }, mount = null, effort = 0) {
+  ride(root, crank, { seat, bars, gripHalf = .22, sweep = 0, steering, rest = 0, support, back, bracket, crankLength = .17, counterLean = 0 }, mount = null, effort = 0) {
     const s = this.s;
     this.gait = 0;
     this.run = 0;
@@ -3221,22 +3545,50 @@ class PersonRig {
     root.updateWorldMatrix(true, false);
     root.matrixWorld.decompose(_rootPos, _qRoot, _v);
     this.seat(); // the pose written here is the one a throw starts from (startRagdoll), not the walking body's
-    const toWorld = (local) => local.applyQuaternion(_qRoot).add(_rootPos);
+    const size = steering ? _v.x : 1;
+    const toWorld = (local) => local.multiplyScalar(size).applyQuaternion(_qRoot).add(_rootPos);
 
     // Pelvis on the saddle, leaning forward; chest further forward, head up looking ahead
-    const reach = this.reachBars(.42, .2, gripHalf, bars.y - seat.y - .055 * s, bars.z - seat.z - .03);
+    const yaw = (steering?.angle || 0) * .72;
+    const reach = this.reachBars(.42, .2, gripHalf * size, (bars.y - seat.y) * size - .055 * s,
+      (bars.z - seat.z - .03 + .12 * Math.abs(yaw)) * size);
     const body = mount?.body || _qRoot;
     // Lower the shoulders over the bars under effort. Keep the hips
     // anchored and let limb IK hold both grips and the turning pedals.
     const pitch = mount ? lerp(mount.pitch, .42 + reach, mount.seated) : .42 + reach + .17 * effort;
-    qX(_qPelvis, pitch).premultiply(body);
+    // Stand taller astride the top tube. The grips are much closer
+    // here than on the saddle, particularly on the step-through.
+    qX(_qPelvis, lerp(pitch, .085, rest)).premultiply(body);
     if (counterLean) _qPelvis.multiply(qZ(_q, counterLean));
     if (mount) _pelvis.copy(mount.hip);
-    else toWorld(_pelvis.set(0, seat.y + 0.055 * s, seat.z + 0.03));
+    else {
+      _pelvis.set(0, seat.y + 0.055 * s / size, seat.z + .03);
+      if (rest) {
+        // Slide off the nose of the saddle before bringing the hips
+        // down over the top tube. The far shoe stays on its pedal.
+        const walking = back?.weight || 0;
+        const height = ((.907 - .067 * walking) * s + Math.min(0, support.step)) / size;
+        _pelvis.y = lerp(_pelvis.y, height, rest * rest) + .021 * Math.sin(Math.PI * rest);
+        _pelvis.z += .2 * rest;
+        if (walking) {
+          _pelvis.z = lerp(_pelvis.z, -.034, walking);
+          _pelvis.x += .024 * Math.sin(2 * Math.PI * back.phase) * walking;
+        }
+      }
+      toWorld(_pelvis);
+    }
     this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     _qChest.copy(_qPelvis).multiply(qX(_q, 0.2));
+    if (yaw) _qChest.multiply(qY(_q, yaw));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
-    if (!mount) this.fitReach(toWorld(_hand0.set(gripHalf, bars.y, bars.z)), toWorld(_hand1.set(-gripHalf, bars.y, bars.z)), _qPelvis, _qChest, .1);
+    if (steering) {
+      _hand0.copy(steering.grips[0]);
+      _hand1.copy(steering.grips[1]);
+    } else {
+      _hand0.set(gripHalf, bars.y, bars.z);
+      _hand1.set(-gripHalf, bars.y, bars.z);
+    }
+    if (!mount) this.fitReach(toWorld(_hand0), toWorld(_hand1), _qPelvis, _qChest, .1);
     _qa.copy(body).multiply(qX(_q, mount ? lerp(.13, -.12, mount.seated) : -.12));
     if (counterLean) _qa.multiply(qZ(_q, counterLean));
     if (!mount || mount.seated >= .99) this.seatedGlance(_qa);
@@ -3253,31 +3605,48 @@ class PersonRig {
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];
       this.jointFrom(BONE.CHEST, LIMB.upperArm[i], _qChest, _chest, _shoulder);
-      toWorld(_target.set(side * gripHalf, bars.y, bars.z));
+      if (steering) toWorld(_target.copy(steering.grips[i]));
+      else toWorld(_target.set(side * gripHalf, bars.y, bars.z));
       if (mount) {
         _target.lerp(mount.hands[i], 1 - mount.hold[i]);
         _target.sub(_shoulder).clampLength(0, (UPPER_ARM + FOREARM + .055) * s).add(_shoulder);
       }
       _pole.set(side * 0.6, -1, -0.4).applyQuaternion(body);
       this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
-      _across.set(1, 0, side * sweep).applyQuaternion(_qRoot);
+      if (steering) _across.copy(steering.across).applyQuaternion(_qRoot);
+      else _across.set(1, 0, side * sweep).applyQuaternion(_qRoot);
       if (mount && mount.hold[i] < 1) {
         _across.lerp(_v.set(1, 0, 0).applyQuaternion(mount.body), 1 - mount.hold[i]);
       }
-      this.grip(i, _target, _across);
+      const roll = steering ? -.12 * steering.brake + (i ? 0 : .3 * steering.ring) : 0;
+      this.grip(i, _target, _across, roll);
 
       // pedals go round bottom, back, top, front as `crank` grows (pedalling forwards)
       const a = crank + (i === 0 ? 0 : Math.PI);
       const footPitch = 0.16 + 0.16 * Math.cos(a) - 0.1 * Math.sin(a);
       qX(_q2, footPitch);
       // ball of the foot on the pedal: ankle = pedal - R * (ball offset from the ankle)
-      _v2.set(0, TOE_JOINT.y * s - 0.012, TOE_JOINT.z * s * 0.85).applyQuaternion(_q2);
+      _v2.set(0, TOE_JOINT.y * s / size - 0.012, TOE_JOINT.z * s / size * 0.85).applyQuaternion(_q2);
       _target.set(side * 0.1, bracket.y - Math.cos(a) * crankLength, bracket.z - Math.sin(a) * crankLength).sub(_v2);
       toWorld(_target);
       this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
       if (mount) _target.lerp(mount.ankles[i], 1 - mount.on[i]);
+      const shoe = rest && back?.weight ? back.feet[i] : null;
+      const plant = rest && support.side === side;
+      const stride = shoe ? rest * back.weight : 0;
+      if (plant) {
+        // Swing out past the pedal, leaving clearance for the crank.
+        _target.lerp(support.foot, rest).addScaledVector(
+          _v.set(side * .105, .046, .025).applyQuaternion(body), Math.sin(rest * Math.PI) * s);
+      }
+      if (shoe) {
+        _target.lerp(shoe.at, plant ? back.weight : stride);
+        if (!plant) _target.addScaledVector(_v.set(side * .11, .06, 0).applyQuaternion(body), Math.sin(stride * Math.PI) * s);
+      }
       const ankle = this.solveLeg(i, _hip, _target, this.yaw, mount?.knees[i]);
       _qa.copy(_qRoot).multiply(qX(_q, footPitch));
+      if (plant) _qa.slerp(support.level, rest);
+      if (shoe) _qa.slerp(shoe.level, plant ? back.weight : stride);
       if (mount) _qa.slerp(mount.feet[i], 1 - mount.on[i]);
       this.writeFoot(i, ankle, _qa, 0);
     }
@@ -3287,8 +3656,9 @@ class PersonRig {
    * Paddling a kayak: sitting on `seat` in `root`'s cockpit (its space, +Z forward), legs out straight under the deck,
    * hands on the paddle's shaft at `hands` (left then right, in the root's space); `twist` turns the chest into the stroke.
    */
-  // (`chair`: sat on a seat at the wheel of a boat, knees bent, feet on the floor)
-  paddle(root, seat, hands, twist = 0, chair = false, shaft = false, tube = false) {
+  paddle(root, seat, hands, twist = 0, kind = null, drive = null) {
+    const tube = kind === 'tube', shaft = kind === 'kayak';
+    const chair = kind === 'canoe' || kind === 'rowboat';
     const s = this.s;
     this.gait = 0;
     this.run = 0;
@@ -3299,8 +3669,11 @@ class PersonRig {
     const toWorld = (local) => local.applyQuaternion(_qRoot).add(_rootPos);
 
     // Sitting up on the seat, the chest turning with each stroke, head looking ahead
-    qX(_qPelvis, tube ? -.19 : .08).premultiply(_qRoot);
-    toWorld(_pelvis.set(seat.x, seat.y + 0.1 * s, seat.z));
+    qX(_qPelvis, tube ? -.19 : (drive?.pitch ?? .08)).premultiply(_qRoot);
+    // A short rider slides forward on the cushion to reach a
+    // full stroke. The crank and shaft stay fixed to the hull.
+    const slide = drive?.plates ? pedalSlide(s) : 0;
+    toWorld(_pelvis.set(seat.x, seat.y + 0.1 * s, seat.z + slide));
     this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     _qChest.copy(_qPelvis).multiply(qY(_q, twist)).multiply(qX(_q2, 0.06));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
@@ -3321,6 +3694,44 @@ class PersonRig {
       _pole.set(side * 0.7, -1, -0.3).applyQuaternion(_qRoot);
       this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
       if (shaft) this.grip(i, _target, _across.subVectors(hands[0], hands[1]).applyQuaternion(_qRoot));
+
+      if (drive?.grips) {
+        // A raised T handle can point straight along the elbow line.
+        // Keep the wrist on the near side as the paddle feathers.
+        const wrist = drive.paddle ? _v.set(0, -.8, -1).applyQuaternion(_qRoot) : null;
+        this.grip(i, _target, _across.copy(drive.grips[i]).applyQuaternion(_qRoot), 0, 0, 0, wrist);
+        const grip = LIMB.grip[i] * 8 + 7;
+        if (drive.release[i] && this.pose[grip]) this.pose[grip] = -drive.release[i];
+        this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
+        toWorld(_target.set(seat.x + side * .126 * s, drive.floor + ANKLE_H * s, seat.z + .772 * s));
+        const ankle = this.solveLeg(i, _hip, _target, this.yaw);
+        this.writeFoot(i, ankle, _qRoot, 0);
+        continue;
+      }
+      if (drive?.helm) {
+        _across.set(0, 1, 0).applyQuaternion(drive.helm.quaternion).applyQuaternion(_qRoot);
+        this.grip(i, _target, _across);
+        this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
+        toWorld(_target.set(seat.x + side * .13 * s, drive.floor + ANKLE_H * s, seat.z + .46 * s));
+        const ankle = this.solveLeg(i, _hip, _target, this.yaw);
+        this.writeFoot(i, ankle, _qRoot, 0);
+        continue;
+      }
+      // The plate frames track the cranks. Solve for the ball of
+      // each shoe on its tread, with the knees rising above the deck.
+      if (drive?.plates) {
+        const plate = drive.plates[i];
+        if (seat.x > 0 || i === 1) {
+          if (seat.x > 0 && i === 1) _across.setFromMatrixColumn(drive.tiller, 1);
+          else _across.set(0, 0, -side);
+          this.grip(i, _target, _across.applyQuaternion(_qRoot));
+        }
+        this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
+        _target.set(seat.x, ANKLE_H * s + .021, -.108 * s).applyMatrix4(plate);
+        const ankle = this.solveLeg(i, _hip, toWorld(_target), this.yaw, _v.set(0, 1, 0).applyQuaternion(_qRoot));
+        this.writeFoot(i, ankle, _qa.setFromRotationMatrix(plate).premultiply(_qRoot), 0);
+        continue;
+      }
 
       // A tube rider reclines with their calves over the inflated rim.
       // Bend the knees up in the boat frame even when the feet are high.
@@ -3437,7 +3848,7 @@ class PersonRig {
         const feet = this.seatedFeet ??= [{}, {}];
         const foot = feet[i];
         foot.px = ankle.x; foot.py = ankle.y - .08 * s; foot.pz = ankle.z;
-        foot.pitch = 0;
+        foot.pitch = foot.groundPitch = 0;
         foot.yaw = this.yaw + (p.footTurns?.[i] || 0);
         foot.contact = p.contacts?.[i] ?? 1;
       }

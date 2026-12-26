@@ -3,6 +3,7 @@ import { color, smoothstep } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
+import { GLEN, addGlenSkywalk, glenDoor, glenLanding, glenHeight } from './glen-skywalk.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
@@ -106,7 +107,7 @@ function createParkingStructures(group, data) {
   const signBands = [];
   const stripes = [], stops = [], fixtures = [], heads = [], ribSets = [];
   const bucket = new Map(), CELL = 64;
-  let floors = 0;
+  let floors = 0, glenY;
 
   for (const s of S) {
     const [cx, cz, ux, uz] = s.frame;
@@ -147,6 +148,7 @@ function createParkingStructures(group, data) {
 
     const parts = [];
     const first = colliders.length;
+    const glen = s.name === GLEN;
     // the ground floor, laid on the ground in 3 m squares
     const cell = 3;
     for (let u = uMin; u < uMax; u += cell) for (let v = vMin; v < vMax; v += cell) {
@@ -243,19 +245,25 @@ function createParkingStructures(group, data) {
         nx, nz, y: deckY(1) - .045, width: L - .6, height: .54, continuous: true, light: true, tolerance: 1.25 });
       for (let k = 1; k <= topK; k++) {
         const y = deckY(k);
-        parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y - SLAB - 0.1, y + PARAPET, 0.22, INSET * inSide), PAINT.spandrel));
-        parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + PARAPET, y + PARAPET + 0.07, 0.34, INSET * inSide), PAINT.cap));
-        // a reveal along each spandrel's face, and a drip under the cap
-        parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + 0.32, y + 0.36, 0.25, INSET * inSide), PAINT.under));
-        parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + PARAPET - 0.03, y + PARAPET, 0.235, INSET * inSide), PAINT.under));
-        // the joints between its precast panels, about every 3 m
-        const panels = Math.max(1, Math.round(L / 3));
-        for (let j = 1; j < panels; j++) {
-          const t0 = j / panels - 0.018 / L, t1 = j / panels + 0.018 / L;
-          parts.push(painted(edgeBox(a.x + (b.x - a.x) * t0, a.z + (b.z - a.z) * t0, a.x + (b.x - a.x) * t1, a.z + (b.z - a.z) * t1,
-            y - SLAB - 0.1, y + PARAPET, 0.012, (INSET - 0.11 - 0.004) * inSide), PAINT.joint));
-        }
-        colliders.push(obbOf(a.x, a.z, b.x, b.z, 0.3, 0.12 * inSide, y - SLAB - 0.1, y + PARAPET + 0.07));
+        const gap = glen && glenDoor(a, b, k);
+        const panel = (a, b) => {
+          const span = Math.hypot(b.x - a.x, b.z - a.z);
+          parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y - SLAB - 0.1, y + PARAPET, 0.22, INSET * inSide), PAINT.spandrel));
+          parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + PARAPET, y + PARAPET + 0.07, 0.34, INSET * inSide), PAINT.cap));
+          // a reveal along each spandrel's face, and a drip under the cap
+          parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + 0.32, y + 0.36, 0.25, INSET * inSide), PAINT.under));
+          parts.push(painted(edgeBox(a.x, a.z, b.x, b.z, y + PARAPET - 0.03, y + PARAPET, 0.235, INSET * inSide), PAINT.under));
+          // the joints between its precast panels, about every 3 m
+          const panels = Math.max(1, Math.round(span / 3));
+          for (let j = 1; j < panels; j++) {
+            const t0 = j / panels - 0.018 / span, t1 = j / panels + 0.018 / span;
+            parts.push(painted(edgeBox(a.x + (b.x - a.x) * t0, a.z + (b.z - a.z) * t0, a.x + (b.x - a.x) * t1, a.z + (b.z - a.z) * t1,
+              y - SLAB - 0.1, y + PARAPET, 0.012, (INSET - 0.11 - 0.004) * inSide), PAINT.joint));
+          }
+          colliders.push(obbOf(a.x, a.z, b.x, b.z, 0.3, 0.12 * inSide, y - SLAB - 0.1, y + PARAPET + 0.07));
+        };
+        if (gap) for (const [lo, hi] of gap) panel(lo, hi);
+        else panel(a, b);
       }
       const count = Math.max(1, Math.round(L / COL_EVERY));
       for (let c = 0; c < count; c++) {
@@ -402,6 +410,10 @@ function createParkingStructures(group, data) {
       g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
       parts.push(painted(g, PAINT.slab).applyMatrix4(frame));
     }
+    if (glen) {
+      glenY = deckY(1);
+      addGlenSkywalk({ y: glenY, parts, blocks, colliders, buildings: REAL_BUILDINGS, painted, obbOf, lean: LEAN });
+    }
     const mesh = new THREE.Mesh(mergeGeometries(parts), null);
     mesh.name = s.name || 'Parking structure';
     mesh.castShadow = mesh.receiveShadow = true;
@@ -424,6 +436,7 @@ function createParkingStructures(group, data) {
     for (let k = 0; k <= topK; k++) {
       for (let i = 0; i < s.stalls.length; i += 3) {
         const x = s.stalls[i], z = s.stalls[i + 1], yaw = s.stalls[i + 2];
+        if (glen && glenLanding(x, z, k)) continue;
         if (inTower(x, z) || (k === topK && (bank(x, z) > 0 || inLane(x, z)))) continue;
         const y = k === 0 ? groundHeight(x, z) + LIFT.lawn + 0.02 : deckY(k) + 0.006;
         const fx = Math.sin(yaw), fz = Math.cos(yaw), ax = Math.cos(yaw), az = -Math.sin(yaw);
@@ -502,9 +515,13 @@ function createParkingStructures(group, data) {
   // the highest deck or ramp under (x, z) within a step above y, or -Infinity
   const top = (x, z, y) => {
     if (!(y > -Infinity)) return -Infinity;
-    const list = bucket.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
-    if (!list) return -Infinity;
     let best = -Infinity;
+    if (glenY != null && y >= glenY - STEP) {
+      const walk = glenHeight(x, z, glenY);
+      if (walk <= y + STEP) best = walk;
+    }
+    const list = bucket.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
+    if (!list) return best;
     for (const r of list) {
       if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ || !polygonContains(r.poly, x, z)) continue;
       const [u, v] = r.local(x, z);
@@ -523,9 +540,13 @@ function createParkingStructures(group, data) {
   // the underside of the deck or ramp over someone at height y there (the lowest more than a step above them), or
   // Infinity: what a camera following them inside keeps under
   const ceiling = (x, z, y) => {
-    const list = bucket.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
-    if (!list) return Infinity;
     let best = Infinity;
+    if (glenY != null && y < glenY) {
+      const underside = glenHeight(x, z, glenY) - .83;
+      if (underside > y + STEP) best = underside;
+    }
+    const list = bucket.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
+    if (!list) return best;
     for (const r of list) {
       if (x < r.minX || x > r.maxX || z < r.minZ || z > r.maxZ || !polygonContains(r.poly, x, z)) continue;
       const [u, v] = r.local(x, z);

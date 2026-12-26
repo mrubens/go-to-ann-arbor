@@ -76,7 +76,7 @@ for (const scale of [.76, 1, 1.08]) for (const female of [true, false]) {
 }
 golf.quit();
 const fish = new FishingPlay(config);
-fish.spots = [{name: 'Argo', end: {x: 0, z: 0, face: Math.PI/2}, fish: { smallmouth: 1 }}];
+fish.spots = [{name: 'Argo', x: 0, z: 0, faceA: Math.PI/2, fish: { smallmouth: 1 }}];
 fish.start(0);
 const o = fish.on;
 fish.draw(dt);
@@ -117,4 +117,33 @@ fish.update(dt);
 camera();
 pose(p.fishing.pose);
 assert.ok(palm(B.GRIP_R).distanceTo(fish.grip.position) < .011);
-console.log('First swing, putts, grips, reel, catch and return camera checked');
+// Wind up and follow through on the same hand path, including the
+// frame on which the button goes up. A full cast used to launch from
+// behind the head while the camera turned to follow the lure.
+for (const scale of [.76, 1, 1.08]) for (const held of [6, 33, 66]) {
+  fish.quit();
+  p.rig.applyLook({ scale });
+  fish.start(0);
+  let last, release;
+  for (let i = 0; i < held + 27; i++) {
+    cm.keys.up = i < held;
+    fish.update(dt);
+    const { phase, tip, lure } = fish.on;
+    grips(p.fishing.pose);
+    const grip = palm(B.GRIP_R);
+    if (last) assert.ok(grip.distanceTo(last) < .075, 'continuous grip at release');
+    last = grip;
+    if (phase !== 'cast' || !release) {
+      assert.ok(fish.line.visible);
+      assert.ok(Math.abs(lure.y - tip.y + .35) < .001);
+      if (phase === 'cast') {
+        assert.ok(tip.z > 0 && lure.vz > 0, 'bait leaves in front');
+        release = i;
+      }
+    }
+    cameraSystem.updateOverride(dt);
+    assert.ok(cameraSystem._desiredPos.z < -2, 'stay behind the angler');
+  }
+  assert.ok(release > held && release < held + 12);
+}
+console.log('First swing, putts, grips, cast, reel, catch and return camera checked');

@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
 import { Fn, attribute, float, fract, mix, normalize, positionLocal, sin, smoothstep, time, uniform, uv, vec3 } from 'three/tsl';
 import { groundHeight, nearestWater, riverDepth, riverFlow, waterLevel } from './terrain.js';
-import { CASCADE_DROPS } from './cascades.js';
+import { ARGO, CASCADE_DROPS } from './cascades.js';
+import { RELEASE, SPAN, bartonXZ } from './barton-site.js';
 import { nearestFreeway } from './city-config.js';
 import { GEO } from './city-geodata.js';
 import { REAL_TREES } from './tree-geodata.js';
@@ -73,13 +74,54 @@ function mowerNear(x, z, slot) {
   return { x: best[0], z: best[1], y: groundHeight(...best) + .45, distance: Math.sqrt(d2) };
 }
 
-// Where the water drops: the Argo Cascades' weirs, and the spillways of Argo Dam and of Barton Dam (where Barton Pond
-// meets the river below it, in the map's water)
+// One loop for the whole spillway. Pan towards the open gates that
+// carry the most water near the listener. Blending their positions
+// avoids a sudden jump across a shut gate as you walk the crest.
+function spillway(release, at, loud, ref) {
+  const jets = [];
+  for (let i = 0; i < release.length; i++) if (release[i]) {
+    const [x, z] = at(i + .5);
+    jets.push({ x, z, volume: release[i] });
+  }
+  const [x, z] = at(release.length / 2);
+  return { x, z, loud, ref, jets };
+}
+
 const FALLS = [
   ...CASCADE_DROPS.map((d) => ({ x: (d.a[0] + d.b[0]) / 2, z: (d.a[1] + d.b[1]) / 2, loud: 1, ref: 5 })),
-  { x: 158, z: -1256, loud: 2.2, ref: 12 },
-  { x: -478, z: -3165, loud: 2.6, ref: 14 }
+  spillway(ARGO.release, i => {
+    const [x, , z] = ARGO.face.at(ARGO.start + ARGO.pitch * i, 0, 2.6);
+    return [x, z];
+  }, 2.2, 12),
+  spillway(RELEASE, i => bartonXZ(SPAN * i / RELEASE.length, -2.6), 2.6, 14)
 ];
+
+function audibleFalls(p, flow) {
+  let best = null, bestHeard = 0;
+  for (const f of FALLS) {
+    if (Math.abs(f.x - p.x) > 640 || Math.abs(f.z - p.z) > 640) continue;
+    let { x, z } = f;
+    if (f.jets?.length) {
+      let a = 0, b = 0, total = 0;
+      for (const j of f.jets) {
+        const d2 = (j.x - p.x) ** 2 + (j.z - p.z) ** 2 + (p.y - (waterLevel(j.x, j.z) ?? 0)) ** 2;
+        const weight = j.volume / (16 + d2) ** 1.5;
+        a += j.x * weight;
+        b += j.z * weight;
+        total += weight;
+      }
+      x = a / total;
+      z = b / total;
+    }
+    const dist = Math.hypot(x - p.x, z - p.z);
+    if (dist > 600) continue;
+    const heard = f.loud / (1 + dist / f.ref);
+    if (heard <= bestHeard) continue;
+    bestHeard = heard;
+    best = { x, z, y: (waterLevel(x, z) ?? groundHeight(x, z)) + .5, loud: f.loud * flow / 2.6, ref: f.ref };
+  }
+  return best;
+}
 
 // The parks, for the fireflies and the insects
 const PARKS = (GEO.parks || []).map((p) => {
@@ -233,11 +275,11 @@ function createFireflies(count) {
   return { mesh, uCam, uOn, tend };
 }
 
-function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray, addColliders, removeColliders, nearGround }) {
+function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager, hydrantSpray, addColliders, removeColliders, nearGround, gatherings }) {
   // the scene outlives a change to the code: take away what a previous run left in it
   for (const old of scene.children.filter((c) => c.name === 'Lightning' || c.name === 'Fireflies' || c.name === 'Backyard fires')) scene.remove(old);
   const fires = addColliders && createBackyards(scene, addColliders, removeColliders, nearGround);
-  const sound = new OutdoorsAudio(audioSystem, callSite);
+  const sound = new OutdoorsAudio(audioSystem, callSite, gatherings);
   const chairs = [];
   const bolt = createBolt();
   scene.add(bolt.mesh);
@@ -405,14 +447,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
       // the nearest weir or spillway, by how loud it would be here; louder with the river's flow (cfs ~ 500 scale^2.5)
       const cfs = 500 * (controllerManager?.riverScale || 1) ** 2.5;
       const flow = clamp(Math.sqrt(cfs / 500), 0.45, 2);
-      let best = null, bestHeard = 0;
-      for (const f of FALLS) {
-        const dist = Math.hypot(f.x - p.x, f.z - p.z);
-        if (dist > 600) continue;
-        const heard = f.loud / (1 + dist / f.ref);
-        if (heard > bestHeard) { bestHeard = heard; best = f; }
-      }
-      state.falls = best ? { x: best.x, z: best.z, y: (waterLevel(best.x, best.z) ?? groundHeight(best.x, best.z)) + 0.5, loud: best.loud * flow / 2.6, ref: best.ref } : null;
+      state.falls = audibleFalls(p, flow);
     }
     if ((jumped || elapsed - env.waterAt > 1) && state.altitude < 150) {
       env.waterAt = elapsed;
