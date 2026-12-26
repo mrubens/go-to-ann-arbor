@@ -47,6 +47,19 @@ export function hopDistance(b, dt) {
   return distance * period / air;
 }
 
+// A songbird switching sides on a branch lifts both feet, turns in
+// the air and lands on the same spot. Keep small glances grounded.
+export function turnOnPerch(b, dt) {
+  const turn = b.perchTurn;
+  const air = .16, u = Math.min(1, (turn.elapsed += dt) / air);
+  b.p.hop = 4*u*(1-u);
+  b.hop = b.p.hop * (9.81 * air*air / 8);
+  b.y = b.gy + b.hop;
+  const yaw = b.heading - turn.angle * (1 - u*u*(3 - 2*u));
+  b.q.set(0, Math.sin(yaw/2), 0, Math.cos(yaw/2));
+  if (u === 1) b.perchTurn = null;
+}
+
 // Keep a world-space footprint through stance, even round a bend. In
 // swing, interpolate to the next print and lift the toes clear of the
 // ground. x/y/z are offsets from the resting ankle in model space.
@@ -90,6 +103,7 @@ function place(b, f, side, phase, heightAt) {
 export function stepBird(b, dt, distance, heightAt) {
   const p = b.p;
   if (!heightAt) {
+    b.perchTurn = null;
     b.hopTime = b.hop = p.hop = p.step = p.walk = 0;
     p.feet = null;
     return;

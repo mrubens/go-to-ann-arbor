@@ -159,7 +159,9 @@ export class Binoculars {
     this.age=0;
     this.manual=0;
     this.tracked=null;
-    this.released=null;
+    // The walking camera frames the dog at heel near screen center.
+    // Look past it on a fresh raise, but allow aiming down or resuming an ID.
+    this.skipUntilPan=!resume && cm.dog?.owner?.clip>0 ? cm.dog.rig : null;
     this.catchUntil=0;
     this.holdZoom=resume ? .45 : 0;
     this.reopening=resume;
@@ -196,11 +198,17 @@ export class Binoculars {
     }
     const halfHeight=Math.tan(cs.camera.fov*radians*.5);
     const cone=clamp(Math.atan(halfHeight*Math.min(1,cs.camera.aspect)*.39),.12,.34);
-    const subject=this.focus.choose(this.animals,close?here:this.eye,this.aim,cone,(_,at)=>
+    const subject=this.focus.choose(this.animals,close?here:this.eye,this.aim,cone,(animal,at)=>
+      animal!==this.skipUntilPan &&
       clearView(cm,this.eye,at,this.traffic) && (!close || clearView(cm,here,at,this.traffic)));
     if (subject) this.aim.copy(animalCenter(subject,this.center)).sub(this.eye).normalize();
     else if (close) this.aim.multiplyScalar(19).add(here).sub(this.eye).normalize();
     this.pitch=Math.asin(clamp(this.aim.y,-1,1));
+    // The walking camera tilts down to include the player's feet. When
+    // there's no target, phase that tilt back in only as the player
+    // looks down from the resting orbit.
+    if (!subject && this.mode==='person' && this.preset==='chase' && this.pitch<0)
+      this.pitch*=THREE.MathUtils.smoothstep(cs.orbitPitchOffset,.09,.24);
     this.yaw=Math.atan2(this.aim.x,this.aim.z);
   }
 
@@ -268,7 +276,7 @@ export class Binoculars {
     this.active=null;
     this.confirmed=null;
     this.tracked=null;
-    this.released=null;
+    this.skipUntilPan=null;
     this.player=null;
     this.houses?.clear();
     this.lunar?.clear(this);
@@ -317,7 +325,7 @@ export class Binoculars {
     }
     this.manual=.18;
     this.reopening=false;
-    this.released=null;
+    this.skipUntilPan=null;
   }
 
   // Work in fractions of the short side of the view. A pixel dragged
@@ -363,6 +371,9 @@ export class Binoculars {
     const b=seen ? focus.subject : coast ? this.tracked : null;
     if (b) {
       const v=animalCenter(b,this.center).sub(this.eye);
+      // Let a bird hop within the glass. Tracking a three-centimetre
+      // hop at full zoom makes the whole background jump with it.
+      if (b.perchTurn) v.y-=b.hop;
       const d=v.length();
       const yaw=Math.atan2(v.x,v.z), pitch=Math.atan2(v.y,Math.hypot(v.x,v.z));
       if (this.tracked!==b) {
@@ -435,10 +446,10 @@ export class Binoculars {
     // coverage. A deliberate pan always lets the player pick another one.
     const follow=this.holdZoom && !this.manual && this.tracked?.mode==='air' ? this.tracked : null;
     const b=focus.choose(this.animals,this.eye,this.direction,cone,(animal,at)=>
-      (!follow || animal===follow) && animal!==this.released && !(this.obscured.get(animal)>this.age) &&
+      (!follow || animal===follow) && animal!==this.skipUntilPan && !(this.obscured.get(animal)>this.age) &&
       clearView(this.cm,this.eye,at,this.traffic),!this.manual,true);
     if (old!==b) {
-      if (this.manual && old && old===this.tracked) this.released=old;
+      if (this.manual && old && old===this.tracked) this.skipUntilPan=old;
       if (!this.manual && old && old===this.tracked && (this.confirmed===old || this.noDepth)) this.holdZoom=.8;
       this.confirmed=null;
       this.catchUntil=0;

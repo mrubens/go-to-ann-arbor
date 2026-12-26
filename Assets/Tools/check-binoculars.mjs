@@ -6,6 +6,7 @@ const { CameraSystem }=await import('../../Web/js/cameras.js');
 const { ThirdPersonControllerManager }=await import('../../Web/js/controllers.js');
 const { Binoculars }=await import('../../Web/js/binoculars.js');
 const { PersonRig }=await import('../../Web/js/pedestrians.js');
+const { dogRig, dogCenter }=await import('../../Web/js/dog-stride.js');
 globalThis.__menorahWatch?.unref();
 
 const v=(...args)=>new THREE.Vector3(...args);
@@ -26,9 +27,9 @@ const cm=Object.assign(Object.create(ThirdPersonControllerManager.prototype),{
 cm.bindKeyboard();
 const camera=new THREE.PerspectiveCamera(56,16/9);
 const cs=new CameraSystem(node(),cm,camera);
-const birds=[], scene=new THREE.Scene();
+const birds=[], drawn=[], scene=new THREE.Scene();
 const moon={disc:null,minOpening:.65};
-const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},null,()=>true,scene,moon);
+const glass=new Binoculars(cs,{book:{index:new Map()}},{cityBirds:{birds}},{dogs:{drawn}},()=>true,scene,moon);
 let elapsed=0;
 glass.focus.now=()=>elapsed;
 const tick=dt=>{
@@ -48,6 +49,7 @@ for (const fps of [20,30,60,120]) for (const preset of ['chase','pov']) {
   tick(dt);
   const fov=camera.fov, nearPlane=camera.near;
   assert(glass.start('key'));
+  if (preset==='chase') near(glass.pitch,0); // No subject ahead. Start at eye level.
   glass.noDepth=false;
   for(let i=0;i<fps;i++) tick(dt);
   assert(!glass.name.textContent && !glass.note.textContent);
@@ -65,6 +67,14 @@ for (const fps of [20,30,60,120]) for (const preset of ['chase','pov']) {
   for(let i=0;i<fps;i++) tick(dt);
   assert.equal(glass.focus.subject,finch);
   assert(glass.field<2.5);
+  const pitch=glass.pitch;
+  finch.perchTurn={}; finch.hop=.031; finch.y+=finch.hop;
+  tick(dt);
+  near(glass.pitch,pitch,.00001);
+  finch.y-=finch.hop; finch.hop=0; finch.perchTurn=null;
+  tick(dt);
+  near(glass.pitch,pitch,.00001);
+  assert.equal(glass.tracked,finch);
   const yaw=glass.yaw, lens=glass.field;
   glass.moveGlass(.03,0);
   for(let i=0;i<fps*.3;i++) tick(dt);
@@ -230,6 +240,63 @@ assert(back.head.z>.96 && Math.abs(back.chest.x)<.02);
 person.speed=2;
 face(140);
 assert.equal(rig.gaze,null);
+
+// A dog walking at heel sits inside the chase camera's broad search,
+// even though it's far below the sightline once the lenses are up.
+person.speed=0;
+const pet=dogRig(20);
+pet.breed={name:'Black Lab Mix',dogName:'Dolly',scale:1,long:1};
+pet.torso.makeTranslation(-.95,120,.73);
+drawn.push(pet);
+cm.dog={rig:pet,following:true,owner:{clip:1,side:-1},family:{free:true,throwView:0,cancelThrow:noop}};
+function raiseOnWalk() {
+  cs.resetForTeleport();
+  tick(1/60);
+  assert(glass.start('key'));
+  for(let i=0;i<20;i++) tick(1/60);
+  return glass.focus.subject;
+}
+assert.equal(raiseOnWalk(),null,'raising binoculars should look past the leashed dog');
+near(glass.pitch,0);
+const toDog=dogCenter(pet,v()).sub(glass.eye);
+glass.pan(glass.yaw-Math.atan2(toDog.x,toDog.z),glass.pitch-Math.asin(toDog.y/toDog.length()));
+tick(1/60);
+assert.equal(glass.focus.subject,pet,'aiming down at your own dog still works');
+glass.confirmed=pet;
+for(let i=0;i<130;i++) tick(1/60);
+assert.equal(glass.name.textContent,'Dolly');
+glass.lower();
+tick(1/60);
+assert(glass.start('key'));
+tick(1/60);
+assert.equal(glass.focus.subject,pet,'reopen on a deliberately framed dog');
+const pigeon={kind:'pigeon',x:2.15,y:120,z:10,spec:{cy:.15,len:.34},scale:1};
+birds.push(pigeon);
+cm.dog.owner.clip=0;
+assert.equal(raiseOnWalk(),pet,'off-leash companions are still candidates');
+cm.dog.owner.clip=1;
+assert.equal(raiseOnWalk(),pigeon,'look past the dog to a bird farther along the path');
+birds.length=0;
+const neighbourDog=dogRig(21);
+neighbourDog.breed=pet.breed;
+neighbourDog.torso.makeTranslation(0,120,6);
+drawn.push(neighbourDog);
+assert.equal(raiseOnWalk(),neighbourDog,'a different dog of the same breed can still be found');
+drawn.length=0;
+cm.dog=null;
+glass.stop();
+
+// Keep a deliberate downward sightline and its chase-to-eye parallax.
+cs.resetForTeleport();
+cs.orbitPitchOffset=.49;
+for(let i=0;i<16;i++) tick(1/60);
+const down=camera.getWorldDirection(v()).multiplyScalar(19).add(camera.position);
+assert(glass.start('key'));
+tick(1/60);
+assert(glass.pitch<-.2);
+near(glass.direction.angleTo(down.sub(glass.eye)),0);
+glass.stop();
+
 // Looking at a wall is passive. The same reticle must still pick up
 // a bird in front of it and discard a delayed read from the wall.
 birds.length=0;

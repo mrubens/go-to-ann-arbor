@@ -25,7 +25,7 @@ import { campusPaverAt, PAVER_RISE } from './campus-grounds.js';
 import { LIFT } from './ground-lifts.js';
 import { flightMesh, winterRoost } from './bird-flight.js';
 import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './animal-birds.js';
-import { hopDistance, stepBird, stepDistance } from './bird-steps.js';
+import { hopDistance, stepBird, stepDistance, turnOnPerch } from './bird-steps.js';
 import { birdWalks, frequency, inSeason, makeBranch, perchMaterial } from './bird-habitats.js';
 import { voiceFor } from './bird-calls.js';
 import { TIER, XBOX } from './device-tier.js';
@@ -547,7 +547,10 @@ function createCityBirds(group, { parkAt, treesNear }) {
     if (b.timer<=0) {
       b.timer=.8+r()*2;
       b.state='look';
-      b.heading=a+(downy?Math.PI:(r()<.5?-1:1)*(1.13+.6*r()));
+      const next=a+(downy?Math.PI:(r()<.5?-1:1)*(1.13+.6*r()));
+      const angle=wrap(next-b.heading);
+      if (!b.fresh && Math.abs(angle)>Math.PI/2) b.perchTurn={angle, elapsed:0};
+      b.heading=next;
     }
     if (b.song<=0) {
       sound(kind,b,.82);
@@ -756,6 +759,7 @@ function createCityBirds(group, { parkAt, treesNear }) {
     p.yaw = ease(p.yaw, b.state === 'stop' ? 0.9 * (b.cock || 1) : b.state === 'look' || b.state === 'coo' ? Math.sin(now * (b.K.hops ? 3 : 0.9) + b.seed) * (b.kind==='downy'?.21:.8) : 0, b.K.hops ? 12 : 5);
 
     if (onFoot) { stepBird(b, dt, walked, floor); return; }
+    if (b.perchTurn && b.mode === 'ground') { turnOnPerch(b, dt); return; }
     if (b.mode !== 'ground') stepBird(b, dt, 0, null);
     _f.set(Math.sin(b.heading) * Math.cos(b.pitch), Math.sin(b.pitch), Math.cos(b.heading) * Math.cos(b.pitch));
     _u.set(0, 1, 0);

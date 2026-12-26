@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import './offline-scene.mjs';
 const { Matrix4, Quaternion, Vector3 } = await import('three/webgpu');
 const { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } = await import('../../Web/js/animal-birds.js');
-const { stepBird, stepDistance, hopDistance } = await import('../../Web/js/bird-steps.js');
+const { stepBird, stepDistance, hopDistance, turnOnPerch } = await import('../../Web/js/bird-steps.js');
 
 const height = (x,z) => .042*(x-3980) + .03*(z-317);
 const farMatrix = new Matrix4(), world = new Vector3(), delta = new Vector3();
@@ -108,5 +108,26 @@ for (const dt of [1/120,1/30,1/15,.1]) {
   }
   assert(planted && airborne);
   assert(Math.abs(distance-.38*3.1)<1e-6);
+}
+// The feet should leave the branch during a reversal, even when the
+// turn crosses +/- pi, with no change of perch or residual tilt.
+for (const dt of [1/120, 1/60, 1/15, .1]) {
+  const b = { p:{...BIRD_FOLDED}, q:new Quaternion(), gy:1.2, heading:-1.45,
+    perchTurn:{angle:2.85, elapsed:0} };
+  let peak=0;
+  for (let i=0; i<24 && b.perchTurn; i++) {
+    turnOnPerch(b, dt);
+    peak = Math.max(peak, b.y-b.gy);
+    if (b.perchTurn) assert(b.p.hop>0 && b.y>b.gy);
+  }
+  assert(peak>.025 && peak<.032);
+  assert.equal(b.perchTurn,null);
+  assert.equal(b.y,b.gy);
+  assert.equal(b.p.hop,0);
+  assert(Math.abs(2*Math.atan2(b.q.y,b.q.w)-b.heading)<1e-6);
+  b.perchTurn={angle:-2.85, elapsed:0};
+  turnOnPerch(b,dt);
+  stepBird(b,dt,0,null); // takes off mid-hop
+  assert(!b.perchTurn && !b.p.hop);
 }
 console.log('Seven walking bird rigs, flock detail, stops and songbird hops OK. Worst planted toe drift', (1000*worst).toFixed(3),'mm/frame.');
