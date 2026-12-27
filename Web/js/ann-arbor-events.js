@@ -3,6 +3,7 @@
 // `to` is where choosing one takes you: a Teleport destination's key, or
 // 'tailgate' and 'fire', whose spots main.js looks up.
 import { dayOfYear } from './seasons.js';
+import { angellEvent } from './angell-site.js';
 import { marketOpens } from './market-site.js';
 import { santaConDay } from './santacon-site.js';
 import { detroitParts, two } from './game-clock.js';
@@ -20,6 +21,8 @@ export function onThisDay(date) {
   const day = date.slice(5);
   if (day === '11-25') list.push({ type: 'lights', title: 'First night of lights', to: 'mainst', place: 'Main Street', time: '18:00' });
   if (day === '12-25') list.push({ type: 'lights', title: 'Christmas lights', to: 'mainst', place: 'Main Street', time: '18:00' });
+  const observatory = angellEvent(date);
+  if (observatory) list.push(observatory);
   const game = tailgateGame(date);
   if (game) list.push(invitation(game));
   list.push(...homeGames(date));

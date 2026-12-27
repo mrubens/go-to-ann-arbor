@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { positionWorld, attribute, mx_noise_float, smoothstep, mix, float, vec3, abs, fract, max, min, time, exp, uniform } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight, GROUND_ORDER } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { splitByCell } from './merge-static.js';
@@ -731,7 +731,7 @@ function smooth01(t) {
 async function buildPools(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/pools.json')));
+    data = await jsonAsset('data/pools.json');
   } catch (error) { log(`[pools] no pool data: ${error}`); }
   return createPools(group, data);
 }

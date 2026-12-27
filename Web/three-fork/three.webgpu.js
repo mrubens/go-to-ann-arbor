@@ -37367,6 +37367,10 @@ class WebGLBackend extends Backend {
 			const watchLink = ( resolve ) => {
 
 				const parallel = this.parallel;
+				// Lamp: the loading screen compiles one program at a time on
+				// phones. Short retries can save a whole display frame per
+				// program. Longer links and all live draws stay frame-paced.
+				let fastChecks = promises !== null && this.serialWarmup ? 3 : 0;
 				const checkStatus = () => {
 
 					// A streamed chunk can leave before its program finishes linking.
@@ -37381,6 +37385,11 @@ class WebGLBackend extends Backend {
 
 						this._completeCompile( renderObject, pipeline );
 						resolve?.();
+
+					} else if ( fastChecks > 0 ) {
+
+						if ( fastChecks -- === 3 ) gl.flush();
+						setTimeout( checkStatus, 1 );
 
 					} else {
 

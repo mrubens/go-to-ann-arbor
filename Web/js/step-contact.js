@@ -28,16 +28,19 @@ export function stairSpeed(p, input, stairAt) {
     // naturally lengthening the stride when crossing the rows obliquely.
     // Short porch stairs can still be climbed two at a time.
     const running = Math.abs(input) > 3.1;
-    const descending = f.trail && downhill > 0;
+    // Indoor flights have straight treads but need the same downhill
+    // cadence and weight transfer as long outdoor stairways.
+    const flight = f.trail || f.flight;
+    const descending = flight && downhill > 0;
     const depth = f.tread / along;
     const stride = depth * (!stands && !descending && running ? 1.65 : 1);
     if (t < 1.02) {
       p.rig.stepLength = stride;
-      if (stands || f.trail) p.rig.stairGrade = -Math.sign(downhill) * f.riser / depth;
+      if (stands || flight) p.rig.stairGrade = -Math.sign(downhill) * f.riser / depth;
     }
     // Taking two rows downhill would strand the heel above the
     // lower one. Run down at a faster cadence instead.
-    const cadence = descending && running ? 3.8 : f.trail && !running ? 3 : 3.4;
+    const cadence = descending && running ? 3.8 : flight && !running ? 3 : 3.4;
     const pace = stride * (sign < 0 ? 2.4 : stands ? 3.75 : cadence);
     limit = Math.min(limit, Math.sqrt(pace * pace + 24 * Math.max(0, t - .84)));
     // The next section can be steeper around a corner. Start braking

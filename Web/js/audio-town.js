@@ -22,7 +22,7 @@ export class TownSounds {
     this.due = new Map();
     this.onOpen = (shop, door) => {
       if (!this.beds.playing || this.audio.context.currentTime < this.nextBell) return;
-      const name = shop === 'Dairy' ? 'shopbell' : (shop === 'Liberty' || shop === 'Ross') ? 'shopdoor' : null;
+      const name = shop === 'Dairy' ? 'shopbell' : (shop === 'Liberty' || this.city.cm?.walkIns?.studyHalls?.some(h => h.sp.key === shop)) ? 'shopdoor' : null;
       if (name && this.shot(name, { x: door.x, y: door.y + 2, z: door.z }, name === 'shopbell' ? .29 : .2, 4, 16))
         this.nextBell = this.audio.context.currentTime + 1.4;
     };
@@ -119,7 +119,7 @@ export class TownSounds {
       this.samples.get('shopdoor');
       if (hall.openNow && this.audio.acoustics?.space === 'shop' &&
           shops.roomAt(this.p.x, this.p.y, this.p.z)?.shop === hall)
-        this.loop('gallery', hall.sp.studyHall, .109, 12, 39, 3150, .964, .45);
+        this.loop('gallery', Array.isArray(hall.sp.studyHall) ? this.nearest(hall.sp.studyHall, Infinity) : hall.sp.studyHall, .109, 12, 39, 3150, .964, .45);
     }
     if (argus && Math.hypot(this.p.x-argus.cx, this.p.z-argus.cz) < 32) {
       this.samples.get('shopdoor');

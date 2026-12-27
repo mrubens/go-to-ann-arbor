@@ -29,7 +29,7 @@ export function metalwork() {
     corner(d, hex, f, u, v);
     index.push(n, n + 1, n + 2, n, n + 2, n + 3);
   }
-  function triangle(a, b, c, hex, f, uvA, uvB, uvC) {
+  function triangle(a, b, c, hex, f = steel, uvA = [], uvB = [], uvC = []) {
     const n = pos.length / 3;
     corner(a, hex, f, ...uvA);
     corner(b, hex, f, ...uvB);
@@ -106,7 +106,7 @@ export function metalwork() {
 
 // A few square centimetres to a metre of printed detail. One atlas
 // for an entire assembly, with a clear gutter around every inscription.
-export function lettering(name, width, height) {
+export function lettering(name, width, height, pack = false) {
   const canvas = document.createElement('canvas');
   // Draw the larger sign sheets directly at phone resolution. The
   // painters (including later kiosk updates) and UVs stay in design units.
@@ -120,10 +120,19 @@ export function lettering(name, width, height) {
   map.colorSpace = THREE.SRGBColorSpace;
   map.flipY = false;
   map.anisotropy = 4;
-  let x = 0, y = 0, row = 0;
+  let bottom = 0;
+  const rows = [];
   function tile(w, h, draw) {
-    if (x + w > width) { x = 0; y += row; row = 0; }
-    if (y + h > height) throw new RangeError(`Full lettering atlas: ${name}`);
+    // Mixed-size signs and floors can fill the unused ends of earlier
+    // rows. Keep the simple sequential layout for fixed sign sheets.
+    let row = rows[rows.length - 1];
+    if (pack) row = rows.find(r => r.x + w <= width && h <= r.h && h > r.h * .55);
+    if (!row || row.x + w > width) {
+      row = { x: 0, y: bottom, h: 0 };
+      rows.push(row);
+    }
+    const { x, y } = row;
+    if (y + h > height || w > width) throw new RangeError(`Full lettering atlas: ${name}`);
     const pad = 4;
     ctx.save();
     ctx.translate(x + pad, y + pad);
@@ -133,8 +142,9 @@ export function lettering(name, width, height) {
     draw(ctx, w - 2 * pad, h - 2 * pad);
     ctx.restore();
     const rect = [(x + pad) / width, (y + pad) / height, (w - pad * 2) / width, (h - pad * 2) / height];
-    row = Math.max(row, h);
-    x += w;
+    row.h = Math.max(row.h, h);
+    row.x += w;
+    bottom = Math.max(bottom, y + h);
     map.needsUpdate = true;
     return rect;
   }

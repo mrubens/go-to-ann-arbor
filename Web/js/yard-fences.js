@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { asset } from './city-asset.js';
+import { unzipped } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { TIER } from './device-tier.js';
@@ -39,15 +39,6 @@ function readFences(buf) {
     at += n * 12;
   }
   return squares;
-}
-
-async function unzipped(url) {
-  const packed = await asset(url);
-  if (!packed) return null;
-  const head = new Uint8Array(packed, 0, 2);
-  return head[0] === 0x1f && head[1] === 0x8b
-    ? await new Response(new Response(packed).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    : packed;
 }
 
 // One square's fences, decoded: { x0, z0, x1, z1, h, kind, width, seed, osm, bridged }

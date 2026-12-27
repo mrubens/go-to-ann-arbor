@@ -25,6 +25,13 @@ tri(1, 1, clay);
 tri(1, 1, rock);
 tri(1, 0.16, rock);
 tri(0.26, 1, rock);
+// The cut stone and tall wall share a tint, but each triangle still
+// chooses its own finish. The glass path still takes three RGB triplets.
+assert.equal(B.stone.finish.length, 5);
+assert.equal(B.stone.finish[2], B.stone.finish[3]);
+assert.equal(B.stone.col.length, 0);
+B.tri(B.glass, [604, 40, 499], [605, 40, 499], [604, 41, 499], clay);
+assert.deepEqual(B.glass.col, [...clay, ...clay, ...clay].map(v => v ** 2.2));
 const g = new THREE.BufferGeometry();
 masonryColors(g, B.stone);
 const c = g.attributes.masonry;
@@ -33,7 +40,12 @@ assert.deepEqual(
   [0, 3, 6, 9, 12].map((i) => finish(c, i)),
   [0, 1, 2, 3, 3]
 );
-assert(Math.abs(c.getX(0) - plain[0] ** 2.2) < 0.00001);
+for (const [face, tint] of [plain, clay, rock, rock, rock].entries()) {
+  for (let n = 0; n < 3; n++) {
+    const i = 3 * face + n;
+    for (const [k, value] of [c.getX(i), c.getY(i), c.getZ(i)].entries()) assert(Math.abs(value - tint[k] ** 2.2) < 0.00001);
+  }
+}
 assert(Math.abs((c.getW(3) - 0.25) * 1000 - 64 - groundHeight(604, 499)) < 0.01);
 assert.equal(B.stone.finish, null);
 const { group } = buildLandmarks(new THREE.Scene());

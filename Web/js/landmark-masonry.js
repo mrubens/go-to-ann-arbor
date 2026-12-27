@@ -33,12 +33,14 @@ export function masonryPalette(brick, stone) {
 // carries the type of finish and the level of the ground at its foot.
 // The stock fits higher and lower courses on the same sloping block.
 export function masonryColors(geo, data) {
-  const { pos, col, finish } = data,
+  const { pos, finish } = data,
     out = new Uint16Array((pos.length / 3) * 4);
   const ground = new Map();
   const encode = (c) => Math.round(Math.min(1, Math.max(0, c)) * 65535);
   for (let i = 0, j = 0; i < pos.length; i += 9) {
-    let kind = finish[i / 9];
+    const tint = finish[i / 9];
+    const red = encode(tint.r), green = encode(tint.g), blue = encode(tint.b);
+    let kind = tint.kind;
     if (kind === 2) {
       // Small carved pieces, sills and caps are each one piece of stone.
       const height = Math.max(pos[i + 1], pos[i + 4], pos[i + 7]) - Math.min(pos[i + 1], pos[i + 4], pos[i + 7]);
@@ -59,9 +61,9 @@ export function masonryColors(geo, data) {
         }
         extra = kind * 0.25 + THREE.MathUtils.clamp(g + 64, 1, 249) * 0.001;
       }
-      out[j++] = encode(col[k]);
-      out[j++] = encode(col[k + 1]);
-      out[j++] = encode(col[k + 2]);
+      out[j++] = red;
+      out[j++] = green;
+      out[j++] = blue;
       out[j++] = encode(extra);
     }
   }

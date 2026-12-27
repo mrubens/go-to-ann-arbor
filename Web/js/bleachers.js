@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { accessibleStands } from './allmendinger-stands.js';
 import { standAt } from './allmendinger-fields.js';
@@ -186,7 +186,7 @@ function createBleachers(group, data) {
 async function buildBleachers(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/bleachers.json')));
+    data = await jsonAsset('data/bleachers.json');
   } catch (error) { log(`[bleachers] no bleacher data: ${error}`); }
   return createBleachers(group, data);
 }

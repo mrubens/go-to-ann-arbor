@@ -11,6 +11,7 @@ import { DOG_PARKS, dogParkFixture } from './dog-park-sites.js';
 import { buhrTennis, buhrBeds } from './buhr-site.js';
 import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
 import { bartonBench } from './barton-site.js';
+import { campusFixture, museumPost } from './campus-sites.js';
 import { gallupFixture } from './gallup-site.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
 import { bandemerBin, bandemerEdges } from './bandemer-site.js';
@@ -490,6 +491,10 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   for (let i = 0; i < realLights.length; i += 4) {
     const post = realLights[i + 2] === 1, ornate = realLights[i + 2] === 2;
     let lx = realLights[i], lz = realLights[i + 1];
+    // Retain the post at Shapiro on the other side of the entry path.
+    if (lx === 927.8 && lz === 397.7) lx = 932.2;
+    const relocated = museumPost(lx, lz);
+    if (relocated) [lx, lz] = relocated;
     const a = realLights[i + 3] * Math.PI / 180;
     let outX = Math.cos(a), outZ = Math.sin(a);
     if (!post && !ornate) {
@@ -1082,6 +1087,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     if (AM[i + 2] === 0 && (fieldSeat(streetFurniture.amenities[i], streetFurniture.amenities[i + 1]) || burnsFixture(AM[i],AM[i+1]))) continue;
     const moved = gallupFixture(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
       || bartonBench(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
+      || campusFixture(streetFurniture.amenities[i],streetFurniture.amenities[i+1])
       || AM[i+2] === 1 && (burnsBin(AM[i], AM[i+1]) || bandemerBin(AM[i], AM[i+1]))
       || parkSeat(AM[i], AM[i+1]);
     const x = moved?.[2] ?? AM[i], z = moved?.[3] ?? AM[i + 1], kind = FURN_KINDS[AM[i + 2]];

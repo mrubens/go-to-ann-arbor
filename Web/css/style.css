@@ -198,6 +198,25 @@ html.flat-glass .panel, html.flat-glass .popover {
   overflow: hidden;
 }
 
+/* The city's street sign needs no image request. Keep it until one of the
+   illustrations arrives, then fade it out for the rest of the slideshow. */
+.loader-slides > .street-sign {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  max-width: none;
+  height: max-content;
+  padding: .47em .72em .43em;
+  font-size: clamp(24px, 4.4vw, 44px);
+  border-radius: .28em;
+  outline-offset: -.16em;
+  outline-width: .06em;
+  transition: opacity .25s ease;
+}
+
+.loader-slides.has-picture > .street-sign { opacity: 0; }
+
 .loader-slide {
   position: absolute;
   inset: 0;
@@ -272,7 +291,7 @@ html.flat-glass .panel, html.flat-glass .popover {
   gap: 24px;
   padding: 28px max(34px, env(safe-area-inset-right)) max(26px, env(safe-area-inset-bottom)) max(34px, env(safe-area-inset-left));
   pointer-events: none;
-  animation: rise-in 0.8s var(--ease-out) both;
+  animation: rise-in 0.3s var(--ease-out) both;
 }
 
 .loader-meta {

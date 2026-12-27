@@ -23,12 +23,18 @@ const glass=`
     <div role="status" aria-atomic="true"><strong></strong><span></span></div>
     <button type="button" class="field-page" hidden>View in Passport</button>
   </div>
+  <div class="scope-target">
+    <button type="button" class="scope-prev" aria-label="Previous target">‹</button>
+    <button type="button" class="scope-name" title="Center telescope" aria-live="polite"></button>
+    <button type="button" class="scope-next" aria-label="Next target">›</button>
+  </div>
   <button type="button" class="field-close" aria-label="Lower binoculars">
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
   </button>`;
 
 export class Binoculars {
-  constructor(cameraSystem, passport, animals, traffic, canWatch, scene, moon) {
+  constructor(cameraSystem, passport, animals, traffic, canWatch, scene, moon, scopeOnly=false) {
+    this.scopeOnly=scopeOnly;
     this.cs=cameraSystem;
     this.cm=cameraSystem.controllerManager;
     this.book=passport.book;
@@ -70,6 +76,9 @@ export class Binoculars {
     };
     this.page.onclick=openSighting;
     this.exit.onclick=()=>this.lower();
+    for (const [name,step] of [['prev',-1],['name',0],['next',1]]) {
+      root.querySelector('.scope-'+name).onclick=()=>this.scope?.point(this,step);
+    }
     const button=this.button=document.getElementById('raise-binoculars');
     const {signal}=this.abort;
     button.addEventListener('click',()=>this.start('touch'),{signal});
@@ -96,7 +105,10 @@ export class Binoculars {
           if (!e.repeat) this.taps.add(e.code);
         }
       }
-      else if (e.code==='Escape') this.lower();
+      else if (this.scope && (e.code==='Space' || e.code==='KeyO')) {
+        if (!e.repeat) this.scope.point(this,1);
+      }
+      else if (e.code==='Escape' || (this.scope && e.code==='KeyF')) this.lower();
       else if (e.code==='KeyP' && this.book.index.has(this.sighting)) openSighting();
       else if (e.code!=='KeyO' && e.code!=='Space') { this.stop(); return; }
       e.preventDefault();
@@ -126,21 +138,23 @@ export class Binoculars {
     const ok=this.available();
     if (this.active && (!ok || this.player!==this.cm.getActiveEntity() ||
         this.serial!==this.cm.visitSerial || this.preset!==this.cs.activePresetId)) this.stop();
-    if (this.button.hidden===ok) this.button.hidden=!ok;
+    if (!this.scopeOnly && this.button.hidden===ok) this.button.hidden=!ok;
   }
 
   setEye() {
+    if (this.scope) return this.eye.copy(this.scope.eye);
     const p=this.player;
     if (p.type==='kayak') return boatEye(p,this.eye);
     const h=p.sitting ? p.sitting.hipY+.765*(p.rig?.s??1) : 1.68;
     this.eye.set(p.position.x,p.position.y+h,p.position.z);
   }
 
-  start(method) {
-    if (this.active || !this.available() || document.querySelector('.popover:popover-open, dialog[open]')) return false;
+  start(method,scope=null) {
+    if (this.active || (this.scopeOnly && !scope) || !this.available() || document.querySelector('.popover:popover-open, dialog[open]')) return false;
     const {cs,cm}=this;
     this.player=cm.getActiveEntity();
-    const resume=this.sameView(this.player);
+    this.scope=scope;
+    const resume=!scope && this.sameView(this.player);
     this.framing=null;
     if (this.serial!==cm.visitSerial || this.mode!==cm.activeMode || this.preset!==cs.activePresetId) this.focus.reset();
     this.mode=cm.activeMode;
@@ -172,10 +186,17 @@ export class Binoculars {
     cm.observing=true;
     cm.viewInside=true;
     cs._clearPointers();
-    if (!resume) this.raise();
+    if (scope) {
+      this.focus.reset();
+      this.root.classList.add('telescope');
+      this.root.setAttribute('aria-label','Telescope');
+      this.exit.setAttribute('aria-label','Leave telescope');
+      for (const key of ['prev','next']) this.root.querySelector('.scope-'+key).hidden=scope.count<2;
+      scope.point(this,0);
+    } else if (!resume) this.raise();
     document.body.classList.add('watching-birds');
     this.root.hidden=false;
-    this.exit.hidden=method!=='touch';
+    this.exit.hidden=!scope && method!=='touch';
     this.clearReadout();
     return true;
   }
@@ -215,6 +236,7 @@ export class Binoculars {
   // Remember a place, not a particular bird. It can fly away while the
   // binoculars are down. A brief look away keeps partial ID progress.
   lower() {
+    if (this.scope) return this.stop();
     const {cs,player,eye,direction,tracked}=this;
     if (this.active && this.age && (this.preset==='chase' || this.preset==='pov') &&
         this.player===this.cm.getActiveEntity() && this.serial===this.cm.visitSerial) {
@@ -273,6 +295,12 @@ export class Binoculars {
     if (this.padX || this.padY) cs.waitForLookRelease=true;
     if (this.drag && this.root.hasPointerCapture(this.drag.id)) this.root.releasePointerCapture(this.drag.id);
     this.drag=null;
+    if (this.scope) {
+      this.scope=null;
+      this.root.classList.remove('telescope');
+      this.root.setAttribute('aria-label','Binoculars');
+      this.exit.setAttribute('aria-label','Lower binoculars');
+    }
     this.active=null;
     this.confirmed=null;
     this.tracked=null;
@@ -297,6 +325,12 @@ export class Binoculars {
   // the lenses until release, leaving the stick free for fine adjustment.
   pad(held,pressed,back,stick,dt) {
     if (back && this.active) { this.lower(); return true; }
+    if (this.scope) {
+      if (pressed) this.scope.point(this,1);
+      this.padX=stick.x; this.padY=stick.y;
+      return true;
+    }
+    if (this.scopeOnly) return false;
     if (pressed && this.available() && !this.active) this.padDown=0;
     if (this.padDown!=null) {
       if (!held) {
@@ -357,11 +391,15 @@ export class Binoculars {
   }
 
   view(dt) {
-    const {cs,cm,focus}=this;
+    const {focus}=this;
     this.manual=Math.max(0,this.manual-dt);
     this.steer(dt);
     this.setEye();
     this.holdZoom=Math.max(0,this.holdZoom-dt);
+    if (this.scope) {
+      this.project();
+      return;
+    }
     let lens=this.holdZoom ? this.field : 18;
     // Keep pace for a moment while wingbeats or a passing branch
     // obscure the breast. The ID clock still needs a visible subject.
@@ -406,6 +444,11 @@ export class Binoculars {
     }
     this.field+=(lens-this.field)*(1-Math.exp(-dt*(this.age<.45?9:5)));
     this.age+=dt;
+    this.project();
+  }
+
+  project() {
+    const {cs,cm}=this;
     const c=Math.cos(this.pitch);
     this.direction.set(Math.sin(this.yaw)*c,Math.sin(this.pitch),Math.cos(this.yaw)*c);
     cs.currentPos.copy(this.eye);
@@ -437,7 +480,7 @@ export class Binoculars {
   }
 
   observe(dt) {
-    if (!this.active) return;
+    if (!this.active || this.scope) return;
     const {focus}=this, old=focus.subject;
     // Widening the lens after panning away mustn't pull the very same
     // bird back to center. Another deliberate pan can pick it up again.

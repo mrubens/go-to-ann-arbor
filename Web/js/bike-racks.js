@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log, random } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { blockLift } from './wheel-support.js';
 import { loosePose, launch, tumble } from './bike-motion.js';
@@ -382,7 +382,7 @@ function createBikeRacks(group, data, colliders, trees, paved) {
 
 async function loadBikeRacks() {
   try {
-    return JSON.parse(new TextDecoder().decode(await asset('data/bike-racks.json')));
+    return await jsonAsset('data/bike-racks.json');
   } catch (error) { log(`[bike racks] no rack data: ${error}`); }
   return null;
 }

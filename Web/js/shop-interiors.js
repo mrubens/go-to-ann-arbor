@@ -487,6 +487,12 @@ function poseOf(person, t) {
       } else if (sp.pose === 'lean') {
         L[0] = 0.2; L[1] = 0.99; L[2] = 0.36; R[0] = -0.2 + nowAndThen(t, 8, 2, ph) * 0.1; R[1] = 0.99 + nowAndThen(t, 8, 2, ph) * 0.08; R[2] = 0.4;
         P.head[0] = look * 0.4; P.head[1] = 0.42;
+      } else if (sp.pose === 'observe') {
+        // Follow the mount overhead, then glance down at the exhibit card.
+        const label = nowAndThen(t, 12 + ph * 4, 3.4, ph * 5);
+        P.head[0] = look * .61;
+        P.head[1] = -.359 - .091 * Math.sin(t * .42 + ph * 5) + label * .609;
+        P.shoulder[2] = -.039 + sway + label * .083;
       } else if (sp.pose === 'browse') {
         const take = nowAndThen(t, 7 + ph * 4, 2.6, ph * 3);
         R[0] = -0.19; R[1] = 0.9 + take * (0.45 + ph * 0.3); R[2] = 0.08 + take * 0.34;

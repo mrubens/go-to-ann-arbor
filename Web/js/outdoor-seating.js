@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { blockAt, TOWN_BOUNDS } from './city-config.js';
 import { onStreetLife, patiosOpen } from './street-life.js';
@@ -339,7 +339,7 @@ function createOutdoorSeating(group, data) {
 async function buildOutdoorSeating(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/outdoor-seating.json')));
+    data = await jsonAsset('data/outdoor-seating.json');
   } catch (error) { log(`[outdoor seating] no seating data: ${error}`); }
   return createOutdoorSeating(group, data);
 }

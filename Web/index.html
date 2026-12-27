@@ -9,8 +9,84 @@
   <!-- every file the page fetches kept in its resource timings (250 by default; it fetches about 500), so what it
        fetched before its first frame can be counted (Assets/Tools/first-frame-bytes.mjs) -->
   <script>performance.setResourceTimingBufferSize && performance.setResourceTimingBufferSize(4000);</script>
-  <!-- Lamp's building blocks for the page (LampAI, LampStore, LampNative). -->
-  <script src="lamp.js"></script>
+  <script>
+    // Start the first picture before the module graph competes for the connection.
+    const loadingDeck = (() => {
+      if (window.lampPreview) return;
+      const slides = [
+        { src: 'img/loading/main-street.jpg', label: 'Main Street · Downtown', pos: '58% 60%' },
+        { src: 'img/loading/road-work.jpg', label: 'Road Work · Downtown', pos: '50% 56%' },
+        { src: 'img/loading/big-house.jpg', label: 'The Big House · Michigan Stadium', pos: '50% 45%' },
+        { src: 'img/loading/parachute-jump.jpg', label: 'Parachute Jump · Over Ann Arbor', pos: '46% 48%' },
+        { src: 'img/loading/hook-game.jpg', label: 'Hook Game · West Liberty', pos: '54% 52%' },
+        { src: 'img/loading/boat-launch.jpg', label: 'Boat Launch · Huron River', pos: '52% 56%' },
+        { src: 'img/loading/dog-walk.jpg', label: 'Dog Walk · Downtown', pos: '56% 56%' },
+        { src: 'img/loading/diag-scooter.jpg', label: 'The Diag & Burton Tower · Central Campus', pos: '50% 52%' },
+        { src: 'img/loading/arb-buggy.jpg', label: 'Nichols Arboretum · The Arb', pos: '50% 54%' },
+        { src: 'img/loading/argo-cascades.jpg', label: 'Argo Cascades · Huron River', pos: '44% 54%' },
+        { src: 'img/loading/gallup-fishing.jpg', label: 'Gallup Park · Huron River', pos: '52% 52%' },
+        { src: 'img/loading/rollback-stunt.jpg', label: 'Rollback Ramp · Old West Side', pos: '48% 50%' },
+        { src: 'img/loading/train-cab.jpg', label: 'Train Cab · Huron River Line', pos: '56% 52%' },
+        { src: 'img/loading/city-bus.jpg', label: 'Transit Bus · Downtown', pos: '56% 54%' },
+        { src: 'img/loading/kerrytown-plow.jpg', label: 'Snow Day · Kerrytown', pos: '46% 52%' },
+        { src: 'img/loading/downtown-theater.jpg', label: 'Rainy Night · Liberty & State', pos: '54% 54%' },
+        { src: 'img/loading/huron-hills-golf.jpg', label: 'Huron Hills Golf Course', pos: '44% 50%' },
+        { src: 'img/loading/dog-ride.jpg', label: 'Shotgun Jump · Ann Arbor', pos: '48% 42%' },
+        { src: 'img/loading/park-swing.jpg', label: 'Park Swing · Ann Arbor', pos: '54% 50%' },
+        { src: 'img/loading/sidewalk-cafe.jpg', label: 'Sidewalk Cafe · Main Street', pos: '52% 56%' },
+        { src: 'img/loading/river-tubing.jpg', label: 'River Tubing · Huron River', pos: '46% 56%' },
+        { src: 'img/loading/airport-takeoff.jpg', label: 'Ann Arbor Municipal Airport', pos: '52% 48%' }
+      ];
+      // One shuffled deck kept across loads, so every picture is seen once before any comes round again. A picture
+      // is drawn from the deck as it's shown, so a slow load goes on through the whole list rather than repeating,
+      // and the next load starts where this one stopped. A spent deck is shuffled anew, with the last few shown
+      // kept to its end.
+      const DECK_KEY = 'loadingDeck', RECENT = 4;
+      const shuffled = (list) => {
+        for (let i = list.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [list[i], list[j]] = [list[j], list[i]];
+        }
+        return list;
+      };
+      const names = slides.map((s) => s.src);
+      const stored = (key) => {
+        try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+      };
+      let deck = stored(DECK_KEY).filter((src, i, all) => names.includes(src) && all.indexOf(src) === i);
+      let recent = stored(DECK_KEY + 'Last').filter((src) => names.includes(src)).slice(-RECENT);
+      const peek = () => {
+        if (!deck.length) {
+          const old = (src) => recent.includes(src);
+          deck = shuffled(names.filter((src) => !old(src))).concat(shuffled(names.filter(old)));
+        }
+        return slides.find((s) => s.src === deck[0]);
+      };
+      const spend = (slide) => {
+        deck = deck.filter((src) => src !== slide.src);
+        recent = recent.filter((src) => src !== slide.src).concat(slide.src).slice(-RECENT);
+        try {
+          localStorage.setItem(DECK_KEY, JSON.stringify(deck));
+          localStorage.setItem(DECK_KEY + 'Last', JSON.stringify(recent));
+        } catch {}
+      };
+
+      const first = document.createElement('link');
+      first.rel = 'preload';
+      first.as = 'image';
+      first.fetchPriority = 'high';
+      first.href = peek().src;
+      document.head.appendChild(first);
+      return { peek, spend };
+    })();
+  </script>
+  <!-- Let the loading screen paint while Lamp downloads. Deferred scripts
+       still run in order, with Lamp available before the game module. -->
+  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
+  <link rel="stylesheet" href="./css/calendar.css" />
+  <link rel="stylesheet" href="./css/passport.css" />
+  <link rel="stylesheet" href="./css/binoculars.css" />
+  <script src="lamp.js" defer></script>
   <!-- Page modules resolve the names in the ./ scope. Lamp rewrites live edits
        to absolute URLs using imports, so map those URLs to the same fork too.
        A kept renderer and new materials must use one copy of the TSL stack. -->
@@ -33,7 +109,7 @@
       }
     }
   </script>
-  <!-- Fetch the city modules in parallel before stylesheets; the module graph controls evaluation order. -->
+  <!-- Fetch city modules in parallel. The module graph controls evaluation order. -->
   <link rel="modulepreload" href="./js/city-geodata.js" />
   <link rel="modulepreload" href="./js/terrain.js" />
   <link rel="modulepreload" href="./js/city-config.js" />
@@ -96,10 +172,6 @@
     })();
   </script>
   <script type="module" src="./js/main.js"></script>
-  <link rel="stylesheet" href="./css/style.css?v=20261031-titlebar" />
-  <link rel="stylesheet" href="./css/calendar.css" />
-  <link rel="stylesheet" href="./css/passport.css" />
-  <link rel="stylesheet" href="./css/binoculars.css" />
 </head>
 <body>
   <!-- Icon sprite (24 × 24 stroke icons, drawn in currentColor) -->
@@ -168,11 +240,13 @@
 
   <!-- Loading Screen: cycling GTA-style Ann Arbor illustrations -->
   <div id="loading-overlay" role="status" aria-live="polite">
-    <div id="loading-slides" class="loader-slides" aria-hidden="true"></div>
+    <div id="loading-slides" class="loader-slides" aria-hidden="true">
+      <span class="street-sign">Ann Arbor</span>
+    </div>
     <div class="loader-vignette" aria-hidden="true"></div>
     <div class="loader-bar">
       <div class="loader-meta">
-        <div id="loading-status">Loading city code and data...</div>
+        <div id="loading-status">Loading the city...</div>
         <div class="loader-track is-indeterminate" aria-hidden="true"><span id="loading-progress" class="loader-fill"></span></div>
       </div>
     </div>
@@ -184,65 +258,8 @@
       const overlay = document.getElementById('loading-overlay');
       const stage = document.getElementById('loading-slides');
       const caption = document.getElementById('loading-scene');
-      if (!overlay || !stage || window.lampPreview || overlay.classList.contains('hidden')) return;
-
-      const slides = [
-        { src: 'img/loading/main-street.jpg', label: 'Main Street · Downtown', pos: '58% 60%' },
-        { src: 'img/loading/road-work.jpg', label: 'Road Work · Downtown', pos: '50% 56%' },
-        { src: 'img/loading/big-house.jpg', label: 'The Big House · Michigan Stadium', pos: '50% 45%' },
-        { src: 'img/loading/parachute-jump.jpg', label: 'Parachute Jump · Over Ann Arbor', pos: '46% 48%' },
-        { src: 'img/loading/hook-game.jpg', label: 'Hook Game · West Liberty', pos: '54% 52%' },
-        { src: 'img/loading/boat-launch.jpg', label: 'Boat Launch · Huron River', pos: '52% 56%' },
-        { src: 'img/loading/dog-walk.jpg', label: 'Dog Walk · Downtown', pos: '56% 56%' },
-        { src: 'img/loading/diag-scooter.jpg', label: 'The Diag & Burton Tower · Central Campus', pos: '50% 52%' },
-        { src: 'img/loading/arb-buggy.jpg', label: 'Nichols Arboretum · The Arb', pos: '50% 54%' },
-        { src: 'img/loading/argo-cascades.jpg', label: 'Argo Cascades · Huron River', pos: '44% 54%' },
-        { src: 'img/loading/gallup-fishing.jpg', label: 'Gallup Park · Huron River', pos: '52% 52%' },
-        { src: 'img/loading/rollback-stunt.jpg', label: 'Rollback Ramp · Old West Side', pos: '48% 50%' },
-        { src: 'img/loading/train-cab.jpg', label: 'Train Cab · Huron River Line', pos: '56% 52%' },
-        { src: 'img/loading/city-bus.jpg', label: 'Transit Bus · Downtown', pos: '56% 54%' },
-        { src: 'img/loading/kerrytown-plow.jpg', label: 'Snow Day · Kerrytown', pos: '46% 52%' },
-        { src: 'img/loading/downtown-theater.jpg', label: 'Rainy Night · Liberty & State', pos: '54% 54%' },
-        { src: 'img/loading/huron-hills-golf.jpg', label: 'Huron Hills Golf Course', pos: '44% 50%' },
-        { src: 'img/loading/dog-ride.jpg', label: 'Shotgun Jump · Ann Arbor', pos: '48% 42%' },
-        { src: 'img/loading/park-swing.jpg', label: 'Park Swing · Ann Arbor', pos: '54% 50%' },
-        { src: 'img/loading/sidewalk-cafe.jpg', label: 'Sidewalk Cafe · Main Street', pos: '52% 56%' },
-        { src: 'img/loading/river-tubing.jpg', label: 'River Tubing · Huron River', pos: '46% 56%' },
-        { src: 'img/loading/airport-takeoff.jpg', label: 'Ann Arbor Municipal Airport', pos: '52% 48%' }
-      ];
-      // One shuffled deck kept across loads, so every picture is seen once before any comes round again. A picture
-      // is drawn from the deck as it's shown, so a slow load goes on through the whole list rather than repeating,
-      // and the next load starts where this one stopped. A spent deck is shuffled anew, with the last few shown
-      // kept to its end.
-      const DECK_KEY = 'loadingDeck', RECENT = 4;
-      const shuffled = (list) => {
-        for (let i = list.length - 1; i > 0; i--) {
-          const j = Math.floor(Math.random() * (i + 1));
-          [list[i], list[j]] = [list[j], list[i]];
-        }
-        return list;
-      };
-      const names = slides.map((s) => s.src);
-      const stored = (key) => {
-        try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-      };
-      let deck = stored(DECK_KEY).filter((src, i, all) => names.includes(src) && all.indexOf(src) === i);
-      let recent = stored(DECK_KEY + 'Last').filter((src) => names.includes(src)).slice(-RECENT);
-      const peek = () => {
-        if (!deck.length) {
-          const old = (src) => recent.includes(src);
-          deck = shuffled(names.filter((src) => !old(src))).concat(shuffled(names.filter(old)));
-        }
-        return slides.find((s) => s.src === deck[0]);
-      };
-      const spend = (slide) => {
-        deck = deck.filter((src) => src !== slide.src);
-        recent = recent.filter((src) => src !== slide.src).concat(slide.src).slice(-RECENT);
-        try {
-          localStorage.setItem(DECK_KEY, JSON.stringify(deck));
-          localStorage.setItem(DECK_KEY + 'Last', JSON.stringify(recent));
-        } catch {}
-      };
+      if (!overlay || !stage || !loadingDeck || window.lampPreview || overlay.classList.contains('hidden')) return;
+      const { peek, spend } = loadingDeck;
 
       const slots = [0, 1].map(() => {
         const img = document.createElement('img');
@@ -286,6 +303,7 @@
           if (stopped || revealed) return;
           revealed = true;
           incoming.onload = incoming.onerror = null;
+          if (!shown) stage.classList.add('has-picture');
           activeSlot = nextSlot;
           spend(slide);
           lastAdvance = performance.now();
@@ -316,6 +334,7 @@
           clearTimeout(timer);
           timer = setTimeout(() => show(peek()), 1500);
         };
+        incoming.fetchPriority = shown ? 'auto' : 'high';
         incoming.src = slide.src;
         if (incoming.complete && incoming.naturalWidth > 0) reveal();
       };
@@ -561,8 +580,13 @@
     <button id="tp-diag" class="pop-item tp-btn" data-teleport="diag" type="button"><span class="pop-name">The Diag</span><span class="pop-sub">Central Campus</span></button>
     <button id="tp-burton" class="pop-item tp-btn" data-teleport="burton" type="button"><span class="pop-name">Burton Memorial Tower</span><span class="pop-sub">N University Ave · Central Campus</span></button>
     <button id="tp-hill" class="pop-item tp-btn" data-teleport="hill" type="button"><span class="pop-name">Hill Auditorium</span><span class="pop-sub">N University Ave · Central Campus</span></button>
+    <button id="tp-angell" class="pop-item tp-btn" data-hangout="Angell" type="button"><span class="pop-name">Angell Hall</span><span class="pop-sub">State Street · Rooftop observatory</span></button>
+    <button id="tp-law" class="pop-item tp-btn" data-hangout="Law" type="button"><span class="pop-name">Law Library</span><span class="pop-sub">Law Quad · Reading room</span></button>
+    <button id="tp-hatcher" class="pop-item tp-btn" data-hangout="Hatcher" type="button"><span class="pop-name">Hatcher Graduate Library</span><span class="pop-sub">The Diag · Reading room &amp; bridge to Shapiro</span></button>
+    <button id="tp-shapiro" class="pop-item tp-btn" data-hangout="Shapiro" type="button"><span class="pop-name">Shapiro Library</span><span class="pop-sub">The UGLi · Bridge to Hatcher on 3</span></button>
+    <button id="tp-museum" class="pop-item tp-btn" data-hangout="Museum" type="button"><span class="pop-name">Museum of Natural History</span><span class="pop-sub">Mastodons · Whale skeletons</span></button>
     <button id="tp-ross" class="pop-item tp-btn" data-hangout="Ross" type="button"><span class="pop-name">Ross School of Business</span><span class="pop-sub">Tappan Ave · Davidson Winter Garden</span></button>
-    <button id="tp-union" class="pop-item tp-btn" data-teleport="union" type="button"><span class="pop-name">Michigan Union</span><span class="pop-sub">S State St · Central Campus</span></button>
+    <button id="tp-union" class="pop-item tp-btn" data-hangout="Union" type="button"><span class="pop-name">Michigan Union</span><span class="pop-sub">State St · Glass courtyard</span></button>
     <button id="tp-league" class="pop-item tp-btn" data-teleport="league" type="button"><span class="pop-name">Michigan League</span><span class="pop-sub">N University Ave · Central Campus</span></button>
     <button id="tp-rackham" class="pop-item tp-btn" data-teleport="rackham" type="button"><span class="pop-name">Rackham Building</span><span class="pop-sub">E Washington St · Central Campus</span></button>
     <button id="tp-umma" class="pop-item tp-btn" data-teleport="umma" type="button"><span class="pop-name">Museum of Art</span><span class="pop-sub">S State St · UMMA</span></button>

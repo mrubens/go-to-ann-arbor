@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { drawStops } from './stop-sign.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { blockAt, nearestRoads } from './city-config.js';
 import { stopIndex, linesAt } from './stop-routes.js';
@@ -28,13 +28,8 @@ function localTime(ms) {
 
 async function loadTheRide(url = './data/theride.json.gz', name = 'theride') {
   try {
-    const packed = await asset(url);
-    if (!packed) return null;
-    const head = new Uint8Array(packed, 0, 2);
-    const bytes = head[0] === 0x1f && head[1] === 0x8b
-      ? await new Response(new Response(packed).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-      : packed;
-    const data = JSON.parse(new TextDecoder().decode(bytes));
+    const data = await jsonAsset(url);
+    if (!data) return null;
     log(`[${name}] ${data.routes.length} routes, ${data.stops.length} stops, ${data.trips.length} trips (feed ${data.feed[0]})`);
     return data;
   } catch (error) {

@@ -1146,6 +1146,9 @@ class ThirdPersonControllerManager {
       ent.fallen = null;
       if (ent.chute) this.dropChute();
       ent.rig.ragdolling = false;
+      // A lift (or any return from a roof to a room below it) keeps
+      // the same x,z. Release the old roof before planting either foot.
+      this._personStanding?.clear();
       ent.rig.reset(ent.position.x, ent.position.z, ent.heading, personGround, this);
       ent.crowd.begin();
       ent.crowd.add(ent.rig, 0);
@@ -4089,6 +4092,13 @@ class ThirdPersonControllerManager {
     this.poseTime = (this.poseTime ?? 0) + (dt || 0);
     const p = this.entities.person;
     if (p) {
+      const light = p.crowd?.roomLight;
+      if (light) {
+        const { x, y, z } = p.position;
+        const indoors = this.activeMode === 'person' && this.walkIns?.roomAt?.(x, y, z);
+        const night = THREE.MathUtils.smoothstep(cityUniforms.uInteriorGlow.value, .38, 1.4);
+        light.value = THREE.MathUtils.damp(light.value, indoors ? .12 + .57 * night : 0, 6, dt || 0);
+      }
       const dx = focus ? p.position.x - focus.x : 0;
       const dz = focus ? p.position.z - focus.z : 0;
       const c = this.entities.car;

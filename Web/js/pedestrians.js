@@ -23,6 +23,7 @@ import {
   dFdy,
   time,
   normalLocal,
+  normalWorld,
   varying,
   uniform,
   vertexStage,
@@ -1526,6 +1527,7 @@ class PersonCrowd {
    */
   constructor(maxCount, { farDistance = 34, castShadow = true, player = false, weather = null, festive = false, contacts = false, packs = true } = {}) {
     this.player = player;
+    this.roomLight = player ? uniform(0) : null;
     this.festive = festive;
     this.weather = player ? null : weather;
     this.contacts = contacts ? [] : null;
@@ -1544,6 +1546,13 @@ class PersonCrowd {
       const personal = player && detail === 1;
       const soak = personal ? uniform(new THREE.Vector4(0, 0, 0, 0)) : null;
       const mesh = new THREE.Mesh(buildPersonGeometry(detail, false, personal), createPersonMaterial(pose, detail, driver, leftOpen, personal, festive, soak, packs));
+      // The roof screens the sun, but not the light from the room.
+      // Match the indoor visitors while retaining the player's skin
+      // and cloth shading. Keep one program across the threshold.
+      if (personal) {
+        const bounce = normalWorld.y.mul(.32).add(.76).mul(this.roomLight);
+        mesh.material.emissiveNode = mesh.material.colorNode.mul(vec3(1, .875, .738)).mul(bounce);
+      }
       mesh.name = detail === 1 ? 'PeopleNear' : detail ? 'PeopleMiddle' : 'PeopleFar';
       mesh.count = 1; // one (degenerate) person until warm-up finishes, so the pipelines compile up front
       mesh.frustumCulled = false;
@@ -2776,6 +2785,21 @@ class PersonRig {
       foot.tz -= sn * foot.side * (gap - across);
     }
     foot.ty = ground(owner, foot.tx, foot.tz);
+    // A full stride can project past a railing onto another floor.
+    // Shorten it to the last reachable point. Once the body leaves
+    // the edge the normal airborne pose takes over.
+    if (this.soleFloor && !this.stairGrade && Math.abs(foot.ty - this.lastFloor) > this.legLength) {
+      const dx = foot.tx - x, dz = foot.tz - z;
+      let lo = 0, hi = 1;
+      foot.ty = this.lastFloor;
+      for (let i = 0; i < 6; i++) {
+        const t = (lo + hi) * .5, y = ground(owner, x + dx * t, z + dz * t);
+        if (Math.abs(y - this.lastFloor) > this.legLength) hi = t;
+        else { lo = t; foot.ty = y; }
+      }
+      foot.tx = x + dx * lo;
+      foot.tz = z + dz * lo;
+    }
     foot.tyaw = yawPred + foot.side * GAIT.toeOut;
     if (this.soleFloor) fitStep(foot, s, this.soleFloor, owner?.stairAt, this.stairGrade);
     else if (owner?.nearFeet === false) foot.targetPitch = -Math.atan(incline) * (1 - 2 * this.back);

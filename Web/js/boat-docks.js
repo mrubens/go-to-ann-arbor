@@ -6,7 +6,7 @@ import { BARTON_DOCK } from './barton-site.js';
 import { clearFixed, clearHull, dockOutline, HULL_REACH, hullAt, keelClearance } from './hull-contact.js';
 import { fitDocks, fitMoorings, miter } from './dock-fit.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { MOBILE } from './device-tier.js';
 import { detailRange } from './scene-culling.js';
 import { kayakGeometry } from './touring-kayak.js';
@@ -364,7 +364,7 @@ function createBoatDocks(group, data) {
 async function buildBoatDocks(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/boat-docks.json')));
+    data = await jsonAsset('data/boat-docks.json');
   } catch (error) { log(`[docks] no dock data: ${error}`); }
   const flowers = plantWetlands(group, data);
   const docks = createBoatDocks(group, data);

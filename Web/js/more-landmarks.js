@@ -13,6 +13,11 @@ import { YOST, CRISLER, crislerFloor, serviceDrives } from './arena-sites.js';
 import { wallSections, wallBox } from './room-walls.js';
 import { crislerBowl, yostRink } from './arena-interiors.js';
 import { buildRoss } from './ross-building.js';
+import { buildAngell } from './angell-hall.js';
+import { buildLaw } from './law-library.js';
+import { buildMuseum } from './museum.js';
+import { buildUnion } from './union-house.js';
+import { buildLibraries } from './campus-libraries.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
@@ -557,26 +562,18 @@ function museumOfArt(B, T) {
 }
 const ringPts = (r) => { const out = []; for (let i = 0; i < r.length; i += 2) out.push({ x: r[i], z: r[i + 1] }); return out; };
 
-function hatcher(B, T) {
-  const front = surveyAt(840, 365), stacks = surveyAt(840, 410);
-  if (!front) return null;
-  const r = front.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
-  B.prism(r, g - 2, Y(1.6), LIME_DARK);
-  T.walls(r, Y(1.6), Y(15.6), BRICK_BUFF);
-  B.ringWindows(r, [[2.8, 5.4], [6.8, 9.6], [11, 13.6]], 3.4, 1.5, GLASS, 0.03, g);
-  T.band(r, Y(15.6), Y(17), LIME, 0.3);
-  // The Diag side. Keep the existing footprint, roof height and shared
-  // masonry, brick and window batches.
-  const e = edgeFacing(r, 0, -1), c = e.L / 2;
+// The 1920 front keeps its hand-built fans and piers. The five
+// bays now look into the reading room and open into the lobby.
+function hatcherFront(B, T, r, g) {
+  const Y = (y) => g + y;
+  const e = { ax: 811, az: 339.25, tx: 1, tz: 0, nx: 0, nz: -1, L: 55 }, c = e.L / 2;
   const K = ktTools(B, T);
   const stone = [0.79, 0.74, 0.64], reveal = [0.43, 0.39, 0.32], trim = [0.43, 0.34, 0.22];
   const panes = [[0.29, 0.39, 0.43], [0.38, 0.48, 0.53], [0.43, 0.55, 0.63], [0.49, 0.62, 0.71]];
   const box = (u, w, lo, hi, from, to, col) => T.ebox(e, u - w / 2, u + w / 2, Y(lo), Y(hi), from, to, col);
   const face = (u, w, lo, hi, d, col, m) => K.face(e, u - w / 2, u + w / 2, Y(lo), Y(hi), d, col, m);
 
-  // Buff brick wings, with lintels and divided lights over the survey's
-  // window openings. Use exactly the pitch and centres of ringWindows.
-  face(c, e.L, 1.6, 15.6, 0.012, BRICK_BUFF, B.brick);
+  // Divided lights and stone lintels at the two brick wings.
   const count = Math.floor(e.L / 3.4);
   for (let i = 0; i < count; i++) {
     const u = c + (i - (count - 1) / 2) * 3.4;
@@ -593,24 +590,26 @@ function hatcher(B, T) {
   box(c, e.L + 0.7, 15.37, 15.57, 0, 0.47, LIME);
   box(c, e.L + 0.6, 16.7, 17, 0.3, 0.53, stone);
 
-  box(c, 30, 0, 16, 0, 0.6, LIME);
+  box(c, 30, 14.18, 16, -0.05, 0.6, LIME);
+  box(c, 30, 5.77, 6.32, -0.05, 0.62, LIME);
+  box(c, 30, -5, -.03, -0.05, 0.6, LIME_DARK);
+  r.solid(823, 338.5, 854, 339.25, Y(2.86), Y(17.4));
   for (let k = 0; k < 5; k++) {
     const u = c - 12 + k * 6;
-    // The foundation follows the lowest corner, almost 3 m below the
-    // plaza. Set each door on its own landing under a common lintel.
-    const [x, , z] = K.P(e, u, 0, 0.8);
-    const sill = groundHeight(x, z) + LIFT.slab - g;
-    box(u, 2.86, sill - 0.24, 5.92, 0.59, 0.68, reveal);
-    face(u, 2.52, sill - 0.16, 5.82, 0.706, BRONZE);
-    face(u, 2.23, 5.37, 5.73, 0.73, panes[1], B.glass);
+    const x = e.ax + u, half = 1.3;
+    // Enqueue the central pair first so the Diag arrival looks at it.
+    r.door({ x: e.ax + c + [0, -6, 6, -12, 12][k], z: 338.56, nx: 0, nz: -1 },
+      2 * half, 2.86, g, trim, [.85, .68, .4]);
+    box(u, 2.63, 2.86, 3.08, 0.12, 0.85, BRONZE);
+    face(u, 2.63, 3.08, 5.79, 0.69, panes[1], B.see);
+    box(u, 2.63, 4.78, 4.89, 0.66, 0.81, trim);
     for (const s of [-1, 1]) {
-      box(u + s * 1.48, 0.25, sill - 0.3, 5.9, 0.59, 0.96, stone);
-      const door = u + s * 0.58;
-      face(door, 1.09, sill - 0.12, 5.25, 0.735, trim);
-      face(door, 0.91, sill + 0.28, 5.16, 0.752, BRONZE);
-      face(door, 0.8, sill + 0.75, 5.08, 0.77, panes[0], B.glass);
-      face(door, 0.79, sill + 0.32, sill + 0.65, 0.77, trim);
-      box(u + s * 0.15, 0.046, sill + 0.83, sill + 1.34, 0.77, 0.85, [0.82, 0.64, 0.35]);
+      box(u + s * .54, .08, 3.08, 5.79, .64, .77, trim);
+      box(u + s * 1.48, .36, 0, 5.9, .11, .96, stone);
+      box(u + s * 2.22, 1.57, 0, 5.9, -.04, .6, LIME);
+      box(u + s * 2.4, 1.31, 6.31, 14.22, -.04, .61, LIME);
+      const b = x + s * 3;
+      r.solid(Math.min(b, x + s * half), 338.31, Math.max(b, x + s * half), 339.3, g - 4, Y(2.86));
     }
     box(u, 3.5, 5.82, 5.96, 0.6, 1.05, LIME_DARK);
     box(u, 4.36, 6.04, 6.23, 0.59, 1.07, stone);
@@ -625,7 +624,7 @@ function hatcher(B, T) {
     };
     for (let j = 0; j < 4; j++) {
       const lo = 6.32 + (spring - 6.32) * j / 4, hi = 6.32 + (spring - 6.32) * (j + 1) / 4;
-      face(u, 2 * rad, lo, hi, 0.68, panes[j], B.glass);
+      face(u, 2 * rad, lo, hi, 0.68, panes[j], B.see);
       face(u, 2 * rad, hi - 0.065, hi + 0.065, 0.784, BRONZE);
     }
     for (const s of [-1, 1]) {
@@ -637,7 +636,11 @@ function hatcher(B, T) {
     for (let i = 0; i < 18; i++) {
       const key = i === 8 || i === 9;
       const outer = key ? 2.32 : 2.14, depth = key ? 1.04 : 0.95;
-      B.tri(B.glass, arc(0, 0, 0.68), arc(i, rad, 0.68), arc(i + 1, rad, 0.68), panes[3]);
+      // Fill between the arch and the lintel, including from inside.
+      const top = (p) => [p[0], Y(14.21), p[2]];
+      const a = arc(i, rad, 0.52), b = arc(i + 1, rad, 0.52);
+      B.quad(B.stone, a, b, top(b), top(a), stone);
+      B.tri(B.see, arc(0, 0, 0.68), arc(i, rad, 0.68), arc(i + 1, rad, 0.68), panes[3]);
       const band = (r0, r1, d0, d1, col) => B.quad(B.stone,
         arc(i, r0, d0), arc(i, r1, d1), arc(i + 1, r1, d1), arc(i + 1, r0, d0), col);
       band(1.72, 1.9, 0.68, depth, reveal);
@@ -662,18 +665,6 @@ function hatcher(B, T) {
   B.signBands.push({ tenant: 'Hatcher Graduate Library', x, y, z, nx: e.nx, nz: e.nz, height: .96, width: 21, light: true });
   box(c, 30.98, 16.7, 16.96, 0.6, 1.45, LIME);
   box(c, 30.55, 17.12, 17.4, -0.1, 1.22, LIME_DARK);
-  const out = [{ s: front, maxY: Y(17.4) }];
-  if (stacks) {
-    const q = stacks.ring, h = stacks.height;
-    B.prism(q, g - 2, Y(1.6), LIME_DARK);
-    T.walls(q, Y(1.6), Y(h - 1), BRICK_BUFF);
-    const rows = [];
-    for (let y = 3; y < h - 3; y += 3) rows.push([y, y + 1.9]);
-    B.ringWindows(q, rows, 2.4, 0.7, GLASS, 0.03, g);
-    T.band(q, Y(h - 1), Y(h), LIME, 0.25);
-    out.push({ s: stacks, maxY: Y(h) });
-  }
-  return out;
 }
 
 // a roof between rings scaled toward the middle: [scale, height] from the eaves up
@@ -3768,7 +3759,11 @@ const MODELS = [
   ['Michigan League', michiganLeague],
   ['Rackham Building', rackham],
   ['Museum of Art', museumOfArt],
-  ['Hatcher Library', hatcher],
+  ['Museum of Natural History', (B, T, group) => buildMuseum(B, group, { surveyAt, landmarkFootprint, seatAt, inShop })],
+  ['Law Quad and Cook Legal Research Building', (B, T, group) => buildLaw(B, group, { surveyAt, seatAt, inShop })],
+  ['Michigan Union Courtyard', (B, T, group) => buildUnion(B, group, { seatAt, inShop })],
+  ['Angell Hall & Observatory', (B, T, group) => buildAngell(B, group, { surveyAt, seatAt, inShop })],
+  ['Hatcher and Shapiro Libraries', (B, T, group) => buildLibraries(B, T, group, { surveyAt, seatAt, inShop, hatcherFront })],
   ['Crisler Center', crisler],
   ['Yost Ice Arena', yost],
   ['Ross School of Business', (B, T, group) => buildRoss(B, group, { surveyAt, seatAt, inShop })],
@@ -4039,7 +4034,7 @@ function buildWalkIns(group, specs = [], covered = []) {
       const open = Boolean(s.near && s.sp.open?.(LIFE));
       s.openNow = open;
       if (!open) s.visits?.close();
-      for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken;
+      for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken && (!s.sp.present || s.sp.present(sp, LIFE));
       if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
       if (!open) continue;
       const folk = peopleOf(s);
@@ -4152,6 +4147,14 @@ function buildWalkIns(group, specs = [], covered = []) {
   // The floor or step under (x, z) the player on foot stands on, coming from height y: the highest of a shop's decks
   // (its floor, the steps up to its doors) no more than a step above them, or -Infinity (controllers.js
   // getGroundHeight, as a parking structure's decks)
+  const flights = shops.flatMap(s => s.sp.flights || []);
+  function stairAt(x, z, y) {
+    for (const f of flights) {
+      if (x < f.x0 || x >= f.x1 || z < f.z0 || z >= f.z1) continue;
+      const run = (x - f.ox) * f.ux + (z - f.oz) * f.uz;
+      if (Math.abs(y - (f.y0 - run * f.riser / f.tread)) <= 1.15) return f;
+    }
+  }
   function top(x, z, y) {
     let best = -Infinity;
     // The tile follows the slope to Maynard, 6 cm above the sidewalk.
@@ -4184,17 +4187,26 @@ function buildWalkIns(group, specs = [], covered = []) {
     if (!hit) { held = 1; return false; }
     const rooms = hit.shop.sp.rooms;
     const fittings = hit.shop.sp.tallFittings;
-    const inside = (x, z, m) => {
+    // Connected rooms can overlap in plan. Follow the level occupied
+    // by each point on the sightline, not a bookcase six metres above.
+    const levels = hit.room.bounds != null;
+    const atLevel = (x, y, z) => rooms.find(({ bounds: b, floor, ceil }) =>
+      x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && y > floor + .07 && y < ceil);
+    const inside = (x, y, z, m) => {
       if (fittings) for (const f of fittings) {
+        if (y < f.minY || y > f.maxY + m) continue;
         if (x > f.x0 - m && x < f.x1 + m && z > f.z0 - m && z < f.z1 + m) return false;
       }
+      if (levels) return atLevel(x, y, z) && atLevel(x + m, y, z) && atLevel(x - m, y, z) &&
+        atLevel(x, y, z + m) && atLevel(x, y, z - m);
       return rooms.some((r) => inRing(r.ring, x, z) && inRing(r.ring, x + m, z) && inRing(r.ring, x - m, z) && inRing(r.ring, x, z + m) && inRing(r.ring, x, z - m));
     };
     const ceilAt = (x, z) => { let c = hit.room.ceil; for (const r of rooms) if (inRing(r.ring, x, z)) c = r.ceil; return c; };
     // how far out it may be: up to a hand's width from the walls (`soft`), eased toward; never past a couple of
     // fingers' from them (`hard`), however fast the walls come at it
     const reach = (m) => {
-      const ok = (t) => inside(at.x + (cam.x - at.x) * t, at.z + (cam.z - at.z) * t, m);
+      const head = at.y + 1.45;
+      const ok = (t) => inside(at.x + (cam.x - at.x) * t, head + (cam.y - head) * t, at.z + (cam.z - at.z) * t, m);
       for (let i = 1; i <= 24; i++) {
         if (ok(i / 24)) continue;
         let lo = (i - 1) / 24, hi = i / 24;
@@ -4208,7 +4220,10 @@ function buildWalkIns(group, specs = [], covered = []) {
     held = Math.min(held, hard);
     let f = held;
     if (f < 1) { cam.x = at.x + (cam.x - at.x) * f; cam.z = at.z + (cam.z - at.z) * f; }
-    cam.y = Math.max(hit.room.floor + 0.5, Math.min(cam.y, ceilAt(cam.x, cam.z) - 0.25));
+    if (levels) {
+      const room = atLevel(cam.x, at.y + 1.45 + (cam.y - at.y - 1.45) * f, cam.z) || hit.room;
+      cam.y = Math.max(room.floor + .5, Math.min(cam.y, room.ceil - .25));
+    } else cam.y = Math.max(hit.room.floor + 0.5, Math.min(cam.y, ceilAt(cam.x, cam.z) - 0.25));
     look.y = Math.min(look.y, hit.room.ceil - 0.3);
     return true;
   }
@@ -4240,7 +4255,8 @@ function buildWalkIns(group, specs = [], covered = []) {
     return out;
   }
   // each shop's first door and the middle of its rooms, for the Teleport list's Hangouts (main.js)
-  const entrances = () => shops.map((s) => ({ key: s.sp.key, name: s.sp.name, door: s.doors[0], cx: s.cx, cz: s.cz, arrive: s.sp.arrive }));
+  const entrances = () => shops.flatMap(({ sp, doors, cx, cz }) =>
+    [sp, ...(sp.otherEntrances ?? [])].map(({ key, name, arrive, door = 0 }) => ({ key, name, arrive, door: doors[door], cx, cz })));
   // Bring the chase camera in over the shoulder on the walk up to an
   // entrance. While the open doorway is between the eye and the player
   // it can follow them through, provided the line fits between the jambs.
@@ -4282,7 +4298,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   const studyHalls = shops.filter(s => s.sp.studyHall);
   const counter = dairy && new DairyService(group, dairy);
   const coffee = argus && new CoffeeOrder(group, argus);
-  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, studyHalls,
+  return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, studyHalls,
     // A purchase stays with the player after leaving the shop.
     get counter() {
       if (coffee?.waiting || coffee?.carrying || coffee?.focus) return coffee;

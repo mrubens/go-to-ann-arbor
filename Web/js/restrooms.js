@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, positionWorld, fract, smoothstep, mix, float, vec3, color, mx_noise_float } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { mosaicColumns, shelterCore } from './allmendinger-shelter.js';
@@ -235,7 +235,7 @@ function createRestrooms(group, data) {
 async function buildRestrooms(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/restrooms.json')));
+    data = await jsonAsset('data/restrooms.json');
   } catch (error) { log(`[restrooms] no restroom data: ${error}`); }
   return createRestrooms(group, data);
 }

@@ -290,9 +290,9 @@ class GamepadControls {
         page: cycleMode, dx: radio, dy: Number(menuEdges[13]) - Number(menuEdges[12]) }, dt);
       return;
     }
-    const scope=this.camera.binoculars;
-    if (scope && (scope.active || recenter || scope.padDown!=null) &&
-        scope.pad(held(11),recenter,closeMap,stick(pad,2),dt)) {
+    const glass=this.camera.binoculars;
+    if (glass && (glass.active || recenter || glass.padDown!=null) &&
+        glass.pad(held(11),recenter,closeMap || (glass.scope && getInOut),stick(pad,2),dt)) {
       this.controller.clearGamepadInput();
       return;
     }
@@ -305,7 +305,7 @@ class GamepadControls {
     // Right stick click powers a bicycle sprint, NOS or a BMX trick.
     const car = this.controller.activeMode === 'car' && this.controller.entities?.car;
     const rightAction = this.controller.pedalBike || (car && (car.nos || car.bmx));
-    if (recenter && !rightAction && scope?.padDown==null) this.camera.resetOrbit();
+    if (recenter && !rightAction && glass?.padDown==null) this.camera.resetOrbit();
     this.hornHeld = held(1);
     if (horn) this.callbacks.onHorn?.();
     if (siren && !this.controller.dog?.following) this.callbacks.onSiren?.();

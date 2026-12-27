@@ -13,7 +13,7 @@ import { TRAILS } from './hiking-trails.js';
 import { bridgeDecks } from './terrain.js';
 import { cityUniforms } from './tsl-materials.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { treatmentAt } from './road-map.js';
 import { arenaSurface } from './arena-sites.js';
 
@@ -71,7 +71,7 @@ async function load() {
     n++;
   }
   const json = async (path) => {
-    try { const b = await asset(path); return b ? JSON.parse(new TextDecoder().decode(b)) : null; } catch { return null; }
+    try { return await jsonAsset(path); } catch { return null; }
   };
   const [streets, mtb] = await Promise.all([json('data/road-surfaces.json'), json('data/mtb-trails.json')]);
   let bricks = 0, loose = 0;

@@ -5,7 +5,7 @@
 // small enough to read whole (data/woods.bin.gz, data/curb-cuts.bin.gz). loadYardData() reads the small ones and the
 // squares' index once, before the city is built; the whole city's yards are read at once only where it's built whole.
 import { drivewayCuts } from './driveway-cuts.js';
-import { asset } from './city-asset.js';
+import { jsonAsset, unzipped } from './city-asset.js';
 import { ACCESS_CUTS, ACCESS_VERSION } from './airport-district-data.js';
 import { unpackPoints, magicOf } from './packed-data.js';
 
@@ -17,22 +17,13 @@ const squareData = new Map();
 const RECENT_SQUARES = 64;
 const files = { index: null, woods: null, cuts: null };
 
-async function unzipped(url) {
-  const packed = await asset(url);
-  if (!packed) throw new Error(`${url} not found`);
-  // a server that sends .gz as Content-Encoding: gzip hands over bytes the browser has already inflated
-  const head = new Uint8Array(packed, 0, 2);
-  return head[0] === 0x1f && head[1] === 0x8b
-    ? await new Response(new Response(packed).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    : packed;
-}
-
 // The squares' index, the woods' trees and the curb cuts
 export async function loadYardData() {
   const [index, woods, cuts] = await Promise.all([
-    asset('data/yards/index.json').then((b) => JSON.parse(new TextDecoder().decode(b))),
+    jsonAsset('data/yards/index.json'),
     unzipped('data/woods.bin.gz'), unzipped('data/curb-cuts.bin.gz')
   ]);
+  if (!index || !woods || !cuts) throw new Error('Missing yard data');
   squareData.clear();
   files.index = index;
   // WDS1: n, then x, z of each tree, then each one's kind (0 woods, 1 parks and cemeteries, 2 yards); WDS2 the same with

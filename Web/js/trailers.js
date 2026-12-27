@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, float, mix, smoothstep, positionGeometry, normalWorld, vec3 } from 'three/tsl';
 import { mergeGeometries, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight, groundTilt, waterLevel, waterColumn, riverDepth, riverbedHeight } from './terrain.js';
 import { inCascades } from './cascades.js';
 import { PARKING_LOTS } from './city-config.js';
@@ -1093,8 +1093,8 @@ function rollbackSpots(most = 9, nearTrack = null, solids = [], seed = 17, runUp
 
 async function buildTruckRigs(group, nearTrack = null, solids = [], keep = null) {
   let docks = [], slips = [];
-  try { docks = JSON.parse(new TextDecoder().decode(await asset('data/truck-docks.json'))).docks || []; } catch (e) { log(`[rigs] no dock data: ${e}`); }
-  try { slips = JSON.parse(new TextDecoder().decode(await asset('data/boat-docks.json'))).slips || []; } catch (e) { log(`[rigs] no launches: ${e}`); }
+  try { docks = (await jsonAsset('data/truck-docks.json')).docks || []; } catch (e) { log(`[rigs] no dock data: ${e}`); }
+  try { slips = (await jsonAsset('data/boat-docks.json')).slips || []; } catch (e) { log(`[rigs] no launches: ${e}`); }
   // the semis: each backed to its dock, straight
   const semis = [];
   for (let i = 0; i + 3 < docks.length; i += 4) {

@@ -1,5 +1,5 @@
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { toWorld, nativeJSON } from './live-feeds.js';
 
 // Lamp: Ann Arbor's real road work. The city's "Downtown Street Closures" layer (its construction-season map, public
@@ -60,8 +60,7 @@ async function loadCityClosures() {
     live = true;
   } catch {
     try {
-      const bytes = await asset('data/city-closures.json');
-      features = JSON.parse(new TextDecoder().decode(bytes)).features;
+      features = (await jsonAsset('data/city-closures.json')).features;
     } catch {
       return null;
     }

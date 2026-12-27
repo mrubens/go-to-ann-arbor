@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { splitByCell } from './merge-static.js';
 import { nearestRoads } from './city-config.js';
@@ -278,7 +278,7 @@ function createMtbTrails(group, data) {
 async function buildMtbTrails(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/mtb-trails.json')));
+    data = await jsonAsset('data/mtb-trails.json');
   } catch (error) { log(`[mtb] no trail data: ${error}`); }
   return createMtbTrails(group, data);
 }

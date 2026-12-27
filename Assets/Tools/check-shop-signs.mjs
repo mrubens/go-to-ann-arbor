@@ -36,6 +36,12 @@ createBuildingFootprints(wall, buildings, () => [], () => 0);
 
 const sites = () => signSites(GEO.signs, GEO.signs.list.length / 7, shopBays(), []);
 const signs = sites();
+// Businesses inside the Union appear on its directory. The north
+// staircase and glazed vestibule shouldn't have loose outdoor signs.
+for (const { i } of signs) {
+  const [x,z] = GEO.signs.list.slice(7*i, 7*i+2);
+  assert(!(x > 557 && x < 574 && z > 457 && z < 458.3), 'Floating Union shop sign');
+}
 const named = name => signs.find(s => s.name === name);
 assert(signs.length > 1000);
 assert.equal(new Set(signs.map(s => s.i)).size, signs.length);

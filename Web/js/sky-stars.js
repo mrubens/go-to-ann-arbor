@@ -68,11 +68,12 @@ function createStars(group) {
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 2);
 
   const uShow = uniform(0), uLimit = uniform(LIMIT_TOWN), uTime = uniform(0);
+  const uFocus = uniform(1);
   const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
   {
     const m = attribute('mag', 'float');
     const p = uv();
-    const r2 = dot(p, p);
+    const r2 = dot(p, p).mul(uFocus);
     const core = max(float(0), float(1).sub(r2)).pow(2.2);
     // brighter by magnitude (each one 2.5 times the next), fading out at the sky's limit tonight
     const bright = pow(float(2.512), float(1.2).sub(m)).min(6).mul(1.6).add(0.22);
@@ -96,12 +97,15 @@ function createStars(group) {
   const rot = new THREE.Matrix4(), sinP = Math.sin(LAT), cosP = Math.cos(LAT);
   let shownAt = -1;
   // `night`: lighting.js nightFactor; `cover`: the clouds' cover; `dark`: 0 in town to 1 out in the country or high up
-  function update(camera, { night = 0, cover = 0, dark = 0, time = 0 } = {}) {
+  function update(camera, { night = 0, cover = 0, dark = 0, time = 0, telescope = 0 } = {}) {
     const show = smoothstep01(0.4, 0.82, night) * Math.max(0, 1 - Math.max(0, cover - 0.15) * 1.6);
     uShow.value = show;
     mesh.visible = show > 0.01 && !!camera;
     if (!mesh.visible) return;
-    uLimit.value = LIMIT_TOWN + (LIMIT_COUNTRY - LIMIT_TOWN) * Math.max(0, Math.min(1, dark));
+    // The telescope gathers more light. Keep point sources small even
+    // when a single degree of sky fills the view through its eyepiece.
+    uFocus.value = telescope ? Math.max(1, (11 / telescope) ** 2) : 1;
+    uLimit.value = telescope ? 6 : LIMIT_TOWN + (LIMIT_COUNTRY - LIMIT_TOWN) * Math.max(0, Math.min(1, dark));
     uTime.value = time;
     // the sky's frame turned by the local sidereal time and tilted to the latitude: east x, up y, south z
     const L = (siderealDegrees(gameMoment()) + LON) * Math.PI / 180, sL = Math.sin(L), cL = Math.cos(L);

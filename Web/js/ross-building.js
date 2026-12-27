@@ -4,47 +4,13 @@ import * as THREE from 'three/webgpu';
 import { attribute, float, mix, normalWorld, positionLocal, smoothstep, texture, vec2, vec3 } from 'three/tsl';
 import { cityUniforms } from './tsl-materials.js';
 import { metalwork } from './metalwork.js';
-import { wallBox, wallSections } from './room-walls.js';
+import { wallBox, wallSections, doorLeaves } from './room-walls.js';
 import { FLOOR, MALL, TAPPAN, heights, garden, rect } from './ross-site.js';
 import { rossExterior } from './ross-exterior.js';
 import { winterGarden } from './winter-garden.js';
 import { rossLettering } from './ross-art.js';
 
-const trim = [0.36, 0.39, 0.41],
-  pull = [0.76, 0.74, 0.69];
-
-// Both entrance leaves fold away from the centre. Keep the threshold
-// and head aligned with the cut in the wall, including the glass.
-function doorLeaves(site, width, head) {
-  const { x, z, nx, nz } = site;
-  return [-1, 1].map((s) => {
-    const tx = s * nz,
-      tz = -s * nx,
-      e = { ax: x - (tx * width) / 2, az: z - (tz * width) / 2, tx, tz, nx, nz };
-    const end = width / 2 - 0.012;
-    return {
-      e,
-      opening: { x, z, halfWidth: width / 2 },
-      silent: s > 0,
-      u0: 0,
-      u1: end,
-      y0: FLOOR,
-      d: 0,
-      leaf(B, T) {
-        const bar = (a, b, lo, hi) => T.ebox(e, a, b, FLOOR + lo, FLOOR + hi, -0.042, 0.042, trim);
-        bar(0, 0.066, 0, head);
-        bar(end - 0.065, end, 0, head);
-        bar(0.066, end - 0.065, 0, 0.18);
-        bar(0.066, end - 0.065, head - 0.085, head);
-        const at = (u, h) => [e.ax + tx * u, FLOOR + h, e.az + tz * u];
-        B.quad(B.see, at(0.066, 0.18), at(end - 0.065, 0.18), at(end - 0.065, head - 0.085), at(0.066, head - 0.085), trim);
-        T.ebox(e, end - 0.18, end - 0.145, FLOOR + 0.83, FLOOR + 1.41, 0.11, 0.145, pull);
-        for (const v of [0.86, 1.36]) T.ebox(e, end - 0.18, end - 0.145, FLOOR + v, FLOOR + v + 0.035, 0.014, 0.11, pull);
-        T.ebox(e, 0.09, end - 0.09, FLOOR + 0.93, FLOOR + 1.01, -0.12, -0.05, pull);
-      }
-    };
-  });
-}
+const trim = [0.36, 0.39, 0.41];
 
 // Bake the soft contact shadows of the fixtures once. Top-down,
 // single channel. No lights, extra draws or ray tests as people move.
@@ -148,7 +114,7 @@ function winterGardenKit(group, B) {
         member(u, v, h - 0.86, h - 0.806);
       }
     }
-    doors.push(...doorLeaves(site, width, head));
+    doors.push(...doorLeaves(site, width, head, FLOOR, trim));
   }
   function add(buffer, mat, name) {
     mat.userData.snow = 0;

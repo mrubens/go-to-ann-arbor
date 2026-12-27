@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { color, smoothstep } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { GLEN, addGlenSkywalk, glenDoor, glenLanding, glenHeight } from './glen-skywalk.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
@@ -570,7 +570,7 @@ function createParkingStructures(group, data) {
 async function buildParkingStructures(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/parking-structures.json')));
+    data = await jsonAsset('data/parking-structures.json');
   } catch (error) { log(`[parking structures] no structure data: ${error}`); }
   return createParkingStructures(group, data);
 }

@@ -3,7 +3,7 @@ import { uv, positionWorld, cameraPosition, fract, fwidth, smoothstep } from 'th
 import { filteredPulse } from './tsl-materials.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { setOnTerrain, groundHeight, drawOver } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { diamondAt } from './allmendinger-fields.js';
@@ -294,7 +294,7 @@ function createBallDiamonds(group, data) {
 async function buildBallDiamonds(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/ball-diamonds.json')));
+    data = await jsonAsset('data/ball-diamonds.json');
   } catch (error) { log(`[ball diamonds] no diamond data: ${error}`); }
   return createBallDiamonds(group, data);
 }

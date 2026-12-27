@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { createSkateConcrete } from './tsl-materials.js';
 import { LIFT } from './ground-lifts.js';
@@ -251,7 +251,7 @@ function createSkatePark(group, data) {
 async function buildSkatePark(group) {
   let data = null;
   try {
-    data = JSON.parse(new TextDecoder().decode(await asset('data/skate-park.json')));
+    data = await jsonAsset('data/skate-park.json');
   } catch (error) { log(`[skate park] no skate park data: ${error}`); }
   return createSkatePark(group, data);
 }

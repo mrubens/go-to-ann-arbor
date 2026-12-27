@@ -1,6 +1,6 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, random, log, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset, readAhead, unzipped } from './city-asset.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import { firstDraws } from './first-draws.js';
 import { nextTask } from './next-task.js';
@@ -103,6 +103,9 @@ import { calendarTime, setCalendarTime, transitClock, worldNow } from './game-cl
 import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
 import { Binoculars } from './binoculars.js';
+import { angellAction } from './angell-site.js';
+import { telescope } from './angell-telescope.js';
+import { southDial } from './campus-landmarks.js';
 import { roostEvening } from './bird-flight.js';
 import { fireNear } from './backyard-fires.js';
 import { createCalendar, describeCalendar } from './calendar.js';
@@ -240,6 +243,11 @@ async function initApp() {
   let warmStart = false;
   let paintedAt = -Infinity;
   const LAST_STAGE = 'Preparing shadows and the first frame...';
+  // Keep Safari's idle windows and the conservative path on Xbox,
+  // native and low-memory phones. Browsers without a memory hint stay
+  // conservative too. With headroom, still yield for paint and input.
+  const waitForCollection = TIER.name === 'phone' &&
+    (XBOX || window.LampNative?.available || !(navigator.deviceMemory >= 8));
   async function showLoadingStage(message) {
     if (loadingStatus) loadingStatus.textContent = message;
     if (loadingTrack) loadingTrack.classList.add('is-indeterminate');
@@ -249,7 +257,7 @@ async function initApp() {
     // 2.8 GB to 2.45 GB at its worst, with the road markings cut a batch at a time (terrain.js), for three seconds more)
     // (and a second and a half before the last stage, with the city built: what the whole build let go is collected then,
     // not left in the page as it plays, about 110 MB on average there, and no start left holding 1.9 GB)
-    if (TIER.name === 'phone') await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
+    if (waitForCollection) await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
     // (a frame waited for only when the last label has been up a while: each wait is a frame and a timer, and a
     // label shown for less than that isn't read)
     if (performance.now() - paintedAt < 150) return;
@@ -264,6 +272,9 @@ async function initApp() {
     paintedAt = performance.now();
   }
 
+  // Start the three surveys with the graphics setup. Only the original
+  // load needs all these files. A live edit can reuse whole city parts.
+  if (liveRuns.n === 1) readAhead(['./data/elevation.bin.gz', './data/river.bin.gz', './data/ground.bin.gz']);
   await showLoadingStage('Initializing graphics...');
 
   // 1. Initialize Three.js WebGPURenderer with 32-bit float reversedDepthBuffer
@@ -388,6 +399,7 @@ async function initApp() {
   // Lamp: the ground's real heights, which everything below is set on (terrain.js)
   await showLoadingStage('Reading the ground\'s heights...');
   const heights = await loadTerrain();
+  if (liveRuns.n === 1) readAhead(['data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'data/gas-stations.json']);
   markInit('terrain');
   // On a phone, or a Mac without much memory (device-tier.js), the ground is built only around where the player starts
   // and filled in as they go (the frame below): where the last play left them, else the car's start on Main St
@@ -433,10 +445,15 @@ async function initApp() {
   // Lamp: the yards, woods and curb cuts, read from their own files (yards.js): where the city streams, the yards'
   // squares are read only as the player comes near; built whole, every square now
   await loadYardData();
-  const gasBytes = await asset('data/gas-stations.json');
-  const gasStations = gasBytes ? JSON.parse(new TextDecoder().decode(gasBytes)) : null;
+  const gasStations = await jsonAsset('data/gas-stations.json');
   const gasCanopies = canopyFootprints(gasStations, true);
   setForecourts(gasCanopies);
+  // Only the fixed map layers. Yard squares are still fetched around the saved start.
+  if (liveRuns.n === 1) readAhead([
+    'data/pools.json', 'data/outdoor-seating.json', 'data/ball-diamonds.json', 'data/bleachers.json',
+    'data/boat-docks.json', 'data/skate-park.json', 'data/mtb-trails.json', 'data/parking-structures.json',
+    'data/restrooms.json', 'data/drafted-houses.json',
+  ]);
   const grid = await live.keep('grid', () => cityPart(async (g) => {
     const made = await buildCityGrid(g, TIER.stream ? null : await allYards());
     addForecourts(g.getObjectByName('CityGrid'), gasCanopies);
@@ -452,6 +469,10 @@ async function initApp() {
   const cityGrid = grid.made;
   restoreCityGrid(cityGrid.shared);
   markInit('cityGrid');
+  if (liveRuns.n === 1) readAhead([
+    'data/districts.json', 'data/neighborhoods.json', 'data/addresses.json', 'data/roof-shapes.json',
+    'data/lidar-roofs.bin.gz', 'data/building-looks.json', 'data/shop-types.json', 'data/street-furniture.json',
+  ]);
   // Lamp: the Argo Cascades' rocks and white water, on the steps of their water (cascades.js)
   const cascadesPart = live.keep('cascades', () => cityPart((g) => buildCascades(g, waterLevel, riverbedHeight, onB2B, cityUniforms),
     { cull: mobile ? setupSceneCulling : null, still: true }), { inputs: [heights, grid] });
@@ -517,6 +538,11 @@ async function initApp() {
       'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
       'js/room-walls.js', 'js/arena-sites.js', 'js/arena-interiors.js', 'js/arena-art.js', 'js/block-m.js', 'js/hockey-rink.js',
       'js/arena-stands.js', 'js/arena-equipment.js',
+      'js/museum.js', 'js/museum-fossils.js', 'js/museum-gallery.js', 'js/museum-wings.js',
+      'js/law-library.js', 'js/law-stone.js', 'js/law-gate.js', 'js/law-art.js', 'js/law-reading.js',
+      'js/union-site.js', 'js/union-house.js', 'js/union-court.js',
+      'js/angell-hall.js', 'js/angell-roof.js', 'js/angell-site.js',
+      'js/campus-sites.js', 'js/campus-rooms.js', 'js/campus-wings.js', 'js/campus-study.js', 'js/campus-libraries.js', 'js/library-rooms.js',
       'js/ross-site.js', 'js/ross-building.js', 'js/ross-exterior.js', 'js/ross-art.js', 'js/winter-garden.js', 'js/ross-study.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
       'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
@@ -535,25 +561,20 @@ async function initApp() {
   const landmarkColliders = [...landmarks.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
   markInit('landmarks');
   await showLoadingStage('Generating building footprints and facades...');
-  // house numbers by the front doors (build-addresses.py, the city's Address Points)
   // the city's land use and historic districts (build-districts.py): building looks and the location label ask them
-  const districtBytes = await asset('data/districts.json');
-  setDistricts(districtBytes ? JSON.parse(new TextDecoder().decode(districtBytes)) : null);
-  const hoodBytes = await asset('data/neighborhoods.json'); // the city's neighbourhoods, for the label and the map
-  setNeighborhoods(hoodBytes ? JSON.parse(new TextDecoder().decode(hoodBytes)) : null);
-  const addressBytes = await asset('data/addresses.json');
-  const addresses = addressBytes ? JSON.parse(new TextDecoder().decode(addressBytes)) : null;
+  setDistricts(await jsonAsset('data/districts.json'));
+  // the city's neighbourhoods, for the label and the map
+  setNeighborhoods(await jsonAsset('data/neighborhoods.json'));
+  // house numbers by the front doors (build-addresses.py, the city's Address Points)
+  const addresses = await jsonAsset('data/addresses.json');
   // the roof shapes OpenStreetMap's mappers tagged (build-roof-shapes.py), for the houses that have one
-  const roofBytes = await asset('data/roof-shapes.json');
-  setRoofShapes(roofBytes ? JSON.parse(new TextDecoder().decode(roofBytes)) : null);
+  setRoofShapes(await jsonAsset('data/roof-shapes.json'));
   // each house's roof as the USGS's aerial LiDAR measured it (build-lidar-roofs.py): one word per building, if there
-  setLidarRoofs(await readLidarRoofs(await asset('data/lidar-roofs.bin.gz')));
+  setLidarRoofs(await readLidarRoofs(await unzipped('data/lidar-roofs.bin.gz')));
   // how houses and shopfronts really look: the assessor's records and street photos (build-building-looks.py)
-  const looksBytes = await asset('data/building-looks.json');
-  setBuildingLooks(looksBytes ? JSON.parse(new TextDecoder().decode(looksBytes)) : null);
+  setBuildingLooks(await jsonAsset('data/building-looks.json'));
   // what kind of business each named storefront is (build-shop-types.py), before the shop walls are built
-  const shopTypeBytes = await asset('data/shop-types.json');
-  setShopTypes(shopTypeBytes ? JSON.parse(new TextDecoder().decode(shopTypeBytes)) : null);
+  setShopTypes(await jsonAsset('data/shop-types.json'));
   // the paving of the yards round the start, read for the houses there, whose steps keep off the driveways (houses.js):
   // only within START_REACH (terrain.js), so a slow connection doesn't wait on the yards' files out past the streamed
   // radius before the first frame; the houses further out are built as their paving comes in during play (streamHouses
@@ -561,8 +582,7 @@ async function initApp() {
   { const { x, z } = groundStreamCenter(); await loadDriveways(x, z, START_REACH); }
   // Match mapped parks to the survey before the blocks close
   // their pavilions in. Their actual frames go up with the tables.
-  const furnitureBytes = await asset('data/street-furniture.json');
-  const streetFurniture = furnitureBytes ? JSON.parse(new TextDecoder().decode(furnitureBytes)) : null;
+  const streetFurniture = await jsonAsset('data/street-furniture.json');
   const pavilions = parkPavilions(streetFurniture?.amenities || [], REAL_BUILDINGS, landmarkColliders,
     bleachersPart.made.colliders || [], blockAt);
   const blocks = await live.keep('blocks', () => cityPart((g) => buildCityBlocks(g, landmarkColliders, addresses, gasStations, pavilions.replaces), { cull: setupSceneCulling, still: true }),
@@ -576,6 +596,10 @@ async function initApp() {
   { inputs: [heights, blocks], from: ['js/far-city.js', 'js/houses.js'] });
   const allColliders = [...landmarkColliders, ...cityBlocks.colliders, ...outskirts.colliders, ...(cityGrid.colliders || [])];
 
+  if (liveRuns.n === 1) readAhead([
+    'data/speed-humps.json', 'data/ped-beacons.json', 'data/rail-crossings.json', 'data/wolverine.json',
+    'data/truck-docks.json', 'data/potholes.json', 'data/collection-days.json', 'data/yard-fences.bin.gz',
+  ]);
   await showLoadingStage('Placing trees, streetlights and street furniture...');
   // Lamp: trees, lamps and street furniture were placed on the ground as they were built; the street level under them
   // is set on it here
@@ -631,8 +655,7 @@ async function initApp() {
   const arterialTraffic = arterial.made;
   await showLoadingStage('Adding road markings...');
   // Raised crossings supply their own stripes. Resolve those before the other road paint.
-  const humpBytes = await asset('data/speed-humps.json');
-  const humpData = humpBytes ? JSON.parse(new TextDecoder().decode(humpBytes)) : null;
+  const humpData = await jsonAsset('data/speed-humps.json');
   const humpsPart = live.keep('speed-humps', () => cityPart((g) => buildSpeedHumps(g, humpData, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, traffic], from: ['js/speed-humps.js', 'js/raised-junctions.js', 'data/speed-humps.json'] });
   log(`[humps] ${humpsPart.made.count} traffic calming sites`);
   const roadPaint = await live.keep('roadPaint', () => cityPart(async (g) => {
@@ -661,8 +684,8 @@ async function initApp() {
   const controlsPart = live.keep('trafficControls', () => cityPart((g) => buildTrafficControls(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic, details], from: ['js/traffic-controls.js'] });
   // the crosswalks between junctions, with their flashing beacons and hybrid beacons where the map has them
   // (midblock-crossings.js, data/ped-beacons.json): found on the road network, then drawn
-  const beaconBytes = await asset('data/ped-beacons.json');
-  trafficSystem.setPedBeacons?.(beaconBytes ? JSON.parse(new TextDecoder().decode(beaconBytes)).beacons : []);
+  const beacons = await jsonAsset('data/ped-beacons.json');
+  trafficSystem.setPedBeacons?.(beacons?.beacons ?? []);
   const midblockPart = live.keep('midblockBeacons', () => cityPart((g) => buildMidblockBeacons(g, traffic.made.network.mids || [])), { inputs: [heights, traffic], from: ['js/midblock-crossings.js', 'data/ped-beacons.json'] });
   // the pedestrian signals at the lights' crosswalks, on the walkers' own timing (ped-signals.js)
   const pedSignalsPart = live.keep('pedSignals', () => cityPart((g) => buildPedSignals(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: ['js/ped-signals.js', 'js/pedestrian-routes.js', 'js/lamp-contact.js', 'js/tree-contact.js'] });
@@ -682,11 +705,9 @@ async function initApp() {
   await showLoadingStage('Laying the railroads...');
   // The tracks and the trains on them, stood on the ground where they're built (railways.js)
   // where streets cross the tracks at grade, with gates (build-rail-crossings.py, OpenStreetMap)
-  const crossingBytes = await asset('data/rail-crossings.json');
-  const railCrossings = crossingBytes ? JSON.parse(new TextDecoder().decode(crossingBytes)) : [];
+  const railCrossings = await jsonAsset('data/rail-crossings.json') ?? [];
   // Amtrak's Wolverine stops at Ann Arbor on its timetable (build-wolverine.py, from Amtrak's GTFS feed)
-  const wolverineBytes = await asset('data/wolverine.json');
-  const wolverine = wolverineBytes ? JSON.parse(new TextDecoder().decode(wolverineBytes)) : null;
+  const wolverine = await jsonAsset('data/wolverine.json');
   // its tracks and ties culled by distance like the rest of the town (their own cull distances), not drawn whole from
   // anywhere: on their own, as the trains move and the crossing arms are posed by their place in one mesh
   const cullRails = (g, roots, shadow) => {
@@ -786,14 +807,12 @@ async function initApp() {
     { cull: mobile ? setupSceneCulling : null }), { inputs: [heights, traffic], from: ['js/road-work.js', 'js/scene-culling.js'] });
   const roadWork = roadWorkPart.made;
   // Potholes from the City's 311 reports (potholes.js, build-potholes.py), felt as a jolt through the car
-  const potholeBytes = await asset('data/potholes.json');
-  const potholeData = potholeBytes ? JSON.parse(new TextDecoder().decode(potholeBytes)) : null;
+  const potholeData = await jsonAsset('data/potholes.json');
   const potholesPart = live.keep('potholes', () => cityPart((g) => buildPotholes(g, potholeData), { cull: setupSceneCulling, still: true }), { inputs: [heights, grid], from: ['js/potholes.js', 'data/potholes.json'] });
   const potholes = potholesPart.made;
   log(`[potholes] ${potholes.count} on the streets`);
   // trash, recycling and compost carts out at the curb on today's pickup route (curb-carts.js): they fly when hit
-  const cartBytes = await asset('data/collection-days.json');
-  const collection = cartBytes ? JSON.parse(new TextDecoder().decode(cartBytes)) : null;
+  const collection = await jsonAsset('data/collection-days.json');
   // (none out on a phone, not the Xbox: their bodies, boxes and shaders for a few blocks' worth of carts)
   const cartData = mobile ? null : collection;
   const cartsPart = live.keep('curb-carts', () => cityPart((g) => buildCurbCarts(g, cartData, addresses, busBays), { cull: setupSceneCulling }), { inputs: [heights, grid, traffic], from: ['js/curb-carts.js', 'js/cart-model.js', 'js/metalwork.js', 'js/scene-culling.js', 'js/tsl-materials.js', 'data/collection-days.json', 'data/addresses.json'] });
@@ -1335,7 +1354,7 @@ async function initApp() {
     ? (x, z, y) => Math.max(entryTop(x, z, y), cityBlocks.shopStep(x, z, y)) : entryTop;
   controllerManager.onHouseStair = onEntryStair;
   const trailSteps = bikeRoutesPart.made.steps;
-  controllerManager.stairAt = (x, z, y) => trailSteps.at(x, z) ?? entryStair(x, z, y);
+  controllerManager.stairAt = (x, z, y) => walkInsPart.made.stairAt(x, z, y) ?? trailSteps.at(x, z) ?? entryStair(x, z, y);
   controllerManager.entryWheel = (x, z, ux, uz, r, limit) =>
     Math.max(trailSteps.wheel(x, z, ux, uz, r), entryWheel(x, z, ux, uz, r, limit));
   controllerManager.paved = paved;
@@ -2190,6 +2209,8 @@ async function initApp() {
     if (teeToPlay(p) >= 0) return 'Play golf';
     if (spotToFish(p) >= 0) return 'Fish';
     if (hookGameNear(p)) return 'Play Hook Game';
+    const angell = angellAction(p.position);
+    if (angell) return angell.label;
     const order = cm.walkIns?.counter?.action(p,cameraSystem);
     if (order) return order;
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
@@ -2844,6 +2865,19 @@ async function initApp() {
       const spot = spotToFish(p);
       if (spot >= 0) { fishing.start(spot); return; }
       if (hookGameNear(p)) { hookGame.start(); return; }
+      const angell = angellAction(p.position);
+      if (angell) {
+        if (!angell.tube) {
+          // Switch between two actual landings. The normal teleport
+          // resets stride, dog, camera, touch and stick state together.
+          teleportTo(angell.x, angell.z, angell.heading, 0, angell.floor);
+          audioSystem.town.onOpen('Angell', p.position);
+        } else {
+          const optics = telescope(angell.tube, moonPart.made, southDial(), starsAt(cameraSystem.camera));
+          if (optics) cameraSystem.binoculars.start('telescope', optics);
+        }
+        return;
+      }
       if (cm.walkIns?.counter?.action(p,cameraSystem,cm)) return;
     }
     // on a bench, a chair or the bleachers: up again; on a swing, a jump off it
@@ -3610,13 +3644,13 @@ async function initApp() {
 
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
-  function teleportTo(x, z, heading = Math.PI, lookUp) {
+  function teleportTo(x, z, heading = Math.PI, lookUp, floor = null) {
     sledding.quit();
     discGolf.quit();
     arrival = null;
     endChampionFlyover();
     trafficSystem.onPlayerTeleport?.();
-    const destination = controllerManager.teleportActiveTo(x, z, heading);
+    const destination = controllerManager.teleportActiveTo(x, z, heading, floor);
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();
     gamepadControls.reset();
@@ -3661,9 +3695,9 @@ async function initApp() {
     // historical weather when choosing a date manually.
     replay:ms=>chooseDate(ms,null,FAIR)
   });
-  const birding = NO_ANIMALS ? null : new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
+  const birding = new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
     ()=>!mapSystem.isFullMapOpen && !championFlying && !golf.active && !discGolf.active &&
-      !fishing.active && !hookGame.active && !sledding.active, scene, moonPart.made);
+      !fishing.active && !hookGame.active && !sledding.active, NO_ANIMALS ? null : scene, moonPart.made, NO_ANIMALS);
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
   // Golf courses close in the snow, the other way round: off the map, the
@@ -3775,7 +3809,7 @@ async function initApp() {
     const spot = event.to === 'tailgate' ? PIONEER_TAILGATE
       : event.to === 'fire' ? fireNear(ms, cm.getActiveEntity().position) : null;
     if (spot) visit(spot.x, spot.z, spot.heading, 0, footArrivalMode(cm.activeMode, event.to));
-    else toLandmark(event.to, cm.activeMode === 'kayak' || cm.activeMode === 'helicopter');
+    else toLandmark(event.to, event.to === 'angell' || cm.activeMode === 'kayak' || cm.activeMode === 'helicopter');
   }
 
 
@@ -4078,10 +4112,17 @@ async function initApp() {
         setLoadingProgress(done / jobs.length);
       }
     };
-    await Promise.all(Array.from({ length: COMPILE_POOL }, worker));
-    renderer.setMRT(null);
-    renderer.setRenderTarget(null);
-    for (const o of culled) o.frustumCulled = true;
+    // Serial links on a phone have no other compilation to do while
+    // waiting. Give each a chance to finish before the next display frame.
+    renderer.backend.serialWarmup = COMPILE_POOL === 1;
+    try {
+      await Promise.all(Array.from({ length: COMPILE_POOL }, worker));
+    } finally {
+      renderer.backend.serialWarmup = false;
+      renderer.setMRT(null);
+      renderer.setRenderTarget(null);
+      for (const o of culled) o.frustumCulled = true;
+    }
     // (not on a phone: what's farther than LATER_BEYOND compiles as it's first drawn there, rather than all of it held
     // in memory from the start)
     if (later.length && TIER.name !== 'phone') compileLater(later);
@@ -4543,6 +4584,7 @@ async function initApp() {
       }
     }
     const sky = starsAt(cameraSystem.camera);
+    if (birding.scope) sky.telescope = birding.field;
     moonPart.made.update(cameraSystem.camera, sky);
     starsPart.made.update(cameraSystem.camera, sky);
     mark('trains & parked');

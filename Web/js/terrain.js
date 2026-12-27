@@ -18,6 +18,7 @@ import { gradeDepotLot } from './gandy-site.js';
 import { gradeBuhr } from './buhr-site.js';
 import { gradeArenas } from './arena-sites.js';
 import { gradeRoss } from './ross-site.js';
+import { gradeCampus } from './campus-sites.js';
 import { gradeRiverLot } from './river-street-lot.js';
 import { gradeBakerLot } from './baker-commons.js';
 import { railApproachHeight } from './rail-profile.js';
@@ -25,7 +26,8 @@ import { b2bMissingBridges, b2bCrossings, onB2BBridge, onB2B } from './b2b-route
 import * as THREE from 'three/webgpu';
 import { float, texture, uniform, vec2, positionLocal, positionWorld, cameraPosition, normalize, abs, max, min } from 'three/tsl';
 import { hot, log, work } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { publishedWeb, unzipped } from './city-asset.js';
+import { groundCutters } from './ground-cutters.js';
 import { STADIUM, N as STADIUM_RAYS, RIM_Y, radiiAt, bowlSurface, setWallTops } from './stadium-shape.js';
 import { GEO } from './city-geodata.js';
 import { OVERPASSES } from './overpass-data.js';
@@ -41,19 +43,8 @@ let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 // read once; the parts of the city built on them name what this returns as one of their inputs.
 async function loadTerrain(url = './data/elevation.bin.gz') {
   grid = await hot(import.meta).keep('heightsAndRiver', () => readHeights(url),
-    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/ross-site.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
+    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/ross-site.js', 'js/campus-sites.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
   return grid;
-}
-
-// Read through Lamp's runtime (asset()), so a change to the file builds the kept heights, and the city on them, again.
-async function unzipped(url) {
-  const packed = await asset(url);
-  if (!packed) throw new Error('not found');
-  // A server that sends .gz as Content-Encoding: gzip hands over bytes the browser has already inflated
-  const head = new Uint8Array(packed, 0, 2);
-  return head[0] === 0x1f && head[1] === 0x8b
-    ? await new Response(new Response(packed).body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    : packed;
 }
 
 async function readHeights(url) {
@@ -72,7 +63,7 @@ async function readHeights(url) {
     digBowl(g);
     g.river = await readRiver(g, './data/river.bin.gz');
     await readCore(g, './data/ground.bin.gz');
-    if (!g.core) { gradeArenas(g); gradeRoss(g); }
+    if (!g.core) { gradeArenas(g); gradeRoss(g); gradeCampus(g); }
     // the bridges' decks once the city's fine ground is in, so each meets the street it carries where it really is
     if (g.river) {
       buildDecks(g, g.river);
@@ -211,6 +202,7 @@ async function readCore(g, url) {
     gradeBuhr(fine);
     const keepEdges = gradeArenas(fine);
     gradeRoss(fine, keepEdges);
+    gradeCampus(fine, keepEdges);
     gradeBridgeLandings(fine);
     digBowl(fine);
     g.stadiumGround = fine.stadiumGround;
@@ -2533,48 +2525,16 @@ async function writeSaved(part, keys, made) {
   } catch (error) { log(`[drape] not saved: ${error?.message || error}`); }
 }
 
-// The streaming queue requests a single batch at a time. A fresh worker for
-// every few tiles would also clone the whole city's elevations and river
-// (over 11 MiB) each time. Let one worker keep them between batches on a phone.
-let tileCutter = null, cutterFailed = false;
-function stopTileCutter() {
-  if (!tileCutter) return;
-  const { worker } = tileCutter;
-  worker.onmessage = worker.onerror = worker.onmessageerror = null;
-  worker.terminate();
-  tileCutter.cancel?.(new Error('ground streaming stopped'));
-  tileCutter = null;
-}
-hot(import.meta).dispose(stopTileCutter);
-
-async function cutOnPhone(ground, pieces, transfer) {
-  let timeout;
-  try {
-    const cutter = tileCutter ??= { worker: new Worker(new URL('./drape-worker.js', import.meta.url), { type: 'module' }) };
-    const { worker } = cutter;
-    const answer = await new Promise((resolve, reject) => {
-      cutter.cancel = reject;
-      worker.onmessage = (e) => resolve(e.data);
-      worker.onerror = worker.onmessageerror = (e) => reject(new Error(e.message || 'tile worker failed'));
-      timeout = setTimeout(() => reject(new Error('tile worker timed out')), 10000);
-      worker.postMessage({ ground: cutter.ground === ground ? null : ground, pieces }, transfer);
-    });
-    cutter.cancel = worker.onmessage = worker.onerror = worker.onmessageerror = null;
-    cutter.ground = ground;
-    return answer;
-  } catch (error) {
-    cutterFailed = true;
-    stopTileCutter();
-    throw error; // use the same fallback as a failed start-up worker
-  } finally {
-    clearTimeout(timeout);
-  }
-}
+// The streaming queue runs one batch at a time. Keep a single worker
+// with a copy of the ground between those batches on a phone.
+const tileCutter = groundCutters();
+hot(import.meta).dispose(tileCutter.close);
+let cutterFailed = false;
 
 // Cuts the layers (`jobs`: { layer, tolerance }) on several cores: each long triangle halved first (splitLong), then the
 // triangles shared out in many small pieces by how much ground they cover, round and round the workers, so the hills
 // fall to all of them. Answers each job's draped layer, in order.
-async function cutOnCores(ground, jobs, most = 8, streaming = false) {
+async function cutOnCores(ground, jobs, { most = 8, streaming = false, cutters } = {}) {
   // (each worker gets its own copy of the ground's mesh: a few streamed tiles are cut on fewer, and a phone's on two at
   // most, so no more than two copies of the ground are made at once there)
   const cores = Math.max(2, Math.min(TIER.name === 'phone' ? 2 : most, (navigator.hardwareConcurrency || 4) - 1));
@@ -2610,11 +2570,14 @@ async function cutOnCores(ground, jobs, most = 8, streaming = false) {
   pieces.forEach((p, i) => batches[i % batches.length].push(p));
   // A worker that fails (it couldn't start, or ran out of memory) has its share cut here instead, from fresh copies of
   // the pieces (their own arrays went to the worker), so the start goes on rather than stopping or waiting for it
-  const dispatch = (batch) => {
+  const dispatch = (batch, i) => {
     const transfer = batch.flatMap((p) => p.attrs.map((a) => a.array.buffer));
-    return reuse ? cutOnPhone(ground, batch, transfer) : work('js/drape-worker.js', { ground, pieces: batch }, transfer);
+    if (reuse) return tileCutter.cut(0, ground, batch, transfer);
+    if (cutters) return cutters.cut(i, ground, batch, transfer);
+    return work('js/drape-worker.js', { ground, pieces: batch }, transfer);
   };
-  const answers = await Promise.all(batches.map((batch) => dispatch(batch).catch((error) => {
+  const answers = await Promise.all(batches.map((batch, i) => dispatch(batch, i).catch((error) => {
+    if (reuse) cutterFailed = true;
     log(`[drape] a worker failed, its share cut here: ${error?.message || error}`);
     return { results: batch.map((p) => {
       const layer = jobs[p.job].layer;
@@ -2665,21 +2628,29 @@ async function drapeLayers(part, jobs) {
     batches[batches.length - 1].push(job);
     size += n;
   }
-  for (const batch of batches) if (batch.length) await cutLayers(part, batch, ground, jobs);
+  // Keep the small memory-bounded batches. On the web, starting a fresh
+  // set of workers for every one made each wait on another module graph.
+  // Live previews still use Lamp's worker URLs so edits take effect.
+  const cutters = batches.length > 1 && typeof Worker === 'function' && publishedWeb() ? groundCutters() : null;
+  try {
+    for (const batch of batches) if (batch.length) await cutLayers(part, batch, ground, jobs, cutters);
+  } finally {
+    cutters?.close();
+  }
   return missing.length;
 }
 const CUT_BATCH = 200000;
 // Cuts these of a part's layers (`missing`) on several cores and saves them (with the keys of all its layers, `jobs`)
-async function cutLayers(part, missing, ground, jobs) {
+async function cutLayers(part, missing, ground, jobs, cutters) {
   for (const job of missing) job.layer = splitLong(job.make(false));
   if (grid.core) {
     // on the city's mesh the cut comes back indexed: a big layer is put in its tiles first and each tile cut
     const parts = missing.map((j) => (j.instances || j.layer.count > 30000 ? tilesOfLayer(j.layer) : [j.layer]));
-    const cut = await cutOnCores(ground, parts.flatMap((list, i) => list.map((layer) => ({ layer, tolerance: missing[i].tolerance }))));
+    const cut = await cutOnCores(ground, parts.flatMap((list, i) => list.map((layer) => ({ layer, tolerance: missing[i].tolerance }))), { cutters });
     let at = 0;
     missing.forEach((j, i) => { j.tiles = cut.slice(at, (at += parts[i].length)); j.layer = null; });
   } else {
-    const cut = await cutOnCores(ground, missing);
+    const cut = await cutOnCores(ground, missing, { cutters });
     missing.forEach((j, i) => {
       j.tiles = j.instances || cut[i].count > 30000 ? tilesOfLayer(cut[i]) : [cut[i]];
       j.layer = null;
@@ -2918,7 +2889,7 @@ async function buildTiles(list, now = false) {
   missing = missing.filter((_, n) => flats[n]);
   if (missing.length) {
     // (flat, without the heights: drawn as made)
-    const cut = ground ? await cutOnCores(ground, toCut.map((flat, n) => ({ layer: flat, tolerance: missing[n][0][0].tolerance })), 3, !now) : toCut;
+    const cut = ground ? await cutOnCores(ground, toCut.map((flat, n) => ({ layer: flat, tolerance: missing[n][0][0].tolerance })), { most: 3, streaming: !now }) : toCut;
     missing.forEach(([, i], n) => { saved[i] = cut[n]; });
     const kept = missing.map(([[layer, k]]) => [layer, k]);
     writeTiles(missing.map(([, i]) => [names[i], saved[i]])).then((done) => {

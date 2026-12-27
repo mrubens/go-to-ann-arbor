@@ -2,7 +2,12 @@ import { groundHeight } from './terrain.js';
 import { SHOP_TYPES, SHOP_CUISINES, signType, signCuisine, signPlace, awningOver, shopLookOf, duplicateStorefront } from './shop-types.js';
 import { marqueeSigns } from './theater-marquees.js';
 
-const OWN_SIGNS = [[-165, 632.4], [-314.6, 74.2], [1078.8, 1536.7]];
+const OWN_SIGNS = [
+  [-165, 632.4], [-314.6, 74.2], [1078.8, 1536.7],
+  // The Union has its own ground floor directory. These survey signs
+  // would hang in the middle of the curved vestibule and over the plaza.
+  [558.6, 457.8], [566, 457.8], [572.6, 457.9]
+];
 
 // The lettering sits on the same surface as its host. A surveyed
 // centre is 18 cm in front of a wall or 2 cm off a canopy. Neither

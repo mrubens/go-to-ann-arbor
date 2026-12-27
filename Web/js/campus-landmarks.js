@@ -6,6 +6,7 @@ import { REAL_BUILDINGS } from './building-geodata.js';
 import { polygonContains } from './building-collision.js';
 import { gameTime } from './game-clock.js';
 import { setBellTower } from './burton-bells.js';
+import { unionWings, LEVEL, COURT, HALL, EAST } from './union-site.js';
 
 // Lamp: three of campus's landmarks modelled by hand in place of the survey's plain blocks, on their real outlines
 // (city-geodata.js's landmarks):
@@ -36,13 +37,18 @@ const GLASS = [0.16, 0.2, 0.26];
 function builder(palette = null) {
   const stone = { pos: [], col: [] }, glass = { pos: [], col: [] };
   if (palette) stone.finish = [];
-  const lin = new Map();
-  const linear = (c) => { if (!lin.has(c)) lin.set(c, c.map((v) => v ** 2.2)); return lin.get(c); };
+  // One shared swatch per colour. Keep one reference per masonry
+  // triangle until masonryColors writes the three finished vertices.
+  const swatches = new Map();
   const tri = (m, a, b, c, col) => {
     m.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
-    if (palette && m === stone) m.finish.push(palette.get(col) || 0);
-    const l = linear(col);
-    for (let k = 0; k < 3; k++) m.col.push(l[0], l[1], l[2]);
+    let tint = swatches.get(col);
+    if (!tint) {
+      tint = { r: col[0] ** 2.2, g: col[1] ** 2.2, b: col[2] ** 2.2, kind: palette?.get(col) || 0 };
+      swatches.set(col, tint);
+    }
+    if (m.finish) m.finish.push(tint);
+    else for (let k = 0; k < 3; k++) m.col.push(tint.r, tint.g, tint.b);
   };
   const quad = (m, a, b, c, d, col) => { tri(m, a, b, c, col); tri(m, a, c, d, col); };
   // an axis-aligned box (no bottom)
@@ -82,7 +88,7 @@ function builder(palette = null) {
     }
   };
   // walls of a ring (x, z pairs), from y0 to y1, with a flat top
-  const prism = (ring, y0, y1, col, top = col) => {
+  const prism = (ring, y0, y1, col, top = col, well = null) => {
     const pts = [];
     for (let i = 0; i < ring.length; i += 2) pts.push(new THREE.Vector2(ring[i], ring[i + 1]));
     const n = pts.length;
@@ -90,8 +96,10 @@ function builder(palette = null) {
       const a = pts[i], b = pts[(i + 1) % n];
       quad(stone, [a.x, y0, a.y], [b.x, y0, b.y], [b.x, y1, b.y], [a.x, y1, a.y], col);
     }
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(pts, []))
-      tri(stone, [pts[i].x, y1, pts[i].y], [pts[j].x, y1, pts[j].y], [pts[k].x, y1, pts[k].y], top);
+    const holes = well ? [[[well.x, well.z], [well.X, well.z], [well.X, well.Z], [well.x, well.Z]].map(([x,z]) => new THREE.Vector2(x,z))] : [];
+    const all = pts.concat(...holes);
+    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(pts, holes))
+      tri(stone, [all[i].x, y1, all[i].y], [all[j].x, y1, all[j].y], [all[k].x, y1, all[k].y], top);
   };
   // windows along every wall of a ring: `floors` [y0, y1] rows over `base` (the building's ground), one every `every` m
   // along each wall, set `d` out
@@ -532,7 +540,7 @@ function wallKit(B) {
 // a limestone frontispiece with a deep, moulded Tudor-arched portal, its oriel, a blind arcade, buttresses and pinnacles.
 function michiganUnion(B, site) {
   const ring = site.ring;
-  const g = groundOf(ring) - 0.3;
+  const g = LEVEL - 0.6;
   const Y = (y) => g + y;
   const K = wallKit(B);
   // the entrance bay's own points come out of the outline: it's built as a frontispiece of its own
@@ -541,8 +549,9 @@ function michiganUnion(B, site) {
   const T = { x0: 590.0, x1: 601.6, z0: 486.8, z1: 498.4 }, tcx = (T.x0 + T.x1) / 2, tcz = (T.z0 + T.z1) / 2, th = 5.8, TOP = 32.4;
   const nearTower = (x, z, m) => x > T.x0 - m && x < 604.5 && z > T.z0 - m && z < T.z1 + m;
   const ORIELS = [[601.0, 480.6], [601.7, 510.5]];
-  B.prism(main, g - 2, Y(1.4), LIMESTONE_DARK);
-  B.prism(main, Y(1.4), Y(18.9), BRICK_UNION, ROOF);
+  const edges = K.edges(main);
+  const { gap, wings } = unionWings(edges);
+  B.prism(main, Y(5.2), Y(18.9), BRICK_UNION, ROOF, COURT);
   const FLOORS = [
     { y0: 2.4, y1: 4.6, arch: true },
     { y0: 6.4, y1: 9.0, transoms: [8.0] },
@@ -550,16 +559,22 @@ function michiganUnion(B, site) {
     { y0: 13.2, y1: 15.4 },
     { y0: 16.2, y1: 17.8 }
   ];
-  for (const E of K.edges(main)) {
+  for (const E of edges) {
+    const opening = gap.get(E);
     const mid = K.at(E, E.L / 2, 0);
     if (nearTower(mid[0], mid[2], 0.5)) continue; // behind the tower
     const ext = (d) => [-E.s0 * d, E.L + E.s1 * d];
     const band = (y0, y1, d, col = LIMESTONE) => { const [u0, u1] = ext(d); K.ob(E, u0, u1, Y(y0), Y(y1), 0, d, col); };
     // the plinth and its sloped water table, the string courses and the corbelled cornice
-    band(-2, 1.25, 0.12, LIMESTONE_DARK);
-    { const [u0, u1] = ext(0.12); K.wedge(E, u0, u1, Y(1.25), Y(1.5), 0, 0.12, LIMESTONE_DARK); }
+    const [u0, u1] = ext(0.12);
+    for (const [a, b] of opening ? [[u0, opening[0]], [opening[1], u1]] : [[u0, u1]]) {
+      K.ob(E, a, b, g - 4, Y(1.25), 0, 0.12, LIMESTONE_DARK);
+      K.wedge(E, a, b, Y(1.25), Y(1.5), 0, 0.12, LIMESTONE_DARK);
+      K.ob(E, Math.max(0, a), Math.min(E.L, b), Y(1.25), Y(5.2), -0.1, 0, BRICK_UNION);
+    }
     band(5.2, 5.7, 0.16);
-    if (E.L > 4) {
+    // The north entrance has its own lettering on the glass.
+    if (E.L > 4 && !opening) {
       const [x, , z] = K.at(E, E.L / 2, .16);
       B.signBands.push({ x, y: Y(5.45), z, nx: E.nx, nz: E.nz,
         width: E.L - 1, continuous: true, light: true, height: .45, tolerance: 2.2 });
@@ -608,6 +623,7 @@ function michiganUnion(B, site) {
       const u = a0 + (k + 0.5) * bay, p = K.at(E, u, 0);
       if (nearTower(p[0], p[2], 2.3)) continue;
       for (let f = 0; f < FLOORS.length; f++) {
+        if (!f && opening && u > opening[0] - 1.6 && u < opening[1] + 1.6) continue;
         if (k === orielK && (f === 1 || f === 2)) continue;
         const F = FLOORS[f];
         K.win(E, u, Y(F.y0), Y(F.y1), lights, { arch: F.arch, transoms: (F.transoms || []).map(Y) });
@@ -615,14 +631,18 @@ function michiganUnion(B, site) {
       if (k === orielK) K.oriel(E, u, Y(6.3), Y(12.8), Math.min(bay - 0.7, 3.6), 0.95, 2);
       if (k > 0) {
         const q = K.at(E, a0 + k * bay, 0);
-        if (!nearTower(q[0], q[2], 1.5)) K.ob(E, a0 + k * bay - 0.24, a0 + k * bay + 0.24, Y(1.4), Y(18.2), 0, 0.12, BRICK_UNION);
+        const over = opening && a0 + k * bay > opening[0] - 0.25 && a0 + k * bay < opening[1] + 0.25;
+        if (!nearTower(q[0], q[2], 1.5)) K.ob(E, a0 + k * bay - 0.24, a0 + k * bay + 0.24, Y(over ? 5.7 : 1.4), Y(18.2), 0, 0.12, BRICK_UNION);
       }
     }
   }
 
   // the tower: brick over a stone plinth, banded in limestone, battlemented, with a turret at each corner
-  B.box(T.x0, T.x1, g - 2, Y(1.4), T.z0, T.z1, LIMESTONE_DARK);
-  B.box(T.x0, T.x1, Y(1.4), Y(TOP), T.z0, T.z1, BRICK_UNION);
+  for (const [a,b] of [[T.z0,HALL.near],[HALL.far,T.z1]]) {
+    B.box(T.x0, T.x1, g - 2, Y(1.4), a, b, LIMESTONE_DARK);
+    B.box(T.x0, T.x1, Y(1.4), Y(5.2), a, b, BRICK_UNION);
+  }
+  B.box(T.x0, T.x1, Y(5.2), Y(TOP), T.z0, T.z1, BRICK_UNION);
   B.box(T.x0 + 0.3, T.x1 - 0.3, Y(TOP), Y(TOP + 0.05), T.z0 + 0.3, T.z1 - 0.3, ROOF);
   const BANDS = [[5.2, 5.7, 0.16], [18.2, 18.45, 0.1], [18.45, 18.9, 0.22], [25.5, 25.8, 0.12], [31.5, 31.85, 0.12], [31.85, 32.4, 0.26]];
   for (let side = 0; side < 4; side++) {
@@ -668,19 +688,17 @@ function michiganUnion(B, site) {
   }
 
   // the frontispiece on State Street, in limestone: a deep portal of three moulded orders under a hood mould
-  const Eb = { ax: 603.25, az: 492.55, tx: 0, tz: 1, nx: 1, nz: 0, L: 8.1 };
+  const Eb = { ax: 603.25, az: EAST.z, tx: 0, tz: 1, nx: 1, nz: 0, L: 8.1 };
   const R = 2.15, SPRING = Y(3.4), SILL = Y(0.6);
-  B.box(T.x1, 602.45, g - 2, Y(18.9), 488.5, 496.6, LIMESTONE);
+  B.box(T.x1, 602.45, SPRING, Y(18.9), 488.5, 496.6, LIMESTONE);
+  for (const [a,b] of [[488.5,490.8],[494.3,496.6]]) B.box(T.x1, 602.45, g - 2, SPRING, a, b, LIMESTONE);
   K.slab(Eb, K.rect(-4.05, 4.05, g - 2, Y(18.9)), [K.archShape(0, R, SILL, SPRING)], -0.8, 0, LIMESTONE);
   K.slab(Eb, K.archBand(0, R, R - 0.2, SILL, SPRING), [], -0.8, -0.3, LIMESTONE_DARK);
   K.slab(Eb, K.archBand(0, R - 0.2, R - 0.4, SILL, SPRING), [], -0.8, -0.55, LIMESTONE);
-  // the doors: two oak leaves of raised panels, their meeting stile, and iron ring pulls
-  K.fill(Eb, K.archShape(0, R - 0.4, SILL, SPRING), -0.7, DOOR);
-  K.ob(Eb, -0.05, 0.05, SILL, SPRING + 1.4, -0.7, -0.66, LOUVER);
-  for (const s of [-1, 1]) {
-    for (const [y0, y1] of [[0.85, 1.9], [2.1, 3.2]]) K.ob(Eb, s * 0.25, s * 1.45, Y(y0), Y(y1), -0.7, -0.66, [0.26, 0.17, 0.1]);
-    K.disc(Eb, s * 0.22, Y(2.0), 0.09, -0.64, LOUVER, 10);
-  }
+  // Fixed fanlight. The oak and glass leaves below it swing with the door.
+  K.fill(Eb, K.archShape(0, R - 0.4, SPRING - .025, SPRING), -0.7, GLASS, B.glass);
+  K.ob(Eb, -1.75, 1.75, SPRING - 0.05, SPRING + 0.04, -0.79, -0.65, LOUVER);
+  for (const s of [-1, 0, 1]) K.ob(Eb, s * 0.74 - 0.035, s * 0.74 + 0.035, SPRING, SPRING + (s ? .93 : 1.52), -.71, -.66, LOUVER);
   const hoodY = SPRING + K.tudorRise(R) + 0.3;
   K.ob(Eb, -R - 0.5, R + 0.5, hoodY, hoodY + 0.18, 0, 0.16, LIMESTONE);
   for (const s of [-1, 1]) {
@@ -704,12 +722,7 @@ function michiganUnion(B, site) {
     K.oct(pc[0], pc[2], 0.46, Y(21.3), Y(21.5), LIMESTONE_DARK);
     K.octCone(pc[0], pc[2], 0.36, Y(21.5), Y(23.2), LIMESTONE);
   }
-  // the steps up to it between low cheek walls
-  for (let k = 0; k < 4; k++) B.box(603.25, 603.25 + 0.38 * (4 - k), g - 1, Y(0.15 * (k + 1)), 489.3, 495.8, LIMESTONE_DARK);
-  for (const [z0, z1] of [[488.7, 489.3], [495.8, 496.4]]) {
-    B.box(603.25, 604.85, g - 1, Y(0.9), z0, z1, LIMESTONE);
-    B.box(603.2, 604.95, Y(0.9), Y(1.05), z0 - 0.05, z1 + 0.05, LIMESTONE_DARK);
-  }
+  // The playable steps and projecting stone cheeks are in union-house.js.
   // over the portal: a string course, the two-storey oriel on its corbels, a blind arcade and a battlemented top
   K.ob(Eb, -3.45, 3.45, Y(6.0), Y(6.4), 0, 0.16, LIMESTONE_DARK);
   K.oriel(Eb, 0, Y(7.4), Y(14.6), 5.0, 1.15, 2);
@@ -735,8 +748,12 @@ function michiganUnion(B, site) {
   // tower to its top. The survey's blocks inside it are what the model stands for, but its main block runs on south
   // past the outline as a wing the model doesn't draw: that block is cut back to the wing (`reshapes`), and the rest
   // are dropped (`replaces`).
-  const out = [landmarkFootprint(ring, Y(20.5))];
-  out.push({ minX: T.x0, maxX: 604.5, minZ: T.z0, maxZ: T.z1, maxY: Y(37), keepsSurvey: true });
+  const out = wings.map(w => landmarkFootprint(w, Y(5.2)));
+  const upper = landmarkFootprint(ring, Y(20.5));
+  upper.minY = Y(5.2);
+  const { x, z, X, Z } = COURT;
+  upper.polygon.holes.push([{x,z}, {x,z:Z}, {x:X,z:Z}, {x:X,z}]);
+  out.push(upper, { minX: T.x0, maxX: 603.8, minZ: T.z0, maxZ: T.z1, minY: Y(5.2), maxY: Y(37), keepsSurvey: true });
   let ringMaxZ = -Infinity;
   for (let i = 1; i < ring.length; i += 2) ringMaxZ = Math.max(ringMaxZ, ring[i]);
   const blocks = surveyInside(ring);
@@ -807,6 +824,8 @@ const MODELS = [
 
 // Burton Tower's dials (their middles and which way they face), gathered as it's built
 const DIALS = [];
+// From the Angell roof we see the south clock face.
+export const southDial = () => DIALS.find(d => d.nz > .9);
 
 // The clock's hands, the hour and minute hand on each of the four dials: one instanced quad, turned at most once a
 // second as it's drawn, by the time the game shows (game-clock.js: Ann Arbor's real time under "Now", a preset's own)

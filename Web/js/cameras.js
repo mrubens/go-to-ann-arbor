@@ -144,6 +144,7 @@ class CameraSystem {
     this.followOffset = new THREE.Vector3();
     this.followLookOffset = new THREE.Vector3();
     this.followBaseY = 0;
+    this.indoorK = this.hallK = 0;
     this.smoothedSpeed = 0;
     this._desiredPos = new THREE.Vector3();
     this._desiredLook = new THREE.Vector3();
@@ -294,6 +295,7 @@ class CameraSystem {
     this.followOffset.set(0, 0, 0);
     this.followLookOffset.set(0, 0, 0);
     this.followBaseY = 0;
+    this.indoorK = this.hallK = 0;
     // a landmark flyover or a jump camera ends here too, or it keeps watching the old place (main.js puts the
     // champion card away once the player is well clear of the tree)
     this.flyover = null;
@@ -2020,14 +2022,31 @@ class CameraSystem {
       // too small for the street's framing, rather than snapping in and out against its walls and counters; the
       // shop's own rooms keep it in below (keepIndoors), so the buildings' test isn't wanted there
       const walkIns = entity.type === 'person' ? this.controllerManager.walkIns : null;
-      const inShop = Boolean(walkIns?.roomAt(entity.position.x, entity.position.y, entity.position.z));
-      this.indoorK = (this.indoorK ?? 0) + ((inShop ? 1 : 0) - (this.indoorK ?? 0)) * (1 - Math.exp(-dt * 3));
+      const room = walkIns?.roomAt(entity.position.x, entity.position.y, entity.position.z)?.room;
+      const inShop = !!room;
+      const ease = 1 - Math.exp(-dt * 3);
+      this.indoorK = THREE.MathUtils.lerp(this.indoorK, inShop ? 1 : 0, ease);
+      // Leave space above the exhibits in a tall hall. A doorway or a
+      // change of floor should ease the view back to shoulder height.
+      const high = room ? THREE.MathUtils.smoothstep(room.ceil - entity.position.y, 6, 9) : 0;
+      this.hallK = walking && onFoot ? THREE.MathUtils.lerp(this.hallK, high, ease) : 0;
+      this.hallPitch = THREE.MathUtils.lerp(this.hallPitch ?? this.orbitPitchOffset, this.orbitPitchOffset, k);
       if (this.indoorK > 0.001) {
-        const k = this.indoorK, ex = entity.position.x, ez = entity.position.z, head = entity.position.y + 1.5;
+        const ex = entity.position.x, ez = entity.position.z, head = entity.position.y + 1.5;
         const dx = this.currentPos.x - ex, dz = this.currentPos.z - ez, len = Math.hypot(dx, dz);
-        const want = len + (Math.min(len, 2.9) - len) * k, s = len > 1e-4 ? want / len : 1;
-        this.currentPos.set(ex + dx * s, this.currentPos.y + (Math.min(this.currentPos.y, head + 0.55) - this.currentPos.y) * k, ez + dz * s);
-        this.currentLookAt.y += (Math.min(this.currentLookAt.y, head) - this.currentLookAt.y) * k;
+        const want = len + Math.min(0, 2.9 + .8 * this.hallK - len) * this.indoorK;
+        const s = len > 1e-4 ? want / len : 1;
+        const y = this.currentPos.y;
+        this.currentPos.set(ex + dx * s, y + Math.min(0, head + .55 - y) * this.indoorK, ez + dz * s);
+        this.currentLookAt.y += Math.min(0, head - this.currentLookAt.y) * this.indoorK;
+        // Look over the balcony rail. Pitch from the eye, so zooming
+        // and drawing in near walls never reverse a vertical drag.
+        if (this.hallK > .001) {
+          const eye = this.currentPos, aim = this.currentLookAt;
+          eye.y += Math.max(0, head + .06 - eye.y) * this.hallK;
+          const reach = Math.hypot(aim.x - eye.x, aim.z - eye.z);
+          aim.y += (eye.y + Math.tan(.05 - this.hallPitch) * reach - aim.y) * this.hallK;
+        }
       }
       // not into a building behind the player (their back to a wall, a car backed up to a storefront): drawn in along
       // the line from them until it's clear, at once, and eased back out once there's room again

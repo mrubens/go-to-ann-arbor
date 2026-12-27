@@ -321,6 +321,36 @@ assert.ok(MOBILE);
   assert.ok(!backend.data.has(removed.pipeline));
   assert.equal(linked, 2);
 
+  // Only serial warm-up gets short polls. Still wait for completion
+  // after the retry budget and stop polling when a link is disposed.
+  backend.serialWarmup = true;
+  let flushes = 0;
+  backend.gl.flush = () => flushes++;
+  ready = false;
+  const timer = globalThis.setTimeout, polls = [], pending = [];
+  globalThis.setTimeout = fn => polls.push(fn);
+  try {
+    const first = reset(), abandoned = object();
+    backend.createRenderPipeline(first, pending);
+    backend.createRenderPipeline(abandoned, pending);
+    assert.equal(callbacks.length, 0);
+    assert.equal(flushes, 2);
+    backend.destroyPipeline(abandoned.pipeline);
+    let checks = 0;
+    while (polls.length && ++checks < 10) polls.shift()();
+    assert.equal(checks, 4);
+    assert.equal(callbacks.length, 1);
+    assert.equal(flushes, 2);
+    ready = true;
+    callbacks.shift()();
+    await Promise.all(pending);
+    assert.equal(linked, 3);
+    assert.ok(!backend.data.has(abandoned.pipeline));
+  } finally {
+    backend.serialWarmup = false;
+    globalThis.setTimeout = timer;
+  }
+
   // A non-opted-in scene and a browser without the extension must
   // both be ready to draw on this frame.
   const normal = reset();
@@ -331,7 +361,7 @@ assert.ok(MOBILE);
   const fallback = reset();
   backend.createRenderPipeline(fallback, null);
   assert.ok(backend.get(fallback.pipeline).pipeline);
-  assert.equal(linked, 4);
+  assert.equal(linked, 5);
   assert.equal(callbacks.length, 0);
   globalThis.requestAnimationFrame = raf;
 }

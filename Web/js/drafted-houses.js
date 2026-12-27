@@ -1,5 +1,5 @@
 import { log } from '../lamp-game.js';
-import { asset } from './city-asset.js';
+import { jsonAsset } from './city-asset.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { plantBakerBank } from './baker-commons.js';
@@ -159,8 +159,8 @@ function roofOf(m, y, toGame, ux, uz) {
 }
 
 export async function buildDraftedHouses(group) {
-  const colliders = [], entries = [], yard = [], bytes = await asset('data/drafted-houses.json');
-  const data = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+  const colliders = [], entries = [], yard = [];
+  const data = await jsonAsset('data/drafted-houses.json');
   if (!data || !Array.isArray(data.buildings)) return { colliders, yard };
   let drawn = 0, weak = 0, misfit = 0;
   const { gather, finish } = merger(group);

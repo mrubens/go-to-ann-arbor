@@ -67,4 +67,21 @@ for (const fps of [24, 60, 120])
 assert(planted > 10000 && flying > 20000);
 assert(high < 0.05 && low > -0.01, 'Sole lost contact with hillside ' + [low, high]);
 assert(highestSwing < 0.35, 'Swing climbed the whole hill in one step ' + highestSwing);
+// A sprint can look well past the balcony railing. The predicted
+// landing must stay on the balcony until the runner actually leaves it.
+for (const fps of [25, 60, 120])
+  for (const speed of [2.43, 8.2])
+    for (const edge of [6.12, -6.12]) {
+      const rig = new PersonRig({ seed: 7, scale: 1 });
+      const floor = (_, x, z) => (z < 20 ? 10 : 10 + edge);
+      rig.soleFloor = (x, z) => floor(null, x, z);
+      for (let i = 0; i <= (21 * fps) / speed; i++) {
+        const z = Math.min((i * speed) / fps, 19.51);
+        rig.update(1 / fps, 0, z, 0, floor);
+        assert(rig.pelvisY > 10.5 && rig.pelvisY < 11.3, 'Reached off balcony ' + [fps, speed, z, rig.pelvisY]);
+        for (const foot of rig.feet) {
+          if (foot.swing) assert(foot.ty === 10, 'Wrong floor for next step ' + [fps, speed, z, foot.tz, foot.ty]);
+        }
+      }
+    }
 console.log('Hill stride passed', { planted, flying, low, high, highestSwing });

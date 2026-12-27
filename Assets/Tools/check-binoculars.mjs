@@ -393,6 +393,46 @@ for (const [time,name] of views) {
   birds.length=0;
   glass.stop();
 }
+// A fixed instrument looks through the same camera without adopting a
+// passerby as a subject or handing a 1-degree FOV back to the player.
+{
+  const {telescope}=await import('../../Web/js/angell-telescope.js');
+  const {TELESCOPES,DECK}=await import('../../Web/js/angell-site.js');
+  const {setCalendarTime}=await import('../../Web/js/game-clock.js');
+  const when=Date.parse('2026-11-21T01:30Z'), dial=v(799,74,22);
+  setCalendarTime(when);
+  moon.disc=lunarOrbit(when);
+  for(const tube of TELESCOPES) {
+    person.position.set(tube.x,DECK,tube.z-.99);
+    cs.resetForTeleport();
+    cs.setCameraPreset('chase',true);
+    tick(1/60);
+    const initial=camera.fov;
+    const sight=telescope(tube,moon,dial,{night:1,cover:0});
+    assert(sight.count>=3);
+    const seen=glass.focus.subject;
+    assert(glass.start('telescope',sight));
+    for(let i=0;i<60;i++)tick(1/60);
+    near(camera.position.distanceTo(sight.eye),0);
+    assert(glass.direction.angleTo(moon.disc.dir)<1e-5 && camera.fov<1.5);
+    const sky=glass.direction.clone();
+    glass.pad(false,true,false,{x:0,y:0},1/60);
+    tick(1/60);
+    assert(glass.direction.angleTo(sky)>.04);
+    assert(!glass.tracked && !glass.focus.subject && !seen);
+    glass.pad(false,false,true,{x:0,y:0},1/60);
+    tick(1/60);
+    assert(!glass.active && !glass.scope && !cm.observing);
+    near(camera.fov,initial,.05);
+    const cloudy=telescope(tube,moon,dial,{night:1,cover:.9});
+    assert.equal(cloudy.count,1);
+    assert(glass.start('telescope',cloudy));
+    tick(1/60);
+    assert(glass.direction.angleTo(dial.clone().sub(cloudy.eye))<1e-5);
+    glass.lower();
+  }
+  setCalendarTime(null);
+}
 glass.dispose();
 assert(!stroke.parent);
 cs.release();
