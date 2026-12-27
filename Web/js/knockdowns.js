@@ -3,6 +3,7 @@ import { groundHeight, groundSlope } from './terrain.js';
 import { parkSolid } from './park-solids.js';
 import { cartRest } from './cart-rest.js';
 import { treeGive, fallingLog, poseLog, hasShaft } from './tree-contact.js';
+import { breakLamp } from './lamp-contact.js';
 import { blockLift } from './wheel-support.js';
 import { blockAt, TOWN_BOUNDS } from './city-config.js';
 import { random } from '../lamp-game.js';
@@ -97,14 +98,16 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     axis.set(item.dz, 0, -item.dx);
     toFoot.makeTranslation(-item.x, -item.g, -item.z);
     const lift = item.log ? item.log.rise * Math.sin(item.angle) ** 2 : 0;
-    fromFoot.makeTranslation(item.x, item.g + lift, item.z);
+    const travel = item.log?.travel || 0;
+    const advance = travel && (item.bounced ? travel : travel * Math.min(1, Math.sin(item.angle) / Math.sin(item.rest)));
+    fromFoot.makeTranslation(item.x + item.dx * advance, item.g + lift, item.z + item.dz * advance);
     turn.makeRotationAxis(axis, item.angle);
     if (item.log?.twist) {
       const t = Math.min(1, item.angle / item.rest);
       turn.multiply(roll.makeRotationY(item.log.twist * t * t * (3 - 2 * t)));
     }
     turn.premultiply(fromFoot).multiply(toFoot);
-    if (item.log) poseLog(item, turn);
+    if (item.log) poseLog(item, turn, advance);
     if (item.pose) { item.pose(turn, item.log ? item : null, place); return; }
     const parts = item.parts;
     for (let k = 0; k < parts.length; k += 2) {
@@ -192,6 +195,8 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     const len = Math.hypot(dx, dz) || 1;
     item.dx = dx / len;
     item.dz = dz / len;
+    const lamp = item.kind === 'lamp' && hasShaft(item);
+    const exit = lamp ? breakLamp(item, speed, give, mass) : 0;
     // (a utility pole falls clear of the building behind it: main.js)
     if (item.aim) [item.dx, item.dz] = item.aim(item.dx, item.dz);
     if (item.transformer && from) {
@@ -203,7 +208,7 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     item.angle = 0;
     if (THROWN[item.kind]) return throwThing(item, speed);
     // knocked into a spin about its foot: harder hits throw it over faster
-    item.spin = Math.min(2.6, (speed - give * 0.7) / Math.max(2, item.height) * 1.6 + 0.3);
+    if (!lamp) item.spin = Math.min(2.6, (speed - give * 0.7) / Math.max(2, item.height) * 1.6 + 0.3);
     item.bounced = false;
     item.rest = REST[item.kind] ?? (item.kind === 'tree' ? 1.42 : 1.53); // a crown or a lamp head keeps it a little off the ground
     if (item.kind === 'sign') item.rest = signRest(item);
@@ -215,7 +220,8 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
       item.log = fallingLog(item, forestFloor);
       if (item.log) {
         item.rest = item.log.rest;
-        item.spin = item.kind === 'utility' ? Math.min(3.8, 1.48 + .081 * speed)
+        if (lamp) item.log.rate = exit;
+        else item.spin = item.kind === 'utility' ? Math.min(3.8, 1.48 + .081 * speed)
           : Math.min(6, 1.9 + 1.7 * speed / Math.max(4, item.height));
       }
     }
@@ -230,7 +236,7 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
     item.out?.(speed); // a streetlight goes dark, a rack releases its bikes
     onFall?.(item, speed);
     // a sign post barely slows the car; a tree it only just fells, nearly stops it
-    result.keep = item.kind === 'net' ? 1 - (item.onPost ? .26 : .11) * Math.sqrt(give / speed)
+    result.keep = lamp ? exit / speed : item.kind === 'net' ? 1 - (item.onPost ? .26 : .11) * Math.sqrt(give / speed)
       : Math.max(0.15, 1 - 0.85 * (give / speed) ** 2);
     return result;
   }
@@ -383,11 +389,12 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
       // a rod tipping about its end: angular acceleration 3g sin(angle) / 2h
       it.spin += (3 * G / (2 * Math.max(1.5, it.height))) * Math.sin(Math.max(0.05, it.angle)) * dt;
       it.angle += it.spin * dt;
+      let landing = 0;
       if (it.angle >= it.rest) {
         it.angle = it.rest;
         if (!it.bounced && it.spin > 0.6) {
           it.bounced = true;
-          onLand?.(it, it.spin);
+          landing = it.spin;
           it.spin = -it.spin * (it.log ? .055 : .18);
         } else {
           it.spin = 0;
@@ -396,7 +403,12 @@ function createKnockdowns({ onFall = null, onLand = null, onRest = null, onLie =
         }
       }
       pose(it);
-      if (it.landed) onLie?.(it); // use the final position of every part
+      if (landing) onLand?.(it, landing);
+      // A broken lamp's foot has finished sliding at first contact.
+      // Index its full length now, so the tyres can reach the head
+      // during the small rebound, well away from the original base.
+      const indexedOnBounce = it.kind === 'lamp' && it.log && it.bounced;
+      if (indexedOnBounce ? landing : it.landed) onLie?.(it);
     }
   }
 

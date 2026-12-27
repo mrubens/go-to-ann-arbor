@@ -24,6 +24,7 @@ import { bridgeLampSeat } from './bridge-structure.js';
 import { MOBILE, TIER } from './device-tier.js';
 import { nextTask } from './next-task.js';
 import { twinLamp, singlePost, castIron, frostedGlass } from './globe-lamps.js';
+import { lampBodies } from './lamp-contact.js';
 import { detailRange } from './scene-culling.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
@@ -287,6 +288,11 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   };
   // (a post-top light's globe: its list and its place in it, for it to go dark in a blackout, below)
   const globeOf = (list) => [list, list.length - 1];
+  function poleLight(list, site) {
+    pole.light = site;
+    if (list === cobraLampSites) site.lens = pole.parts.at(-1);
+    list.push(site);
+  }
 
   const plazaRects = pavedPlazaRects || [];
   const inPlaza = (x, z, m = 1.0) =>
@@ -401,7 +407,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         own(lampHeadMatrices);
-        cobraLampSites.push({
+        poleLight(cobraLampSites, {
           x: cornerLampX,
           y: 6.18,
           z: pz,
@@ -531,6 +537,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     // (E Stadium Blvd's lights stood between the rails under it): the bridge's own lamps light its deck (river.js)
     if (deckTop(lx, lz) - ground > 2) continue;
     addPole(lx, lz, 0.4);
+    pole.pool = lightPools.length / 3;
     if (ornate) {
       // the crossarm along the curb, the globes either side of the post
       dummy.position.set(lx, 0.18, lz);
@@ -539,7 +546,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       dummy.updateMatrix();
       own(ornateMatrices);
       dummy.rotation.set(0, 0, 0);
-      streetPointSites.push({ x: lx, y: 4.7, z: lz, color: 0xffe0aa, intensity: 34, dist: 16.0, globe: globeOf(ornateMatrices) });
+      poleLight(streetPointSites, { x: lx, y: 4.7, z: lz, color: 0xffe0aa, intensity: 34, dist: 16.0, globe: globeOf(ornateMatrices) });
       lightPools.push(lx, lz, 11);
       continue;
     }
@@ -549,7 +556,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       own(pedPostMatrices);
-      streetPointSites.push({ x: lx, y: 4.02, z: lz, color: 0xffe0aa, intensity: 28, dist: 14.0, globe: globeOf(pedPostMatrices) });
+      poleLight(streetPointSites, { x: lx, y: 4.02, z: lz, color: 0xffe0aa, intensity: 28, dist: 14.0, globe: globeOf(pedPostMatrices) });
       lightPools.push(lx, lz, 9);
       continue;
     }
@@ -570,7 +577,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     dummy.updateMatrix();
     own(lampHeadMatrices);
     dummy.rotation.set(0, 0, 0);
-    cobraLampSites.push({ x: headX, y: 8.02, z: headZ, tx: lx + outX * 3.4, tz: lz + outZ * 3.4, px: lx, pz: lz });
+    poleLight(cobraLampSites, { x: headX, y: 8.02, z: headZ, tx: lx + outX * 3.4, tz: lz + outZ * 3.4, px: lx, pz: lz });
     lightPools.push(headX + outX * 0.8, headZ + outZ * 0.8, 17);
   }
   let poolMesh = null;
@@ -662,7 +669,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
           own(lampHeadMatrices);
           dummy.rotation.set(0, 0, 0);
 
-          cobraLampSites.push({
+          poleLight(cobraLampSites, {
             x: headX,
             y: 8.02,
             z: headZ,
@@ -694,7 +701,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           own(pedPostMatrices);
-          streetPointSites.push({
+          poleLight(streetPointSites, {
             globe: globeOf(pedPostMatrices),
             x: px,
             y: 4.02,
@@ -726,7 +733,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
           dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
           own(pedPostMatrices);
-          streetPointSites.push({
+          poleLight(streetPointSites, {
             globe: globeOf(pedPostMatrices),
             x: px,
             y: 4.02,
@@ -1824,7 +1831,6 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // the blackouts' own clock, run by the game's frames (update's `dt`), so a pause or a slow frame holds the flicker
   let darkClock = 0;
   const darkened = [];
-  const cobraLens = lampLensMesh && cobraLampSites.length === lampHeadMatrices.length;
   // how lit a site in a blackout is now: 0 dark, 1 on, between while it flickers
   function darkLevel(s, now) {
     const d = s.dark, e = now - d.at;
@@ -1852,14 +1858,25 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
     return mesh.getMatrixAt(i, out);
   };
+  const brokenLights = [];
+  let lastGlow = -1;
+  function showBulb(s, lit) {
+    // A broken lamp still reflects daylight. As the lit material warms
+    // up after dusk, leave just a dim sky reflection in its glass.
+    if (s.out) {
+      const night = smoothFade(cityUniforms.uInteriorGlow.value, 1.1, .4);
+      lensColor.setRGB(1 - .984 * night, 1 - .97 * night, 1 - .941 * night);
+    } else lensColor.setScalar(lit ? 1 : .16);
+    if (s.lens != null && lampLensMesh) setInst(lampLensMesh, s.lens, null, lensColor);
+    const globe = s.globe && globeMeshes.get(s.globe[0]);
+    if (globe) setInst(globe, s.globe[1], null, lensColor);
+  }
   // shows a site in a blackout as lit `level`: its lens dimmed and its pool of light gone while it's dark
   function showDark(s, level) {
     const lit = level > 0.3;
     if (s.dark.shown === lit) return;
     s.dark.shown = lit;
-    if (s.lens != null) setInst(lampLensMesh, s.lens, null, lensColor.setScalar(lit ? 1 : 0.16));
-    const globe = s.globe && globeMeshes.get(s.globe[0]);
-    if (globe) setInst(globe, s.globe[1], null, lensColor.setScalar(lit ? 1 : 0.16));
+    showBulb(s, lit);
     for (const k of s.dark.pools) {
       const was = poolDark.get(k) || 0;
       if (!lit) {
@@ -1891,12 +1908,11 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     };
     const now = darkClock;
     let n = 0;
-    for (const [cells, cobra] of [[cobraCells, true], [pointCells, false]]) {
+    for (const cells of [cobraCells, pointCells]) {
       for (let ix = Math.floor((x0 - DARK_REACH) / LIGHT_CELL); ix <= Math.floor((x1 + DARK_REACH) / LIGHT_CELL); ix++) {
         for (let iz = Math.floor((z0 - DARK_REACH) / LIGHT_CELL); iz <= Math.floor((z1 + DARK_REACH) / LIGHT_CELL); iz++) {
           for (const s of cells.get(ix + ',' + iz) || []) {
             if (s.out || !near(s.x, s.z)) continue;
-            if (cobra && cobraLens && s.lens == null) s.lens = cobraLampSites.indexOf(s);
             const pools = [];
             for (let k = 0; poolMesh && k < lightPools.length; k += 3) {
               if (Math.hypot(lightPools[k] - s.x, lightPools[k + 1] - s.z) > 4.5) continue;
@@ -1920,7 +1936,7 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
     const day = (cityUniforms.uInteriorGlow.value - 0.36) * 1.15 <= 0.001;
     for (let i = darkened.length - 1; i >= 0; i--) {
       const s = darkened[i];
-      if (s.out) { showDark(s, 0); s.dark = null; darkened.splice(i, 1); continue; }
+      if (s.out) { showDark(s, 1); s.dark = null; darkened.splice(i, 1); continue; }
       const level = darkLevel(s, now);
       showDark(s, day ? 1 : level);
       if (now - s.dark.at > s.dark.flick + s.dark.off + 0.3) { showDark(s, 1); s.dark = null; darkened.splice(i, 1); }
@@ -1930,6 +1946,10 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   function update(camera, dt = 1 / 60) {
     darkClock += dt;
     if (darkened.length) updateDark();
+    if (brokenLights.length && Math.abs(lastGlow - cityUniforms.uInteriorGlow.value) > .005) {
+      lastGlow = cityUniforms.uInteriorGlow.value;
+      for (const s of brokenLights) showBulb(s, false);
+    }
     if (!camera) return;
     treeField.update(camera.position);
     // without the clustered lighting main.js takes every small light out of the scene: nothing left to place
@@ -2014,26 +2034,22 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // A streetlight knocked over goes dark: its lamp (the head out on its arm, or the globe on top) and the pool under it
   const pm0 = new THREE.Matrix4().makeScale(0, 0, 0);
   function lightsOut(p) {
-    for (const [cells, reach] of [[cobraCells, 3.2], [pointCells, 0.6]]) {
-      const cx = Math.floor(p.x / LIGHT_CELL), cz = Math.floor(p.z / LIGHT_CELL);
-      for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iz = cz - 1; iz <= cz + 1; iz++) {
-        for (const s of cells.get(ix + ',' + iz) || []) if (Math.hypot(s.x - p.x, s.z - p.z) < reach) s.out = true;
-      }
+    if (p.light) {
+      p.light.out = true;
+      brokenLights.push(p.light);
+      showBulb(p.light, false);
     }
-    for (let k = 0; poolMesh && k < lightPools.length; k += 3) {
-      if (Math.hypot(lightPools[k] - p.x, lightPools[k + 1] - p.z) > 4.5) continue;
-      poolOut.add(k / 3); // (not lit again as a blackout ends)
-      let mesh = poolMesh, i = k / 3;
-      while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
-      mesh.setMatrixAt(i, pm0);
-      mesh.instanceMatrix.needsUpdate = true;
+    // A nearby lamp can be closer than our own overhanging head.
+    if (poolMesh && p.pool != null) {
+      poolOut.add(p.pool);
+      setInst(poolMesh, p.pool, pm0, null);
     }
   }
   // the lampposts with glass globes in the parks and plazas (city-grid.js) go over too, globe, pool and light with them
   if (parkLampMeshes) {
     const [poleInst, globeInst, poolInst] = parkLampMeshes;
     (parkLampSites || []).forEach((s, i) => {
-      obstacles.push({ x: s.x, z: s.z, r: 0.17, kind: 'lamp', height: 4.4, parts: [poleInst, i, globeInst, i], out: () => {
+      obstacles.push({ x: s.x, z: s.z, r: 0.17, kind: 'lamp', ...lampBodies.park, parts: [poleInst, i, globeInst, i], out: () => {
         streetPointSites[parkLights[i]].out = true;
         let mesh = poolInst, j = i;
         while (mesh.userData.movedTo?.[j]) [mesh, j] = mesh.userData.movedTo[j];
@@ -2045,13 +2061,14 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // a cobra head's arm, by its pole: what birds perch along (city-birds.js), from just off the pole to the head, its top
   // ARM_TOP over the ground
   const ARM_TOP = 8.245;
-  const armOf = new Map();
-  for (const s of cobraLampSites) if (s.px != null) armOf.set(Math.round(s.px * 4) + ',' + Math.round(s.pz * 4), s);
   for (const cell of poleCells.values()) for (const p of cell) {
     const parts = [];
-    const head = armOf.get(Math.round(p.x * 4) + ',' + Math.round(p.z * 4));
+    const head = p.light?.px != null ? p.light : null;
     for (let k = 0; k < p.parts.length; k += 2) for (const mesh of meshesOf.get(p.parts[k]) || []) parts.push(mesh, p.parts[k + 1]);
-    obstacles.push({ x: p.x, z: p.z, r: Math.min(0.2, p.width * 0.4), kind: p.width >= 0.5 ? 'signal' : 'lamp', height: 8, parts, out: () => lightsOut(p),
+    const signal = p.width >= .5;
+    const body = signal ? { height: 8 } : p.parts[0] === ornateMatrices ? lampBodies.twin
+      : p.parts[0] === pedPostMatrices ? lampBodies.single : lampBodies.cobra;
+    obstacles.push({ x: p.x, z: p.z, r: Math.min(0.2, p.width * 0.4), kind: signal ? 'signal' : 'lamp', ...body, parts, out: () => lightsOut(p),
       arm: head ? { x: head.px + (head.x - head.px) * 0.86, z: head.pz + (head.z - head.pz) * 0.86, y: ARM_TOP } : null });
   }
   // hydrants break off their flange at a bump and fly, and the water main under them gushes (knockdowns.js)

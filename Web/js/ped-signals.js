@@ -3,6 +3,7 @@ import { attribute, color, float, floor, fract, mix, mod, step, texture, uniform
 import { groundHeight } from './terrain.js';
 import { SIGNAL_TIMING, blockAt, pedTiming } from './city-config.js';
 import { createPedestrianRoutes } from './pedestrian-routes.js';
+import { lampBodies } from './lamp-contact.js';
 import { log } from '../lamp-game.js';
 import { uploadOnce } from './device-tier.js';
 
@@ -15,7 +16,7 @@ import { uploadOnce } from './device-tier.js';
 // (pedestrian-routes.js across), so a head stands wherever someone waits for one.
 
 const HAND = '#ff7b1c', PERSON = '#f2f6ff';
-const POLE_H = 3.3; // m, the pole's top
+const POLE_H = lampBodies.walk.height; // m, the pole's top
 const HEAD_Y = 2.85; // m, the head's middle (its bottom about 8 ft up, as the manual has it)
 const HEAD_W = 0.46, HEAD_HT = 0.46, HEAD_D = 0.2;
 
@@ -130,6 +131,9 @@ function walkFaceMaterial(cyclic = true) {
   const count = digit.rgb.mul(shown.mul(2.4));
   const mat = new THREE.MeshBasicNodeMaterial();
   mat.colorNode = mix(left, count, right);
+  // Cyclic countdowns always end above zero. A negative end marks
+  // one broken post without affecting the crosswalk's timing.
+  if (cyclic) mat.colorNode = mat.colorNode.mul(step(0, sig.z));
   mat.userData.time = time;
   return mat;
 }
@@ -169,6 +173,16 @@ function buildWalkHeadParts(group, heads, faceMat) {
     meshes[name] = inst;
   }
   return { material: faceMat, attr, meshes };
+}
+
+function switchOffWalkHead() {
+  // The face follows the pole and housing. Find the cell where
+  // scene culling draws this instance.
+  let mesh = this.parts[4], i = this.parts[5];
+  while (mesh.userData.movedTo?.[i]) [mesh, i] = mesh.userData.movedTo[i];
+  const signal = mesh.geometry.getAttribute('psig');
+  signal.setZ(i, -1);
+  signal.needsUpdate = true;
 }
 
 function buildPedSignals(group, network) {
@@ -215,7 +229,7 @@ function buildPedSignals(group, network) {
         // (a steel post: it goes over to a car at about 20 mph, as a streetlight does, its head, button and sign with
         // it: knockdowns.js, its pieces named here and found below)
         const parts = ['pole', lists.pole.length - 1, 'head', heads.length, 'face', heads.length];
-        obstacles.push({ x, z, r: 0.1, kind: 'lamp', height: POLE_H, parts });
+        obstacles.push({ x, z, r: 0.1, kind: 'lamp', ...lampBodies.walk, parts, out: switchOffWalkHead });
         // the head, facing across to the far curb
         heads.push({ x, z, fx, fz, sig: [start, walkEnd, end, n.offset || 0] });
         // the push button, toward the curb, with its sign over it

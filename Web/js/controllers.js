@@ -159,18 +159,13 @@ function catchBreath(s, dt) {
   s.left = Math.min(1, s.left + dt / FOOT.refill);
 }
 
-// Pops from the exhaust on the overrun (updateCar): lifting off after the revs have built, or the nitrous closing,
-// gives up to `n` short pops, `chance` of the time, a flash from the pipes `size` long (nos-flame.js pop) and a crackle
-// (audio-system.js ownCar); rowdy on the muscle car, the hot hatch and the supercar, crisp on the others, and never
-// from an electric car
+// Chance of a single exhaust note after a hard pull. The flame, sound
+// and controller feedback all come from the same release (overrun).
 const POPS = {
-  muscle: { n: 3, chance: 0.9, size: 0.75, rowdy: true }, coupe: { n: 3, chance: 0.85, size: 0.62, rowdy: true },
-  supercar: { n: 3, chance: 0.9, size: 0.68, rowdy: true },
-  sports: { n: 2, chance: 0.65, size: 0.45, rowdy: false }, gt: { n: 2, chance: 0.55, size: 0.4, rowdy: false },
-  roadster: { n: 2, chance: 0.5, size: 0.38, rowdy: false },
-  // (and from the sport bike's can)
-  superbike: { n: 3, chance: .85, size: .48, rowdy: false },
-  sportbike: { n: 3, chance: 0.6, size: 0.42, rowdy: false }
+  muscle: { chance: .32, size: .75, rowdy: true }, coupe: { chance: .22, size: .62, rowdy: true },
+  supercar: { chance: .3, size: .68, rowdy: true },
+  sports: { chance: .18, size: .45 }, gt: { chance: .16, size: .4 }, roadster: { chance: .12, size: .38 },
+  superbike: { chance: .26, size: .48 }, sportbike: { chance: .16, size: .42 }
 };
 const nosOf = (look) => NOS_KINDS.has(look.kind) ? { left: 1, on: 0, used: 0 } : null;
 const isOwnCar = (look) => look.kind === OWN_CAR.kind && look.hex === OWN_CAR.hex;
@@ -2233,7 +2228,7 @@ class ThirdPersonControllerManager {
     for (const k of ['special', 'lifted', 'lift', 'liftUp', 'corners', 'allTerrain', 'tumbleK', '_wasAir', '_airSpeed', 'busState', 'cab']) delete car[k];
     // (and the last one's burnout, wheelie and pops: what a heavy machine or a semi, with no bottle, never has)
     for (const k of ['burnout', 'rearSpin', 'spinSpeed', 'wheelie', 'wheelieVel', 'wheelieShown', 'wheelieClock', 'pops', 'popRowdy',
-      'popClock', 'popQueue', 'popHeld', 'popFromNos', 'sinceHard', 'lastThrottle', 'thumps']) delete car[k];
+      'popDelay', 'popCooldown', 'popHeld', 'popFromNos', 'sinceHard', 'lastThrottle', 'thumps']) delete car[k];
     // (and a siren and light bar only on a cruiser or the ambulance, off as it's taken)
     delete car.sirenKind; delete car.lightbar; car.siren = false;
     this._motoThrow = 0;
@@ -3370,16 +3365,29 @@ class ThirdPersonControllerManager {
             continue;
           }
           const vx = sinH * carEntity.speed + (carEntity.vx || 0), vz = cosH * carEntity.speed + (carEntity.vz || 0);
-          const felled = this.knockdowns.hit(c, -(vx * nx + vz * nz), carEntity.drive?.mass || 1500, vx, vz, pos);
+          const lamp = shaft && c.knock.kind === 'lamp';
+          const closing = -(vx * nx + vz * nz);
+          const felled = this.knockdowns.hit(c, closing, carEntity.drive?.mass || 1500, lamp ? -nx : vx, lamp ? -nz : vz, pos);
           if (felled) {
-            this.reportCollision(entity, c, 'building', pos.x - nx * 1.2, pos.y + 0.56, pos.z - nz * 1.2, nx, 0, nz, -(vx * nx + vz * nz));
+            const hitX = lamp ? c.knock.x + nx * c.knock.trunk : pos.x - nx * 1.2;
+            const hitZ = lamp ? c.knock.z + nz * c.knock.trunk : pos.z - nz * 1.2;
+            this.reportCollision(entity, c, 'building', hitX, pos.y + 0.56, hitZ, nx, 0, nz, closing);
             // (Lamp: on the player's driving record: main.js, traffic.js offence)
             this.onFelled?.(c.knock?.kind || c.kind);
             // (a motorbike's rider is thrown by it all the same)
-            if (carEntity.bike && -(vx * nx + vz * nz) > MOTO_THROW_SPEED) this._motoThrow = Math.max(this._motoThrow || 0, -(vx * nx + vz * nz));
-            carEntity.speed *= felled.keep;
-            carEntity.vx = (carEntity.vx || 0) * felled.keep;
-            carEntity.vz = (carEntity.vz || 0) * felled.keep;
+            if (carEntity.bike && closing > MOTO_THROW_SPEED) this._motoThrow = Math.max(this._motoThrow || 0, closing);
+            if (lamp) {
+              // followTrunk limits only the normal speed. Clipping
+              // one corner also turns the car about its centre.
+              const lever = (hitZ - pos.z) * nx - (hitX - pos.x) * nz;
+              const inertia = (body.hx ** 2 + body.hz ** 2) / 3;
+              const turn = lever * closing * (1 - felled.keep) / (inertia + lever * lever);
+              carEntity.angularVel = Math.max(-3, Math.min(3, (carEntity.angularVel || 0) + turn));
+            } else {
+              carEntity.speed *= felled.keep;
+              carEntity.vx = (carEntity.vx || 0) * felled.keep;
+              carEntity.vz = (carEntity.vz || 0) * felled.keep;
+            }
             if (shaft) followTrunk(carEntity, body, c.knock, contact);
             if (c.knock.kind === 'net') {
               carEntity.pitchVel = (carEntity.pitchVel || 0) + (c.knock.onPost ? .34 : .12) * Math.sign(carEntity.speed);
@@ -3388,7 +3396,7 @@ class ThirdPersonControllerManager {
               carEntity.pitchVel = (carEntity.pitchVel || 0) + scale * Math.sign(carEntity.speed);
               carEntity.heaveVel = (carEntity.heaveVel || 0) + scale * .47;
             } else if (shaft && carEntity === this.entities.car && !carEntity.bike) {
-              this.feelHit(treeStrike(carEntity, c.knock, sinH, cosH, nx, nz, -(vx * nx + vz * nz), felled.keep));
+              this.feelHit(treeStrike(carEntity, c.knock, sinH, cosH, nx, nz, closing, felled.keep));
             } else {
               carEntity.pitchVel = (carEntity.pitchVel || 0) + 1.2;
               carEntity.heaveVel = (carEntity.heaveVel || 0) + 0.6;
@@ -5847,33 +5855,31 @@ class ThirdPersonControllerManager {
     c.wheelieShown = w;
   }
 
-  // Pops on the overrun (POPS): lifting off after the throttle's been held long enough for the revs to build, at a
-  // road speed, or the nitrous closing, sets off a short run of pops a few hundredths of a second apart; back on the
-  // throttle cuts the run short. Each is a flash from the pipes and is counted (`pops`, `popRowdy`) for the sound
+  // A full lift consumes the pull, even when no sound played. Feathering
+  // a key or an analog trigger mustn't build up a string of backfires.
   overrun(c, dt, throttle) {
     const kind = POPS[this.carLook?.kind];
     if (kind && c.nosFlames) {
-      c.popClock = (c.popClock || 0) + dt;
-      const q = c.popQueue ??= [];
-      // (let go of within a quarter second from over 0.6: a trigger or touch stick eased off sets them off as a key does)
-      const lift = throttle < 0.15 && (c.lastThrottle || 0) >= 0.15 && (c.sinceHard ?? 9) < 0.25 && (c.popHeld || 0) > 0.6 && c.speed > 9;
-      if ((lift || c.nos?.closed) && !q.length && !c.airborne && !c.tumble && Math.random() < kind.chance) {
-        const n = 1 + Math.floor(Math.random() * kind.n);
-        let at = c.popClock + 0.03 + Math.random() * 0.05;
-        for (let i = 0; i < n; i++) { q.push(at); at += 0.05 + Math.random() * 0.11; }
-        c.popFromNos = !lift;
+      c.popCooldown = Math.max(0,(c.popCooldown || 0)-dt);
+      const lift = throttle < .15 && c.lastThrottle >= .15 && c.sinceHard < .25 && c.popHeld >= 1.8;
+      const boost = c.nos?.closed;
+      if (c.popDelay > 0) {
+        if ((throttle > .3 && !c.popFromNos) || c.airborne || c.tumble) c.popDelay = 0;
+        else if ((c.popDelay -= dt) <= 0) {
+          c.nosFlames.userData.pop(kind.size * (.75 + Math.random() * .45));
+          c.pops = (c.pops || 0) + 1;
+          c.popRowdy = !!kind.rowdy;
+          c.popCooldown = 4;
+          if (c === this.entities.car && this.activeMode === 'car') rumble(0, .09, .15, .05);
+        }
+      } else if ((lift || boost) && !c.popCooldown && c.speed >= 20 && !c.airborne && !c.tumble &&
+          Math.random() < (boost ? .55 : kind.chance)) {
+        c.popDelay = .03 + Math.random() * .05;
+        c.popFromNos = !!boost;
       }
-      // (a run set off by the nitrous closing plays out with the throttle still down)
-      if (throttle > 0.3 && !c.popFromNos) q.length = 0;
-      while (q.length && q[0] <= c.popClock) {
-        q.shift();
-        c.nosFlames.userData.pop(kind.size * (0.75 + Math.random() * 0.45));
-        c.pops = (c.pops || 0) + 1;
-        c.popRowdy = kind.rowdy;
-        if (c === this.entities.car && this.activeMode === 'car') rumble(0, kind.rowdy ? 0.22 : 0.12, kind.rowdy ? 0.35 : 0.22, 0.05);
-      }
-      c.sinceHard = throttle > 0.6 ? 0 : (c.sinceHard ?? 9) + dt;
-      c.popHeld = throttle > 0.6 ? (c.popHeld || 0) + dt : c.sinceHard < 0.25 ? c.popHeld || 0 : 0;
+      c.sinceHard = throttle > .75 ? 0 : (c.sinceHard ?? 1) + dt;
+      if (throttle < .15 || c.sinceHard >= .25 || boost) c.popHeld = 0;
+      else if (throttle > .75) c.popHeld = (c.popHeld || 0) + dt;
       c.lastThrottle = throttle;
     }
     c.nosFlames?.userData.update(c.nos?.on || 0, dt);

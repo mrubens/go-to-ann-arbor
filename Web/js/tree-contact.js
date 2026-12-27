@@ -1,8 +1,9 @@
 // A vehicle meets the bole at bumper height, above the flared roots.
 // Keep the planted position and trunk size shared with the tree model.
-export const trunkRadius = tree => tree.kind === 'utility' ? tree.trunk : Math.max(.045, tree.trunk * 1.06);
+export const trunkRadius = tree => tree.kind === 'utility' || tree.kind === 'lamp' ? tree.trunk : Math.max(.045, tree.trunk * 1.06);
 export const hasShaft = item => item?.kind === 'tree' || item?.kind === 'utility' ||
-  item?.kind === 'goalpost' || item?.kind === 'hoop' || item?.kind === 'cycleKiosk';
+  item?.kind === 'goalpost' || item?.kind === 'hoop' || item?.kind === 'cycleKiosk' ||
+  (item?.kind === 'lamp' && !!item.trunk);
 
 // Speed in m/s for a 1500 kg car. Keep saplings breakable. Once the
 // trunk is a handspan in radius, a much harder impact is needed.
@@ -50,11 +51,11 @@ export function trunkContact(tree, x, z, body, contact) {
 // terrain along the direction of fall, including the tree's own
 // lean. A steep bank or ledge can leave it propped too high to cross.
 export function fallingLog(tree, floor) {
-  if (tree.fall) return tree.fall();
+  if (tree.fall) return tree.fall(floor);
   if (tree.trunk > .17) return null;
   const stem = tree.stem?.();
   if (!stem?.length) return null;
-  if (tree.kind === 'utility') return fitPole(tree, stem, floor);
+  if (tree.kind === 'utility') return fitPole(tree, stem, floor, tree.arm(), tree.yaw);
   const { x, z, dx, dz, g } = tree;
   const base = floor(x, z) + .32 * tree.trunk;
   let sum = 0, len2 = 0;
@@ -74,21 +75,28 @@ export function fallingLog(tree, floor) {
 // The pole is a straight, rigid beam. A least-squares fit through a
 // curb buries part of it. Balance on two supports straddling the
 // centre, choosing the pair that holds the centre highest.
-function fitPole(pole, stem, floor) {
-  const { x, z, dx, dz, g, yaw } = pole;
-  const arm = pole.arm(), half = arm[0].distanceTo(arm[1]) / 2;
-  const at = arm[0].y - g, centre = (stem.at(-1).y - g) * .5;
+export function fitPole(pole, stem, floor, arm = null, yaw = 0) {
+  const { x, z, dx, dz, g } = pole;
+  const centre = (stem.at(-1).y - g) * .5;
   const samples = stem.map(p => ({ s: p.y - g, r: p.r }));
-  const bar = { s: at };
-  samples.push(bar);
-  let sine = 0, base, tilt;
+  const delta = Math.atan2(dx, dz) - yaw;
+  // A cobra head overhangs on just one side. Keep it on that
+  // side when choosing the nearer of the two ways it can roll.
+  const side = Math.cos(delta) < 0 ? -1 : 1;
+  const bar = arm && { s: arm[0].y - g };
+  const span = p => ((p.x - x) * Math.cos(yaw) - (p.z - z) * Math.sin(yaw)) * side;
+  const left = arm && span(arm[0]), right = arm && span(arm.at(-1));
+  if (bar) samples.push(bar);
+  let sine = 0, base, tilt = 0;
   for (let pass = 0; pass < 2; pass++) {
     const run = Math.sqrt(1 - sine * sine);
     const top = (s, w) => floor(x + dx * s * run + dz * w, z + dz * s * run - dx * w);
     for (const p of samples) if (p !== bar) p.h = top(p.s, 0) + p.r - .018;
-    const a = top(at, -half), b = top(at, half);
-    tilt = Math.max(-.24, Math.min(.24, (b - a) / (2 * half * run)));
-    bar.h = (a + b) * .5 + arm[0].r;
+    if (bar) {
+      const a = top(bar.s, left) + arm[0].r, b = top(bar.s, right) + arm.at(-1).r;
+      tilt = Math.max(-.24, Math.min(.24, (b - a) / ((right - left) * run)));
+      bar.h = Math.max(a - left * tilt * run, b - right * tilt * run);
+    }
     let highest = -Infinity;
     for (const l of samples) if (l.s < centre) {
       for (const r of samples) if (r.s > centre) {
@@ -105,13 +113,12 @@ function fitPole(pole, stem, floor) {
   }
   // Roll the nearer end of the crossarm onto the high side of the
   // verge. Either end can lead, so turn at most a quarter revolution.
-  const delta = Math.atan2(dx, dz) - yaw;
-  const twist = Math.atan(Math.tan(delta + Math.asin(tilt)));
+  const twist = arm ? Math.atan(Math.tan(delta)) + Math.asin(tilt) : 0;
   // A road cut or a bridge abutment can prop the pole up well
   // above the tyres. Keep it solid like a large tree in that case.
   const propped = samples.some(p => base + p.s * sine - p.h > .37);
   return Object.assign(timberSpan(stem), { rest: Math.acos(sine), rise: (base - g) / (1 - sine * sine),
-    twist, arm: timberSpan(arm), propped });
+    twist, arm: arm && timberSpan(arm), propped });
 }
 
 function timberSpan(stem) {
@@ -124,13 +131,19 @@ function poseSpan(span, turn) {
 
 // The roots and wheels use the very same transform as the rendered
 // trunk. Once the bumper clears, only the tyres and underbody bear on it.
-export function poseLog(tree, turn) {
+export function poseLog(tree, turn, advance = 0) {
   const log = tree.log;
   poseSpan(log, turn);
   if (log.arm) poseSpan(log.arm, turn);
   if (log.propped) return;
   const a = Math.min(1.3, tree.angle);
-  log.slide = Math.max(0, .36 * Math.tan(a) - tree.trunk * (1 / Math.cos(a) - 1));
+  log.slide = advance + Math.max(0, .36 * Math.tan(a) - tree.trunk * (1 / Math.cos(a) - 1));
+  if (log.travel) {
+    // Speed of the contact at bumper height as the foot skids and
+    // the leading edge of the tilted section recedes.
+    const s = Math.sin(a), c = Math.cos(a);
+    log.rate = tree.spin * (log.travel * c / Math.sin(tree.rest) + (.36 - tree.trunk * s) / (c * c));
+  }
   if (tree.angle >= Math.min(1.3, tree.rest - .08)) log.clear = true;
   if (log.arm && (tree.bounced || tree.landed)) {
     log.arm.clear = true;
@@ -147,7 +160,8 @@ export function followTrunk(car, body, tree, contact) {
   car.position.z += nz * depth;
   const { sin, cos } = body;
   const vx = car.speed * sin + (car.vx || 0), vz = car.speed * cos + (car.vz || 0);
-  const allowed = tree.log && !tree.log.propped ? Math.max(0, -.36 * tree.spin * (nx * tree.dx + nz * tree.dz)) : 0;
+  const rate = tree.log?.rate ?? .36 * tree.spin;
+  const allowed = tree.log && !tree.log.propped ? Math.max(0, -rate * (nx * tree.dx + nz * tree.dz)) : 0;
   const take = -(vx * nx + vz * nz) - allowed;
   if (take <= 0) return;
   const x = vx + take * nx, z = vz + take * nz;

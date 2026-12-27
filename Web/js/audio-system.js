@@ -84,17 +84,19 @@ function fitResources(context, resources) {
 // and a playground swing's chain creaking on its hook (playgrounds.js), heard across the playground
 // (and the screech of steel on the road, a power line's arc, a sheared pump's vapour and a fence going over)
 const STEEL_REACH = { clang: [5, 140], creak: [1.5, 30], backup: [14, 160], slam: [10, 145], scrape: [5, 110], arc: [8, 220], vent: [3, 50], fence: [3, 70], meter: [3, 80] };
-// the player's own car's pops on the overrun: a crack heard down the street, not only beside the pipes
+// The player's exhaust note follows the tailpipes.
 const OWN_REACH = { buschime: [4.5, 35], pop: [3, 60], brake: [5, 42], chains: [7, 160] };
 const ANIMAL_REACH = { bark: [5, 65], whistle: [6, 78], praise: [3, 35], sniff: [3, 14], chatter: [1.5, 30], quack: [3, 70], honk: [6, 150], hiss: [4, 23], flap: [4.5, 35], wingbeat: [2, 40], hawk: [40, 420], snort: [4, 90], coo: [1.2, 22], caw: [6, 160], chirp: [1, 28], song: [4, 52] };
 for (const kind of fieldCalls) ANIMAL_REACH[kind] = [3, 48];
+const FLOCK_SOUNDS = new Set(['caw', 'chirp', 'wingbeat', 'coo', 'flap', 'quack', 'honk']);
 
 // Direct sound is muffled behind buildings; the shared reflection path keeps some diffuse sound around corners.
 // All voices share one short convolution and the existing collision grid, with no mesh traversal or per-voice reverb.
 
 export class SpatialEmitter {
-  constructor(context, dry, reflections, acoustics, refDistance, height = 0, directional = false) {
+  constructor(context, dry, reflections, acoustics, refDistance, height = 0, directional = false, stereo = false) {
     this.height = height;
+    this.refDistance = refDistance;
     this.level = 1;
     this.acoustics = acoustics;
     this.nextObstruction = 0;
@@ -105,23 +107,30 @@ export class SpatialEmitter {
     setControlRate(this.filter.frequency, this.filter.detune, this.filter.Q, this.filter.gain);
     this.filter.type = 'lowpass';
     this.filter.Q.value = 0.5;
-    this.panner = context.createPanner();
-    setControlRate(
-      this.panner.positionX, this.panner.positionY, this.panner.positionZ,
-      this.panner.orientationX, this.panner.orientationY, this.panner.orientationZ
-    );
-    this.panner.panningModel = PANNING;
-    this.panner.distanceModel = 'inverse';
-    this.panner.refDistance = refDistance;
-    // Moving the listener can step the PannerNode's inverse-distance
-    // gain at each audio block, especially past close traffic. Keep the
-    // inexpensive spatial updates, but ramp distance in the input gain.
-    this.panner.rolloffFactor = 0;
-    this.panner.maxDistance = 500;
-    if (directional) {
-      this.panner.coneInnerAngle = 120;
-      this.panner.coneOuterAngle = 260;
-      this.panner.coneOuterGain = 0.6;
+    if (stereo && context.createStereoPanner) {
+      // The engine runs continuously near the camera. Panning it in
+      // 128-sample steps adds clicks when steering in the chase view.
+      this.panner = context.createStereoPanner();
+      this.panner.channelCount = 1;
+      this.panner.channelCountMode = 'explicit';
+      if (PANNING === 'HRTF') this.level = Math.SQRT2;
+    } else {
+      this.panner = context.createPanner();
+      setControlRate(
+        this.panner.positionX, this.panner.positionY, this.panner.positionZ,
+        this.panner.orientationX, this.panner.orientationY, this.panner.orientationZ
+      );
+      this.panner.panningModel = PANNING;
+      this.panner.distanceModel = 'inverse';
+      this.panner.refDistance = refDistance;
+      // Ramp distance in the input gain to avoid stepping at each audio block.
+      this.panner.rolloffFactor = 0;
+      this.panner.maxDistance = 500;
+      if (directional) {
+        this.panner.coneInnerAngle = 120;
+        this.panner.coneOuterAngle = 260;
+        this.panner.coneOuterGain = 0.6;
+      }
     }
     this.direct = context.createGain();
     this.input.connect(this.filter).connect(this.panner);
@@ -131,19 +140,29 @@ export class SpatialEmitter {
 
   update(source, listener, now, range = 160, snap = false, immediate = false) {
     const y = source.y + this.height;
-    const distance = Math.hypot(source.x - listener.x, y - listener.y, source.z - listener.z);
-    smooth(this.panner.positionX, source.x, now, 0.035, snap);
-    smooth(this.panner.positionY, y, now, 0.035, snap);
-    smooth(this.panner.positionZ, source.z, now, 0.035, snap);
-    if (this.panner.coneOuterAngle < 360 && Number.isFinite(source.heading)) {
-      smooth(this.panner.orientationX, Math.sin(source.heading), now);
-      smooth(this.panner.orientationZ, Math.cos(source.heading), now);
+    const dx = source.x - listener.x, dy = y - listener.y, dz = source.z - listener.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (this.panner.pan) {
+      // One camera-relative angle, smoothed at audio rate. Keep the
+      // engine near centre when the camera is right over it.
+      const m = listener.basis;
+      const side = dx * m[0] + dy * m[1] + dz * m[2];
+      const depth = dx * m[8] + dy * m[9] + dz * m[10];
+      smooth(this.panner.pan, Math.atan2(side, Math.max(1, Math.abs(depth))) * 2 / Math.PI, now, .035);
+    } else {
+      smooth(this.panner.positionX, source.x, now, 0.035, snap);
+      smooth(this.panner.positionY, y, now, 0.035, snap);
+      smooth(this.panner.positionZ, source.z, now, 0.035, snap);
+      if (this.panner.coneOuterAngle < 360 && Number.isFinite(source.heading)) {
+        smooth(this.panner.orientationX, Math.sin(source.heading), now);
+        smooth(this.panner.orientationZ, Math.cos(source.heading), now);
+      }
     }
     if (snap || now >= this.nextObstruction) {
       this.obstruction = this.acoustics.obstruction(source, listener, this.height);
       this.nextObstruction = now + 0.28 + (Math.abs(source.seed || 0) % 1) * 0.12;
     }
-    const ref = this.panner.refDistance;
+    const ref = this.refDistance;
     const attenuation = ref / (ref + 1.15 * Math.max(0, distance - ref));
     const fade = clamp((range - distance) / (range * 0.3), 0, 1);
     const traffic = source.player === false && source.kind && source.kind !== 'siren';
@@ -190,6 +209,7 @@ class CityAudioSystem {
     this.motors = new Map();
     this.sirens = new Map();
     this.events = [];
+    this.releasing = [];
     this.states = new WeakMap();
     this.conversations = new WeakMap();
     this.listener = { x: 0, y: 0, z: 0 };
@@ -340,6 +360,7 @@ class CityAudioSystem {
     }
     for (const event of this.events) { event.voice.dispose(true); event.emitter.dispose(); }
     this.events.length = 0;
+    this.finishReleases(Infinity);
     if (this.nosVoice) { this.nosVoice.noise.stop(); for (const n of this.nosVoice.nodes) n.disconnect(); this.nosVoice = null; }
     this.conversations = new WeakMap();
     this.states = new WeakMap();
@@ -417,16 +438,9 @@ class CityAudioSystem {
       if (!slot) {
         // Retiring voices count against the budget, so rapid source changes cannot temporarily double the graph.
         if (pool.size >= limit) continue;
+        const stereo = source.player && !siren && source.kind !== 'helicopter';
         const emitter = new SpatialEmitter(this.context, this.mix, this.reflections, this.acoustics,
-          siren ? 9 : source.kind === 'helicopter' ? 12 : 4, siren ? 0.9 : 0, siren);
-        // Close to the centre line Chrome's HRTF filter can switch
-        // back and forth as the chase view follows engine vibration.
-        // Pan our own engine in stereo and match the front-centre level.
-        // Passing traffic, horns and sirens keep their spatial cues.
-        if (source.player && !siren && source.kind !== 'helicopter' && PANNING === 'HRTF') {
-          emitter.panner.panningModel = 'equalpower';
-          emitter.level = Math.SQRT2;
-        }
+          siren ? 9 : source.kind === 'helicopter' ? 12 : 4, siren ? 0.9 : 0, siren, stereo);
         const voice = motorVoice(this.context, this.resources, kind, emitter.input, source.player, source.pedals);
         slot = { emitter, voice, kind, pedals: source.pedals,
           distance: 0, x: source.x, y: source.y, z: source.z, fresh: true };
@@ -477,9 +491,27 @@ class CityAudioSystem {
 
   removeEvent(index) {
     const event = this.events[index];
-    event.voice.dispose(true);
-    event.emitter.dispose();
     this.events.splice(index, 1);
+    const now = this.context.currentTime;
+    // Stealing a slot halfway through a call or crossing signal can
+    // click. Free the slot now, but leave the panner connected through
+    // the voice's short release and the last few samples of its filter.
+    if (this.context.state === 'running' && now < event.voice.endTime) {
+      event.voice.dispose();
+      this.releasing.push(event);
+    } else {
+      event.voice.dispose(true);
+      event.emitter.dispose();
+    }
+  }
+
+  finishReleases(now) {
+    for (let i = this.releasing.length - 1; i >= 0; i--) {
+      const event = this.releasing[i];
+      if (now < event.voice.endTime + .012) continue;
+      event.emitter.dispose();
+      this.releasing.splice(i, 1);
+    }
   }
 
   emit(kind, source, options = {}) {
@@ -529,7 +561,7 @@ class CityAudioSystem {
     emitter.update(source, this.listener, now, range, true, true);
     const voice = kind === 'bells' ? playBells(this.context, emitter.input, { seed: source.seed, ...options })
       : playEvent(this.context, this.resources, kind, emitter.input, { seed: source.seed, ...options });
-    this.events.push({ kind, voice, emitter, id: source.id, range, severity, position: { ...source }, follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
+    this.events.push({ kind, voice, emitter, start: now, id: source.id, range, severity, position: { ...source }, follow: kind === 'talk' || kind === 'shout' || kind === 'horn' });
     return true;
   }
 
@@ -654,7 +686,11 @@ class CityAudioSystem {
 
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
-    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: true });
+    // Several birds can lift off on the same frame. Play the call
+    // and wings once per burst without evicting a sound in progress.
+    const flock = FLOCK_SOUNDS.has(kind);
+    if (flock && this.events.some(e => e.kind === kind && this.context.currentTime - e.start < .16)) return;
+    this.emit(kind, { id: kind, x: at.x, y: at.y + 0.3, z: at.z, seed: ++this.collisionSequence }, { intensity, priority: !flock });
   }
 
   basket(disc, intensity) {
@@ -738,7 +774,7 @@ class CityAudioSystem {
   }
 
   // The player's own car, each frame (main.js; null when they aren't driving one): its nitrous (below), and the pops
-  // from its exhaust on the overrun (controllers.js overrun counts them in `pops`), each a crackle from its tail, and
+  // from its exhaust on the overrun (controllers.js overrun counts them in `pops`), and
   // a motorbike's front landing from a wheelie
   ownCar(car) {
     const nos = car?.nos, speed = car ? Math.abs(car.speed) : 0;
@@ -757,7 +793,7 @@ class CityAudioSystem {
       // (`back`: the events' update keeps it at the car's tail as the car goes on, at 150 mph as at 30)
       this.emit('pop', { id: car, x: car.position.x - Math.sin(car.heading) * back, y: car.position.y + 0.4,
         z: car.position.z - Math.cos(car.heading) * back, back, seed: ++this.collisionSequence },
-      { intensity: 0.7 + Math.random() * 0.3, rowdy: car.popRowdy, priority: true });
+      { intensity: 0.7 + Math.random() * 0.3, rowdy: car.popRowdy });
     }
     this.lastPops = pops;
     // A wheelie coming down or the BMX landing a jump.
@@ -979,6 +1015,7 @@ class CityAudioSystem {
     dt = Math.min(this.accumulator, 0.25);
     this.accumulator %= 0.1;
     const now = this.context.currentTime;
+    this.finishReleases(now);
     const position = camera.position;
     if (this.sources.controllers.activeMode === 'kayak') this.resources.samples.get('paddle');
     if (this.sources.controllers.entities.person?.golf?.disc) this.resources.samples.get('chains');
@@ -994,6 +1031,7 @@ class CityAudioSystem {
     this.listener.x = position.x; this.listener.y = position.y; this.listener.z = position.z;
     camera.updateMatrixWorld();
     const m = camera.matrixWorld.elements;
+    this.listener.basis = m;
     const listener = this.context.listener;
     if (listener.positionX) {
       const values = [position.x, position.y, position.z, -m[8], -m[9], -m[10], m[4], m[5], m[6]];

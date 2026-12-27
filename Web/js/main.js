@@ -580,7 +580,7 @@ async function initApp() {
     const made = await buildStreetDetails(g, allColliders, streetFurniture, parkingPart.made.inside, draftedPart.made.yard || [], bleachersPart.made.colliders || [], paved, pavilions.sites, skatePart.made, docksPart.made);
     await setOnTerrain(g.getObjectByName('StreetDetails'));
     return made;
-  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart, docksPart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js',
+  }, { cull: setupSceneCulling, still: true }), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, parkingPart, draftedPart, bleachersPart, b2bPart, skatePart, docksPart], from: [...TREE_DATA, 'data/street-furniture.json', 'js/street-details.js', 'js/sports-posts.js', 'js/court-nets.js', 'js/lamp-contact.js', 'js/tree-contact.js',
     'js/bandemer-site.js', 'js/disc-golf-courses.js', 'js/allmendinger-gardens.js', 'js/burns-site.js', 'js/buhr-site.js', 'js/gallup-site.js', 'js/perennials.js', 'js/pavilion-sites.js', 'js/park-pavilions.js', 'js/gallup-docks.js', 'js/park-art.js', 'js/park-fixtures.js', 'js/park-finish.js', 'js/park-ground.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/timber.js', 'js/wheel-support.js', 'js/rail-grid.js', 'js/bridge-structure.js', 'js/globe-lamps.js', 'js/tree-pits.js', 'js/scene-culling.js', 'js/tree-placements.js', 'js/drafted-yards.js', 'js/trees.js', 'js/fallen-tree.js', 'js/champion-trees.js'] });
   const streetDetails = details.made;
   const streetField = createStreetField(cityBlocks.allBlocks, streetDetails.canopy);
@@ -662,7 +662,7 @@ async function initApp() {
   trafficSystem.setPedBeacons?.(beaconBytes ? JSON.parse(new TextDecoder().decode(beaconBytes)).beacons : []);
   const midblockPart = live.keep('midblockBeacons', () => cityPart((g) => buildMidblockBeacons(g, traffic.made.network.mids || [])), { inputs: [heights, traffic], from: ['js/midblock-crossings.js', 'data/ped-beacons.json'] });
   // the pedestrian signals at the lights' crosswalks, on the walkers' own timing (ped-signals.js)
-  const pedSignalsPart = live.keep('pedSignals', () => cityPart((g) => buildPedSignals(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: ['js/ped-signals.js', 'js/pedestrian-routes.js'] });
+  const pedSignalsPart = live.keep('pedSignals', () => cityPart((g) => buildPedSignals(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: ['js/ped-signals.js', 'js/pedestrian-routes.js', 'js/lamp-contact.js', 'js/tree-contact.js'] });
   // Fit transit furniture last, clear of the pedestrian signals and
   // the street's other posts. The parking allocation already knows
   // which side of each street the buses serve.
@@ -827,9 +827,11 @@ async function initApp() {
     if (o.kind === 'net' || o.kind === 'hoop' || o.kind === 'goalpost') return equipmentBox(o);
     const g = groundHeight(o.x, o.z);
     const knock = o.kind && !o.fixed && (o.pose || o.parts?.length) ? { ...o, g, down: false } : null;
+    if (knock?.kind === 'lamp' && knock.trunk) knock.aim = aimPole;
     // The grid and the dog’s quick bounds check must include the entire trunk.
     const r = o.kind === 'tree' ? trunkRadius(o) : o.r;
-    const box = { minX: o.x - r, maxX: o.x + r, minZ: o.z - r, maxZ: o.z + r, minY: g - 1, maxY: g + (o.kind === 'sign' ? o.height + .2 : 6), thin: true, knock };
+    const height = o.kind === 'sign' ? o.height + .2 : o.kind === 'lamp' ? o.height : 6;
+    const box = { minX: o.x - r, maxX: o.x + r, minZ: o.z - r, maxZ: o.z + r, minY: g - 1, maxY: g + height, thin: true, knock };
     // Align the solid footprint with the seat planks. A square
     // around a rotated table can close an otherwise clear aisle.
     const picnic = o.kind === 'picnic' && o.yaw != null && o.baseY != null;
@@ -922,20 +924,25 @@ async function initApp() {
   log(`[meters] ${metersPart.made.kiosks} pay stations and ${metersPart.made.meters} single meters along ${metersPart.made.runs} metered block faces`);
   for (const o of metersPart.made.obstacles || []) allColliders.push(obstacleBox(o));
   if (mobile) releaseCurbStalls();
-  // the utility poles: solid, knocked over by a fast car (utility-poles.js), falling the way it was going, or the
-  // nearest way to that clear of a building's wall, so it lies where it can be seen
+  // A wall can deflect a falling pole. Prefer the nearest clear
+  // direction, keeping a sliding lamp in front of the bumper.
   const FALL_TRIES = [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6];
-  for (const o of polesPart.made.obstacles || []) {
-    o.aim = (dx, dz) => {
-      const g = groundHeight(o.x, o.z);
-      for (const t of FALL_TRIES) {
-        const c = Math.cos(t), s = Math.sin(t), fx = dx * c + dz * s, fz = dz * c - dx * s;
-        let clear = true;
-        for (let d = 2; d <= 10 && clear; d += 2) clear = !controllerManager.solidAt(o.x + fx * d, g + 1.5, o.z + fz * d);
-        if (clear) return [fx, fz];
+  function aimPole(dx, dz) {
+    const lamp = this.kind === 'lamp', reach = lamp ? this.height + this.travel : 10;
+    for (const t of FALL_TRIES) {
+      if (lamp && Math.abs(t) > 1.5) break;
+      const c = Math.cos(t), s = Math.sin(t), fx = dx * c + dz * s, fz = dz * c - dx * s;
+      let clear = true;
+      for (let d = 2; d < reach + 2 && clear; d += 2) {
+        const l = Math.min(d, reach);
+        clear = !controllerManager.solidAt(this.x + fx * l, this.g + 1.5, this.z + fz * l);
       }
-      return [dx, dz];
-    };
+      if (clear) return [fx, fz];
+    }
+    return [dx, dz];
+  }
+  for (const o of polesPart.made.obstacles || []) {
+    o.aim = aimPole;
     allColliders.push(obstacleBox(o));
   }
   // Fit the bike racks along the finished curbs, clear of cars, trees and street furniture.
@@ -987,8 +994,17 @@ async function initApp() {
         if (b?.knock && !b.knock.down) { b.knock.down = true; b.maxY = -1e6; }
       }
     },
-    onLand: (it, spin) => (it.kind === 'utility' && wireSparks.snap(it.x + it.dx * 9.6, it.z + it.dz * 9.6), audioSystem?.cue(it.kind === 'tree' || it.kind === 'net' || FENCES.has(it.kind) ? 'thud' : METERS.has(it.kind) ? 'meter' : 'crash',
-      it.fly || { x: it.x + it.dx * it.height * 0.6, y: it.g, z: it.z + it.dz * it.height * 0.6 }, METERS.has(it.kind) ? 0.45 : Math.min(1, 0.4 + spin * 0.2))),
+    onLand: (it, spin) => {
+      if (it.kind === 'utility') wireSparks.snap(it.x + it.dx * 9.6, it.z + it.dz * 9.6);
+      // The bumper hit has already sounded. Use the empty steel
+      // housing clank (meter intensity <= .5) where the head lands.
+      const lamp = it.kind === 'lamp';
+      const metal = lamp || METERS.has(it.kind);
+      const dull = it.kind === 'tree' || it.kind === 'net' || FENCES.has(it.kind);
+      const at = it.fly || (lamp && (it.log?.arm || it.log)?.points.at(-1)) ||
+        { x: it.x + it.dx * it.height * 0.6, y: it.g, z: it.z + it.dz * it.height * 0.6 };
+      audioSystem?.cue(metal ? 'meter' : dull ? 'thud' : 'crash', at, metal ? .45 : Math.min(1, .4 + spin * .2));
+    },
     // A loose object is solid where it stops. Move its box to the new collision cells.
     onRest: (it, c) => {
       if (it.kind === 'cart') cartsPart.made.shade?.invalidate();
@@ -999,9 +1015,9 @@ async function initApp() {
     onLie: (it) => layDown(it)
   });
   // Reuse the standing tree or pole's entry in the spatial index.
-  // Traffic avoids the full length. The player's wheels use the wood
-  // itself, including the crossarm, once the bumper has cleared.
-  const LIE_KINDS = { tree: 'timber', utility: 'timber', goalpost: 'timber', hoop: 'timber', cycleKiosk: 'timber', lamp: 'bump', signal: 'bump', flagpole: 'bump' };
+  // Traffic avoids the full length. The player's wheels follow the
+  // shaft and crossarm once the bumper has cleared.
+  const LIE_KINDS = { tree: 'timber', utility: 'timber', goalpost: 'timber', hoop: 'timber', cycleKiosk: 'timber', lamp: 'timber', signal: 'bump', flagpole: 'bump' };
   function layDown(it) {
     const how = LIE_KINDS[it.kind];
     if (!how || it.removed) return;
@@ -1009,7 +1025,8 @@ async function initApp() {
     const wall = timber && (!it.log || it.log.propped);
     const L = it.log?.reach ?? it.height * (tree ? 0.95 : 1), hz = L / 2;
     const hx = it.log?.width ?? (tree ? Math.max(0.7, it.height * 0.12) : 0.3);
-    const cs = it.dz, sn = it.dx, cx = it.x + it.dx * hz, cz = it.z + it.dz * hz;
+    const mid = hz + (it.log?.travel || 0);
+    const cs = it.dz, sn = it.dx, cx = it.x + it.dx * mid, cz = it.z + it.dz * mid;
     const ex = Math.abs(cs) * hx + Math.abs(sn) * hz, ez = Math.abs(sn) * hx + Math.abs(cs) * hz;
     const c = timber ? it.box : {};
     Object.assign(c, { minX: cx - ex, maxX: cx + ex, minZ: cz - ez, maxZ: cz + ez, minY: it.g - 1, maxY: it.g + (wall ? 1.8 : .4),

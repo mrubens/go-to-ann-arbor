@@ -929,26 +929,19 @@ function fenceCrack(ctx, seed) {
 }
 
 // A buffer (or set) made the first time it's asked for, then kept: a rarely heard sound costs nothing at start-up
-// A pop from the exhaust on the overrun: unburnt fuel lighting in the pipe. A sharp crack of pressure, the pipe's short
-// low ring under it, and (`rowdy`) a spatter of crackle after; a crisp one is tighter, higher and dry
+// A short pressure pulse and the low ring of the pipe. Let the
+// pressure rise over a few milliseconds so it blends into the engine.
 function exhaustPop(ctx, seed, rowdy) {
   const random = randomSource(seed);
-  const ring = (rowdy ? 70 : 125) * (0.9 + random() * 0.2);
-  const ringDecay = rowdy ? 32 : 55;
-  const sparks = Array.from({ length: rowdy ? 7 + Math.floor(random() * 6) : 2 + Math.floor(random() * 2) }, () => ({
-    time: 0.008 + random() * (rowdy ? 0.09 : 0.035), decay: 900 + random() * 1600, level: 0.15 + random() * 0.35
-  }));
-  const lo = 1 - Math.exp(-TAU * 500 / ctx.sampleRate), hi = 1 - Math.exp(-TAU * 5000 / ctx.sampleRate);
-  let a = 0, b = 0;
-  return makeBuffer(ctx, rowdy ? 0.16 : 0.08, (t) => {
-    const noise = random() * 2 - 1;
-    a += (noise - a) * lo; b += (noise - b) * hi;
-    const crack = (1 - Math.exp(-t * 9000)) * Math.exp(-t * (rowdy ? 260 : 380));
-    const body = Math.sin(TAU * ring * t) * Math.exp(-t * ringDecay) * (1 - Math.exp(-t * 3000));
-    let spatter = 0;
-    for (const spark of sparks) if (t > spark.time) spatter += Math.exp(-(t - spark.time) * spark.decay) * spark.level;
-    return crack * (b * 0.9 + a * 0.6) + body * (rowdy ? 0.75 : 0.45) + (b - a) * spatter;
-  }, 0.7);
+  const ring = (rowdy ? 70 : 125) * (.9 + random() * .2);
+  const filter = 1 - Math.exp(-TAU * (rowdy ? 820 : 1200) / ctx.sampleRate);
+  let pressure = 0;
+  return makeBuffer(ctx, rowdy ? .18 : .13, (t) => {
+    pressure += (random()*2 - 1 - pressure) * filter;
+    const attack = 1 - Math.exp(-t * 480);
+    const body = Math.sin(TAU * ring * t) * Math.exp(-t * (rowdy ? 30 : 43));
+    return attack * (body + pressure * .72 * Math.exp(-t * 92));
+  }, .7);
 }
 
 function lazy(target, key, build) {
@@ -1058,7 +1051,7 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   const random = randomSource(options.seed);
   const start = Math.max(ctx.currentTime, finite(options.when, ctx.currentTime));
   const intensity = clamp(finite(options.intensity, 1));
-  const levels = { pop: 0.5, footstep: 0.115, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
+  const levels = { pop: 0.18, footstep: 0.115, talk: 0.065, shout: 0.2, horn: 0.23, trainhorn: 0.5, signal: 0.13, crash: 0.35, splash: 0.5, paddle: 0.42, plunge: 0.9, door: 0.45, buschime: 0.22, thud: 0.5, slam: 0.52,
     chatter: 0.22, quack: 0.3, honk: 0.4, hiss: 0.34, flap: 0.39, wingbeat: 0.3, hawk: 0.32, clang: 0.55, creak: 0.3, whup: 0.6, flick: 0.42, backup: 0.5, snort: 0.4,
     coo: 0.22, caw: 0.36, chirp: 0.16, song: 0.2, scrape: 0.42, arc: 0.6, vent: 0.38, fence: 0.5, meter: 0.5, bikeLock: .41,
     local: 1, chains: .52, brake: .48, bark: .46, whistle: .18, praise: .13, sniff: .23, bounce: .26, toss: .12, catch: .18 };
@@ -1123,7 +1116,6 @@ export function playEvent(ctx, resources, kind, output, options = {}) {
   if (kind === 'local') {
     play(options.clip, start, options.rate);
   } else if (kind === 'pop') {
-    // a pop from the exhaust (audio-system.js ownCar): `rowdy` the big, loose crackle, else a crisp one
     const set = options.rowdy ? resources.pops.rowdy : resources.pops.crisp;
     play(set[Math.floor(random() * set.length)], start, 0.9 + random() * 0.2, 0.7 + 0.3 * intensity);
   } else if (kind === 'footstep') {

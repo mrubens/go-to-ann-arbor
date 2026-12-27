@@ -41,6 +41,23 @@ globalThis.__menorahWatch?.unref();
     assert(gain.ramp.time > 0 && gain.ramp.time <= .06);
     assert.equal(gain.snap, .8);
   }
+  // The player's motor gets a continuous stereo ramp independent of
+  // spatial panner updates. Look over either shoulder, then behind us.
+  context.createStereoPanner = () => ({ ...node(), pan: param() });
+  const motor = new SpatialEmitter(context, node(), node(), { obstruction: () => 0 }, 4, 0, false, true);
+  ear.x = car.x;
+  ear.z = car.z + 5;
+  for (const [turn, expected] of [[0,0], [Math.PI/4,.5], [-Math.PI/4,-.5], [Math.PI,0]]) {
+    const c = Math.cos(turn), s = Math.sin(turn);
+    ear.basis = [c,0,-s,0, 0,1,0,0, s,0,c,0];
+    motor.update(car, ear, 2, 100);
+    const pan = motor.panner.pan;
+    assert.equal(pan.snap,undefined);
+    assert(pan.ramp.time > 0 && pan.ramp.time <= .06);
+    assert(Math.abs(pan.ramp.value - expected) < 1e-6);
+  }
+  motor.update(car, { ...ear, x:car.x, z:car.z }, 3);
+  assert.equal(Math.abs(motor.panner.pan.ramp.value),0);
 }
 
 // Read the actual PCM mono takes. A missing take or bad stride could
