@@ -36,6 +36,7 @@ export const PACKS = {
   wipers: [.93, { sweep: 1, return: 1 }],
   shopbell: [1.52, { shopbell: 1 }],
   scoop: [.93, { scoop: 3 }],
+  espresso: [3, { espresso: 1 }],
   shopdoor: [1.48, { shopdoor: 2 }],
   collar: [.44, { collar: 3 }],
   leash: [.39, { leash: 2 }],

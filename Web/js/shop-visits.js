@@ -89,7 +89,7 @@ function gap(dairy) {
 export function shopVisits(group, s, street, top, counter, access) {
   const { sp } = s;
   const dairy = sp.key === 'Dairy';
-  const coffee = dairy ? null : coffeeService(group);
+  const coffee = dairy ? null : coffeeService(group,counter);
   const y = sp.rooms[0].floor;
   const market = dairy ? null : argusMarket(group,y,change,exit);
   const checkout = dairy ? dairyCheckout(group,y) : market;
@@ -177,7 +177,11 @@ export function shopVisits(group, s, street, top, counter, access) {
   }
   function choose(g, flavor) {
     current = g;
-    if (!dairy) { change(g,'browse',pickup(player)); return; }
+    if (!dairy) {
+      const at = counter?.waiting ? {x:counter.center,z:72.9} : player;
+      change(g,'browse',pickup(at));
+      return;
+    }
     const tub = flavor == null ? tubs[Math.floor(Math.random()*tubs.length)] : tubs.find(t => t.flavor === flavor);
     g.flavor = tub.flavor;
     change(g,'browse',{x:rail+.465, z:ORIGIN_Z+tub.z, heading:west});
@@ -327,12 +331,18 @@ export function shopVisits(group, s, street, top, counter, access) {
     const p = g.position;
     const atCase = g.stage === 'browse' || g.stage === 'order';
     const inWay = atCase && (d(player,g.goal) < (dairy ? 1.35 : .94) ||
-      (counter?.waiting && Math.abs(player.z - g.goal.z) < 1.4));
+      (counter?.waiting && (dairy ? Math.abs(player.z-g.goal.z)<1.4 : Math.abs(counter.center-g.goal.x)<.94)));
     const approaching = d(player,p) < 1.26 &&
       (p.x-player.x)*player.vx + (p.z-player.z)*player.vz > .08;
     if (g.stage === 'order' && (g.service?.t || coffee?.busy)) return false;
     if (g.market && (g.stage === 'pick' || g.stage === 'checkout') && g.settled > 0) return false;
     if (!inWay && !approaching && !g.aside) return false;
+    // While a drink is being made, wait by the other pickup spot.
+    // Standing one step back puts a backpack right in front of the bar.
+    if (inWay && coffee && counter?.waiting && Math.abs(counter.center-g.goal.x)<.94) {
+      choose(g);
+      return false;
+    }
     if (inWay && g.stage === 'order') {
       g.service?.end();
       change(g,'browse',g.goal);
@@ -436,7 +446,6 @@ export function shopVisits(group, s, street, top, counter, access) {
       case 'browse':
         if (g.settled > 1.3 + g.phase*1.35 && !counter?.waiting) {
           if (dairy) c.order(g,g.flavor);
-          else coffee.start(g);
           change(g,'order',g.goal);
         }
         break;
@@ -564,6 +573,7 @@ export function shopVisits(group, s, street, top, counter, access) {
     return guests.some(g => g.spot.here && g.entry.door === door && d(g.position,door) < 1.91);
   }
   return { guests, close, update, serve, finish, opens, checkout,
+    takeSteam: coffee?.takeSteam,
     get order() { return current?.service; }
   };
 }

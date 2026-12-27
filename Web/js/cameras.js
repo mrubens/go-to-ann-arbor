@@ -1066,11 +1066,14 @@ class CameraSystem {
     } else if (entity.type !== 'dog') this.carLift = this.streetPull = 0;
     const last = this.wallPull ?? 1;
     this.wallPull = dog || clear < last ? clear : last + (clear - last) * (1 - Math.exp(-dt * 2.5));
+    // At the edge of a shop the wall and the room can alternate as the
+    // first obstruction. Ease the eye height while keeping the wall stop.
+    this.shopLift = entity.type === 'person' ? THREE.MathUtils.damp(this.shopLift ?? 0, throughShop ? 1 : 0, 8, dt) : 0;
     if (this.wallPull >= 0.999) return;
     // At a doorway the near plane can come within a shoulder's width
     // of the player. Carry the camera over their head through the gap.
     const k = this.wallPull;
-    const lift = entity.type === 'person' ? clamp01((.4 - k) / .28) : 0;
+    const lift = entity.type === 'person' ? Math.max(this.shopLift, clamp01((.4 - k) / .28)) : 0;
     if (entity.type === 'dog') {
       this.currentLookAt.x += (entity.position.x-this.currentLookAt.x)*(1-k);
       this.currentLookAt.z += (entity.position.z-this.currentLookAt.z)*(1-k);
@@ -1078,7 +1081,7 @@ class CameraSystem {
     // In a narrow alley the dog can be right against the window. Leave
     // room above its back while orbiting, even with almost no arm left.
     const high = entity.type === 'dog' ? 1.42 + .36 * (1 - THREE.MathUtils.smoothstep(k, 0, .29))
-      : throughShop ? 2.03 : 1.2 + .83 * lift;
+      : 1.2 + .83 * lift;
     const hy = entity.position.y + high;
     this.currentPos.set(
       entity.position.x + (this.currentPos.x - entity.position.x) * k,
@@ -1391,7 +1394,7 @@ class CameraSystem {
     const profile = 1.09;
     let shot = this.coneView;
     if (!shot) {
-      if (moving || !counter.carrying || !counter.eat || counter.eat > .14) return;
+      if (moving || !counter.carrying || !counter.taste || counter.taste > .14) return;
       const cm = this.controllerManager;
       const h = p.rig.headTransform(this._swimEye, this._swimQ).y - pos.y;
       const room = cm.walkIns.roomAt(pos.x, pos.y, pos.z);
@@ -1410,7 +1413,7 @@ class CameraSystem {
       if (!shot) return;
     }
     if (moving || shot.origin.distanceToSquared(pos) > .02 || Math.abs(angleDiff(p.heading, shot.yaw)) > .12) shot.leaving = true;
-    shot.hold = counter.eat ? 1.28 : shot.hold - dt;
+    shot.hold = counter.taste ? 1.28 : shot.hold - dt;
     const close = !shot.leaving && counter.carrying && shot.hold > 0;
     // If another bite interrupts the return, decelerate through the
     // change of direction instead of reversing in a single frame.
@@ -1923,14 +1926,15 @@ class CameraSystem {
     if (service && this.activePresetId === 'chase') {
       const p = entity.position, s = Math.sin(totalYaw), c = Math.cos(totalYaw);
       const zoom = this.zoomMultiplier, pitch = this.orbitPitchOffset;
-      const shoulder = order.hand ? -1 : 1;
-      const across = shoulder * 1.35 * Math.min(zoom, 1.1);
-      const eye = 1.03 * zoom;
+      const shoulder = order.hand ? -1 : 1, view = order.counterView;
+      const across = (view?.across ?? shoulder*1.35) * Math.min(zoom, 1.1);
+      const eye = (view?.back ?? 1.03) * zoom;
+      const aim = view?.aim ?? shoulder*.17;
       const close = THREE.MathUtils.lerp;
       desiredPos.set(close(desiredPos.x,p.x-s*eye+c*across,service),
-        close(desiredPos.y,p.y+1.81+pitch*.61,service),close(desiredPos.z,p.z-c*eye-s*across,service));
-      desiredLook.set(close(desiredLook.x,p.x+s*.87+c*shoulder*.17,service),
-        close(desiredLook.y,p.y+1.38-pitch*.29,service),close(desiredLook.z,p.z+c*.87-s*shoulder*.17,service));
+        close(desiredPos.y,p.y+(view?.height ?? 1.81)+pitch*.61,service),close(desiredPos.z,p.z-c*eye-s*across,service));
+      desiredLook.set(close(desiredLook.x,p.x+s*.87+c*aim,service),
+        close(desiredLook.y,p.y+1.38-pitch*.29,service),close(desiredLook.z,p.z+c*.87-s*aim,service));
     }
 
     // Once the arm is near the ground, keep tilting the lens upward.
@@ -1942,7 +1946,7 @@ class CameraSystem {
       desiredLook.y += Math.max(0, high - desiredLook.y) * THREE.MathUtils.smoothstep(pitch, 0, .32);
     }
 
-    if (order?.eat || this.coneView) this.frameBite(entity, order, dt);
+    if (order?.taste || this.coneView) this.frameBite(entity, order, dt);
 
     // Lamp: the street-level views stand on the ground where they are (terrain.js)
     if (STREET_VIEWS.has(this.activePresetId)) {
@@ -1973,7 +1977,7 @@ class CameraSystem {
       // camera steady, while turns, orbit drags, zoom & the speed pull-back are still eased. The entity's height is
       // eased in world space (curbs, park lawns, jumps, the helicopter climbing).
       if (snap || this._snap || this.followEntity !== entity) {
-        this.carLift = this.streetPull = 0;
+        this.carLift = this.streetPull = this.shopLift = 0;
         this.curbSubject = null;
         this.dogLens = null;
         this.playLift = undefined;
@@ -2030,6 +2034,7 @@ class CameraSystem {
       const crossing = walkIns?.followDoor?.(this.currentPos, entity.position);
       if (inShop || crossing) {
         this.wallPull = 1;
+        this.shopLift = 1;
         this.carLift = this.streetPull = 0;
       } else this.pullClear(entity, dt);
       if (entity.type === 'dog') {

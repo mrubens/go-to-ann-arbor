@@ -5369,7 +5369,8 @@ class ThirdPersonControllerManager {
     if (this.keys.left) p.heading += turnRate * dt * this.keys.left;
     if (this.keys.right) p.heading -= turnRate * dt * this.keys.right;
 
-    if (this.walkIns?.counter?.waiting) targetSpeed = this.walkIns.counter.approach(this,p,dt,targetSpeed,WALK_RADIUS);
+    const order = this.walkIns?.counter;
+    if (order?.waiting) targetSpeed = order.approach(this,p,dt,targetSpeed,WALK_RADIUS);
     targetSpeed = aimThrow || foot.hold ? 0 : stairSpeed(p, targetSpeed, this.stairAt);
     const accelerating = Math.abs(targetSpeed) > Math.abs(p.speed) && p.speed * targetSpeed >= 0;
     // Give a dismount two or three strides to slow down. Braking,
@@ -5389,8 +5390,11 @@ class ThirdPersonControllerManager {
     const prevZ = p.position.z;
     p.prevX = prevX;
     p.prevZ = prevZ;
-    const sinH = Math.sin(p.heading);
-    const cosH = Math.cos(p.heading);
+    // Follow the short step to the pickup spot without swinging the
+    // chase camera sideways. Keep the usual foot and collision solver.
+    const direction = order?.waiting ? order.direction ?? p.heading : p.heading;
+    const sinH = Math.sin(direction);
+    const cosH = Math.cos(direction);
     const nextX = prevX + (sinH*p.speed+foot.coastX)*dt;
     const nextZ = prevZ + (cosH*p.speed+foot.coastZ)*dt;
     p.position.x = nextX;

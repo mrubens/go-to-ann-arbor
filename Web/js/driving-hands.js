@@ -11,11 +11,12 @@ const oval = a => Math.sign(a) * Math.abs(a) ** .78;
 // ball of the palm grows into the thumb. The last palm ring splits into
 // four loops at the webs between the fingers.
 function model(open, flat = false, relaxed = false) {
-  const xyz = [], index = [], finish = [];
+  const xyz = [], index = [], finish = [], bend = [];
   function point(x, y, z, warmth = 0, nail = 0, occlusion = 0) {
     const d = Math.hypot(y, z);
     const ao = 1 - .39 * clamp((29 - d) / 10) - .36 * clamp((y - 51) / 21) - occlusion;
     finish.push(ao, warmth, nail);
+    bend.push(0);
     const scale = Math.max(1, 19.6 / Math.max(d, 1));
     if (flat) xyz.push(x * .001, y * .001, z * .001);
     else xyz.push(x * .001, y * scale * .001, (z * scale - .00165 * x * x * clamp((46 - y) / 32)) * .001);
@@ -90,6 +91,8 @@ function model(open, flat = false, relaxed = false) {
         const w = rx * Math.cos(t) + .34 * nail, d = rz * Math.sin(t) - .43 * nail;
         row.push(point(x + w * u.x + d * v.x, y + w * u.y + d * v.y,
           z + w * u.z + d * v.z, warmth, nail * (i >= 10 ? 1 : .8), fold));
+        // Signed angle along the finger, measured from the first knuckle.
+        bend[bend.length-1] = thumb ? -1.5*i/(path.length-1) : Math.atan2(-y,z)+.21;
       }
       bridge(loop, row);
       loop = row;
@@ -165,14 +168,14 @@ function model(open, flat = false, relaxed = false) {
   geo.setIndex(index);
   geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
   geo.computeVertexNormals();
-  return { geo, finish };
+  return { geo, finish, bend };
 }
 
 // Both poses share a single unbroken skin from the cuff to each nail.
 // The driver opens the left palm over the horn, the right over the brake.
 // A walker uses a more relaxed finger profile around the same knuckles.
 export function drivingHand(side, grip, part, forearm = null) {
-  const { geo, finish } = model(false);
+  const { geo, finish, bend } = model(false);
   const walking = forearm !== null;
   const { geo: loose } = model(true, walking || side > 0, walking);
   if (side > 0) {
@@ -188,7 +191,9 @@ export function drivingHand(side, grip, part, forearm = null) {
   }
   const n = geo.attributes.position.count;
   const skin = new THREE.BufferAttribute(new Float32Array(n * 4), 4);
-  for (let i = 0; i < n; i++) skin.setXYZW(i, grip, forearm ?? grip, 1, part);
+  // Detailed hands get the blend weight from the pose. Reuse this slot
+  // for the bend so no other vertices need a new attribute.
+  for (let i = 0; i < n; i++) skin.setXYZW(i, grip, forearm ?? grip, walking ? bend[i] : 1, part);
   geo.setAttribute('skin', skin);
   geo.setAttribute('extra', loose.attributes.normal);
   geo.setAttribute('hairDelta', loose.attributes.position);

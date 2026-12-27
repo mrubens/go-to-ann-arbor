@@ -184,6 +184,14 @@ for (let i = 0; i < 73/dt; ++i) {
   }
   // Watch the bag as far as Liberty, then turn back to the entrance.
   tick(!flags.has('groceries') ? street(shopper) || street(who) : null);
+  const steam = argus.visits.takeSteam();
+  if (steam) {
+    assert(indoorCup.visible && customer.stage === 'order' && !customer.cup);
+    assert(Math.abs(steam.z-74.02)<.001 && Math.abs(steam.y-argus.sp.rooms[0].floor-1.19)<.001);
+    assert(barista.handAt(1,hand).distanceTo(steam)<.22);
+    assert.equal(argus.visits.takeSteam(),null,'Repeated the steam cue');
+    flags.add('steam');
+  }
   if (indoorCup.visible && customer.stage === 'order' && !customer.cup) {
     drink.setFromMatrixPosition(indoorCup.matrixWorld);
     if (drink.distanceTo(barista.handAt(1,hand))<.02) flags.add('brewed');
@@ -259,7 +267,7 @@ for (let i = 0; i < 73/dt; ++i) {
 assert(crossing && steppedBack && at.x < -313, 'Blocked each other at the door');
 assert(onStreet, 'Customer never reached the sidewalk with the cup');
 assert(sip, 'Customer never drank their coffee');
-for (const flag of ['brewed','passed','takeaway','picked','weighed','packed','paper','greenhouse','groceries','errand']) assert(flags.has(flag),flag);
+for (const flag of ['steam','brewed','passed','takeaway','picked','weighed','packed','paper','greenhouse','groceries','errand']) assert(flags.has(flag),flag);
 setStreetLife('midnight');
 tick();
 assert(visitors.every(g => !g.spot.here && !g.incoming && !g.apple?.visible && !g.bag));

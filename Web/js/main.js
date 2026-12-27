@@ -1050,7 +1050,7 @@ async function initApp() {
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
   // their furniture in full only near the player
   const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js',
-    'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/argus-market.js', 'js/market-bag.js',
+    'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/coffee-order.js', 'js/argus-market.js', 'js/market-bag.js',
     'js/dairy-dog.js', 'js/dairy-checkout.js', 'js/seat-departure.js', 'js/takeaway.js'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, walkInsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, snowBanksPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, metersPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   pack = null; // the static city is complete, release its packing workspace
@@ -2057,7 +2057,7 @@ async function initApp() {
   let jumpOut = false, skydiving = false;
   // On foot, what F would do now. No text hides it when nothing is near.
   let getInWords = '';
-  let coneAction = '';
+  let orderAction = '';
   // what G does to what's towed ('' nothing), and whether the motorboat is over an empty trailer (watchBoat)
   let towWords = '', boatLoad = false;
   // the tee a round starts from with F, or -1: not while a car, bike or boat is in reach to get into (a car left by the
@@ -2175,7 +2175,10 @@ async function initApp() {
     if (trafficSystem.driveBus(p.position.x, p.position.z, 2.5, true)) return 'Drive the bus';
     if (trafficSystem.boardBus(p.position.x, p.position.z, 5, true, cm)) return 'Board the bus';
     const c = cm.enterOrExit(parkedCars, trafficSystem, true);
-    if (!c) return cm.walkIns?.counter?.carrying ? 'Eat cone' : '';
+    if (!c) {
+      const counter = cm.walkIns?.counter;
+      return counter?.carrying ? counter.consumeLabel : '';
+    }
     if (c.sit) return 'Sit';
     if (c.swing) return 'Swing';
     if (c.parked?.kind === 'bmx' || (c.mode === 'car' && !c.parked && !c.moving && cm.entities.car.bmx)) return 'Ride BMX';
@@ -2870,7 +2873,7 @@ async function initApp() {
     const choice = was === 'dog' ? nearby : atWheel ? { mode: 'car', bus: true } : cm.enterOrExit(parkedCars, trafficSystem);
     if (!choice) {
       if (was === 'dog') dog.interact();
-      if (was === 'person') cm.walkIns?.counter?.bite();
+      if (was === 'person') cm.walkIns?.counter?.consume();
       return;
     }
     if (choice.bus) { p.riding = 'car'; cm.entities.car.leftEmpty = false; }
@@ -4879,12 +4882,11 @@ async function initApp() {
       dogHintIn = dog.park ? .25 : .075;
       watchAction('dog');
     }
-    // The action changes at the handoff. Don't leave "Cancel order"
-    // on the touch button for the first quarter second of "Eat cone".
+    // Switch the touch button from cancel to eat or sip on the handoff frame.
     const counter = controllerManager.walkIns?.counter;
-    const coneState = counter?.waiting ? 'waiting' : counter?.carrying ? 'carrying' : '';
-    if (coneState !== coneAction) {
-      coneAction = coneState;
+    const orderState = counter?.waiting ? 'waiting' : counter?.carrying ? 'carrying' : '';
+    if (orderState !== orderAction) {
+      orderAction = orderState;
       if (controllerManager.activeMode === 'person' && fpsTimer < .25) watchAction('person');
     }
     if (fpsTimer >= 0.25) {

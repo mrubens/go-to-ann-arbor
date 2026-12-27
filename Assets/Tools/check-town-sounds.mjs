@@ -183,12 +183,27 @@ go(-307,75);
 audio.acoustics.space = 'shop';
 audio.context.currentTime = clock;
 let bag = {x:-307, y:1.25, z:75};
-city.cm.walkIns.argus = {cx:-309,cz:74,visits:{checkout:{takeRustle:()=>bag}}};
+let steam;
+city.cm.walkIns.argus = {cx:-309,cz:74,visits:{
+  checkout:{takeRustle:()=>bag},
+  takeSteam() { const pos = steam; steam = null; return pos; }
+}};
 town.onOpen('Liberty',bag);
 town.onOpen('Liberty',bag);
 assert.deepEqual(tick().map(e=>e.clip),['shopdoor','paper']);
 bag = null;
 assert.deepEqual(tick(1),[]);
+assert(requests.has('espresso'), 'Load the machine sample before an order starts');
+steam = {x:-312.5, y:1.19, z:74.02};
+const [brew] = tick();
+assert.equal(brew.clip,'espresso');
+assert.equal(brew.at.x,-312.5);
+assert.equal(brew.rate,1);
+assert.deepEqual(tick(.04),[], 'Played the same extraction twice');
+assert.deepEqual(tick(18),[], 'Played a random hiss in a quiet shop');
+audio.acoustics.space = null;
+steam = {x:-311.95, y:1.19, z:74.02};
+assert.deepEqual(tick(),[], 'Machine audible outside');
 go(counter.x,counter.z);
 audio.acoustics.space = 'arcade';
 city.cm.walkIns = {arcade:{doors:[counter]}};

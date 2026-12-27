@@ -30,6 +30,7 @@ import {
   normalize,
   length,
   sin,
+  cos,
   abs,
   fract,
   max,
@@ -97,6 +98,9 @@ const ANKLE_H = 0.08;
 const HIP_X = 0.09;
 const UPPER_ARM = 0.3;
 const FOREARM = 0.255;
+// Maximum travel of the wrist along the cup, in millimetres. The
+// knuckles hold the sleeve while the forearm comes up from underneath.
+const CUP_WRIST_MM = 35;
 const ARM_BIND_ABDUCTION = 0.14;
 const PELVIS_Y = 0.96;
 const HIP_Y = ANKLE_H + SHIN + THIGH;
@@ -511,9 +515,7 @@ function armSkin(d, k) {
   if (d < 0) return [BONE.CHEST, ua, 0.6];
   if (d < 0.06) return [BONE.CHEST, ua, 0.88];
   if (d < 0.26) return [ua, ua, 0];
-  if (d < 0.29) return [ua, fa, 0.15];
-  if (d < 0.315) return [ua, fa, 0.5];
-  if (d < 0.36) return [ua, fa, 0.85];
+  if (d < 0.34) return [ua, fa, (d - .26) / .08];
   return [fa, fa, 0];
 }
 
@@ -734,7 +736,9 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
     const at = (sh, d, ox, oz) => sh.clone().addScaledVector(dir, d).add(new THREE.Vector3(side * ox, 0, oz));
     const sleeve = [];
     const cut = driving ? [...ARM.slice(0, -1), [.548, .036, .033, 0, 0],
-      [.553, .034, .031, 0, 0], [.555, .031, .028, 0, 0], [.551, .026, .024, 0, 0]] : ARM;
+      [.553, .034, .031, 0, 0], [.555, .031, .028, 0, 0], [.551, .026, .024, 0, 0]] :
+      personal && close ? [...ARM.slice(0,8), [.286,.0415,.0425,0,-.004], ARM[8],
+        [.314,.0415,.0425,0,-.004], ...ARM.slice(9)] : ARM;
     for (const r of cut) {
       if (!keep(r, 5)) continue;
       const [d, rx, rz, ox, oz] = r;
@@ -1113,6 +1117,26 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const ta = pose.element(ia.add(1));
     const qb = pose.element(ib);
     const tb = pose.element(ib.add(1));
+    // A cup fills a wider arc of the hand than a handlebar. Spread the
+    // knuckles to the tapered sleeve, then unroll each digit to keep
+    // its length as the radius grows. Keep the wrist fixed at the cuff.
+    if (detail === 1) {
+      n = n.toVar();
+      If(ta.w.greaterThanEqual(2).and(fitted.greaterThan(.5)), () => {
+        const side = step(BONE.GRIP_R-.5,skin.x).mul(2).sub(1);
+        const dr = float(.0335).div(tb.w).add(p.x.mul(side).mul(.11)).sub(.0196)
+          .mul(smoothstep(.029,.063,p.y).oneMinus()).toVar();
+        const turn = skin.z.mul(dr).div(dr.add(.03)).negate();
+        const c = cos(turn), s = sin(turn);
+        const wrap = v => vec2(c.mul(v.y).sub(s.mul(v.z)),s.mul(v.y).add(c.mul(v.z)));
+        const radius = length(p.yz);
+        const offset = ta.w.mul(.5).floor().sub(CUP_WRIST_MM+1).mul(.001);
+        const yz = wrap(p).mul(radius.add(dr).div(radius)).toVar();
+        const heel = smoothstep(.008,.076,yz.x).mul(offset);
+        p.assign(vec3(p.x.add(heel),yz));
+        n.assign(vec3(n.x,wrap(n)));
+      });
+    }
     // Both surfaces of a detailed hand share its wrist transform.
     // Walking hands read their scale from the forearm, leaving the grip
     // scale slot free to signal a relaxed palm (negative opening).
@@ -1124,12 +1148,23 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     let w = skin.z;
     if (detail === 1) {
       const wheel = mix(leftOpen, driver.w, step(BONE.GRIP_R - .5, skin.x));
-      const open = mix(max(0, ta.w.negate()), wheel, step(BONE.GRIP_L - .5, skin.y));
+      const fingers = select(ta.w.greaterThanEqual(2),fract(ta.w.mul(.5)).mul(2),max(0,ta.w.negate()));
+      const open = mix(fingers, wheel, step(BONE.GRIP_L - .5, skin.y));
       w = mix(skin.z, open, fitted);
     }
-    normalLocal.assign(normalize(mix(qrot(qa, n), qrot(second, other), w)));
-    const world = mix(qrot(qa, p).mul(scale).add(ta.xyz), qrot(second, shape).mul(tb.w).add(origin), w);
+    const skinned = mix(qrot(qa, n), qrot(second, other), w);
+    const outward = normalize(skinned);
+    normalLocal.assign(outward);
+    let world = mix(qrot(qa, p).mul(scale).add(ta.xyz), qrot(second, shape).mul(tb.w).add(origin), w);
     if (detail !== 1) return world;
+    // On a tight bend linear skinning flattens the back of the elbow.
+    // The blended normal loses the same fraction of its length there.
+    // Keep the joint round without widening the sides or a straight arm.
+    if (personal) {
+      const elbow = isArm.mul(step(.32,extra.z));
+      const lost = max(0,length(n).sub(length(skinned)));
+      world = world.add(outward.mul(elbow.mul(lost).mul(scale).mul(.018)));
+    }
     // Looking down through one's own collar exposed the inside of
     // the jacket. Hide the torso and head only for that eye, leaving
     // the limbs intact and a full driver for shadows and other views.
@@ -1385,6 +1420,9 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
           const warm = colA.mul(g.y.mul(vec3(.033, -.17, -.14)).add(1)).mul(.93);
           const cuticle = g.z.mul(g.z.oneMinus()).mul(.73);
           outCol.assign(mix(warm, plate, smoothstep(.35, .96, g.z)).mul(g.x).mul(cuticle.oneMinus()));
+          // The baked shadow under a jacket cuff has no source on a
+          // bare wrist. Match the forearm where the two meshes meet.
+          if (short) outCol.assign(mix(outCol, colA, smoothstep(.036, .065, q.y).mul(short).mul(skinWeight)));
         } else {
           const cuff = smoothstep(.843, .891, q.y);
           const tips = smoothstep(.725, .78, q.y).oneMinus();
@@ -1888,6 +1926,7 @@ function ankleAt(px, py, pz, yaw, pitch, pivot, s, out, slope) {
   return out.set(px + Math.sin(yaw) * forward, py + above * c - along * d, pz + Math.cos(yaw) * forward);
 }
 
+const _cupAxis = new THREE.Vector3();
 class PersonRig {
   /**
    * @param {object} o - seed (dresses them), scale (height / 1.75 m), female, girth (build, ~0.9-1.15),
@@ -2038,7 +2077,7 @@ class PersonRig {
   // Layer a one-handed action onto a solved walk or seated pose. Work
   // from the chest we actually drew (including breathing and leaning),
   // and stop at the end of the arm so the prop cannot detach the wrist.
-  reachHand(i, point, weight = 1, axis = null, lift = 0, open = 0, elbow = null, wrist = null) {
+  reachHand(i, point, weight = 1, axis = null, lift = 0, open = 0, elbow = null, wrist = null, cup = false) {
     if (weight <= 0) return;
     const side = SIDES[i], s = this.s;
     this.boneTransform(BONE.CHEST, _chest, _qChest);
@@ -2050,24 +2089,41 @@ class PersonRig {
     this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target,
       UPPER_ARM * s, (FOREARM + .06) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
     if (axis) {
-      this.grip(i, _target.copy(_ankle), axis, 0, 0, 0, wrist);
+      // At the counter the forearm slopes down. At the mouth it slopes
+      // up. Follow that slope at the heel without moving the fingertips.
+      const drop = cup ? THREE.MathUtils.clamp(
+        axis.dot(_v.subVectors(_knee,_ankle)) * (.07 / (FOREARM+.06)) / s,
+        -CUP_WRIST_MM*.001, CUP_WRIST_MM*.001) : 0;
+      this.grip(i, _target.copy(_ankle), axis, 0, 0, 0, wrist, drop);
       // Open the fingers on a solved wrist as it takes or lets go of an object.
       const grip = LIMB.grip[i] * 8 + 7;
       if (open > 0 && this.pose[grip]) this.pose[grip] = -open;
+      return drop;
     }
+  }
+
+  // A walking hand takes its scale from the forearm. Use pairs of
+  // values starting at 2 for cup grips, one pair per mm of wrist
+  // offset. The first unit of each pair carries the 0..1 finger opening.
+  reachCup(i, point, weight, axis, lift = 0, open = 0, elbow = null) {
+    if (weight <= 0) return;
+    const across = i ? axis : _cupAxis.copy(axis).negate();
+    const drop = this.carryHand(i,point,across,weight,open,lift,elbow,true);
+    const slot = LIMB.grip[i]*8+7;
+    if (this.pose[slot]) this.pose[slot] = 2*(CUP_WRIST_MM+1+Math.round(1000*drop))+Math.max(0,-this.pose[slot]);
   }
 
   // Pick a prop up or return to a free swing. Blending the hand target
   // alone makes the elbow flip as the hand passes under the shoulder.
   // Blend the two rotations and rebuild the wrist from the elbow.
-  carryHand(i, point, axis, weight, open) {
+  carryHand(i, point, axis, weight, open, lift = 0, elbowTarget = null, cup = false) {
     if (weight <= 0) return;
-    if (weight >= 1) return this.reachHand(i, point, 1, axis, 0, open);
+    if (weight >= 1) return this.reachHand(i, point, 1, axis, lift, open, elbowTarget, null, cup);
     const upper = LIMB.upperArm[i], forearm = LIMB.forearm[i], grip = LIMB.grip[i];
     restUpper.fromArray(this.pose, 8*upper);
     restForearm.fromArray(this.pose, 8*forearm);
     wristRotation.copy(restForearm).multiply(freeHands[i].palm);
-    this.reachHand(i, point, 1, axis, 0, open);
+    const drop = this.reachHand(i, point, 1, axis, lift, open, elbowTarget, null, cup) ?? 0;
     restUpper.slerp(_q.fromArray(this.pose, 8*upper), weight);
     restForearm.slerp(_q.fromArray(this.pose, 8*forearm), weight);
     wristRotation.slerp(_q.fromArray(this.pose, 8*grip), weight);
@@ -2077,9 +2133,10 @@ class PersonRig {
     const side = SIDES[i], a = side * ARM_BIND_ABDUCTION;
     _wrist.set(Math.sin(a), -Math.cos(a), 0).applyQuaternion(restForearm)
       .multiplyScalar(FOREARM*this.s).add(elbow);
-    wristPosition.set(0, -(.074-.004*weight)*this.s, 0).applyQuaternion(wristRotation).add(_wrist);
+    wristPosition.set(-drop*weight, -.074+.004*weight, 0).multiplyScalar(this.s).applyQuaternion(wristRotation).add(_wrist);
     this.writeBone(grip, wristRotation, wristPosition);
     this.pose[8*grip + 7] = -(.96 + (open-.96)*weight);
+    return drop*weight;
   }
 
   // Pelvis height standing straight over feet at ground height y
@@ -2878,7 +2935,7 @@ class PersonRig {
 
   // After solving an arm, align its knuckles to the actual shaft. Its
   // axis and the elbow determine the plane of the back of the hand.
-  grip(i, target, across, roll = 0, press = 0, tilt = 0, wrist = null) {
+  grip(i, target, across, roll = 0, press = 0, tilt = 0, wrist = null, drop = 0) {
     _bx.copy(across).normalize();
     if (wrist) _by.copy(wrist);
     else _by.subVectors(_knee, target);
@@ -2900,6 +2957,7 @@ class PersonRig {
     // Having found the palm's plane, place the wrist on it. The forearm
     // can then meet even a steeply tilted paddle without bending the palm.
     _wrist.copy(target).addScaledVector(_by, .07 * this.s);
+    if (drop) _wrist.addScaledVector(_bx,drop*this.s);
     this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _wrist,
       UPPER_ARM * this.s, FOREARM * this.s, _pole, _fwd, SIDES[i] * ARM_BIND_ABDUCTION);
     // (Lamp: a fitted player's hand stays at the end of their forearm where the grip is out of its reach)

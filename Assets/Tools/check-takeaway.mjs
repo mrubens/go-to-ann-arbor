@@ -70,9 +70,10 @@ for (const hz of [24, 30, 60, 120])
         if (f > 1) metrics.maxSpeed = Math.max(metrics.maxSpeed, at.distanceTo(prev) * hz);
         prev.copy(at);
         rig.headTransform(head, q);
-        lip.set(0.002, 0.031, 0.125).multiplyScalar(s).applyQuaternion(q).add(head);
+        // Lower lip at y=1.552, about 88 mm in front of the face origin.
+        lip.set(0, 1.552-1.52, .088+.012).multiplyScalar(s).applyQuaternion(q).add(head);
         if (p.cup.sip > 0.999) {
-          sip.set(0, 0.075, -0.043).applyMatrix4(mat);
+          sip.set(0, .077, -.035).applyMatrix4(mat);
           metrics.worstGap = Math.max(metrics.worstGap, sip.distanceTo(lip));
           metrics.contacts++;
         }

@@ -45,6 +45,58 @@ assert(approaching.y > floor + 1.95 && approaching.y < floor + 2.15);
 const beside = onThreshold.clone();
 beside.x += door.nz; beside.z -= door.nx;
 assert(!walkIns.followDoor(behind(), beside), 'Camera took a shortcut through the wall');
+// Turn toward a doorway from inside the shop. Framing should change
+// continuously even as the line of sight starts to fit through the gap.
+for (const side of [-1, 1]) {
+  const at = new THREE.Vector3(door.x - .55 * door.nx, floor, door.z - .55 * door.nz);
+  let last;
+  for (let i = 0; i <= 160; i++) {
+    const a = side * i * .01, c = Math.cos(a), s = Math.sin(a);
+    const eye = new THREE.Vector3(at.x + 2.9 * (c * door.nx - s * door.nz), floor + 2.05,
+      at.z + 2.9 * (c * door.nz + s * door.nx));
+    const parallel = Math.abs(c) < .1 && eye.clone();
+    const crossing = walkIns.followDoor(eye, at);
+    if (i === 0) assert(crossing);
+    if (parallel) assert(eye.equals(parallel), 'Zoomed in while walking past the door');
+    if (c < .78 || Math.abs(.55 * s / c) >= door.halfWidth - .16) assert(!crossing);
+    if (last) assert(eye.distanceTo(last) < .08, 'Camera jumped while turning toward the door');
+    last = eye;
+  }
+}
+// Don't extend the arm back through the door once the player is outside.
+for (const len of [2.9, 3.8, 4.8]) {
+  for (let d = 1.6; d <= len + 1.5; d += .03) {
+    const at = new THREE.Vector3(door.x + door.nx * d, floor, door.z + door.nz * d);
+    const eye = new THREE.Vector3(at.x - door.nx * len, floor + 2.1, at.z - door.nz * len);
+    assert(!walkIns.followDoor(eye, at));
+    const reach = Math.hypot(eye.x - at.x, eye.z - at.z);
+    assert(reach < d - .4, 'Camera backed into the jamb as the door closed');
+    if (d > len + 1.4) assert(Math.abs(reach - len) < .001);
+  }
+}
+// Alternate between a room and its adjacent wall clipping the view.
+// The arm must stop at the wall without jerking the eye up and down.
+for (const fps of [30, 60, 120]) {
+  let room = true;
+  const walker = { type: 'person', position: new THREE.Vector3() };
+  const view = {
+    camera: new THREE.PerspectiveCamera(56, 16 / 9, .1, 100),
+    currentPos: new THREE.Vector3(), wallPull: .5, shopLift: 1,
+    controllerManager: {
+      solidAt: (x, y, z) => z > 2.2,
+      walkIns: { roomAt: (x, y, z) => room && z > 2.2 }
+    }
+  };
+  let lastY;
+  for (let i = 0; i < fps; i++) {
+    room = i < fps / 4 || i >= fps / 2;
+    view.currentPos.set(0, 2.1, 3.4);
+    CameraSystem.prototype.pullClear.call(view, walker, 1 / fps);
+    assert(view.currentPos.z < 2.2);
+    if (i) assert(Math.abs(view.currentPos.y - lastY) < 4 / fps, 'Eye popped at the edge of the shop');
+    lastY = view.currentPos.y;
+  }
+}
 assert(!far.visible);
 assert.equal(places.filter(s => s.busy?.()).length, 2);
 // Hold a sitting pose long enough to test the final framing, after the

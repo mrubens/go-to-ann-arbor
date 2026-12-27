@@ -15,6 +15,7 @@ const TOUCH_ICONS = {
   'Ride on tube': 'i-kayak', 'Ride in pedal boat': 'i-kayak', 'Ride in motorboat': 'i-kayak',
   'Ride in plane': 'i-heli', 'Ride in helicopter': 'i-heli',
   'Cancel order': 'i-close', 'Eat cone': 'i-eat-cone',
+  'Order coffee': 'i-order-coffee', 'Sip coffee': 'i-sip-coffee',
   'Sniff hydrant': 'i-sniff', 'Sniff tree': 'i-sniff', 'Sniff lamppost': 'i-sniff',
   'Return to human': 'i-walk', 'Get in': 'i-get-in', 'Get out': 'i-get-out', 'Jump out': 'i-jump-out',
 };
@@ -185,7 +186,7 @@ class TouchControls {
     this.getInOut.hidden = (this.mode === 'dog' && !words) || (this.mode === 'person' && !!p.chute);
     this.getInOut.setAttribute('aria-label', words);
     const icon = words.startsWith('Play as ') ? 'i-paw' :
-      words.startsWith('Order ') ? 'i-order-cone' : TOUCH_ICONS[words] || 'i-get-in';
+      TOUCH_ICONS[words] || (words.startsWith('Order ') ? 'i-order-cone' : 'i-get-in');
     this.setIcon('getinout', icon);
   }
 

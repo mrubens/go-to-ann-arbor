@@ -3,6 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { ORIGIN_X, ORIGIN_Z, FRONT, cases, flavors } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
+import { handsBusy } from './takeaway.js';
 import { coneOf } from './dairy-cone.js';
 import { PERSON_BONES } from './pedestrians.js';
 
@@ -18,8 +19,6 @@ const head = new THREE.Vector3(), turn = new THREE.Quaternion();
 const nod = new THREE.Quaternion(), right = new THREE.Vector3(1, 0, 0);
 const contact = 1.07, swallow = 1.33, lower = 1.95, release = 2.32;
 const freeHand = p => p.rig.leash === -1 ? 0 : 1;
-const busy = p => p.fallen || p.riding || p.swimming || p.sled || p.swing || p.chute ||
-  p.onBus || p.golf || p.fishing || p.hookGame || p.footing?.vault.active || p.rig.pet?.target;
 
 // Looking farther down selects the row nearest the aisle. Walking the
 // length of the counter also works with just a keyboard.
@@ -53,7 +52,7 @@ export class DairyService {
     const {x,y,z} = p.position;
     return x > rail && x < rail+1.19 && z > ORIGIN_Z+1.28 && z < ORIGIN_Z+9.29 &&
       this.shop.near && this.shop.sp.open() && Math.abs(y-this.shop.sp.rooms[0].floor)<.16 &&
-      !p.sitting && !p.jumping && !p.jumpPrep && !busy(p);
+      !p.sitting && !p.jumping && !p.jumpPrep && !handsBusy(p);
   }
 
   // Same priority on keyboard, touch and controller. Eat is the fallback
@@ -93,6 +92,10 @@ export class DairyService {
     if (this.carrying && !this.eat) this.eat = .001;
   }
 
+  get taste() { return this.eat; }
+  get consumeLabel() { return 'Eat cone'; }
+  consume() { this.bite(); }
+
   // Turn and close the last half step using normal locomotion. Any
   // steering out of it wins. No snapping through a customer in line.
   approach(cm, p, dt, speed, radius) {
@@ -112,7 +115,7 @@ export class DairyService {
       // A customer at the far end can take most of the wait allowance.
       // Only count time before the server starts our scoop.
       const timedOut = this.t === 0 && this.age + dt > 9;
-      if (cm.activeMode!=='person' || cm.visitSerial!==this.visit || busy(p) ||
+      if (cm.activeMode!=='person' || cm.visitSerial!==this.visit || handsBusy(p) ||
           (this.waiting && (timedOut || !this.canOrder(p) || Math.abs(p.position.z-this.center)>.45 || cm.observing))) {
         this.end();
       }

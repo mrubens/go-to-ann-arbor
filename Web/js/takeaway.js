@@ -8,9 +8,22 @@ import { SHOP, shopBays, shopOpenShares } from './shop-types.js';
 const smooth = THREE.MathUtils.smoothstep;
 const frac = (x) => x - Math.floor(x);
 
+// The same interruptions release a cone and a takeaway cup. Sitting
+// down, walking the dog and ordinary jumps all leave a hand free.
+export function handsBusy(p) {
+  return p.fallen || p.riding || p.swimming || p.sled || p.swing || p.chute ||
+    p.onBus || p.golf || p.fishing || p.hookGame || p.footing?.vault.active || p.rig.pet?.target;
+}
+
+// 12 oz cup. The grip sits just below the middle of the cardboard
+// sleeve. All heights and lid contacts use that same origin.
+const cupScale = .9, gripOffset = .013;
+export const cupBase = .069 * cupScale - gripOffset;
+const rim = .071 * cupScale + gripOffset, lipEdge = .039 * cupScale;
+
 export function paperCup(fine) {
   const pieces = [];
-  const N = fine ? 14 : 9;
+  const N = fine ? 24 : 9;
   const color = new THREE.Color();
   function part(g, hex, y) {
     color.setHex(hex);
@@ -36,7 +49,7 @@ export function paperCup(fine) {
     part(new THREE.TorusGeometry(0.035, 0.0025, 4, N).rotateX(Math.PI / 2), 0x423f3c, 0.074);
     part(new THREE.BoxGeometry(0.015, 0.002, 0.005).translate(0, 0, -0.032), 0x0b0b0a, 0.075);
   }
-  return mergeGeometries(pieces);
+  return mergeGeometries(pieces).scale(cupScale,cupScale,cupScale).translate(0,gripOffset,0);
 }
 
 // There can be thousands of window bays, shared across the whole town.
@@ -77,6 +90,7 @@ const head = new THREE.Vector3(),
   at = new THREE.Vector3();
 const forward = new THREE.Vector3(),
   up = new THREE.Vector3(0, 1, 0);
+const elbow = new THREE.Vector3();
 const palm = new THREE.Vector3(),
   axis = new THREE.Vector3();
 const rotation = new THREE.Quaternion(),
@@ -87,32 +101,36 @@ const matrix = new THREE.Matrix4(),
 
 // A sip has a lift, a short tip at the rim and a separate descent.
 // Work from the posed head, so the rim follows a nod or an uphill step.
-export function liftCup(rig, sip, tilt, clock, seated, out, offer, reach = 0) {
+export function liftCup(rig, sip, tilt, clock, seated, out, offer, reach = 0, hand = 0, hold = 1) {
   const s = rig.s;
   rig.chestTransform(head, turn);
-  at.set(0.235, (seated ? 0.116 : 0.055) + 0.014 * Math.sin(clock * 3.9 + rig.seed), 0.327)
+  // As the drink crosses the chest, lead with the elbow on the
+  // drinking side. The hand can then follow the forearm around the cup.
+  elbow.set((hand ? -1 : 1)*(.29+.095*sip), -.075+.108*sip-.023*tilt, -.105+.16*sip)
+    .multiplyScalar(s).applyQuaternion(turn).add(head);
+  at.set(hand ? -0.235 : 0.235, (seated ? 0.116 : 0.055) + 0.014 * Math.sin(clock * 3.9 + rig.seed), 0.327)
     .multiplyScalar(s)
     .applyQuaternion(turn)
     .add(head);
   forward.set(0, 0, 1).applyQuaternion(turn);
   rig.headTransform(head, turn);
   rotation.setFromAxisAngle(up, Math.atan2(forward.x, forward.z)).slerp(turn, sip);
-  rotation.multiply(pitch.setFromAxisAngle(axis.set(1, 0, 0), -(0.23 * sip + 0.49 * tilt)));
+  rotation.multiply(pitch.setFromAxisAngle(axis.set(1, 0, 0), -(0.13 * sip + 0.24 * tilt)));
   axis.copy(up).applyQuaternion(rotation);
   forward.set(0, 0, 1).applyQuaternion(rotation);
   // The near edge of the lid sits at the lower lip. Pull the cup out
   // in a small arc as it comes up to clear the chin and coat.
   palm
-    .set(0.002, 0.031, 0.125)
+    .set(0, 0.032, rig.female ? 0.099 : 0.104)
     .multiplyScalar(s)
     .applyQuaternion(turn)
     .add(head)
-    .addScaledVector(axis, -0.075)
-    .addScaledVector(forward, 0.043);
+    .addScaledVector(axis, -rim)
+    .addScaledVector(forward, lipEdge);
   at.lerp(palm, sip).addScaledVector(forward, 0.073 * Math.sin(Math.PI * sip));
   if (offer) at.lerp(offer, reach);
-  rig.reachHand(0, at, 1, axis, 0.1 * sip);
-  rig.handAt(0, palm);
+  rig.reachCup(hand, at, hold, axis, 0, 0, elbow);
+  rig.handAt(hand, palm);
   return out.makeRotationFromQuaternion(rotation).setPosition(palm);
 }
 
@@ -198,7 +216,7 @@ export function createTakeaway(max, fine) {
         pos.y += it.vy * dt;
         const c = Math.cos(tip),
           s = Math.sin(tip);
-        const y = floorAt(pos.x, pos.z) + Math.max(0.069 * c + 0.032 * s, 0.047 * s - 0.065 * c);
+        const y = floorAt(pos.x, pos.z) + Math.max(cupBase * c + 0.027 * s, 0.040 * s - rim * c);
         if (pos.y <= y) {
           pos.y = y;
           it.vy = it.vy < -0.5 ? -0.32 * it.vy : 0;

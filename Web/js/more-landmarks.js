@@ -12,6 +12,7 @@ import { arcadeGallery } from './nickels-arcade.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
+import { CoffeeOrder } from './coffee-order.js';
 import { shopVisits } from './shop-visits.js';
 import { furnishDairy } from './dairy-interior.js';
 import { prepareDairyArt } from './dairy-art.js';
@@ -3932,7 +3933,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   let clock = 0;
   const peopleOf = (s) => s.folk || (s.folk = (s.sp.people || []).map((sp, i) => {
     const seed = hash1(s.cx * 0.37 + i * 13.7), female = hash1(seed * 9.1) < 0.5, hair = hash1(seed * 3.3);
-    return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: sp.roam && s.sp.key === 'Dairy' ? 1.045 : (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
+    return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: sp.roam ? 1.045 : (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
       girth: 0.9 + hash1(seed * 6.6) * 0.22, hair: female ? (hair < 0.68 ? 1 : 0.3 + hair * 0.25) : hair < 0.08 ? 1 : hair * 0.35 }) };
   }));
   let street, access;
@@ -3949,13 +3950,14 @@ function buildWalkIns(group, specs = [], covered = []) {
     crowd.begin();
     for (const s of shops) {
       const open = Boolean(s.near && s.sp.open?.(LIFE));
+      s.openNow = open;
       if (!open) s.visits?.close();
       for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken;
       if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
       if (!open) continue;
       const folk = peopleOf(s);
       if (street && s.sp.fittings) {
-        s.visits ??= shopVisits(group, s, street, top, s === dairy ? counter : null, access);
+        s.visits ??= shopVisits(group, s, street, top, s === dairy ? counter : coffee, access);
         s.visits.update(dt,clock,x,y,z,onFoot);
       }
       for (const p of folk) {
@@ -4148,32 +4150,46 @@ function buildWalkIns(group, specs = [], covered = []) {
   function followDoor(cam, at) {
     const dx = cam.x - at.x, dz = cam.z - at.z, len = Math.hypot(dx, dz);
     if (len < .1) return false;
+    let k = 0, open = false;
     for (const s of shops) if (s.near) for (const dr of s.doors) {
       const x = at.x - dr.x, z = at.z - dr.z;
-      if (Math.abs(at.y - dr.y) > .9 || x * x + z * z > 3.2 * 3.2) continue;
-      const along = dx * dr.nx + dz * dr.nz;
-      if (Math.abs(along) < len * .78) continue;
-      // Distance off centre at the crossing, measured along the wall.
-      const off = Math.abs((dx * z - dz * x) / along);
-      if (off > dr.halfWidth + .2) continue;
+      if (Math.abs(at.y - dr.y) > .9) continue;
+      const along = (dx * dr.nx + dz * dr.nz) / len;
+      const facing = Math.abs(along), side = Math.abs(x * dr.nz - z * dr.nx);
+      if (facing < .2 || side > dr.halfWidth + 1.8) continue;
       // Positive on approach and negative once the player has passed.
       const d = (x * dr.nx + z * dr.nz) * Math.sign(along);
-      const k = (1 - THREE.MathUtils.smoothstep(Math.abs(d), d < 0 ? 1.48 : .4, 3.2))
-        * (1 - THREE.MathUtils.smoothstep(off, dr.halfWidth - .16, dr.halfWidth + .2));
-      const arm = Math.min(len, 1.06) * k + len * (1 - k);
-      cam.x = at.x + dx * arm / len;
-      cam.z = at.z + dz * arm / len;
-      cam.y += (at.y + 2.01 - cam.y) * k;
-      return dr.t > .83 && off < dr.halfWidth - .16 && d < .88 && d > -1.56 && arm < 1.51;
+      // Ease in as the player turns toward the doorway. On the way out,
+      // let the eye clear the wall before returning to full distance.
+      const reach = d < 0 ? len + 1.35 : 3.2;
+      k = Math.max(k, THREE.MathUtils.smoothstep(facing, .2, .78)
+        * (1 - THREE.MathUtils.smoothstep(side, dr.halfWidth + .35, dr.halfWidth + 1.8))
+        * (1 - THREE.MathUtils.smoothstep(Math.abs(d), d < 0 ? 1.4 : .4, reach)));
+      // Use the actual intersection with the jambs only for passage.
+      if (dr.t > .83 && facing >= .78 && d < .88 && d > -1.56
+        && Math.abs(dx * z - dz * x) < (dr.halfWidth - .16) * len * facing) open = true;
     }
-    return false;
+    if (!k) return false;
+    const arm = Math.min(len, 1.06) * k + len * (1 - k);
+    cam.x = at.x + dx * arm / len;
+    cam.z = at.z + dz * arm / len;
+    cam.y += (at.y + 2.01 - cam.y) * k;
+    return open && arm < 1.51;
   }
   const passage = covered.find(r => r.arcade);
   const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
   const argus = shops.find(s => s.sp.key === 'Liberty');
   const counter = dairy && new DairyService(group, dairy);
-  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, counter, contacts: crowd.contacts, level: true, count: shops.length };
+  const coffee = argus && new CoffeeOrder(group, argus);
+  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus,
+    // A purchase stays with the player after leaving the shop.
+    get counter() {
+      if (coffee?.waiting || coffee?.carrying || coffee?.focus) return coffee;
+      if (counter?.waiting || counter?.carrying || counter?.focus) return counter;
+      return argus?.near ? coffee : counter;
+    },
+    contacts: crowd.contacts, level: true, count: shops.length };
 }
 
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {

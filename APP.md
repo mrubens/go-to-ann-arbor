@@ -879,6 +879,10 @@ More from the generator, each in `GEO`:
   picking up the leash on the way back to Madison. The Xbox setting omits sidewalk dogs.
   At Argus Farm Stop on W Liberty, watch someone pick out an apple, get a bag at the register
   and head out through the greenhouse. A shopper can take the other door if you block the aisle.
+  - Between 8 AM and 8 PM, face the coffee counter and press **F** or tap **Order coffee**.
+    The barista finishes the current order first. Take your cup outside and press **F** or tap **Sip coffee**
+    while you walk. Sit on a bench and your character will take a sip on their own.
+    Run `node Assets/Tools/check-argus-coffee.mjs` to test both hands and all five sips.
   - `shop-walks.js` passes the same pedestrian between the sidewalk and `shop-visits.js` at the
     landing. The indoor chairs share their occupant with `seats.js`. Run
     `node Assets/Tools/check-shop-visits.mjs light` to follow customers across both thresholds.
@@ -896,7 +900,8 @@ More from the generator, each in `GEO`:
   - Passing train cars clatter at the gaps. Traffic recedes in Nickels Arcade. Listen to the
     echoes under a railroad bridge or on a covered parking deck, then walk through a door
     at Washtenaw Dairy for the bell and cooler. Listen for the scoop at the case the server is
-    working on. Over at Argus you can hear the doors open and the paper bag rustle at checkout.
+    working on. At Argus, listen for the doors, the espresso machine as the barista reaches
+    for the lever, and the rustle of a paper bag at checkout.
   - Dogs' tags jingle as they set off, their nails tap on hard paths and they catch their
     breath after a run. G slips the leash in dog mode. Listen for the clasp on reattachment.
     On dry fall days, shoes and paws crunch the leaves under trees. Racket and bat sounds

@@ -89,7 +89,8 @@ export class TownSounds {
     const clip = a.resources.samples.take(name, kind);
     if (!clip) return false;
     return a.emit('local', { id: name, x: at.x, y: at.y, z: at.z },
-      { clip, intensity, rate, reach: [ref, range], priority: name === 'leash' || name === 'shopbell' });
+      { clip, intensity, rate, reach: [ref, range],
+        priority: name === 'leash' || name === 'shopbell' || name === 'espresso' });
   }
 
   // One moving source per activity, even in a row of dozens of tents.
@@ -115,7 +116,10 @@ export class TownSounds {
     const shops = this.city.cm?.walkIns, dairy = shops?.dairy, argus = shops?.argus;
     if (argus && Math.hypot(this.p.x-argus.cx, this.p.z-argus.cz) < 32) {
       this.samples.get('shopdoor');
+      this.samples.get('espresso');
       if (this.audio.acoustics?.space === 'shop' && argus.visits) {
+        const steam = argus.visits.takeSteam?.();
+        if (steam) this.shot('espresso', steam, .27, 3.2, 11, 'espresso', 1);
         this.samples.get('stall');
         const bag = argus.visits.checkout.takeRustle();
         if (bag) this.shot('stall', bag, .23, 3, 11, 'paper');
