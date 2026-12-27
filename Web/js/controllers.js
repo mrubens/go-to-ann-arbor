@@ -5038,7 +5038,9 @@ class ThirdPersonControllerManager {
   }
   // A normal stride needs more clearance than a foot tucked up
   // against a bench. Hand control back at the first clear stance.
-  canStandAt({ x, y, z }) {
+  canStandAt(pos) {
+    if (this.walkIns?.peopleContact?.(pos)) return false;
+    const { x, y, z } = pos;
     const shape = collisionBody('person', .48, 0, .012);
     const inBowl = carSurface(x, z) !== null;
     for (const c of this.nearColliders(x, z, 1)) {
@@ -5386,6 +5388,7 @@ class ThirdPersonControllerManager {
     p.position.x = nextX;
     p.position.z = nextZ;
     foot.step(p.jumping);
+    this.walkIns?.peopleContact?.(p.position, true);
     this.resolveHorizontalCollision(p.position, WALK_RADIUS, null, p);
     // walking into a parked car, leaning on it: it's pushed (pushParked)
     if (this.parkedCars && !p.jumping && !foot.riding && !this.keys.up && (this.keys.forward || 0) > 0.3) this.pushParked(p, sinH, cosH, dt);

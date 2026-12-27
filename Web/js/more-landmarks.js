@@ -3922,11 +3922,12 @@ function buildWalkIns(group, specs = [], covered = []) {
     crowd.begin();
     for (const s of shops) {
       const open = Boolean(s.near && s.sp.open?.(LIFE));
-      for (const sp of s.sp.people || []) sp.here = open;
-      if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = open;
+      for (const sp of s.sp.people || []) sp.here = open && !sp.seat?.taken;
+      if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
       if (!open) continue;
       for (const p of peopleOf(s)) {
         const sp = p.spot;
+        if (!sp.here) continue;
         if (sp.roam) {
           if (s === dairy) counter.serve(p, dt, clock);
           else workCounter(p, dt, clock);
@@ -3949,6 +3950,30 @@ function buildWalkIns(group, specs = [], covered = []) {
       }
     }
     crowd.end();
+  }
+
+  // Use the people drawn on the last frame, including the server's
+  // current position as they walk the counter. A shoulder needs less
+  // room than a wall. Slide along it and let the fixtures resolve last.
+  function peopleContact(pos, resolve = false) {
+    let hit = false;
+    for (const s of shops) {
+      if (!s.near || !s.folk || Math.abs(pos.x-s.cx) > 30 || Math.abs(pos.z-s.cz) > 30) continue;
+      for (const { spot, rig } of s.folk) {
+        if (!spot.here || pos.y < spot.y - 1.6 || pos.y >= spot.y + (spot.seat ? 1.28 : 1.74)*rig.s) continue;
+        const { x, z } = spot.roam ? rig : spot;
+        const dx = pos.x-x, dz = pos.z-z;
+        const gap = .29 + .29*rig.s;
+        if (dx*dx + dz*dz >= gap*gap - 1e-8) continue;
+        if (!resolve) return true;
+        hit = true;
+        const d = Math.hypot(dx, dz);
+        // A shop can open while we're standing exactly in someone's spot.
+        pos.x = x + (d ? dx/d : -Math.sin(spot.yaw))*gap;
+        pos.z = z + (d ? dz/d : -Math.cos(spot.yaw))*gap;
+      }
+    }
+    return hit;
   }
 
   // the player's position (x, y, z), on foot or not
@@ -4103,7 +4128,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
   const counter = dairy && new DairyService(group, dairy);
-  return { update, top, roomAt, keepIndoors, followDoor, shelters, entrances, arcade, dairy, counter, contacts: crowd.contacts, level: true, count: shops.length };
+  return { update, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, counter, contacts: crowd.contacts, level: true, count: shops.length };
 }
 
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {

@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import { ORIGIN_X, ORIGIN_Z, FRONT, cases, flavors } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { coneOf } from './dairy-cone.js';
+import { PERSON_BONES } from './pedestrians.js';
 
 const { smoothstep: ease, clamp, lerp } = THREE.MathUtils;
 const rail = ORIGIN_X + FRONT, handoff = 1.75, sleeve = .061;
@@ -14,6 +15,8 @@ const target = new THREE.Vector3(), palm = new THREE.Vector3();
 const grip = new THREE.Vector3();
 const holdCone = (hand, direction) => hand ? direction : grip.copy(direction).negate();
 const head = new THREE.Vector3(), turn = new THREE.Quaternion();
+const nod = new THREE.Quaternion(), right = new THREE.Vector3(1, 0, 0);
+const contact = 1.07, swallow = 1.33, lower = 1.95, release = 2.32;
 const freeHand = p => p.rig.leash === -1 ? 0 : 1;
 const busy = p => p.fallen || p.riding || p.swimming || p.sled || p.swing || p.chute ||
   p.onBus || p.golf || p.fishing || p.hookGame || p.footing?.vault.active || p.rig.pet?.target;
@@ -84,7 +87,7 @@ export class DairyService {
   }
 
   bite() {
-    if (this.carrying && !this.eat && this.t > handoff+.42) this.eat = .001;
+    if (this.carrying && !this.eat) this.eat = .001;
   }
 
   // Turn and close the last half step using normal locomotion. Any
@@ -116,9 +119,13 @@ export class DairyService {
       this.biteSmile.showSmile(this.biteSmile.smile);
       this.biteSmile = null;
     }
-    const focus = this.waiting || (this.carrying && this.t < handoff+.64);
+    // A bite straight off the counter can start from the handoff view.
+    // Don't pull back toward chase just as the lens starts to move in.
     if (cm.activeMode!=='person' || cm.visitSerial!==this.visit) this.focus = 0;
-    this.focus = clamp(this.focus + dt*(focus ? 1.6 : -1.25), 0, 1);
+    else if (this.waiting || (this.carrying && this.t < handoff+.64)) this.focus = Math.min(1, this.focus + dt*1.6);
+    else if (!this.eat || this.eat >= contact || cm.viewInside || Math.abs(p.speed) > .4) {
+      this.focus = Math.max(0, this.focus - dt*1.25);
+    }
     if (!this.carrying && !this.waiting) return;
     this.hand = freeHand(p);
     this.lift = clamp(this.lift + (cm.viewInside && !p.sitting ? 1 : -1)*dt*3.6,0,1);
@@ -137,9 +144,9 @@ export class DairyService {
       }
       if (p.sitting && !p.sitting.motion?.leaving && this.age > 4.1 && !cm.observing) this.bite();
       if (this.eat && !cm.observing) {
-        if (this.eat < .56 && this.eat + dt >= .56) this.bites++;
+        if (this.eat < contact && this.eat + dt >= contact) this.bites++;
         this.eat += dt;
-        if (this.eat > 1.08) {
+        if (this.eat > (this.bites >= 4 ? release : lower)) {
           this.eat = this.age = 0;
           if (this.bites>=4) this.end();
         }
@@ -156,13 +163,17 @@ export class DairyService {
     const t = this.t, rig = p.rig;
     if (t<=.98 && !this.carrying) return;
     const take = ease(t,.98,1.62), draw = ease(t,handoff,handoff+.52);
-    rig.tasting = .82*ease(this.eat,.29,.48)*(1-ease(this.eat,.56,.74));
-    if (this.eat > .61 && this.eat < 1.07) {
-      const smile = .69 * ease(this.eat,.61,.82) * (1-ease(this.eat,.88,1.07));
+    const bite = this.eat;
+    rig.tasting = .82*ease(bite,contact-.22,contact)*(1-ease(bite,swallow-.13,swallow+.1));
+    if (bite > swallow-.05 && bite < lower) {
+      const smile = .69 * ease(bite,swallow-.05,swallow+.21) * (1-ease(bite,swallow+.31,lower));
       rig.showSmile(Math.max(smile, rig.smile));
       this.biteSmile = rig;
     }
-    const taste = ease(this.eat,0,.43) * (1-ease(this.eat,.65,1.08));
+    const taste = ease(bite,0,contact) * (1-ease(bite,swallow,lower));
+    // Advance the bite count once. Let the hand follow the shrinking
+    // scoop continuously while the lips are still touching it.
+    const eaten = this.bites - (bite >= contact ? 1-ease(bite,contact,swallow) : 0);
     const side = this.hand ? -1 : 1;
     const s = rig.s;
     rig.chestTransform(head,turn);
@@ -173,19 +184,24 @@ export class DairyService {
     if (p.sitting) target.y = Math.max(target.y, p.position.y+p.sitting.hipY+.435);
     target.lerp(this.pass, 1-draw);
     rig.headTransform(head,turn);
+    if (bite && !cm.viewInside) {
+      const tilt = .19*ease(bite,.08,contact-.21)*(1-ease(bite,swallow-.12,swallow+.35));
+      turn.multiply(nod.setFromAxisAngle(right,tilt));
+      rig.writeBone(PERSON_BONES.HEAD,turn,head);
+    }
     // Move the top of the scoop to the mouth in the head's own frame.
     // Tip the wrist so the cone clears the chin on the way back down.
-    axis.set(.045*side,.83,-.56).applyQuaternion(turn).lerp(up,1-taste).normalize();
+    const tip = ease(bite,.38,contact)*(1-ease(bite,swallow,swallow+.47));
+    axis.set(.045*side,.83,-.56).applyQuaternion(turn).lerp(up,1-tip).normalize();
     palm.set(.01*side,.049,.118).multiplyScalar(s).applyQuaternion(turn).add(head)
-      .addScaledVector(axis,-.134+.016*Math.min(this.bites,3));
+      .addScaledVector(axis,-.134 + .015*eaten + .032*ease(eaten,3,4));
     target.lerp(palm,taste);
-    const finish = this.bites>=4 ? 1-ease(this.eat,.65,1.08) : 1;
-    const open = .87*(1-ease(t,1.5,1.69));
-    rig.reachHand(this.hand, target, take*finish, take*finish>.45 ? holdCone(this.hand, axis) : null, 0, open);
+    const finish = this.bites>=4 ? 1-ease(bite,lower-.3,release) : 1;
+    rig.carryHand(this.hand, target, holdCone(this.hand, axis), take*finish, .87*(1-ease(t,1.5,1.69)));
     rig.handAt(this.hand,this.receiving);
     if (!this.carrying) return;
-    this.item.raise(this.receiving, axis, this.bites);
-    this.item.cone.visible = !cm.observing && (this.bites<4 || this.eat<.67);
+    this.item.raise(this.receiving, axis, eaten);
+    this.item.cone.visible = !cm.observing && eaten<4;
   }
 
   serve(person, dt, time) {

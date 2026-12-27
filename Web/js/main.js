@@ -2049,6 +2049,7 @@ async function initApp() {
   let jumpOut = false, skydiving = false;
   // On foot, what F would do now. No text hides it when nothing is near.
   let getInWords = '';
+  let coneAction = '';
   // what G does to what's towed ('' nothing), and whether the motorboat is over an empty trailer (watchBoat)
   let towWords = '', boatLoad = false;
   // the tee a round starts from with F, or -1: not while a car, bike or boat is in reach to get into (a car left by the
@@ -4869,6 +4870,14 @@ async function initApp() {
     if (controllerManager.activeMode === 'dog' && (dogHintIn -= Math.max(0, rawDt)) <= 0) {
       dogHintIn = dog.park ? .25 : .075;
       watchAction('dog');
+    }
+    // The action changes at the handoff. Don't leave "Cancel order"
+    // on the touch button for the first quarter second of "Eat cone".
+    const counter = controllerManager.walkIns?.counter;
+    const coneState = counter?.waiting ? 'waiting' : counter?.carrying ? 'carrying' : '';
+    if (coneState !== coneAction) {
+      coneAction = coneState;
+      if (controllerManager.activeMode === 'person' && fpsTimer < .25) watchAction('person');
     }
     if (fpsTimer >= 0.25) {
       const currentFps = Math.round(frameCount / fpsTimer);

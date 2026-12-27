@@ -1413,6 +1413,7 @@ const freeHands = SIDES.map(side => {
   return { along, palm };
 });
 const wristPosition = new THREE.Vector3(), wristRotation = new THREE.Quaternion();
+const restUpper = new THREE.Quaternion(), restForearm = new THREE.Quaternion();
 function relaxHands(rig, data, offset, grasp) {
   const stride = Math.sin(rig.phase * 2 * Math.PI);
   const loosen = .96 - rig.gait * .067 - rig.run * .52 + rig.airBlend * .16;
@@ -1983,6 +1984,31 @@ class PersonRig {
       const grip = LIMB.grip[i] * 8 + 7;
       if (open > 0 && this.pose[grip]) this.pose[grip] = -open;
     }
+  }
+
+  // Pick a prop up or return to a free swing. Blending the hand target
+  // alone makes the elbow flip as the hand passes under the shoulder.
+  // Blend the two rotations and rebuild the wrist from the elbow.
+  carryHand(i, point, axis, weight, open) {
+    if (weight <= 0) return;
+    if (weight >= 1) return this.reachHand(i, point, 1, axis, 0, open);
+    const upper = LIMB.upperArm[i], forearm = LIMB.forearm[i], grip = LIMB.grip[i];
+    restUpper.fromArray(this.pose, 8*upper);
+    restForearm.fromArray(this.pose, 8*forearm);
+    wristRotation.copy(restForearm).multiply(freeHands[i].palm);
+    this.reachHand(i, point, 1, axis, 0, open);
+    restUpper.slerp(_q.fromArray(this.pose, 8*upper), weight);
+    restForearm.slerp(_q.fromArray(this.pose, 8*forearm), weight);
+    wristRotation.slerp(_q.fromArray(this.pose, 8*grip), weight);
+    this.writeBone(upper, restUpper, _shoulder);
+    const elbow = this.jointFrom(upper, forearm, restUpper, _shoulder, _knee);
+    this.writeBone(forearm, restForearm, elbow);
+    const side = SIDES[i], a = side * ARM_BIND_ABDUCTION;
+    _wrist.set(Math.sin(a), -Math.cos(a), 0).applyQuaternion(restForearm)
+      .multiplyScalar(FOREARM*this.s).add(elbow);
+    wristPosition.set(0, -(.074-.004*weight)*this.s, 0).applyQuaternion(wristRotation).add(_wrist);
+    this.writeBone(grip, wristRotation, wristPosition);
+    this.pose[8*grip + 7] = -(.96 + (open-.96)*weight);
   }
 
   // Pelvis height standing straight over feet at ground height y

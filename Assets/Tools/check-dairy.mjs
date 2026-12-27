@@ -12,6 +12,8 @@ const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.
 const { CameraSystem } = await import('../../Web/js/cameras.js');
 const { setStreetLife } = await import('../../Web/js/street-life.js');
 const { createSeats } = await import('../../Web/js/seats.js');
+const { cases, ORIGIN_X, ORIGIN_Z, FRONT } = await import('../../Web/js/dairy-layout.js');
+const { selectedTub } = await import('../../Web/js/dairy-service.js');
 const { TIER } = await import('../../Web/js/device-tier.js');
 globalThis.__menorahWatch?.unref();
 
@@ -66,6 +68,39 @@ for (const [x, z] of [[-153.64, 645.99], [-152.92, 636.26]]) {
 const cm = Object.assign(Object.create(ThirdPersonControllerManager.prototype), {
   walkIns, nearColliders: () => colliders, rampTop: () => -Infinity, isPointOnSidewalk: () => true
 });
+// The line should stop a runner, let someone brush past and leave
+// a straight path to each flavour (including the ends of the case).
+const visitor = { type: 'person', position: new THREE.Vector3(), cameraTargetOffset: new THREE.Vector3(),
+  speed: 0, heading: -Math.PI/2, chaseDistance: 2, chaseHeight: 2, grounded: true };
+Object.assign(cm, { activeMode: 'person', entities: { person: visitor }, keys: { forward: 1 }, groundShadow() {}, meetOwnCar() {} });
+const guest = shop.people.find(p => p.hold === 'donut');
+for (const { spot, rig } of walkIns.dairy.folk) {
+  const { x, z } = spot.roam ? rig : spot;
+  const pos = new THREE.Vector3(x, floor, z);
+  assert(walkIns.peopleContact(pos) && !cm.canStandAt(pos), 'Unoccupied spot at ' + [x,z]);
+  assert(!walkIns.peopleContact(pos.clone().setY(ceil)), 'Shopper blocked the roof');
+  walkIns.peopleContact(pos, true);
+  assert(pos.distanceTo(new THREE.Vector3(x, floor, z)) > .52, 'Inside a shopper after opening');
+  assert(!walkIns.peopleContact(pos), 'Still colliding at rest');
+}
+for (const dz of [0, .4]) {
+  visitor.position.set(guest.x + 2, floor, guest.z - dz);
+  visitor.speed = 8.2;
+  for (let i = 0; i < 22; i++) {
+    cm.movePerson(visitor, .05, true);
+    assert(Math.hypot(visitor.position.x - guest.x, visitor.position.z - guest.z) > .53, 'Ran through the line');
+  }
+  if (dz) assert(visitor.position.x < guest.x, 'Could not slide past a shoulder');
+  else assert(visitor.position.x > guest.x && visitor.speed < .01, 'Kept running into the line');
+}
+for (const { rows } of cases) for (const [row, tubs] of rows.entries()) for (const tub of tubs) {
+  for (let i = 0; i <= 16; i++) {
+    visitor.position.set(ORIGIN_X + FRONT + .51 + i*.095, floor, ORIGIN_Z + tub.z);
+    assert(cm.canStandAt(visitor.position), 'Blocked tub ' + [tub.flavor,i]);
+  }
+  visitor.position.x = ORIGIN_X + FRONT + .51;
+  assert.equal(selectedTub(visitor, { orbitPitchOffset: row ? .38 : .09 }), tub);
+}
 const path = [[-152.56, 633.08], [-155.34, 636.15], [-155.25, 644.15], [-153.64, 645.99],
   [-153.55, 644.85], [-151.18, 644.77]];
 for (let i = 1; i < path.length; i++) {
@@ -139,10 +174,20 @@ for (let i = 0; i < 18; i++) step(-155, 640);
 assert.equal(door.t, 0);
 assert(!walkIns.followDoor(behind(), onThreshold), 'Camera passed through a closed door');
 assert(!places.some(s => s.busy?.()));
+assert(cm.canStandAt(guest), 'Invisible customer after closing');
 step(-212, 642);
 assert(far.visible && !near());
 assert.equal(disposed, 2);
 step(-155, 640);
 assert(!far.visible && near() !== first);
 assert.equal(near().getObjectByName(fittings.name).material, fittings.material);
+const regular = shop.people.find(p => p.seat);
+regular.seat.taken = visitor;
+setStreetLife('midday');
+step(-155,640);
+assert(!cm.canStandAt(guest), 'No contact on a return visit');
+assert(!regular.here && !walkIns.peopleContact(regular), 'Regular occupied the player’s chair');
+regular.seat.taken = null;
+step(-155,640);
+assert(regular.here && walkIns.peopleContact(regular));
 console.log('Dairy', TIER.name, triangles, 'triangles. Passed walk-in, seats, time, door camera and return visit.');

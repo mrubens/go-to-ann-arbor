@@ -9,8 +9,9 @@ export const ledge = { back: 3.63, front: 3.785, height: 1.32 };
 const west = -Math.PI / 2;
 export const queue = [
   [FRONT + .48, TILL, west, 'counter', { h: 1.05 }],
-  [FRONT + .52, 4.1, west, 'lean'],
-  [FRONT + 1.43, 8.6, west - .35, 'stand', { hold: 'donut' }],
+  // Leave the aisle in front of every tub open for ordering.
+  [FRONT + .52, 1.04, west, 'lean'],
+  [FRONT + 1.68, TILL + .34, west - .35, 'stand', { hold: 'donut' }],
   [FRONT + .94, 12.9, -2.3, 'drink', { hold: 'cone' }]
 ];
 

@@ -135,6 +135,8 @@ export function coneOf(group) {
       cone.visible = true;
       cone.position.copy(at);
       cone.quaternion.setFromUnitVectors(cone.up, axis);
+      // The last piece disappears into the hand at the mouth.
+      cone.scale.setScalar(1 - .9*smoothstep(bites, 3, 4));
       scoop.scale.set(1-bites*.084, 1-bites*.235, 1-bites*.084);
       cone.updateMatrixWorld(true);
     }

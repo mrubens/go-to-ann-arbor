@@ -1376,50 +1376,68 @@ class CameraSystem {
     at.y += dy + at.distanceTo(eye) * THREE.MathUtils.clamp(incline, -.032, .032) * strength * .88;
   }
 
-  // A bite takes just over a second. Cut to the hand side once rather
-  // than spinning the chase camera around the player and back each
-  // time. The regular follow view keeps tracking underneath this shot.
+  // Arc in from the hand side while the cone comes up. Feed the usual
+  // chase target so walls, the player's movement and the return to walking
+  // all use the same camera spring. Leave a pause for another bite.
   frameBite(p, counter, dt) {
-    const cm = this.controllerManager;
-    if (!counter?.carrying || this.activePresetId !== 'chase' || this.isDragging ||
-        Math.abs(angleDiff(this.orbitYawOffset, 0)) > .58 || p.jumping || p.jumpPrep ||
-        Math.abs(p.speed) > .45 || cm.observing) {
+    if (!counter || this.activePresetId !== 'chase' || this.controllerManager.observing) {
       this.coneView = null;
       return;
     }
+    const { smoothstep, lerp, clamp } = THREE.MathUtils;
+    const moving = this.isDragging || Math.abs(angleDiff(this.orbitYawOffset, 0)) > .58 ||
+      p.jumping || p.jumpPrep || Math.abs(p.speed) > .4;
+    const pos = p.position, scale = p.rig.s;
+    const profile = 1.09;
     let shot = this.coneView;
     if (!shot) {
-      if (!counter.eat || counter.eat > .14) return;
-      const pos = p.position, scale = p.rig.s;
-      const h = p.rig.headTransform(this._swimEye, this._swimQ).y;
-      const s = Math.sin(p.heading), c = Math.cos(p.heading);
+      if (moving || !counter.carrying || !counter.eat || counter.eat > .14) return;
+      const cm = this.controllerManager;
+      const h = p.rig.headTransform(this._swimEye, this._swimQ).y - pos.y;
       const room = cm.walkIns.roomAt(pos.x, pos.y, pos.z);
-      // Aim above the glass and leave space over hats, even with the
-      // time bar visible. Try the opposite cheek if beside a wall.
-      const aim = new THREE.Vector3(pos.x + s*.11*scale, h - .061*scale, pos.z + c*.11*scale);
       const eye = new THREE.Vector3();
       for (const side of counter.hand ? [-1, 1] : [1, -1]) {
-        eye.set(pos.x + (s*.58 + c*side*.74)*scale, h + .165*scale,
-          pos.z + (c*.58 - s*side*.74)*scale);
+        const angle = p.heading + side*profile;
+        eye.set(pos.x + Math.sin(angle)*1.12*scale, pos.y+h, pos.z + Math.cos(angle)*1.12*scale);
         if (room) {
-          if (cm.walkIns.roomAt(eye.x, eye.y, eye.z)?.shop !== room.shop) continue;
-          if (room.shop.sp.tallFittings?.some(f => eye.x > f.x0-.1 && eye.x < f.x1+.1 &&
-              eye.z > f.z0-.1 && eye.z < f.z1+.1)) continue;
+          if (cm.walkIns.roomAt(eye.x, eye.y, eye.z)?.shop !== room.shop ||
+              cm.walkIns.peopleContact?.(eye) || room.shop.sp.tallFittings?.some(f =>
+                eye.x > f.x0-.1 && eye.x < f.x1+.1 && eye.z > f.z0-.1 && eye.z < f.z1+.1)) continue;
         } else if (cm.solidAt?.(eye.x, eye.y, eye.z)) continue;
-        shot = this.coneView = { eye, aim, yaw: p.heading, origin: pos.clone(), age: 0, hold: 0 };
+        shot = this.coneView = { side, h, yaw: p.heading, origin: pos.clone(), travel: 0, speed: .94, hold: 0, offset: 0 };
         break;
       }
       if (!shot) return;
     }
-    shot.age += dt;
-    shot.hold = counter.eat ? .58 : shot.hold - dt;
-    if (shot.hold <= 0 || shot.origin.distanceToSquared(p.position) > .02 || Math.abs(angleDiff(p.heading, shot.yaw)) > .12) {
+    if (moving || shot.origin.distanceToSquared(pos) > .02 || Math.abs(angleDiff(p.heading, shot.yaw)) > .12) shot.leaving = true;
+    shot.hold = counter.eat ? 1.28 : shot.hold - dt;
+    const close = !shot.leaving && counter.carrying && shot.hold > 0;
+    // If another bite interrupts the return, decelerate through the
+    // change of direction instead of reversing in a single frame.
+    const speed = close ? .94 : shot.leaving ? -1.13 : -.82;
+    shot.speed = THREE.MathUtils.damp(shot.speed, speed, 12, dt);
+    shot.travel = clamp(shot.travel + dt*shot.speed, 0, 1);
+    if (shot.travel === 1) shot.speed = 0;
+    if (!shot.travel) {
       this.coneView = null;
       return;
     }
-    const settle = THREE.MathUtils.smoothstep(shot.age, 0, .95);
-    this.camera.position.copy(shot.eye).lerp(shot.aim, .055*settle);
-    this.camera.lookAt(shot.aim);
+    const eye = this._desiredPos, aim = this._desiredLook;
+    const dx = eye.x-pos.x, dz = eye.z-pos.z;
+    const yaw = p.heading + Math.PI;
+    // Keep a manual drag continuous across the ±π boundary on the way out.
+    shot.offset += angleDiff(Math.atan2(dx,dz), yaw + shot.offset);
+    const arc = (-shot.side*(Math.PI-profile) - shot.offset)*smoothstep(shot.travel,0,1);
+    const angle = yaw + shot.offset + arc;
+    // Pull in a little ahead of the turn so the lens clears the aisle.
+    const near = smoothstep(shot.travel,0,.79);
+    const arm = lerp(Math.hypot(dx,dz), 1.12*scale, near);
+    eye.set(pos.x+Math.sin(angle)*arm, lerp(eye.y,pos.y+shot.h+.18*scale,near), pos.z+Math.cos(angle)*arm);
+    // Rotate the point beyond the shoulder too, keeping the head in
+    // the same part of the frame on the way in and back out.
+    const x = aim.x-pos.x, z = aim.z-pos.z, s = Math.sin(arc), c = Math.cos(arc);
+    aim.set(pos.x+lerp(c*x+s*z, Math.sin(p.heading)*.1*scale,near),
+      lerp(aim.y,pos.y+shot.h-.078*scale,near), pos.z+lerp(c*z-s*x, Math.cos(p.heading)*.1*scale,near));
   }
 
   // Only the actively controlled human follows the lens. A bike or
@@ -1924,6 +1942,8 @@ class CameraSystem {
       desiredLook.y += Math.max(0, high - desiredLook.y) * THREE.MathUtils.smoothstep(pitch, 0, .32);
     }
 
+    if (order?.eat || this.coneView) this.frameBite(entity, order, dt);
+
     // Lamp: the street-level views stand on the ground where they are (terrain.js)
     if (STREET_VIEWS.has(this.activePresetId)) {
       const ground = groundHeight(desiredPos.x, desiredPos.z);
@@ -2064,7 +2084,6 @@ class CameraSystem {
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);
-    if (order?.eat || this.coneView) this.frameBite(entity, order, dt);
     // A sniff can point the lens deep into a crown. Only clear the
     // path to the player, leaving the squirrel's tree intact.
     if (this.activePresetId === 'chase') {

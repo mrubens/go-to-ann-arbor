@@ -93,7 +93,7 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
         assert(position.y - .104 > floor + ledge.height, 'Cone tip through ledge');
       }
     }
-    if (counter.eat > .48 && counter.eat < .54) assert(p.rig.tasting > .7);
+    if (counter.eat > 1.07 && counter.eat < 1.2) assert(p.rig.tasting > .7);
     if (counter.scoop) { scoops++; counter.scoop=null; }
     if (counter.carrying && counter.t < 2.05) {
       const hand = staff.rig.handAt(1-counter.hand,v());
@@ -132,31 +132,68 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
   frame();
   assert(!cone.visible,'cone in binocular view');
   cm.observing=false;
+  // Finish framing the handoff before recording the ordinary walking view.
+  for (let i=0;i<fps;i++) frame();
+  assert.equal(counter.focus, 0);
+  chase.setCameraPreset('chase', true);
+  chase.update(dt,t);
+  const normal = lens.position.clone(), normalTurn = lens.quaternion.clone();
+  const elbow = counter.hand ? PERSON_BONES.FOREARM_R : PERSON_BONES.FOREARM_L;
+  function filmedFrame() {
+    const start = lens.position.clone(), turn = lens.quaternion.clone();
+    const scoopHeight = cone.children[1].scale.y;
+    const wrist = p.rig.handAt(counter.hand,v());
+    const joint = () => p.rig.boneTransform(elbow,v(),new THREE.Quaternion());
+    const arm = joint();
+    frame();
+    chase.update(dt,t);
+    // Bound motion over real frames, including the first frame, the
+    // shrink at the lips and the release of the last cone.
+    assert(lens.position.distanceTo(start) < 9*dt, 'Camera jumped');
+    assert(lens.quaternion.angleTo(turn) < 3.1*dt, 'Camera cut');
+    assert(Math.abs(cone.children[1].scale.y - scoopHeight) < 1.5*dt, 'Scoop popped');
+    assert(p.rig.handAt(counter.hand,v()).distanceTo(wrist) < 2*dt, 'Hand jumped');
+    assert(joint().distanceTo(arm) < 2.35*dt, 'Elbow jumped');
+    if (cone.visible) assert(p.rig.handAt(counter.hand,v()).distanceTo(cone.position)<.001);
+  }
+  function returned() {
+    assert(!chase.coneView);
+    assert(lens.position.distanceTo(normal)<.005, 'Chase did not resume');
+    assert(lens.quaternion.angleTo(normalTurn)<.005, 'Chase angle changed');
+  }
   for(let bite=1;bite<=4;bite++) {
     counter.bite();
-    for(let i=0;i<fps*1.12;i++) {
-      frame();
-      chase.update(dt,t);
-      if (counter.eat > .81 && counter.eat < .89) {
+    let contacts = 0;
+    for(let i=0;counter.eat && i<fps*2.5;i++) {
+      filmedFrame();
+      if (counter.eat > 1.54 && counter.eat < 1.64) {
         assert.equal(counter.biteSmile, p.rig);
         assert.equal(p.rig.tasting, 0, 'the mouth closes before the cone drops');
       }
-      if (counter.eat>.38 && counter.eat<.63) {
+      if (counter.eat>1.1 && counter.eat<1.26) {
+        contacts++;
         lens.updateMatrixWorld();
-        const head = p.rig.headTransform(v(),new THREE.Quaternion());
-        const scoop = v().set(0,.088,0).applyQuaternion(cone.quaternion).add(cone.position);
+        const turn = new THREE.Quaternion(), head = p.rig.headTransform(v(),turn);
+        const lips = v().set(0,.049,.118).multiplyScalar(s).applyQuaternion(turn).add(head);
+        const scoop = v().set(0,.078+.07*cone.children[1].scale.y,0)
+          .multiplyScalar(cone.scale.y).applyQuaternion(cone.quaternion).add(cone.position);
+        if (counter.eat<1.19) assert(scoop.distanceTo(lips)<.027, 'Cone missed the mouth');
         for (const point of [head,scoop]) {
           const ndc = point.clone().project(lens);
           assert(Math.abs(ndc.x)<.47 && Math.abs(ndc.y)<.67, 'bite out of frame');
         }
-        assert(lens.position.x < p.position.x-.29, 'bite hidden behind head');
+        assert(lens.position.x < p.position.x-.35*s, 'bite hidden behind head');
         assert((lens.position.z-p.position.z)*(counter.hand?-1:1)>.32, 'wrong shoulder');
         assert.equal(chase.orbitYawOffset,0);
       }
     }
+    assert(contacts>0 && !counter.eat, 'Missing or unfinished bite');
     if (bite===1) {
-      for (let i=0;i<fps*.7;i++) { frame(); chase.update(dt,t); }
-      assert(lens.position.distanceTo(chase.currentPos)<1e-6, 'chase did not resume between bites');
+      for (let i=0;i<fps*3.6;i++) filmedFrame();
+      returned();
+    } else if (bite<4) {
+      for (let i=0;i<fps*.36;i++) filmedFrame();
+      assert(lens.position.x < p.position.x-.35*s, 'Lost framing between consecutive bites');
     }
     assert.equal(counter.biteSmile, null, 'bite expression released');
     assert.equal(counter.bites,bite);
@@ -164,20 +201,46 @@ for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {
   }
   assert(!counter.carrying);
   assert.equal(p.rig.tasting,0);
-  assert(lens.position.distanceTo(chase.currentPos)<1e-6);
+  for (let i=0;i<fps*2.4;i++) filmedFrame();
+  returned();
+  // "Eat cone" becomes actionable as soon as the server lets go.
+  // A second tap during the same motion must not advance the count.
+  p.position.x = edge+.48;
+  assert(order());
+  for (let i=0;i<fps*9 && !counter.carrying;i++) {
+    frame();
+    chase.update(dt,t);
+  }
+  counter.bite();
+  assert(counter.eat);
+  for (let i=0;i<fps*1.5;i++) {
+    if (i===1) counter.bite();
+    frame();
+    chase.update(dt,t);
+    if (counter.eat<1) assert.equal(counter.focus,1, 'Pulled back between handoff and bite');
+  }
+  assert.equal(counter.bites,1);
+  counter.end();
+  chase.setCameraPreset('chase', true);
 }
 // A deliberate camera change or starting to walk takes precedence.
 counter.carrying=true;
 for (const key of ['drag','walk','look','pov']) {
   counter.eat=.04;
-  chase.update(1/30,1);
+  for (let i=0;i<32;i++) {
+    chase.update(1/30,1+i/30);
+    counter.eat+=1/30;
+  }
   assert(chase.coneView);
   if (key==='drag') chase.isDragging=true;
   if (key==='walk') guest.speed=1;
   if (key==='look') cm.keys.lookBack=true;
   if (key==='pov') chase.setCameraPreset('pov');
-  counter.eat=.22;
-  chase.update(1/30,1.2);
+  for (let i=0;i<36;i++) {
+    const angle = lens.quaternion.clone();
+    chase.update(1/30,2.1+i/30);
+    if (key==='walk'||key==='drag') assert(angle.angleTo(lens.quaternion) < .13, 'Cut on interruption');
+  }
   assert(!chase.coneView);
   chase.isDragging=cm.keys.lookBack=false;
   guest.speed=0;
