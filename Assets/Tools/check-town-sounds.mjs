@@ -204,6 +204,21 @@ assert.deepEqual(tick(18),[], 'Played a random hiss in a quiet shop');
 audio.acoustics.space = null;
 steam = {x:-311.95, y:1.19, z:74.02};
 assert.deepEqual(tick(),[], 'Machine audible outside');
+
+go(882, 763);
+const hall = { near: true, openNow: true, sp: { studyHall: { x: 882, y: 1.3, z: 763 } } };
+city.cm.walkIns = { studyHalls: [hall], roomAt: () => ({ shop: hall }) };
+audio.acoustics.space = 'shop';
+tick();
+assert(voices.gallery, 'Students silent during study hours');
+hall.openNow = false;
+tick();
+assert(!voices.gallery, 'Voices after the students left');
+hall.openNow = true;
+audio.acoustics.space = null;
+tick();
+assert(!voices.gallery, 'Study hall audible outside');
+
 go(counter.x,counter.z);
 audio.acoustics.space = 'arcade';
 city.cm.walkIns = {arcade:{doors:[counter]}};

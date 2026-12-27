@@ -37,12 +37,16 @@ const contains = (list, x, z) => list.some(rings => inside(rings[0], x, z)
   && !rings.some((ring, i) => i && inside(ring, x, z)));
 
 const dist = (t, u) => Math.hypot(t.x - u.x, t.z - u.z);
-assert.equal(sites.length, 835);
+// Ross's street trees stand in the paved strip along Tappan, south of the mapped lawns.
+const tappan = t => t.x > 849 && t.x < 858 && t.z > 719 && t.z < 839;
+assert.equal(sites.length, 843);
+assert.equal(sites.filter(tappan).length, 8);
 assert.equal(sites.filter(t => t.species === 1 && t.x > 733 && t.x < 741 && t.z > -50 && t.z < 0).length, 7);
 assert.equal(new Set(sites.map(t => t.species)).size, 7);
 for (let i = 0; i < sites.length; i++) {
   const t = sites[i], { x, z } = t;
-  assert.ok(campusGrounds(x, z) && blockAt(x, z) && contains(lawns, x, z), `lawn at ${x}, ${z}`);
+  assert.ok(blockAt(x, z), `street at ${x}, ${z}`);
+  assert.ok(tappan(t) || (campusGrounds(x, z) && contains(lawns, x, z)), `lawn at ${x}, ${z}`);
   assert.ok(!contains(walks, x, z) && clearance(x, z) > .65, `walk at ${x}, ${z}`);
   assert.ok(t.height > 1.5 && t.height < 32 && t.spread > 0 && t.spread < 28);
   assert.ok(dist(t, fixed) >= fixed.spread * .35);

@@ -11,7 +11,7 @@ export function campusGrounds(x, z) {
 export function campusTrees(streets, yards, champions, canPlant) {
   const existing = [];
   for (const group of [streets, yards, champions]) for (const t of group) {
-    if (t.x > 610 && t.x < 1150 && t.z > -190 && t.z < 540) existing.push(t);
+    if (t.x > 610 && t.x < 1150 && t.z > -190 && (t.z < 540 || (t.z > 695 && t.z < 848 && t.x > 835 && t.x < 877))) existing.push(t);
   }
   const planted = [];
   for (let i = 0; i < SITES.length; i += 5) {
@@ -37,6 +37,11 @@ export function campusTrees(streets, yards, champions, canPlant) {
 // Metres east, south, tree model (trees.js), height, crown diameter.
 // Match the streamed coordinates so both modes choose the same variants and yaw.
 const SITES = new Float32Array([
+  // Tappan by Ross lies south of the newer inventory's coverage.
+  // Keep named, live sites from the 2021 campus layer, placing the
+  // Scots pine .6 m farther east to miss a lamp. Crown sizes estimated.
+  850.9,720.2,6,9.6,6.1, 855.4,747.4,6,3.1,1.52, 850.2,752.3,3,8.6,6.1, 850.5,763,5,3.9,3.5,
+  850.9,809.1,1,9.5,7, 851.2,814.8,3,10.9,7.4, 851.3,826.4,3,9.2,6.2, 856.6,838.2,4,14,9.3,
   734.9,-160.1,5,3,2.8, 735.3,-152.9,5,3,2.8, 735.6,-158,5,3,3, 745,-159.8,5,4.6,5, 752.9,-157.3,4,7.6,8.7,
   756.2,-151.5,3,12.2,18.7, 767.2,-154.4,4,7.6,8.5, 768.8,-158.2,4,6.1,6.2, 773.2,-159.9,4,7.6,11, 782,-158.9,5,4.6,7.2,
   782.3,-151.2,5,3.7,5.1, 790.2,-162.9,5,15.2,10, 874.5,-162.9,5,15.2,10, 881.1,-162.1,5,4.6,7.2, 889.1,-158.8,0,4.6,2.6,

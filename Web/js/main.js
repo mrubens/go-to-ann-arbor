@@ -517,6 +517,7 @@ async function initApp() {
       'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
       'js/room-walls.js', 'js/arena-sites.js', 'js/arena-interiors.js', 'js/arena-art.js', 'js/block-m.js', 'js/hockey-rink.js',
       'js/arena-stands.js', 'js/arena-equipment.js',
+      'js/ross-site.js', 'js/ross-building.js', 'js/ross-exterior.js', 'js/ross-art.js', 'js/winter-garden.js', 'js/ross-study.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
       'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
       'js/market-site.js', 'js/market-stalls.js', 'js/market-displays.js', 'js/market-produce.js', 'js/market-walk.js', 'js/farmers-market.js',

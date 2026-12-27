@@ -17,6 +17,7 @@ import { gradeBarton, isBartonLanding, correctCrossing, BARTON_WALK, CREST, insi
 import { gradeDepotLot } from './gandy-site.js';
 import { gradeBuhr } from './buhr-site.js';
 import { gradeArenas } from './arena-sites.js';
+import { gradeRoss } from './ross-site.js';
 import { gradeRiverLot } from './river-street-lot.js';
 import { gradeBakerLot } from './baker-commons.js';
 import { railApproachHeight } from './rail-profile.js';
@@ -40,7 +41,7 @@ let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 // read once; the parts of the city built on them name what this returns as one of their inputs.
 async function loadTerrain(url = './data/elevation.bin.gz') {
   grid = await hot(import.meta).keep('heightsAndRiver', () => readHeights(url),
-    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
+    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/ross-site.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
   return grid;
 }
 
@@ -71,7 +72,7 @@ async function readHeights(url) {
     digBowl(g);
     g.river = await readRiver(g, './data/river.bin.gz');
     await readCore(g, './data/ground.bin.gz');
-    if (!g.core) gradeArenas(g);
+    if (!g.core) { gradeArenas(g); gradeRoss(g); }
     // the bridges' decks once the city's fine ground is in, so each meets the street it carries where it really is
     if (g.river) {
       buildDecks(g, g.river);
@@ -209,6 +210,7 @@ async function readCore(g, url) {
     gradeDepotLot(fine);
     gradeBuhr(fine);
     const keepEdges = gradeArenas(fine);
+    gradeRoss(fine, keepEdges);
     gradeBridgeLandings(fine);
     digBowl(fine);
     g.stadiumGround = fine.stadiumGround;

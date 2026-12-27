@@ -498,6 +498,7 @@ LANDMARKS.push({ id: 'huron', name: 'Huron High School', short: 'Huron High', x:
 // Skatepark in Veterans Memorial Park (skate-park.js) and the Municipal Airport's FBO by its apron (airport.js)
 for (const [id, name, short, x, z] of [
   ['nickels', 'Nickels Arcade', 'Nickels Arcade', 576, 140],
+  ['ross', 'Ross School of Business', 'Michigan Ross', 884, 756],
   ['atomic', 'Atomic Object', 'Atomic Object', -134, -280],
   ['fisher', 'Ray Fisher Stadium', 'Ray Fisher', 520, 1311],
   ['hutchins', 'Hutchins Stadium (Alumni Field)', 'Hutchins', 417.3, 1474.1],
@@ -607,6 +608,7 @@ const TELEPORT_LOCATIONS = {
   kerrytown: view(208, -586, 175, -556, 1), // Kerrytown's brick market halls
   gallup: view(3989, 321, 3955, 313, 0), // Gallup Park's canoe livery, on the bank by its docks and pedal boats (gallup-livery.js)
   hill: view(736, 8, 770, 36, 1), // Hill Auditorium's columns
+  ross: view(848, 756, 877, 756, 1), // Tappan entrance to the Davidson Winter Garden
   union: view(648, 470, 597, 494, 3), // the Michigan Union's front on State St
   umma: view(640, 425, 690, 450, 1), // UMMA's glass wing
   library: view(178, 190, 205, 160, 1.5), // the downtown library's Fifth Ave entrance

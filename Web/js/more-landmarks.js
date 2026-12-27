@@ -12,6 +12,7 @@ import { arcadeGallery } from './nickels-arcade.js';
 import { YOST, CRISLER, crislerFloor, serviceDrives } from './arena-sites.js';
 import { wallSections, wallBox } from './room-walls.js';
 import { crislerBowl, yostRink } from './arena-interiors.js';
+import { buildRoss } from './ross-building.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
@@ -3766,6 +3767,7 @@ const MODELS = [
   ['Hatcher Library', hatcher],
   ['Crisler Center', crisler],
   ['Yost Ice Arena', yost],
+  ['Ross School of Business', (B, T, group) => buildRoss(B, group, { surveyAt, seatAt, inShop })],
   ['Kerrytown', kerrytown],
   ['Farmers Market', farmersMarket],
   ['District Library', districtLibrary],
@@ -3958,11 +3960,23 @@ function buildWalkIns(group, specs = [], covered = []) {
       // which way round swings it in (away from the street, -n)
       const sign = -e.tz * e.nx + e.tx * e.nz > 0 ? 1 : -1;
       const w = d.u1 - d.u0;
-      return { pivot, sign, t: 0, halfWidth: w / 2, x: hx + e.tx * w / 2, z: hz + e.tz * w / 2, y: d.y0, nx: e.nx, nz: e.nz };
+      // Paired leaves share a clear opening for the camera. Animate both
+      // from the same centre and only play the opening sound once.
+      const centre = d.opening;
+      return { pivot, sign, t: 0, halfWidth: centre?.halfWidth ?? w / 2, silent: d.silent,
+        x: centre?.x ?? hx + e.tx * w / 2, z: centre?.z ?? hz + e.tz * w / 2,
+        y: d.y0, nx: e.nx, nz: e.nz };
     });
     let cx = 0, cz = 0, n = 0;
     for (const r of sp.rooms) for (let i = 0; i < r.ring.length; i += 2) { cx += r.ring[i]; cz += r.ring[i + 1]; n++; }
-    return { sp, far, near: null, doors, cx: cx / n, cz: cz / n };
+    cx /= n;
+    cz /= n;
+    // Size the wake-up distance to the whole floor plan. At opposite
+    // ends of a large hall the same steps, people and camera must work.
+    let reach = NEAR_IN;
+    for (const { ring } of sp.rooms) for (let i = 0; i < ring.length; i += 2)
+      reach = Math.max(reach, Math.hypot(ring[i] - cx, ring[i + 1] - cz) + 7);
+    return { sp, far, near: null, doors, cx, cz, reach };
   });
   log(`[walk-in shops] ${shops.map((s) => s.sp.name).join(', ')}`);
 
@@ -4070,7 +4084,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   function peopleContact(pos, resolve = false) {
     let hit = false;
     for (const s of shops) {
-      if (!s.near || !s.folk || Math.abs(pos.x-s.cx) > 30 || Math.abs(pos.z-s.cz) > 30) continue;
+      if (!s.near || !s.folk || Math.abs(pos.x-s.cx) > s.reach || Math.abs(pos.z-s.cz) > s.reach) continue;
       for (const { spot, rig, position, sitting } of s.folk) {
         if (!spot.here) continue;
         const at = position || spot;
@@ -4090,29 +4104,39 @@ function buildWalkIns(group, specs = [], covered = []) {
     return hit;
   }
 
-  // the player's position (x, y, z), on foot or not
+  // A sprint covers more than three metres while glass swings clear.
+  // Look ahead along the approach only. Walking past on the sidewalk
+  // or teleporting to a different building shouldn't trigger a door.
+  let lastX = Infinity, lastZ = Infinity;
   function update(dt, x, y, z, onFoot, onOpen) {
+    const vx = onFoot && dt > 0 ? (x - lastX) / dt : 0;
+    const vz = onFoot && dt > 0 ? (z - lastZ) / dt : 0;
+    const speed = Math.hypot(vx, vz);
+    const lookAhead = speed > 4 && speed < 12 ? .21 : 0;
+    lastX = x; lastZ = z;
     for (const s of shops) {
       const d = Math.hypot(x - s.cx, z - s.cz);
       if (!s.approached && d < 85 && s.sp.approach) {
         s.approached = true;
         s.sp.approach();
       }
-      if (!s.near && d < NEAR_IN) {
+      if (!s.near && d < s.reach) {
         s.near = built((B, T, g) => s.sp.furnish(B, T, true, g), 'WalkInNear' + s.sp.key);
         group.add(s.near);
         s.far.visible = false;
-      } else if (s.near && d > NEAR_OUT) {
+      } else if (s.near && d > s.reach + NEAR_OUT - NEAR_IN) {
         drop(s.near);
         s.near = null;
         s.far.visible = true;
       }
       for (const dr of s.doors) {
-        const near = onFoot && Math.hypot(x - dr.x, z - dr.z) < DOOR_REACH && Math.abs(y - dr.y) < 2 ||
-          s.visits?.opens(dr);
+        const dx = x - dr.x, dz = z - dr.z;
+        const near = onFoot && Math.abs(y - dr.y) < 2 && (Math.hypot(dx, dz) < DOOR_REACH ||
+          lookAhead && Math.abs(vx * dr.nx + vz * dr.nz) > 4 &&
+            Math.hypot(dx + vx * lookAhead, dz + vz * lookAhead) < DOOR_REACH) || s.visits?.opens(dr);
         const t = Math.max(0, Math.min(1, dr.t + (near ? dt * 2.4 : -dt * 1.4)));
         if (t === dr.t) continue;
-        if (dr.t < .18 && t >= .18) onOpen?.(s.sp.key, dr);
+        if (!dr.silent && dr.t < .18 && t >= .18) onOpen?.(s.sp.key, dr);
         dr.t = t;
         dr.pivot.rotation.y = dr.sign * DOOR_OPEN * t * t * (3 - 2 * t);
         // (the scene's matrices update only for what main.js lists as moving: this places itself)
@@ -4133,7 +4157,7 @@ function buildWalkIns(group, specs = [], covered = []) {
       if (h <= y + .62) best = h;
     }
     for (const s of shops) {
-      if (Math.abs(x - s.cx) > 30 || Math.abs(z - s.cz) > 30) continue;
+      if (Math.abs(x - s.cx) > s.reach || Math.abs(z - s.cz) > s.reach) continue;
       for (const d of s.sp.decks) if (d.top > best && d.top <= y + 0.62 && inRing(d.ring, x, z)) best = d.top;
     }
     return best;
@@ -4141,7 +4165,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // the room the player at (x, y, z) is in, or null: { shop, room }
   function roomAt(x, y, z) {
     for (const s of shops) {
-      if (Math.abs(x - s.cx) > 40 || Math.abs(z - s.cz) > 40) continue;
+      if (Math.abs(x - s.cx) > s.reach || Math.abs(z - s.cz) > s.reach) continue;
       for (const r of s.sp.rooms) if (y > r.floor - 0.6 && y < r.ceil && inRing(r.ring, x, z)) return { shop: s, room: r };
     }
     return null;
@@ -4230,7 +4254,7 @@ function buildWalkIns(group, specs = [], covered = []) {
       const d = (x * dr.nx + z * dr.nz) * Math.sign(along);
       // Ease in as the player turns toward the doorway. On the way out,
       // let the eye clear the wall before returning to full distance.
-      const reach = d < 0 ? len + 1.35 : 3.2;
+      const reach = d < 0 ? len + 1.35 : dr.halfWidth > 1 ? 5.6 : 3.2;
       k = Math.max(k, THREE.MathUtils.smoothstep(facing, .2, .78)
         * (1 - THREE.MathUtils.smoothstep(side, dr.halfWidth + .35, dr.halfWidth + 1.8))
         * (1 - THREE.MathUtils.smoothstep(Math.abs(d), d < 0 ? 1.4 : .4, reach)));
@@ -4243,15 +4267,18 @@ function buildWalkIns(group, specs = [], covered = []) {
     cam.x = at.x + dx * arm / len;
     cam.z = at.z + dz * arm / len;
     cam.y += (at.y + 2.01 - cam.y) * k;
-    return open && arm < 1.51;
+    if (!open || arm >= 1.51) return false;
+    held = 1; // the shoulder view cleared the jamb, release the old wall limit
+    return true;
   }
   const passage = covered.find(r => r.arcade);
   const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
   const argus = shops.find(s => s.sp.key === 'Liberty');
+  const studyHalls = shops.filter(s => s.sp.studyHall);
   const counter = dairy && new DairyService(group, dairy);
   const coffee = argus && new CoffeeOrder(group, argus);
-  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus,
+  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, studyHalls,
     // A purchase stays with the player after leaving the shop.
     get counter() {
       if (coffee?.waiting || coffee?.carrying || coffee?.focus) return coffee;
