@@ -39,6 +39,15 @@ const signs = sites();
 const named = name => signs.find(s => s.name === name);
 assert(signs.length > 1000);
 assert.equal(new Set(signs.map(s => s.i)).size, signs.length);
+// One brewpub on Washington. The duplicate beverage pin on Liberty
+// must neither hang a second sign nor furnish the room as a grocery.
+const breweries = signs.filter(s => s.name.startsWith('Grizzly Peak Brewing'));
+assert.equal(breweries.length, 1);
+assert.equal(breweries[0].type, 'restaurant');
+assert(Math.hypot(breweries[0].mount.x + 103, breweries[0].mount.z + 107) < 5);
+const grill = named('The West End Grill');
+assert.equal(grill.type, 'restaurant');
+assert(shopBays().some(b => b.sign === grill.i && Math.hypot(b.x + 100, b.z + 5.6) < 3));
 for (const { mount: m, name } of signs) {
   assert([m.x, m.y, m.z, m.width, m.height].every(Number.isFinite) && m.width > 0 && m.height > 0, name);
   assert(Math.abs(Math.hypot(m.nx, m.nz) - 1) < 1e-5, name);

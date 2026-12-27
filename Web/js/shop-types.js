@@ -21,6 +21,13 @@ if (GEO.signs?.list) {
   }
 }
 
+// OSM nodes 2758567958 and 6404964086 both say 120 W Washington.
+// The second pin (shop=beverages) sits a block south on Liberty.
+// Skip it in both bay and sign placement without renumbering the survey.
+export function duplicateStorefront(name, x, z) {
+  return name === 'Grizzly Peak Brewing Co.' && Math.hypot(x + 102.9, z + 5.7) < 3;
+}
+
 // Lamp: what kind of business each named storefront is, and which shopfront bays are its own.
 //
 // The kinds (data/shop-types.json, Assets/Tools/build-shop-types.py: OpenStreetMap's amenity / shop / cuisine tags of
@@ -146,6 +153,7 @@ export function setShopTypes(data) {
   state.grid = new Map();
   const list = (GEO.signs && GEO.signs.list) || [];
   for (let i = 0; i < n; i++) {
+    if (duplicateStorefront(GEO.signs.names[list[i * 7 + 5]], list[i * 7], list[i * 7 + 1])) continue;
     const k = Math.floor(list[i * 7] / CELL) + ',' + Math.floor(list[i * 7 + 1] / CELL);
     if (!state.grid.has(k)) state.grid.set(k, []);
     state.grid.get(k).push(i);

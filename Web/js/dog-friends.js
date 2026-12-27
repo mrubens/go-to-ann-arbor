@@ -140,7 +140,7 @@ export class ParkDogs {
       r.interest=r.wag=1;
       r.up=r.look=0;
       r.sniff*=Math.exp(-dt*9);
-      stepDog(d,dt,0,0,0,1,this.ground,true,1,true);
+      stepDog(d,dt,0,0,0,1,this.ground,true,1,true,this.cm.dog.contacts);
       return;
     }
     if (d.chase) {
@@ -249,7 +249,7 @@ export class ParkDogs {
     }
     r.wag = r.interest ? 1 : .39;
     r.sniff += ((d.rest > .1 && !r.interest && !d.hello ? .87 : 0)-r.sniff) * (1-Math.exp(-dt*5));
-    stepDog(d, dt, 0,0,0,1, this.ground, true, 1, dist < 15);
+    stepDog(d, dt, 0,0,0,1, this.ground, true, 1, dist < 15, this.cm.dog.contacts);
   }
 
   update(dt, eye, pet, sound) {

@@ -161,7 +161,7 @@ export class LawnFetch {
       r.look=clamp(angle(Math.atan2(focus.x-d.x,focus.z-d.z)-d.yaw),-.57,.57);
       r.up=carrying ? .08 : clamp(Math.atan2(focus.y-d.y-.6*b.scale,gap(d,focus)),0,.48);
       const range=Math.hypot(d.x-g.x,d.z-g.z);
-      stepDog(d,dt,0,0,0,1,this.ground,true,1,range<16);
+      stepDog(d,dt,0,0,0,1,this.ground,true,1,range<16,g.dog.contacts);
       batch?.submit(d,null,range);
     }
   }

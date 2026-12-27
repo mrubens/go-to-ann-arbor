@@ -554,13 +554,13 @@ function bicycleContact(c, pos, body, hit, tyre) {
 
 // Movement and teleports share exact footprint checks after rejecting distant bounds.
 // Walking/cycling/flying use circles; cars use oriented rectangles.
-function buildingContact(c, x, y, z, body, contact) {
+function buildingContact(c, x, y, z, body, contact, previous) {
   if (y + body.bottom >= c.maxY || y + body.top <= (c.minY ?? 0)) return false;
   if (c.knock?.log?.clear) return false;
   if (body.walking && c.picnic && !c.knock?.loose && y >= c.picnic.bench-.035) return false;
   if (body.car && c.thin) {
     const tree = c.fixedTree || (hasShaft(c.knock) && c.knock);
-    if (tree && !tree.landed) return trunkContact(tree, x, z, body, contact);
+    if (tree && !tree.landed) return trunkContact(tree, x, z, body, contact, previous);
   }
   if (x + body.extX <= c.minX || x - body.extX >= c.maxX || z + body.extZ <= c.minZ || z - body.extZ >= c.maxZ) return false;
   if (body.car && c.roofs && clearsEaves(c, x, y, z, body)) return false;
@@ -3324,8 +3324,12 @@ class ThirdPersonControllerManager {
           && Math.max(pos.z, pz) + body.extZ > c.minZ && Math.min(pos.z, pz) - body.extZ < c.maxZ) this.shoveParked(c.parked, pos, carEntity, entity, sinH, cosH, px, pz);
         continue;
       }
-      if (tyre ? bicycleContact(c, pos, body, contact, tyre) : buildingContact(c, pos.x, pos.y, pos.z, body, contact)) {
+      if (tyre ? bicycleContact(c, pos, body, contact, tyre) : buildingContact(c, pos.x, pos.y, pos.z, body, contact, gathered)) {
         const { nx, nz, depth } = contact;
+        // A bumper can pass the point of impact within a single step.
+        // Other contacts are resolved at the current position as usual.
+        const pole = body.car && c.thin && c.knock?.kind === 'lamp' && c.knock.trunk && !c.knock.down;
+        const impactX = pole ? contact.carX : pos.x, impactZ = pole ? contact.carZ : pos.z;
         // something that turns when it's pushed or hit (the Cube, the-cube.js) hears of the touch first, the speed
         // still the one that hit it; it makes its own sound in place of a crash
         if (c.onHit) c.onHit(entity, this.activeMode, pos, nx, nz);
@@ -3386,7 +3390,7 @@ class ThirdPersonControllerManager {
             if (lamp) {
               // followTrunk limits only the normal speed. Clipping
               // one corner also turns the car about its centre.
-              const lever = (hitZ - pos.z) * nx - (hitX - pos.x) * nz;
+              const lever = (hitZ - impactZ) * nx - (hitX - impactX) * nz;
               const inertia = (body.hx ** 2 + body.hz ** 2) / 3;
               const turn = lever * closing * (1 - felled.keep) / (inertia + lever * lever);
               carEntity.angularVel = Math.max(-3, Math.min(3, (carEntity.angularVel || 0) + turn));
@@ -3447,7 +3451,8 @@ class ThirdPersonControllerManager {
           // (a pole, a trunk or a post: met where it stands)
           const post = narrow ? (this._post ??= { x: 0, z: 0 }) : null;
           if (post) { post.x = (c.minX + c.maxX) / 2; post.z = (c.minZ + c.maxZ) / 2; }
-          const hit = carWallImpulse(carEntity, sinH, cosH, pos.x, pos.z, nx, nz, carEntity.drive?.mass || 1500, body.hx, body.hz, post, wallSpeed, c);
+          const hit = carWallImpulse(carEntity, sinH, cosH, impactX, impactZ,
+            nx, nz, carEntity.drive?.mass || 1500, body.hx, body.hz, post, wallSpeed, c);
           if (wallSpeed) this.reportCollision(entity, c, 'wall', hit.x, pos.y + 0.56, hit.z, nx, 0, nz, wallSpeed);
           if (carEntity.bike && hit.closing > MOTO_THROW_SPEED) this._motoThrow = Math.max(this._motoThrow || 0, hit.closing);
           // a parked trailer's boat hit hard enough (11 mph) is knocked off it, shoved on the way the car pushed (trailers.js)

@@ -21,7 +21,11 @@ globalThis.__menorahWatch?.unref();
     setValueAtTime(value) { this.snap = value; },
     setTargetAtTime(value, at, time) { this.ramp = { value, at, time }; }
   });
-  const node = () => ({ connect(target) { return target; }, gain: param(), Q: param(), frequency: param() });
+  const node = () => ({
+    connect(target) { return target; }, disconnect() { this.disconnected = true; },
+    start() {}, stop() {}, setPeriodicWave() {},
+    gain: param(), Q: param(), frequency: param(), playbackRate: param()
+  });
   const context = {
     createGain: node,
     createBiquadFilter: node,
@@ -58,6 +62,56 @@ globalThis.__menorahWatch?.unref();
   }
   motor.update(car, { ...ear, x:car.x, z:car.z }, 3);
   assert.equal(Math.abs(motor.panner.pan.ramp.value),0);
+
+  // Pan traffic through the real motor pool, including movement on
+  // either side of the camera and a siren facing toward and away.
+  Object.assign(context, {
+    sampleRate:48000, currentTime:0,
+    createOscillator:node, createBufferSource:node
+  });
+  const pool = new Map(), sirens = new Map();
+  const scene = Object.assign(Object.create(CityAudioSystem.prototype), {
+    context, motorParams:{}, resources:{noise:{ duration:1 }}, mix:node(), reflections:node(),
+    listener:{x:0, y:1, z:0, basis:[1,0,0,0, 0,1,0,0, 0,0,1,0]},
+    acoustics:{obstruction:()=>0}
+  });
+  const source = {id:{}, kind:'electric', speed:16, x:-3, y:1, z:-1, heading:Math.PI/2, player:false, range:160};
+  function move(time, siren = false) {
+    context.currentTime = time;
+    const slots = siren ? sirens : pool;
+    scene.updatePool(slots, [source], 1, time, .1, siren);
+    return slots.get(source.id).emitter;
+  }
+  const passing = move(0);
+  const left = passing.panner.pan.ramp.value;
+  assert(left < -.2 && left > -.85);
+  source.x = 3;
+  assert.equal(move(.1).panner.pan.ramp.value,-left);
+  assert.equal(passing.panner.pan.snap,undefined);
+  assert(passing.panner.pan.ramp.time >= .015);
+  const bright = passing.filter.frequency.ramp.value;
+  source.z = 1;
+  assert(move(.2).filter.frequency.ramp.value < bright, 'No rear attenuation');
+
+  // A traffic slot changes engine while its old sound is still at
+  // full level. Fade to silence, keep the cap and reuse the slot.
+  source.kind = 'cyclist';
+  source.pedals = false;
+  assert.equal(move(.3), passing);
+  assert.equal(passing.input.gain.ramp.value,0);
+  assert(passing.input.gain.ramp.time > 0);
+  assert(!passing.input.disconnected);
+  assert.notEqual(move(.4), passing);
+  assert(passing.input.disconnected);
+  assert.equal(pool.size, 1);
+
+  Object.assign(source, {kind:'siren', x:-3, y:.1, z:0});
+  const ambulance = move(.4, true);
+  assert(ambulance.panner.pan.ramp.value < 0);
+  const ahead = ambulance.input.gain.ramp.value;
+  source.x = 3;
+  assert(Math.abs(move(.5,true).input.gain.ramp.value/ahead-.6) < 1e-6);
+  assert(ambulance.panner.pan.ramp.value > 0);
 }
 
 // Read the actual PCM mono takes. A missing take or bad stride could

@@ -5,13 +5,13 @@ const THREE = await import('three/webgpu');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
 const { lampBodies } = await import('../../Web/js/lamp-contact.js');
 const { createKnockdowns } = await import('../../Web/js/knockdowns.js');
-const { fallingLog, poseLog, rideLogs } = await import('../../Web/js/tree-contact.js');
+const { fallingLog, poseLog, rideLogs, trunkContact } = await import('../../Web/js/tree-contact.js');
 const { groundHeight } = await import('../../Web/js/terrain.js');
 globalThis.__menorahWatch?.unref();
 
 const x = -108.6, z = -4.8, g = groundHeight(x, z);
 const near = (a, b, label) => assert(Math.abs(a - b) < .001, label + ' ' + a + ' vs ' + b);
-function run(style, speed, { offset = 0, lateral = 0, mass = 1500, hz = 60, yaw = .63 } = {}) {
+function run(style, speed, { offset = 0, lateral = 0, mass = 1500, hz = 60, yaw = .63, corner } = {}) {
   const post = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
   const base = new THREE.Matrix4().makeRotationY(yaw).setPosition(x, g, z);
   post.setMatrixAt(0, base);
@@ -34,6 +34,34 @@ function run(style, speed, { offset = 0, lateral = 0, mass = 1500, hz = 60, yaw 
     }
   });
   const dir = Math.sign(speed);
+  if (corner) {
+    // Start before first contact and advance a fraction of a 120 Hz
+    // step beyond it. Construct the exact touch in bumper coordinates.
+    const { side, part, heading, centre = .24 } = corner;
+    const sin = Math.sin(heading), cos = Math.cos(heading), r = lamp.trunk + .16;
+    const u = side, v = -dir * Math.sqrt(1 - side ** 2);
+    const a = Math.sign(u) * (car.boxW - .16) + u * r;
+    const b = -dir * (car.boxL - .16) + v * r - centre;
+    const cx = x + a * cos + b * sin, cz = z - a * sin + b * cos;
+    const dx = (sin * speed + cos * lateral) / hz, dz = (cos * speed - sin * lateral) / hz;
+    car.axles = { centerZ: centre };
+    car.heading = heading;
+    car.vx = cos * lateral; car.vz = -sin * lateral;
+    car.position.set(cx + part * dx, g, cz + part * dz);
+    cm.resolveHorizontalCollision(car.position, 1.35, car, car, {
+      gx:x, gz:z, r:20, list:[box], stepX:cx - (1-part)*dx, stepZ:cz - (1-part)*dz
+    });
+    const closing = -(u * lateral + v * speed);
+    assert.equal(lamp.down, closing >= 9, 'wrong break at ' + [style, speed, side, part]);
+    if (lamp.down) {
+      near(lamp.dx, -(u * cos + v * sin), 'fall across bumper');
+      near(lamp.dz, u * sin - v * cos, 'fall along travel');
+      const slip = car.vx * cos - car.vz * sin;
+      near(slip * v - car.speed * u, lateral * v - speed * u, 'preserve tangential speed');
+      assert.equal(counts.reports, 1);
+    }
+    return car;
+  }
   car.position.set(x + offset, g, z - dir*(car.boxL + lamp.trunk - .02));
   cm.resolveHorizontalCollision(car.position, 1.35, car);
   near(Math.abs(car.position.z - z), car.boxL + lamp.trunk, 'front/rear skin');
@@ -91,6 +119,38 @@ for (const style of Object.keys(lampBodies)) {
     const {lamp} = run(style,speed,{hz});
     near(lamp.log.reach,lamp.height*Math.sin(lamp.rest),'lying extent');
   }
+}
+
+// Clipping the same corner used to spin the car in opposite directions
+// or leave a lamp upright depending on the phase of the physics tick.
+for (const style of Object.keys(lampBodies)) for (const speed of [22, -22, 40]) {
+  for (const side of [-.98, -.71, .26, .71, .98]) {
+    const strike = (part, heading) => run(style, speed,
+      { hz:120, lateral:side === .26 ? 2 : 0, corner:{ side, part, heading } });
+    const early = strike(.01, 0);
+    for (const part of [.17, .45, .76, .99]) {
+      const other = strike(part, Math.PI * part);
+      near(other.speed, early.speed, 'consistent exit speed');
+      near(other.angularVel, early.angularVel, 'consistent yaw');
+    }
+  }
+}
+
+// A clipped corner can enter and leave within one step. An almost
+// identical pass just outside the radius must never catch the shaft.
+{
+  const body = { hx:.94, hz:2.3, cos:1, sin:0 };
+  const lamp = { kind:'lamp', x:0, z:0, ...lampBodies.single };
+  function skim(gap) {
+    const d = (.16 + lamp.trunk + gap) * Math.SQRT1_2;
+    const a = body.hx - .16 + d, b = body.hz - .16 + d;
+    const start = { stepX:a-.15, stepZ:b+.15 };
+    assert(!trunkContact(lamp, start.stepX, start.stepZ, body));
+    assert(!trunkContact(lamp, a+.15, b-.15, body));
+    return trunkContact(lamp, a+.15, b-.15, body, {}, start);
+  }
+  assert(skim(-.01));
+  assert(!skim(.01));
 }
 
 // On a sloping verge and a curb, the post and its lamps must stay

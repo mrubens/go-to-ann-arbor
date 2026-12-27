@@ -11,6 +11,7 @@ import { hollowLog } from './allmendinger-site.js';
 import { dogParkAt } from './dog-park-sites.js';
 import { ParkDogs, playLabels } from './dog-friends.js';
 import { DogPeople, DogWalk } from './dog-people.js';
+import { DogContacts } from './dog-contact.js';
 import { dogCab } from './dog-seats.js';
 import { DogPassenger } from './dog-passenger.js';
 import { DogAccessories } from './dog-gear.js';
@@ -57,6 +58,7 @@ export class PlayerDog {
     this.scents = new DogScents(this, scene);
     this.nose = new DogNose(this);
     this.people = new DogPeople(this);
+    this.contacts = new DogContacts(cm);
     this.walk = null;
     this.family = null;
     this.passenger = new DogPassenger(this);
@@ -178,6 +180,7 @@ export class PlayerDog {
   }
 
   teleported(keepOwner = false) {
+    this.contacts.begin(null);
     this.footing.reset();
     this.endGreeting();
     if (!keepOwner) this.cm._personStanding?.clear();
@@ -426,7 +429,10 @@ export class PlayerDog {
       const carried = foot.support;
       if (!this.riding && !this.following) foot.step(this.airborne);
       if (!this.park) this.clearTraffic(p,radius);
-      if (!this.riding) this.people.contact(fx,fz);
+      if (!this.riding) {
+        this.people.contact(fx,fz);
+        if (this.contacts.resolve(d,p,fx,fz)) this.people.blocked = true;
+      }
       const hit = this.cm.dogContact(p,radius,.79*scale,false,foot.skip);
       // A running start from the grass can clear the whole table. A dog
       // pressed against the bench shouldn't bank that speed for a jump.
@@ -627,6 +633,7 @@ export class PlayerDog {
     if (this.mesh.visible) this.mesh.updateMatrixWorld();
     const eye = this.cm.getActiveEntity().position;
     this.fetch.strays?.update(dt,eye,this.cm);
+    this.contacts.begin(this.active && !this.riding && !this.passenger.exiting ? this.rig : null);
     this.friends.update(dt,this.following ? this.position : eye,this.active ? this.rig : null,this.sound);
   }
 

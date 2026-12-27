@@ -1,5 +1,5 @@
 import { groundHeight } from './terrain.js';
-import { SHOP_TYPES, SHOP_CUISINES, signType, signCuisine, signPlace, awningOver, shopLookOf } from './shop-types.js';
+import { SHOP_TYPES, SHOP_CUISINES, signType, signCuisine, signPlace, awningOver, shopLookOf, duplicateStorefront } from './shop-types.js';
 import { marqueeSigns } from './theater-marquees.js';
 
 const OWN_SIGNS = [[-165, 632.4], [-314.6, 74.2], [1078.8, 1536.7]];
@@ -101,6 +101,7 @@ export function signSites({ names, list }, count, bays, bands) {
   const cloth = new Set(), sites = [], rows = new Map(), loose = [];
   for (let i = 0; i < count; i++) {
     const [x, z, deg, w, y, ni, cat] = list.slice(i * 7, i * 7 + 7);
+    if (duplicateStorefront(names[ni], x, z)) continue;
     // Marquees and the modelled corner shops carry their own lettering.
     if (marqueeSigns.has(i) || OWN_SIGNS.some(([sx, sz]) => Math.hypot(x - sx, z - sz) < 3)) continue;
     const place = signPlace(i), bay = bySign.get(i);

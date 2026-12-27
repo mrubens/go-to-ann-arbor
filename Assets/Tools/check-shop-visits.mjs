@@ -20,7 +20,8 @@ const { TIER, XBOX } = await import('../../Web/js/device-tier.js');
 globalThis.__menorahWatch?.unref();
 
 const walls = [], specs = [], seats = [], group = new THREE.Group();
-buildMoreLandmarks(new THREE.Group(), walls, seats, specs);
+const exteriors = new THREE.Group();
+buildMoreLandmarks(exteriors, walls, seats, specs);
 const places = createSeats({seats});
 const freeChair = s => places.nearest(s.x,s.z,.07)?.seat;
 setSitSpots(places);
@@ -157,6 +158,21 @@ assert(!card.visible);
 // the red door, then go outside with the same cup and the same face.
 setStreetLife('midday');
 const argus = inside('Liberty',-313.63,71.51);
+// A collision-free opening still looks blocked if the fixed sill or
+// window rail runs across it. Test the shell without the moving door.
+{
+  const { x, y, z, halfWidth } = argus.doors[1];
+  exteriors.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(vec(), vec().set(1,0,0), 0, .8);
+  for (const h of [.61, .665]) {
+    const hits = offset => {
+      ray.ray.origin.set(x-.4, y+h, z+offset);
+      return ray.intersectObject(exteriors).length;
+    };
+    assert(hits(-halfWidth-.2) && hits(halfWidth+.2), 'Missing sill or rail beside the greenhouse door');
+    assert.equal(hits(0), 0, 'Fixed frame crosses the Argus greenhouse doorway');
+  }
+}
 const visitors = argus.visits.guests;
 const customer = visitors.find(g => g.spot.visit === 'coffee');
 const who = customer.rig, e = customer.entry;

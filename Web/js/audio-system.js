@@ -18,6 +18,10 @@ import { BELL_REACH, playBells, BurtonBells } from './burton-bells.js';
 // the Xbox, a phone and a slower computer: fewer voices, and plain stereo panning in place of HRTF convolution
 const SMALL_DEVICE = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
 const PANNING = SMALL_DEVICE ? 'equalpower' : 'HRTF';
+// Keep a passing engine in both ears. The desktop mix used to wrap
+// low frequencies around the head more than the phone mix.
+const TRAFFIC_WIDTH = SMALL_DEVICE ? .72 : .51;
+const FRONT = 60, REAR = 130, REAR_GAIN = .6;
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const smooth = (param, value, now, time = 0.035, immediate = false) => {
@@ -108,12 +112,14 @@ export class SpatialEmitter {
     this.filter.type = 'lowpass';
     this.filter.Q.value = 0.5;
     if (stereo && context.createStereoPanner) {
-      // The engine runs continuously near the camera. Panning it in
-      // 128-sample steps adds clicks when steering in the chase view.
+      // A motor or siren can cross the listener in a few updates.
+      // Keep pan at audio rate so individual audio blocks don't tick.
+      this.directional = directional;
       this.panner = context.createStereoPanner();
       this.panner.channelCount = 1;
       this.panner.channelCountMode = 'explicit';
-      if (PANNING === 'HRTF') this.level = Math.SQRT2;
+      // Match the old desktop level for a siren and a lower pitched motor.
+      if (PANNING === 'HRTF') this.level = directional ? 1.12 : Math.SQRT2;
     } else {
       this.panner = context.createPanner();
       setControlRate(
@@ -127,9 +133,9 @@ export class SpatialEmitter {
       this.panner.rolloffFactor = 0;
       this.panner.maxDistance = 500;
       if (directional) {
-        this.panner.coneInnerAngle = 120;
-        this.panner.coneOuterAngle = 260;
-        this.panner.coneOuterGain = 0.6;
+        this.panner.coneInnerAngle = 2 * FRONT;
+        this.panner.coneOuterAngle = 2 * REAR;
+        this.panner.coneOuterGain = REAR_GAIN;
       }
     }
     this.direct = context.createGain();
@@ -142,13 +148,25 @@ export class SpatialEmitter {
     const y = source.y + this.height;
     const dx = source.x - listener.x, dy = y - listener.y, dz = source.z - listener.z;
     const distance = Math.hypot(dx, dy, dz);
+    let level = this.level, behind = 0;
     if (this.panner.pan) {
-      // One camera-relative angle, smoothed at audio rate. Keep the
-      // engine near centre when the camera is right over it.
+      // Keep the engine near centre when the camera is right over it.
       const m = listener.basis;
       const side = dx * m[0] + dy * m[1] + dz * m[2];
       const depth = dx * m[8] + dy * m[9] + dz * m[10];
-      smooth(this.panner.pan, Math.atan2(side, Math.max(1, Math.abs(depth))) * 2 / Math.PI, now, .035);
+      const passing = source.player === false;
+      const angle = Math.atan2(side, Math.max(1, Math.abs(depth))) * 2 / Math.PI;
+      // Keep some bass in the opposite ear as traffic passes a side
+      // window. Behind the camera, soften the top of the tyre noise.
+      const width = this.directional ? .72 : passing ? TRAFFIC_WIDTH : 1;
+      smooth(this.panner.pan, angle * width, now);
+      if (passing) behind = Math.max(0, depth) / Math.max(1, distance);
+      if (this.directional && distance > 0 && Number.isFinite(source.heading)) {
+        // Match the 120° / 260° siren cone of the spatial panner.
+        const facing = -(dx * Math.sin(source.heading) + dz * Math.cos(source.heading)) / distance;
+        const degrees = Math.acos(clamp(facing, -1, 1)) * 180 / Math.PI;
+        level *= 1 - (1 - REAR_GAIN) * clamp((degrees - FRONT) / (REAR - FRONT), 0, 1);
+      }
     } else {
       smooth(this.panner.positionX, source.x, now, 0.035, snap);
       smooth(this.panner.positionY, y, now, 0.035, snap);
@@ -170,9 +188,9 @@ export class SpatialEmitter {
     // travel through the bus windows. The stop bell is inside.
     const enclosed = this.acoustics.space === 'bus' && !source.cabin;
     const street = traffic || enclosed ? this.acoustics.room?.street ?? 1 : 1;
-    smooth(this.input.gain, this.level * attenuation * street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
+    smooth(this.input.gain, level * attenuation * street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
     smooth(this.direct.gain, 1 - this.obstruction * 0.78, now, 0.12, immediate);
-    const airCutoff = 1800 + 14000 * Math.exp(-distance / 70);
+    const airCutoff = 1800 + 14000 * Math.exp(-distance / 70) * (1 - .55 * behind);
     const cutoff = enclosed ? Math.min(airCutoff, this.acoustics.room.trafficHz) : airCutoff;
     smooth(this.filter.frequency, cutoff * Math.pow(0.065, this.obstruction), now, 0.12, immediate);
     return distance;
@@ -430,15 +448,23 @@ class CityAudioSystem {
       if (++count > limit) break;
       let slot = pool.get(source.id);
       const kind = siren ? 'siren' : source.kind;
-      // the player got into another kind of car (the slot is the car, kept as they change it): a voice of its own
+      // Both the player's car and recycled traffic can change engines
+      // under the same id. Let the old motor fade before reusing its
+      // slot so it never cuts off mid-wave or exceeds the voice limit.
       if (slot && (slot.kind !== kind || (kind === 'cyclist' && slot.pedals !== source.pedals))) {
+        if (!slot.retire) {
+          smooth(slot.emitter.input.gain, 0, now, .008);
+          slot.retire = now + .064;
+        }
+        if (now < slot.retire) continue;
         slot.voice.dispose(); slot.emitter.dispose(); pool.delete(source.id);
         slot = null;
       }
       if (!slot) {
         // Retiring voices count against the budget, so rapid source changes cannot temporarily double the graph.
         if (pool.size >= limit) continue;
-        const stereo = source.player && !siren && source.kind !== 'helicopter';
+        // Keep full spatial placement for overhead aircraft and one-shot effects.
+        const stereo = kind !== 'helicopter';
         const emitter = new SpatialEmitter(this.context, this.mix, this.reflections, this.acoustics,
           siren ? 9 : source.kind === 'helicopter' ? 12 : 4, siren ? 0.9 : 0, siren, stereo);
         const voice = motorVoice(this.context, this.resources, kind, emitter.input, source.player, source.pedals);

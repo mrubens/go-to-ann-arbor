@@ -345,6 +345,7 @@ export function createDogs(walkers, lean = false, reserve = 0, visits = false) {
     },
     release(d) {
       if (!d) return;
+      d.active = false;
       goodbye(d);
       if (d === visitor) visiting = false;
       else free.push(d);
@@ -363,7 +364,7 @@ export function createDogs(walkers, lean = false, reserve = 0, visits = false) {
         this.play?.sound('bark', d, d.breed.scale, d.breed.index);
         d.reply = 1;
       } else if (d.reply > 0) d.reply = Math.max(0,d.reply-4*dt);
-      stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close);
+      stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close, this.play?.contacts);
       if (draw) submit(d, hand, distance);
     },
     drawn, submit, submitLead: lines.add, play: null,

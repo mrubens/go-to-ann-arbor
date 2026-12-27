@@ -143,12 +143,17 @@ function solveLeg(d, i, s) {
 
 // The lead is a damped constraint on the chest. Solve the spring
 // analytically to keep a skipped frame from throwing a dog backwards.
-function follow(d, dt, ox, oz, fx, fz, side) {
+function follow(d, dt, ox, oz, fx, fz, side, contacts) {
   if (sideStep(d,dt)) { d.age += dt; return; }
   const s = d.breed.scale, out = (side < 0 ? .53 : .68) * Math.max(.8, s) * side;
   const ahead = .668 + (1 - Math.abs(side)) * .4;
-  const tx = d.tether?.x ?? ox + fz * out + fx * ahead;
-  const tz = d.tether?.z ?? oz - fx * out + fz * ahead;
+  let tx = d.tether?.x ?? ox + fz * out + fx * ahead;
+  let tz = d.tether?.z ?? oz - fx * out + fz * ahead;
+  if (contacts && !d.tether && d.active) {
+    const shift = contacts.passing(d,tx,tz,fx,fz);
+    tx += fz*shift;
+    tz -= fx*shift;
+  }
   if (!d.placed || (d.x - tx) ** 2 + (d.z - tz) ** 2 > 2.4 ** 2) {
     d.x = tx; d.z = tz; d.vx = d.vz = 0; d.speed = 0;
     d.yaw = Math.atan2(fx, fz); d.placed = true; d.active = false;
@@ -181,7 +186,6 @@ function advance(d, dt, ground, s, close) {
     d.settle = move > .023 ? 1 : Math.max(0, d.settle - dt * cadence);
   }
   const si = Math.sin(d.yaw), c = Math.cos(d.yaw);
-  d.y = ground(d.x, d.z);
   for (let i = 0; i < 4; i++) {
     const front = i < 2, f = d.paws[i], rest = legs[i][3];
     const u = unit(d.phase + (i === 1 || i === 2 ? .5 : 0) + (front ? 0 : .22 * (1 - trot)));
@@ -484,7 +488,7 @@ function pose(d, dt, s, move) {
   for (let i = 0; i < 4; i++) solveLeg(d, i, s);
 }
 
-export function stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close) {
+export function stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close, contacts) {
   dt = clamp(dt, 0, .1);
   d.bow = 0;
   if (d.again > 0) d.again -= dt;
@@ -505,8 +509,10 @@ export function stepDog(d, dt, ox, oz, fx, fz, ground, draw, side, close) {
     }
   }
   if (d.play) d.age += dt;
-  else follow(d, dt, ox, oz, fx, fz, side);
+  else follow(d, dt, ox, oz, fx, fz, side, draw && contacts);
   if (!draw) { d.active = false; return; }
+  d.y = d.play ? d.play.base : ground(d.x,d.z);
+  contacts?.place(d,ground);
   if (!d.active) { d.baseline = NaN; d.settle = 0; }
   const s = d.breed.scale * (d.play ? d.play.size : 1);
   const move = d.play ? runStride(d, dt, ground, s, close) : advance(d, dt, ground, s, close);

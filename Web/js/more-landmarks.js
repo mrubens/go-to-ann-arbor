@@ -3135,8 +3135,12 @@ function argusLiberty(B, T) {
   const GD = [14 / 3, 35 / 6]; // (its glass door to the outside, in the west glass toward the street end)
   const KNEE = FL + 0.6, EAVE = FL + 2.85, HIGH = TOP - 0.35;
   for (const [e, n] of [[GF, 4], [GE, 6], [GW, 6]]) {
-    for (const [a, b] of e === GW ? [[0, GD[0]], [GD[1], e.L]] : [[0, e.L]]) T.ebox(e, a, b, g - 0.4, KNEE, -0.22, 0, AR_YELLOW, B.paint);
-    box(e, -0.02, e.L + 0.02, KNEE, KNEE + 0.05, -0.25, 0.04, [0.62, 0.6, 0.56]);
+    // The sill and lower rail end with the knee wall at each jamb.
+    for (const [a, b] of e === GW ? [[0, GD[0]], [GD[1], e.L]] : [[0, e.L]]) {
+      T.ebox(e, a, b, g - 0.4, KNEE, -0.22, 0, AR_YELLOW, B.paint);
+      box(e, a === 0 ? -0.02 : a, b === e.L ? b + 0.02 : b, KNEE, KNEE + 0.05, -0.25, 0.04, [0.62, 0.6, 0.56]);
+      box(e, a, b, KNEE + 0.02, KNEE + 0.08, -0.135, -0.065, AR_BLACK);
+    }
     const top = (u) => (e === GE ? EAVE + ((HIGH - EAVE) * u) / e.L : e === GW ? EAVE + ((HIGH - EAVE) * (7 - u)) / 8 : EAVE);
     for (let k = 0; k < n; k++) {
       const u0 = (e.L * k) / n, u1 = (e.L * (k + 1)) / n;
@@ -3152,7 +3156,7 @@ function argusLiberty(B, T) {
       box(e, u - 0.04, u + 0.04, KNEE, top(u), -0.14, -0.06, AR_BLACK);
     }
     // (the rails a hair shallower than the posts, so their faces never lie in the same plane and shimmer)
-    for (const y of [KNEE + 0.05, FL + 2.15]) box(e, 0, e.L, y - 0.03, y + 0.03, -0.135, -0.065, AR_BLACK);
+    box(e, 0, e.L, FL + 2.12, FL + 2.18, -0.135, -0.065, AR_BLACK);
     rod(B, B.stone, P(e, 0, top(0), -0.1), P(e, e.L, top(e.L), -0.1), 0.04, AR_BLACK, 4);
   }
   // the glass roof on its rafters, from the eave up to the brick building's wall

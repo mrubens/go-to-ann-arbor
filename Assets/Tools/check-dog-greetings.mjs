@@ -26,7 +26,7 @@ function walker(g, x, z, dir, index, id=8) {
 }
 
 function stride(g,w,draw=true) {
-  stepDog(w.dog,dt,w.x,w.z,0,w.dir,g.ground,draw,1,true);
+  stepDog(w.dog,dt,w.x,w.z,0,w.dir,g.ground,draw,1,true,g.contacts);
   w.rig.update(dt,w.x,w.z,w.dir<0?Math.PI:0,g.ground,null,0,true);
 }
 

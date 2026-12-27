@@ -12,9 +12,30 @@ export function treeGive(r) {
   return 8.5 * (Math.max(.06, r) / .2) ** 1.5 * (1 + 8 * stout);
 }
 
+// Entry time for a point moving into a rectangle with round corners.
+// First enter the enclosing box. In a corner, continue to the circle.
+// A negative result lets the usual overlap test handle a resting car.
+function bumperEntry(a, b, da, db, w, l, r) {
+  const x = w + r, z = l + r;
+  if (Math.abs(a) > x && a * da >= 0 || Math.abs(b) > z && b * db >= 0) return -1;
+  let t = Math.max(0, Math.abs(a) > x ? (Math.sign(a) * x - a) / da : 0,
+    Math.abs(b) > z ? (Math.sign(b) * z - b) / db : 0);
+  if (t > 1) return -1;
+  const u = a + t * da, v = b + t * db;
+  if (Math.abs(u) > x + 1e-9 || Math.abs(v) > z + 1e-9) return -1;
+  if (Math.abs(u) <= w || Math.abs(v) <= l) return t > 0 ? t : -1;
+  const dx = a - Math.sign(u) * w, dz = b - Math.sign(v) * l;
+  const dot = dx * da + dz * db, d2 = da * da + db * db;
+  const c = dx * dx + dz * dz - r * r;
+  const disc = dot * dot - d2 * c;
+  if (dot >= 0 || c < 0 || disc <= 0) return -1;
+  t = c / (Math.sqrt(disc) - dot);
+  return t <= 1 ? t : -1;
+}
+
 // Closest point on the car's rounded rectangle in axle coordinates.
 // The normal points from the trunk to the car, as for a wall hit.
-export function trunkContact(tree, x, z, body, contact) {
+export function trunkContact(tree, x, z, body, contact, previous) {
   const { sin, cos, hx, hz } = body;
   const corner = Math.min(.16, hx * .25, hz * .25);
   const w = hx - corner, l = hz - corner;
@@ -26,6 +47,30 @@ export function trunkContact(tree, x, z, body, contact) {
   if (Math.abs(dx) > reach || Math.abs(dz) > reach) return false;
   const a = dx * cos - dz * sin, b = dx * sin + dz * cos + (body.centerZ || 0);
   const r = trunkRadius(tree) + corner;
+  // Even at 120 Hz, a fast car can cross the entire rounded part of a
+  // bumper in one step. Use the normal and lever at impact, then keep
+  // the remaining sideways travel along the tangent.
+  if (contact && tree.kind === 'lamp') {
+    contact.carX = x;
+    contact.carZ = z;
+    if (!tree.down && previous?.stepX != null && previous.stepZ != null) {
+      const sx = x - previous.stepX, sz = z - previous.stepZ;
+      const da = sx * cos - sz * sin, db = sx * sin + sz * cos;
+      const t = bumperEntry(a - da, b - db, da, db, w, l, r);
+      if (t >= 0) {
+        const remain = 1 - t;
+        const cx = a - remain * da, cz = b - remain * db;
+        const u = (cx - Math.max(-w, Math.min(w, cx))) / r;
+        const v = (cz - Math.max(-l, Math.min(l, cz))) / r;
+        contact.carX -= remain * sx;
+        contact.carZ -= remain * sz;
+        contact.nx = u * cos + v * sin;
+        contact.nz = v * cos - u * sin;
+        contact.depth = Math.max(0, -remain * (u * da + v * db));
+        return true;
+      }
+    }
+  }
   let u = a - Math.max(-w, Math.min(w, a));
   let v = b - Math.max(-l, Math.min(l, b));
   const d2 = u * u + v * v;
