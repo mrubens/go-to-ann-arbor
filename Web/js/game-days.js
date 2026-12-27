@@ -9,7 +9,7 @@ import { poseOf } from './shop-interiors.js';
 import { gameCrowds } from './home-games.js';
 import { ENTRANCES, approach, followLane, mixSeed } from './game-day-paths.js';
 import { moveSupporter } from './game-day-contact.js';
-import { fillBowl } from './stadium-fans.js';
+import { fillBowl, fillArena } from './stadium-fans.js';
 
 const ground = (_,x,z) => grade(x,z);
 const small = TIER.name === 'phone' || XBOX;
@@ -52,7 +52,8 @@ export function createGameDays(scene, seats, traffic) {
   root.name = 'MichiganHomeGames';
   scene.add(root);
   const sites = new Map(), at = {};
-  let clock = 0, version = -1, matches = [], bowl, crowd;
+  const stands = new Map();
+  let clock = 0, version = -1, matches = [], crowd;
 
   // Reserve seats just like other pedestrians. Relinquish only our own
   // seats, in particular when the calendar changes during a visit.
@@ -103,21 +104,25 @@ export function createGameDays(scene, seats, traffic) {
     if (version !== LIFE.version) refresh();
     root.visible = false;
     frame++;
+    for (const bowl of stands.values()) bowl.mesh.visible = false;
     if (!matches.length) {
-      if (bowl) bowl.clear();
+      for (const bowl of stands.values()) bowl.clear();
       return;
     }
     const observer = camera.position;
     clock += dt;
     step = dt;
-    if (bowl) bowl.mesh.visible = false;
-    let outdoors = false, atStands = false;
+    let outdoors = false;
     for (const { game, site, outside, filled, leaving } of matches) {
       const { center:[cx,cz], radius } = ENTRANCES[game.venue];
       const distance = Math.hypot(cx-observer.x,cz-observer.z);
-      if (game.sport === 'football' && filled > 0 && distance < (small ? 320 : 520)) {
+      const stadium = game.to === 'stadium';
+      const reach = stadium ? (small ? 320 : 520) : (game.to === 'crisler' || game.to === 'yost') ? 123 : 0;
+      let bowl = stands.get(game.to);
+      if (filled > 0 && distance < reach) {
         if (!bowl) {
-          bowl = fillBowl(small);
+          bowl = stadium ? fillBowl(small) : fillArena(game.to === 'yost',small);
+          stands.set(game.to,bowl);
           root.add(bowl.mesh);
         }
         bowl.mesh.visible = root.visible = true;
@@ -132,9 +137,9 @@ export function createGameDays(scene, seats, traffic) {
         crowd.begin();
         outdoors = root.visible = true;
       }
-      if (game.sport === 'football' && bowl?.mesh.visible) {
+      if (bowl?.mesh.visible) {
         bowl.visit(camera,draw);
-        atStands = true;
+        bowl.lastVisit = frame;
       }
       for (const p of site.fans) if (p.seat.taken === p) {
         const {x,z,yaw} = p.seat;
@@ -152,7 +157,7 @@ export function createGameDays(scene, seats, traffic) {
         draw(p,at.x,at.z,at.yaw,observer);
       }
     }
-    if (bowl && !atStands) bowl.clear();
+    for (const bowl of stands.values()) if (bowl.lastVisit !== frame) bowl.clear();
     if (outdoors) crowd.end();
     else if (crowd) for (const mesh of crowd.meshes) mesh.visible = false;
   }

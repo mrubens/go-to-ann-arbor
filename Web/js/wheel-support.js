@@ -11,6 +11,7 @@ import { drivewayCuts } from './driveway-cuts.js';
 import { TRAILS } from './hiking-trails.js';
 import { trailGrid } from './trail-grid.js';
 import { yardBounds } from './lawn-patches.js';
+import { arenaSurface } from './arena-sites.js';
 
 // Roof footprints can lie in holes in the driveway survey. Keep their
 // concrete in the same 20 m cells for the tyres, planting and lawn blades.
@@ -43,6 +44,7 @@ export function forecourtAt(x, z) {
 }
 
 export function blockLift(x, z, paved, radius = 0) {
+  if (arenaSurface(x, z)) return LIFT.paving + LIFT.over;
   const b = blockAt(x, z);
   // The apron is biased forward by drawOver to survive depth
   // quantization. Match its effective depth as well as its geometry.

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { masonryColors, masonryMaterial, masonryPalette } from './landmark-masonry.js';
 import { buildPosts } from './sports-posts.js';
+import { BLOCK_M } from './block-m.js';
 import { stadiumSeating } from './stadium-seating.js';
 import { stadiumGround, groundHeight } from './terrain.js';
 import { GEO } from './city-geodata.js';
@@ -205,11 +206,6 @@ function buildBigHouse(group, colliders) {
       field.add(arrow);
     }
   }
-  // The Block M: slab serifs on its outer feet and top corners, inner legs standing on serifs of their own, and the
-  // middle V coming down to a point; maize, outlined in blue
-  const BLOCK_M = [[-5, -3.7], [-1.9, -3.7], [-1.9, -2.7], [-2.6, -2.7], [-2.6, 0.9], [0, -2.9], [2.6, 0.9], [2.6, -2.7],
-    [1.9, -2.7], [1.9, -3.7], [5, -3.7], [5, -2.7], [4.3, -2.7], [4.3, 2.7], [5, 2.7], [5, 3.7], [2.4, 3.7], [0, 0.4],
-    [-2.4, 3.7], [-5, 3.7], [-5, 2.7], [-4.3, 2.7], [-4.3, -2.7], [-5, -2.7]];
   const blockM = (grow) => {
     const shape = new THREE.Shape();
     BLOCK_M.forEach(([x, y], i) => {

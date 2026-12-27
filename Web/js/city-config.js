@@ -610,7 +610,7 @@ const TELEPORT_LOCATIONS = {
   union: view(648, 470, 597, 494, 3), // the Michigan Union's front on State St
   umma: view(640, 425, 690, 450, 1), // UMMA's glass wing
   library: view(178, 190, 205, 160, 1.5), // the downtown library's Fifth Ave entrance
-  crisler: view(165, 1708, 137, 1623, 0.5), // Crisler Center from the south
+  crisler: view(142.5, 1706, 142.5, 1623, 0.5), // south floor tunnel
   amtrak: view(418, -870, 429, -903, 1), // the Amtrak station's glass front
   rotary: { ...view(4535.38, 664.95, 4537.71, 654.27), foot: true }, // east end of Gallup, facing the nest and sails
   cascades: view(380, -1214.5, 470, -1224, 0), // the Argo Cascades, looking downstream
@@ -622,7 +622,7 @@ const TELEPORT_LOCATIONS = {
   graffiti: view(486.8, 20, 487.2, 3, 1), // down Graffiti Alley from Liberty
   league: view(846.8, 38.7, 867, 40.5, 1.5), // the Michigan League
   rackham: view(846, -70, 834, -130, 1.5), // Rackham's south entrance
-  yost: view(648, 1256, 607, 1320, 1.5), // Yost Ice Arena
+  yost: view(604.25, 1259, 604.25, 1320, 1.5), // north ice gate, west of the goal
   market: view(206, -500, 155, -478, 0.5), // the Farmers Market sheds
   towerplaza: view(548, 203, 496, 182, 7), // Tower Plaza, looking up
   skatepark: { ...view(-2566, -536, -2546, -570, 0), foot: true }, // on the plaza at Veterans Memorial Park's skate park, looking at the bowl

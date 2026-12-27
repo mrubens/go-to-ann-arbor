@@ -305,6 +305,9 @@ export function splitsOf(c, tolerances, smallest = 1, small = 1) {
         errors[m] = e;
       }
     }
+    // Pin the edges of graded play spaces. The normal error propagation
+    // then refines their parent triangles at every detail level.
+    if (s === 1 && c.keepEdges) for (const i of c.keepEdges) errors[i] = Infinity;
     // the squares: middles where x/s and z/s are both odd
     for (let z = s; z < max; z += 2 * s) {
       const pz = ((z - s) / (2 * s)) & 1 ? -1 : 1;

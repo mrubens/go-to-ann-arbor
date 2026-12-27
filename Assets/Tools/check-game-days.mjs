@@ -111,6 +111,8 @@ visit('2026-09-12','16:19',-30,1380);
 assert(!root.visible);
 assert.deepEqual(visit('2026-12-21','11:50',142,1684),['women']);
 assert(people()>40 && !bowl.visible);
+const court = root.getObjectByName('Crisler crowd');
+assert(court.visible && court.count>200);
 verifyCasters();
 // Drive a police SUV west through the approach on E Stadium.
 assert.equal(hits.length,0);
@@ -124,15 +126,25 @@ for (let i=0; i<42; i++) {
 playerBody.active = false;
 assert(hits.length > 0 && hits.every(([x,z,speed])=>Math.abs(z-1693)<1.5 && speed===26.8));
 assert.deepEqual(visit('2026-12-21','14:45',142,1684),[]);
-assert(!root.visible);
+assert(!root.visible && !court.visible);
 assert.deepEqual(visit('2026-12-21','15:54',142,1684),['men']);
+assert(court.visible && court.count>50);
 assert.deepEqual(visit('2026-03-21','19:40',608,1264),['hockey']);
 assert(people()>25);
+const rink = root.getObjectByName('Yost crowd');
+assert(!court.visible && rink.visible && rink.count>200);
+const positions = rink.instanceMatrix.array;
+for (let i=0; i<positions.length; i+=16) {
+  const x = positions[i+12], z = positions[i+14];
+  if (z<1310 || z>1373) assert(Math.abs(x-604.25)>4.5);
+  if (x>622) assert(Math.abs(z-1340)>5.5);
+}
 const diamonds = [seats.within(525,1290,57,[]),seats.within(447,1460,57,[])]
   .map(row=>row.filter(s=>s.kind==='bleacher'));
 const player = {};
 diamonds[0][0].taken = player;
 assert.deepEqual(visit('2026-03-21','14:08',523,1290),['baseball','softball']);
+assert(!rink.visible && !court.visible);
 for (const row of diamonds) {
   assert(row.filter(s=>s.taken).length>18 && row.some(s=>!s.taken));
 }

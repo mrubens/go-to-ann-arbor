@@ -22,12 +22,15 @@ import {
 } from 'three/tsl';
 import { SkyMesh } from 'three/addons/objects/SkyMesh.js';
 
+const HOUSE_LIGHTS = new THREE.Color(0xf0f6ff);
+const FLOOR_BOUNCE = new THREE.Color(0xbbb7ac);
 const UNDER_TINT = new THREE.Color(.036, .173, .155);
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { installShadowCadence } from './shadow-cadence.js';
 import { cityUniforms, DRY_PAVEMENT } from './tsl-materials.js';
 import { groundHeight } from './terrain.js';
+import { arenaLight } from './arena-sites.js';
 import { hot } from '../lamp-game.js';
 import { TIER } from './device-tier.js';
 import { cloudLayer, skyCloud, cloudLight, cloudUV, CLOUD_SCALE } from './clouds.js';
@@ -631,6 +634,14 @@ class LightingSystem {
         this.sunAt = now;
       }
     }
+    // Blend the existing fill under the arena roof to light the car
+    // and its occupants without adding lights or rebaking the sky.
+    const fill = focusPos ? arenaLight(focusPos) : 0;
+    if (this.shown && (fill || this.arenaFill)) {
+      this.hemiLight.color.setHex(this.shown.hemiSky).lerp(HOUSE_LIGHTS, fill);
+      this.hemiLight.groundColor.setHex(this.shown.hemiGround).lerp(FLOOR_BOUNCE, fill);
+    }
+    this.arenaFill = fill;
     // SunLightShadow automatically fits & texel-snaps its 2 cascades to the view camera frustum
     // every frame inside SunShadowNode.renderShadow(), splitting [near, far] halfway between a uniform and a
     // logarithmic split (the near cascade ends at ~far / 4). Keep far at 200 m at street level so the near cascade

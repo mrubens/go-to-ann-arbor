@@ -16,6 +16,8 @@ import {
   TELEPORT_LOCATIONS
 } from './city-config.js';
 import { rankSearch, bestRoad, searchPlaces } from './map-search.js';
+import { YOST, CRISLER } from './arena-sites.js';
+import { rinkLength, rinkWidth, rinkCorner } from './hockey-rink.js';
 import { tailgatePlaces } from './tailgate-site.js';
 import { LIFE } from './street-life.js';
 import { B2B_NAME, B2B_LINES, B2B_BOUNDS } from './b2b-route.js';
@@ -457,6 +459,52 @@ class MapView {
 const iconScale = (s) => Math.max(0.55, Math.min(1, 0.5 + s * 0.8));
 // At city scale keep the activity icons and reduce ordinary landmarks to coloured dots.
 const DOTS_UNDER = 0.22;
+// Keep the loading drives legible on the radar. Only paint the
+// lines of play at a zoom where you can actually see them.
+function drawArenas(ctx, v) {
+  for (const site of [YOST, CRISLER]) {
+    const { x, z, half } = site;
+    if (x < v.minX - 35 || x > v.maxX + 35 || z < v.minZ - 85 || z > v.maxZ + 95) continue;
+    const ice = site === YOST;
+    ctx.save();
+    ctx.fillStyle = '#606b76';
+    if (ice) {
+      for (const [a, b] of [[1250, z - rinkLength], [z + rinkLength, 1425]]) {
+        ctx.fillRect(site.gate - half, a, 2 * half, b - a);
+      }
+      ctx.fillRect(x + rinkWidth, site.state - site.stateHalf, 640 - x - rinkWidth, 2 * site.stateHalf);
+    } else {
+      ctx.fillRect(site.north - half, 1561, 2 * half, z - 1561);
+      ctx.fillRect(site.south - half, z, 2 * half, 1685 - z);
+    }
+    ctx.translate(x, z);
+    ctx.fillStyle = ice ? '#849ead' : '#b39a70';
+    ctx.beginPath();
+    if (ice) ctx.roundRect(-rinkWidth, -rinkLength, 2 * rinkWidth, 2 * rinkLength, rinkCorner);
+    else ctx.rect(-19, -11.5, 38, 23);
+    ctx.fill();
+    if (v.s > .65) {
+      ctx.strokeStyle = '#364658';
+      ctx.lineWidth = .78 / v.s;
+      ctx.beginPath();
+      ctx.arc(0, 0, ice ? 4.57 : 1.83, 0, 2 * Math.PI);
+      if (ice) {
+        for (const a of [-7.62, 0, 7.62]) {
+          ctx.moveTo(-rinkWidth, a);
+          ctx.lineTo(rinkWidth, a);
+        }
+      } else {
+        ctx.moveTo(0, -7.62);
+        ctx.lineTo(0, 7.62);
+        ctx.rect(-14.33, -7.62, 28.66, 15.24);
+        for (const s of [-1, 1]) ctx.rect(14.33 * s, -1.83, -5.8 * s, 3.66);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
 function drawDot(ctx, x, y, color, r = 2.6) {
   ctx.fillStyle = MAP.halo;
   ctx.beginPath();
@@ -1568,6 +1616,7 @@ class CityMapSystem {
       ctx.strokeStyle = MAP.landmarkEdge;
       ctx.lineWidth = px(Math.max(0.9, Math.min(1.6, 1.4 * s)));
       ctx.stroke(L.landmarks);
+      if (s >= .3) drawArenas(ctx, v);
     }
 
     // 7. Main streets as lines at low zoom

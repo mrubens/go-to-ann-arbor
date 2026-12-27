@@ -12,6 +12,7 @@ import { BODY_SPECS, buildCarGeometry, buildCarProxyGeometry, buildSteerableWhee
 import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles.js';
 import { groundHeight, groundNear, groundTilt } from './terrain.js';
 import { paulineLoop, paulineBays } from './allmendinger-site.js';
+import { arenaApproach } from './arena-sites.js';
 import { curbStalls } from './curb-parking.js';
 import { vehicleContact, resolveVehicleContact } from './vehicle-physics.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
@@ -137,7 +138,7 @@ function lotCars(out, free = null) {
           for (const [du, dv] of [[-1.05, -2.5], [1.05, -2.5], [1.05, 2.5], [-1.05, 2.5]]) {
             if (!inLot(rings, x + f.ax * du + f.nx * dv, z + f.az * du + f.nz * dv)) { ok = false; break; }
           }
-          if (!ok || onPole(x, z, f)) continue;
+          if (!ok || onPole(x, z, f) || arenaApproach(x, z)) continue;
           // (the aisle in front of it in the lot too, or it's a row along the lot's edge with nowhere to drive)
           const aisle = { x: x + f.nx * toAisle, z: z + f.nz * toAisle };
           const inAisle = inLot(rings, aisle.x, aisle.z);

@@ -515,6 +515,8 @@ async function initApp() {
   await showLoadingStage('Building the Big House...');
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/landmark-masonry.js', 'js/league-front.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
       'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
+      'js/room-walls.js', 'js/arena-sites.js', 'js/arena-interiors.js', 'js/arena-art.js', 'js/block-m.js', 'js/hockey-rink.js',
+      'js/arena-stands.js', 'js/arena-equipment.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
       'js/disc-golf-courses.js', 'js/disc-golf-model.js', 'js/disc-golf-signs.js',
       'js/market-site.js', 'js/market-stalls.js', 'js/market-displays.js', 'js/market-produce.js', 'js/market-walk.js', 'js/farmers-market.js',

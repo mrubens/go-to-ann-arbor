@@ -2,18 +2,21 @@
 // seated figure is just a lap, a jersey and a head in a knit cap. These
 // seats share the bowl builder's rays, row heights and aisle cutouts.
 import * as THREE from 'three/webgpu';
-import { attribute, mix, positionLocal, vec3 } from 'three/tsl';
-import { stadiumGround } from './terrain.js';
+import { attribute, mix, positionGeometry, positionLocal, vec3, sin, time } from 'three/tsl';
+import { stadiumGround, groundHeight } from './terrain.js';
+import { LIFT } from './ground-lifts.js';
+import { YOST, CRISLER } from './arena-sites.js';
+import { arenaSeats } from './arena-stands.js';
 import { STADIUM, N, STADIUM_ROWS as ROWS, AISLE_EVERY, AISLE_IN, CONCOURSE, SEAT_TOP, WALL_TOP } from './stadium-shape.js';
 import { mixSeed } from './game-day-paths.js';
 
-function fan() {
+function fan(indoor) {
   const g = new THREE.BufferGeometry();
   // Three weights choose between the team's colours, skin and denim.
   const v = [], dye = [], triangles = [];
-  function band(y,w,d,z,jersey,skin) {
+  function band(y,w,d,z,jersey,skin,x=0) {
     const offset = v.length/3;
-    v.push(-w,y,z+d, w,y,z+d, w,y,z-d, -w,y,z-d);
+    v.push(x-w,y,z+d, x+w,y,z+d, x+w,y,z-d, x-w,y,z-d);
     for (let j=0; j<4; j++) dye.push(jersey,skin);
     return offset;
   }
@@ -24,17 +27,37 @@ function fan() {
     }
   }
   const legs = band(0,.15,.23,.115,0,0);
-  const waist = band(.18,.16,.19,.085,1,0);
-  const shoulders = band(.53,.221,.14,-.02,1,0);
+  const waist = band(.18,.16,indoor ? .135 : .19,indoor ? .016 : .085,1,0);
+  const shoulders = band(.53,indoor ? .181 : .221,.14,-.02,1,0);
   const neck = band(.63,.095,.1,-.02,1,0);
-  const face = band(.63,.091,.089,.005,0,1);
+  const face = indoor ? band(.63,.061,.061,.049,0,.81) : band(.63,.091,.089,.005,0,1);
   const hat = band(.81,.103,.11,0,0,.8);
   // The back of the head is hair or a cap, never a second face.
   for (const i of [face+2,face+3,hat+2,hat+3]) dye[2*i+1] = 0;
   connect(legs,waist);
   connect(waist,shoulders);
   connect(shoulders,neck);
-  connect(face,hat);
+  if (indoor) {
+    // Much closer views in the smaller arenas. Rest the sleeves on
+    // the lap and tuck the feet back under the knees on the bleachers.
+    for (const s of [-1,1]) {
+      const sleeve = band(.48,.044,.066,.006,.89,0,s*.181);
+      const elbow = band(.22,.047,.069,.095,.68,0,s*.166);
+      const wrist = band(.21,.04,.041,.246,.32,.32,s*.087);
+      connect(elbow,sleeve);
+      connect(wrist,elbow);
+      const knee = band(.145,.076,.065,.34,.02,0,s*.087);
+      const foot = band(-.375,.052,.059,.291,0,0,s*.084);
+      connect(foot,knee);
+    }
+    const brow = band(.76,.088,.099,.016,0,.96);
+    const hair = band(.774,.102,.101,.006,.04,0);
+    for (const i of [brow+2,brow+3]) dye[2*i+1]=0;
+    connect(face,brow);
+    connect(brow,hair);
+    connect(hair,hat);
+    for (let i=hat; i<hat+4; i++) dye[2*i+1]=0;
+  } else connect(face,hat);
   const top = band(.88,.073,.076,0,.24,0);
   connect(hat,top);
   triangles.push(top,top+1,top+2,top,top+2,top+3);
@@ -78,7 +101,28 @@ export function fillBowl(small) {
       }
     }
   }
-  const g = fan(), m = new THREE.MeshStandardNodeMaterial({ roughness:.95 });
+  return seatedFans(positions, small, 'Michigan Stadium crowd',
+    new THREE.Sphere(new THREE.Vector3(STADIUM.cx,ground,STADIUM.cz), Math.max(...STADIUM.rOut)+2));
+}
+
+export function fillArena(hockey, small) {
+  const {x, z} = hockey ? YOST : CRISLER;
+  const floor = groundHeight(x,z) + LIFT.paving + LIFT.over;
+  const positions = [];
+  let id = hockey ? 20000 : 40000;
+  arenaSeats(hockey, (dx,dy,dz,angle,upper) => {
+    const seed = id++;
+    if (mixSeed(seed+293) < (small ? .44 : .07) + (upper ? .15 : 0)) return;
+    const at = Math.floor(mixSeed(seed+631)*(positions.length+1));
+    if (at < positions.length) positions.push(positions[at]);
+    positions[at] = {x:x+dx,y:floor+dy+.42,z:z+dz,angle,seed};
+  });
+  return seatedFans(positions, small, hockey ? 'Yost crowd' : 'Crisler crowd',
+    new THREE.Sphere(new THREE.Vector3(x, floor+7, z), 55), true);
+}
+
+function seatedFans(positions, small, name, bounds, indoor=false) {
+  const g = fan(indoor), m = new THREE.MeshStandardNodeMaterial({ roughness:.95 });
   const shirts = new THREE.InstancedBufferAttribute(new Float32Array(positions.length*3),3);
   const skin = new THREE.InstancedBufferAttribute(new Float32Array(positions.length),1);
   g.setAttribute('jersey',shirts);
@@ -89,11 +133,22 @@ export function fillBowl(small) {
   m.colorNode = mix(cloth,vec3(.75,.43,.27).mul(tone),weights.y);
   // Hide just the proxies replaced by an animated person at arm's reach.
   m.positionNode = positionLocal.add(vec3(0,tone.lessThan(0).select(-80,0),0));
+  if (indoor) {
+    m.emissiveNode = m.colorNode.mul(.116);
+    m.colorNode = m.colorNode.mul(.59);
+    m.userData.snow = 0;
+    // A slight shift of weight above the waist, with a different pace
+    // and phase per seat. Keep all the contact points still.
+    const phase = time.mul(tone.mul(.44).add(1.02)).add(tone.mul(250));
+    // positionLocal already includes the elevation of the bleachers.
+    const spine = positionGeometry.y.sub(.2).max(0);
+    m.positionNode = m.positionNode.add(vec3(sin(phase).mul(.048),0,sin(phase.mul(1.3)).mul(.093)).mul(spine));
+  }
   const crowd = new THREE.InstancedMesh(g,m,positions.length);
-  crowd.name = 'Michigan Stadium crowd';
+  crowd.name = name;
   crowd.receiveShadow = true;
   const root = new THREE.Object3D(), color = new THREE.Color();
-  const bins = new Map(), binsize = small ? 6 : 8;
+  const bins = new Map(), binsize = indoor ? 4 : small ? 6 : 8;
   const key = (x,z) => x*1024+z;
   for (let i=0; i<positions.length; i++) {
     const { x,y,z,angle,seed } = positions[i], t = mixSeed(seed+271);
@@ -111,7 +166,7 @@ export function fillBowl(small) {
     bins.get(bin).push(i);
   }
   // The bounds must cover the final crowd, even at the first arrival.
-  crowd.boundingSphere = new THREE.Sphere(new THREE.Vector3(STADIUM.cx,ground,STADIUM.cz),Math.max(...STADIUM.rOut)+2);
+  crowd.boundingSphere = bounds;
   // Keep detailed rigs only for this small moving window. The rest of
   // the stadium needs no per-frame pose, bone data or distance checks.
   const nearby = new Map(), eye = new THREE.Vector3();

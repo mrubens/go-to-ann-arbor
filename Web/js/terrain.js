@@ -16,6 +16,7 @@ import { bankTiles } from './river-bed.js';
 import { gradeBarton, isBartonLanding, correctCrossing, BARTON_WALK, CREST, insideBoom } from './barton-site.js';
 import { gradeDepotLot } from './gandy-site.js';
 import { gradeBuhr } from './buhr-site.js';
+import { gradeArenas } from './arena-sites.js';
 import { gradeRiverLot } from './river-street-lot.js';
 import { gradeBakerLot } from './baker-commons.js';
 import { railApproachHeight } from './rail-profile.js';
@@ -39,7 +40,7 @@ let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 // read once; the parts of the city built on them name what this returns as one of their inputs.
 async function loadTerrain(url = './data/elevation.bin.gz') {
   grid = await hot(import.meta).keep('heightsAndRiver', () => readHeights(url),
-    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
+    { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
   return grid;
 }
 
@@ -70,6 +71,7 @@ async function readHeights(url) {
     digBowl(g);
     g.river = await readRiver(g, './data/river.bin.gz');
     await readCore(g, './data/ground.bin.gz');
+    if (!g.core) gradeArenas(g);
     // the bridges' decks once the city's fine ground is in, so each meets the street it carries where it really is
     if (g.river) {
       buildDecks(g, g.river);
@@ -206,6 +208,7 @@ async function readCore(g, url) {
     gradeRiverLot(fine);
     gradeDepotLot(fine);
     gradeBuhr(fine);
+    const keepEdges = gradeArenas(fine);
     gradeBridgeLandings(fine);
     digBowl(fine);
     g.stadiumGround = fine.stadiumGround;
@@ -232,7 +235,7 @@ async function readCore(g, url) {
     gradeBarton(fine);
     const cm = new Uint16Array(size * size);
     for (let i = 0; i < cm.length; i++) cm[i] = Math.max(0, Math.min(65535, Math.round((heights[i] - CORE_FLOOR) * 100)));
-    const core = { x0, z0, step, size, cm, split: null };
+    const core = { x0, z0, step, size, cm, keepEdges, split: null };
     [core.split, g.coreUnder] = splitsOf(core, [CORE_TOLERANCE, UNDER_TOLERANCE], CORE_SMALLEST, SMALL_STRAY);
     g.core = core;
     log(`[terrain] the city's ground ${size} × ${size} at ${step} m, in ${Math.round(performance.now() - began)} ms`);

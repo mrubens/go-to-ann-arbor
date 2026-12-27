@@ -15,6 +15,7 @@ import { cityUniforms } from './tsl-materials.js';
 import { log } from '../lamp-game.js';
 import { asset } from './city-asset.js';
 import { treatmentAt } from './road-map.js';
+import { arenaSurface } from './arena-sites.js';
 
 // the sky now, from weather.js (null: not the "Now" sky, so dry)
 let weather = null;
@@ -23,7 +24,11 @@ export function setRoadWeather(w) { weather = w || null; }
 // How wet and how snowy the roads are now, each 0 to 1, and what that leaves of the tires' grip: `brake` scales the
 // brakes, `pull` the pull off the line (traction control holds it back), `grip` cornering (a little)
 const cond = { wet: 0, snow: 0, brake: 1, pull: 1, grip: 1 };
+const hardwood = { wet: 0, snow: 0, brake: 1, pull: 1, grip: 1 };
+const rink = { wet: 0, snow: 1, brake: .29, pull: .45, grip: .34 };
 export function roadCondition(position) {
+  const indoor = position && arenaSurface(position.x, position.z, position.y);
+  if (indoor) return indoor === 'ice' ? rink : hardwood;
   const w = weather;
   const raining = w && (w.kind === 'rain' || w.kind === 'storm') ? 1 : 0;
   const falling = w && w.kind === 'snow' ? 1 : 0;

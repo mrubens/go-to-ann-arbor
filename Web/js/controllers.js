@@ -74,6 +74,7 @@ import { STADIUM, stadiumTread, bowlSurface, carSurface, onStands, radiiAt } fro
 import { hot, log, rumble } from '../lamp-game.js';
 import { createNosFlames } from './nos-flame.js';
 import { roadCondition, surfaceAt, SURFACE } from './road-feel.js';
+import { arenaSurface } from './arena-sites.js';
 import { dumpTruckGeo, excavatorGeo, truckWheelGeo, TRUCK_WHEELS } from './road-work.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TRACTOR, TRAILERS, TRACTOR_WHEELS, TRAILER_GEO, hitchOf, towStep, towStraight, wrap, tractorGeo, wheelGeo, rigMaterial, tinted, paintFor,
@@ -2921,6 +2922,12 @@ class ThirdPersonControllerManager {
     return !!b && !(b.park > 0.6 && !b.median);
   }
 
+  // The block supports walking feet, but the smooth arena floors have
+  // no raised edge to catch a tyre sliding sideways across them.
+  hasCurb(x, z) {
+    return !arenaSurface(x, z) && this.isPointOnSidewalk(x, z);
+  }
+
   // Up on something driven like a ramp at (x, z), or -Infinity: a road work's dirt pile (road-work.js pileTop) or a
   // playground's wave slide and deck (playgrounds.js, on the lawn's lift)
   rampTop(x, z, y, wide = 0, rise = 4) {
@@ -5703,7 +5710,7 @@ class ThirdPersonControllerManager {
       const slip = Math.hypot(c.vx || 0, c.vz || 0);
       if (slip > 9 * (c.tumbleK || 1)) {
         const ux = c.vx / slip, uz = c.vz / slip, sn = Math.sin(c.heading), cs = Math.cos(c.heading);
-        if ([1.3, -1.3].some((f) => this.isPointOnSidewalk(c.position.x + ux * 1.05 + sn * f, c.position.z + uz * 1.05 + cs * f))) {
+        if ([1.3, -1.3].some((f) => this.hasCurb(c.position.x + ux * 1.05 + sn * f, c.position.z + uz * 1.05 + cs * f))) {
           log(`[crash] tripped by a curb sliding sideways at ${Math.round(slip * 2.237)} mph`);
           this.startTumble(c, 0, 0, 0);
         }
@@ -6282,7 +6289,7 @@ class ThirdPersonControllerManager {
       }
       return y;
     });
-    const curb = (this._tCurb ??= (x, z) => this.isPointOnSidewalk(x, z));
+    const curb = (this._tCurb ??= (x, z) => this.hasCurb(x, z));
     const big = T.big, settling = !!T.settle;
     // (set back on its wheels only with the player in it: left on its side, it lies there till they get back in)
     // (and the wheels turned, either way, rock it back over sooner)

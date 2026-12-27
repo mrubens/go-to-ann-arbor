@@ -9,6 +9,9 @@ import { leagueFront } from './league-front.js';
 import { buildGandyDancer } from './gandy-dancer.js';
 import { buildDepot } from './depot.js';
 import { arcadeGallery } from './nickels-arcade.js';
+import { YOST, CRISLER, crislerFloor, serviceDrives } from './arena-sites.js';
+import { wallSections, wallBox } from './room-walls.js';
+import { crislerBowl, yostRink } from './arena-interiors.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
@@ -689,26 +692,58 @@ function dome(B, ring, layers, col) {
 // (Lamp: as it stands since its 2013 renovation: a red brick base with its glass entrances, a dark glass band under the
 // original cream concrete crown ring, which overhangs it, and the low dome over that)
 const CRISLER_CROWN = [0.84, 0.81, 0.72];
-function crisler(B, T) {
+// A cut may straddle several edges of the survey. Clip it to each
+// edge in wall metres before building the panels and their colliders.
+function arenaWall(T, walls, e, bottom, top, cut, skirt) {
+  const { ax, az, tx, tz, nx, nz, L } = e;
+  const doors = [];
+  if (cut) {
+    const along = cut.side ? tz : tx;
+    const mid = (cut.center - (cut.side ? az : ax)) / along, w = cut.half / Math.abs(along);
+    doors.push({ start: mid - w, end: mid + w, head: cut.head });
+  }
+  const depth = .38;
+  for (const [a, b, h] of wallSections(L, bottom, doors)) {
+    if (skirt > h) T.ebox(e, a, b, h, skirt, -depth, 0, LIME_DARK);
+    T.ebox(e, a, b, Math.max(skirt, h), top, -depth, 0, BRICK_RED);
+    const x = ax - nx * depth / 2, z = az - nz * depth / 2;
+    walls.push(wallBox(x + a*tx, z + a*tz, x + b*tx, z + b*tz, depth, h, top));
+  }
+}
+
+function crisler(B, T, group) {
   const s = surveyAt(140, 1620);
   if (!s) return null;
-  const r = s.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
-  // (the bowl is sunk into its site: the street outside stands about 4.5 m over the survey's lowest ground, so the
-  // brick base runs from there 6 m up, the glass band over it, then the crown and the low dome)
-  const st = 4.5;
-  B.prism(r, g - 2, Y(st + 6), BRICK_RED);
-  T.band(r, Y(st + 6), Y(st + 6.4), CONCRETE, 0.08);
-  B.prism(insetRing(r, 1.2), Y(st + 6.4), Y(st + 8.2), GLASS);
-  // the crown: overhanging the glass, its underside a shade darker
-  B.prism(insetRing(r, -1.2), Y(st + 8.2), Y(st + 8.6), [0.62, 0.6, 0.54]);
-  B.prism(insetRing(r, -1.6), Y(st + 8.6), Y(st + 14), CRISLER_CROWN);
-  // glass doors in the brick at the street's level
+  const r = s.ring, g = groundOf(r) - .3, Y = (y) => g + 4.5 + y;
+  const { z, north, south, half } = CRISLER;
+  const roof = landmarkFootprint(r, Y(23.4));
+  roof.minY = Y(18);
+  const colliders = [roof];
   for (const e of edgesOf(r)) {
-    for (let u = 3.25; u < e.L - 2; u += 4.5) T.ebox(e, u - 1.7, u + 1.7, Y(st + 0.3), Y(st + 3.4), 0.02, 0.06, GLASS, B.glass);
+    const gate = e.az < z ? north : south;
+    const door = Math.abs(e.nz) > .82 && Math.abs(e.az - z) > 54 &&
+      Math.min(e.ax, e.ax + e.tx * e.L) < gate + half && Math.max(e.ax, e.ax + e.tx * e.L) > gate - half;
+    arenaWall(T, colliders, e, g - 2, Y(18), door ? {
+      center: gate, half, head: e.az < z ? Y(1.25) : Y(5.72)
+    } : null, g - 2);
+    if (door) continue;
+    for (let u = 3.25; u < e.L - 2; u += 4.5) T.ebox(e, u - 1.7, u + 1.7, Y(.3), Y(3.4), .02, .06, GLASS, B.glass);
   }
-  dome(B, r, [[1.0, Y(st + 14)], [0.8, Y(st + 16.5)], [0.5, Y(st + 18.6)], [0.12, Y(st + 19.5)]], [0.7, 0.7, 0.68]);
-  return { s, maxY: Y(24) };
+  // The old solid prisms capped the entire building at each band.
+  // Only the perimeter carries the glazing and cantilevered crown.
+  function band(inset, base, top, col) {
+    for (const e of edgesOf(insetRing(r, inset))) T.ebox(e, -.08, e.L + .08, Y(base), Y(top), -.23, 0, col);
+  }
+  band(-.08, 6, 6.4, CONCRETE);
+  band(-.04, 6.4, 10.2, GLASS);
+  band(-1.2, 10.2, 10.6, [.62, .6, .54]);
+  band(-1.6, 10.6, 18, CRISLER_CROWN);
+  dome(B, r, [[1, Y(18)], [.8, Y(20.5)], [.5, Y(22.6)], [.12, Y(23.4)]], [.7, .7, .68]);
+  B.covered.push({ ring: crislerFloor, floor: g - 1, ceil: roof.maxY });
+  crislerBowl(group, colliders, B.seats);
+  return { s, colliders };
 }
+
 
 // Yost's own lettering: a plain geometric sans of single strokes, each glyph polylines in a box one unit tall, its
 // advance after (curves as fine polylines, so a round letter is round)
@@ -756,15 +791,66 @@ const YOST_SKY = [[0.5, 0.6, 0.7], [0.44, 0.54, 0.65], [0.55, 0.64, 0.73]];
 const YOST_DEEP = [[0.07, 0.08, 0.09], [0.09, 0.09, 0.1], [0.06, 0.07, 0.08]];
 const YOST_SKY_LO = [0.3, 0.38, 0.47];
 
-function yost(B, T) {
+// Connect the loading entrances through the strips of landscaping
+// and parking markings. The same rings mask the grass at street level.
+function serviceLane(B, ring) {
+  const x0 = ring[0], z0 = ring[1], x1 = ring[4], z1 = ring[5];
+  const long = z1-z0 > x1-x0;
+  const width = long ? x1-x0 : z1-z0, length = long ? z1-z0 : x1-x0;
+  const rows = Math.ceil(length);
+  const p = (u,v) => {
+    const x = x0+(long ? u : v), z = z0+(long ? v : width-u);
+    return [x, groundHeight(x,z)+LIFT.paving+LIFT.over+.026, z];
+  };
+  const stops = [0,.36,.46,width/3,width*2/3,width-.46,width-.36,width];
+  for (let j=0; j<rows; j++) for (let i=1; i<stops.length; i++) {
+    const a = stops[i-1], b = stops[i], c = length*j/rows, d = length*(j+1)/rows;
+    const paint = i === 2 || i === 6;
+    B.quad(B.stone, p(a,c), p(a,d), p(b,d), p(b,c), paint ? [.86,.8,.59] : [.37,.39,.41]);
+  }
+}
+
+function yost(B, T, group) {
   const s = surveyAt(607, 1340);
   if (!s) return null;
   const x0 = s.b.minX + 0.5, x1 = s.b.maxX - 0.5, z0 = s.b.minZ + 0.5, z1 = s.b.maxZ - 0.5;
   const g = groundOf(s.ring) - 0.3, Y = (y) => g + y;
   const W = 12, cx = (x0 + x1) / 2, hw = (x1 - x0) / 2, wallH = 12, rise = 11;
   const cz = (z0 + z1) / 2, len = z1 - z0;
-  B.box(x0, x1, g - 2, Y(1.2), z0, z1, LIME_DARK);
-  B.box(x0, x1, Y(1.2), Y(wallH), z0, z1, BRICK_RED);
+  const ring = [x0, z0, x1, z0, x1, z1, x0, z1];
+  const roof = landmarkFootprint(ring, Y(wallH + rise + .6));
+  roof.minY = Y(wallH + .6);
+  const colliders = [roof];
+  for (const drive of serviceDrives) serviceLane(B, drive);
+  const iceGate = { center: YOST.gate, half: YOST.half, head: Y(5.55) };
+  const state = { center: YOST.state, half: YOST.stateHalf, head: Y(5.6), side: true };
+  for (const e of edgesOf(ring)) {
+    arenaWall(T, colliders, e, g - 2, Y(wallH + .02), e.nx > .5 ? state : e.nx < -.5 ? null : iceGate, Y(1.2));
+  }
+  // The low brick wing in front of the north window is a second
+  // survey block. Bring the same open lane all the way through it.
+  const annex = surveyAt(607, 1289);
+  const north = annex?.b.minZ ?? z0;
+  if (annex) {
+    const { minX: a, maxX: b } = annex.b;
+    const plan = [a, north, b, north, b, z0, a, z0];
+    const lid = landmarkFootprint(plan, Y(6.22));
+    lid.minY = Y(5.65);
+    colliders.push(lid);
+    B.box(a - .12, b + .12, lid.minY, lid.maxY, north - .12, z0, LIME);
+    for (const e of edgesOf(plan)) {
+      if (e.nz > .9) continue;
+      arenaWall(T, colliders, e, g - 2, lid.minY, e.nz < -.9 ? iceGate : null, Y(1.33));
+      for (let u = 2; u < e.L - 1; u += 3.45) {
+        if (Math.abs(e.ax + u*e.tx - iceGate.center) < iceGate.half + 1.5) continue;
+        T.ebox(e, u - 1, u + 1, Y(1.85), Y(4.4), 0, .06, GLASS, B.glass);
+        T.ebox(e, u - 1.12, u + 1.12, Y(1.72), Y(1.86), 0, .13, LIME);
+        T.ebox(e, u - .04, u + .04, Y(1.85), Y(4.4), .06, .11, YOST_STEEL);
+        T.ebox(e, u - 1, u + 1, Y(3.56), Y(3.64), .06, .11, YOST_STEEL);
+      }
+    }
+  }
+  B.covered.push({ ring: [x0, north, x1, north, x1, z1, x0, z1], floor: g - 1, ceil: roof.maxY });
   // the cornice round the top of the walls, stopped either side of each end's great window
   const endR = 8, endOut = endR + 0.6;
   B.box(x0 - 0.2, x0, Y(wallH), Y(wallH + 0.6), z0 - 0.2, z1 + 0.2, LIME);
@@ -926,7 +1012,7 @@ function yost(B, T) {
       B.quad(B.stone, [ax, Y(wallH), z], [bx, Y(wallH), z], [bx, by, z], [ax, ay, z], BRICK_RED);
       B.quad(B.stone, [bx, Y(wallH), z], [ax, Y(wallH), z], [ax, ay, z], [bx, by, z], BRICK_RED);
     }
-    const P = face(side), y0 = Y(5), tr0 = Y(11.7), ys = Y(12.9), r = endR, dg = 0.05, n = 40;
+    const P = face(side), y0 = Y(6.8), tr0 = Y(11.7), ys = Y(12.9), r = endR, dg = 0.05, n = 40;
     // the lights under the transom: five between strong mullions, each in three by five panes
     const m = [-r, -r * 0.6, -r * 0.2, r * 0.2, r * 0.6, r];
     const rowsY = [0, 1, 2, 3, 4, 5].map((i) => y0 + ((tr0 - y0) * i) / 5);
@@ -968,7 +1054,6 @@ function yost(B, T) {
     letters(P, 'YOST ICE ARENA', 0, tr0 + 0.22, 0.76, 0.36, 0.44, YOST_INK, false);
     reveal(P, 0, y0, ys, r, endOut, 0, 0.45, YOST_REVEAL, n);
     dress(P, 0, y0, ys, r, endOut, 0.45, true);
-    fbox(P, -3, 3, Y(0.3), Y(3.6), 0.02, 0.06, BRONZE);
   }
 
   // down both sides, tall arched windows between brick piers; on State (the east side) the entrance in the middle two
@@ -983,31 +1068,15 @@ function yost(B, T) {
       const group = Math.floor(i / 3), lit = hash(group + side * 7, 3.3) < 0.62 ? 1 : 0;
       const entrance = side === 1 && (u === door || u === door - 7);
       const uc = (side === 1 ? u : -u - 7) + 3.5;
-      sideWindow(P, uc, Y(entrance ? 5.4 : 3.3), Y(8.9), 1.7, lit, side * 100 + i);
-      fbox(P, (side === 1 ? u : -u) - 0.5, (side === 1 ? u : -u) + 0.5, Y(1.2), Y(wallH), 0, 0.6, BRICK_RED);
-      if (entrance) {
-        // a glass front of four doors in bronze, a lit lobby behind
-        const dg = 0.05;
-        for (let k = 0; k < 4; k++) {
-          const a = uc - 2 + k, b = a + 1;
-          pane([P(a + 0.06, Y(0.35), dg), P(b - 0.06, Y(0.35), dg), P(b - 0.06, Y(2.5), dg), P(a + 0.06, Y(2.5), dg)], false, 1, i * 7 + k);
-          pane([P(a + 0.06, Y(2.62), dg), P(b - 0.06, Y(2.62), dg), P(b - 0.06, Y(3.2), dg), P(a + 0.06, Y(3.2), dg)], false, 1, i * 7 + k + 3);
-          fbar(P, a, Y(0.3), a, Y(3.3), 0.1, 0.04, 0.16, BRONZE);
-          fbar(P, a + 0.5, Y(0.95), a + 0.5, Y(1.25), 0.05, 0.12, 0.2, [0.75, 0.7, 0.6]);
-        }
-        fbar(P, uc + 2, Y(0.3), uc + 2, Y(3.3), 0.1, 0.04, 0.16, BRONZE);
-        fbar(P, uc - 2.05, Y(2.56), uc + 2.05, Y(2.56), 0.12, 0.04, 0.16, BRONZE);
-        fbar(P, uc - 2.05, Y(3.3), uc + 2.05, Y(3.3), 0.14, 0.04, 0.16, BRONZE);
-        fbox(P, uc - 2.1, uc + 2.1, Y(0.15), Y(0.3), 0, 0.5, CONCRETE);
-        // brick between the doors' head and the window's sill
-        fbox(P, uc - 2.3, uc + 2.3, Y(3.37), Y(5.0), 0, 0.04, BRICK_RED);
-      }
+      sideWindow(P, uc, Y(entrance ? 7.3 : 3.3), Y(8.9), 1.7, lit, side * 100 + i);
+      const pier = side === 1 ? u : -u;
+      fbox(P, pier - .5, pier + .5, Y(side === 1 && u === door ? 7.2 : 1.2), Y(wallH), 0, .6, BRICK_RED);
     });
   }
   // the canopy over the doors: a flat steel deck at a person's height, a deep blue fascia lettered in maize, held to
   // the wall by tie rods, its soffit's lamps lit at night
   {
-    const P = face(1), u0 = door - 7.2, u1 = door + 7.2, y0 = Y(3.55), out = 3.3;
+    const P = face(1), u0 = door - 7.2, u1 = door + 7.2, y0 = state.head, out = 3.3;
     fbox(P, u0, u1, y0, y0 + 0.25, 0.6, out, YOST_STEEL);
     fbox(P, u0, u1, y0 - 0.12, y0 + 0.62, out, out + 0.12, YOST_INK);
     fbox(P, u0 - 0.12, u0, y0 - 0.12, y0 + 0.62, 0.6, out + 0.12, YOST_INK);
@@ -1022,7 +1091,7 @@ function yost(B, T) {
     }
     // tie rods up to the wall from the fascia
     const rod = (u) => {
-      const a = P(u, y0 + 0.3, out - 0.2), b = P(u, Y(6.6), 0.6);
+      const a = P(u, y0 + 0.3, out - 0.2), b = P(u, Y(8.6), 0.6);
       // its square section: across the wall (along the face) and square to the rod in its plane
       const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d), t = d.map((v) => v / L);
       const o = P(1, 0, 0), z = P(0, 0, 0), along = [o[0] - z[0], 0, o[2] - z[2]];
@@ -1031,14 +1100,14 @@ function yost(B, T) {
       const c = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([i, j]) => [qq[0] * i + ss[0] * j, qq[1] * i + ss[1] * j, qq[2] * i + ss[2] * j]);
       const at = (p, k) => [p[0] + c[k][0], p[1] + c[k][1], p[2] + c[k][2]];
       for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; B.quad(B.stone, at(a, i), at(a, j), at(b, j), at(b, i), YOST_STEEL); }
-      fbox(P, u - 0.15, u + 0.15, Y(6.45), Y(6.8), 0.6, 0.72, YOST_STEEL);
+      fbox(P, u - 0.15, u + 0.15, Y(8.45), Y(8.8), 0.6, 0.72, YOST_STEEL);
     };
     for (const u of [door - 7, door, door + 7]) rod(u);
     // the name, standing on the fascia's top
     letters(P, 'YOST ICE ARENA', door, y0 + 0.66, 0.95, out - 0.02, out + 0.1, YOST_LETTER, true);
   }
-  const ring = [x0, z0, x1, z0, x1, z1, x0, z1];
-  return { s: { ...s, ring }, maxY: Y(wallH + rise) };
+  yostRink(group, colliders, B.seats, north, iceGate.head);
+  return { s, colliders, replaces: annex ? [s.b, annex.b] : s.b };
 }
 
 // Kerrytown Market & Shops: three old brick commercial buildings on the block between N Fourth and N Fifth Aves south
@@ -4207,12 +4276,12 @@ function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBand
   for (const [name, make] of MODELS) {
     const made = make(B, T, group);
     if (!made) continue;
-    for (const { s, maxY, open, colliders: own } of [].concat(made)) {
+    for (const { s, maxY, open, colliders: own, replaces } of [].concat(made)) {
       // Leave an open shed walkable. A model with a way through it,
       // such as Nickels Arcade, supplies its own walls.
       const c = own || (open ? [{ minX: s.b.cx - 0.2, maxX: s.b.cx + 0.2, minZ: s.b.cz - 0.2, maxZ: s.b.cz + 0.2, maxY, keepsSurvey: true }] : [landmarkFootprint(s.ring, maxY)]);
       if (!c.length) continue;
-      c[0].replaces = s.b;
+      c[0].replaces = replaces ?? s.b;
       colliders.push(...c);
     }
     built.push(name);
