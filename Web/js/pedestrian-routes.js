@@ -1,5 +1,6 @@
 import { CROSSWALK } from './road-network.js';
 import { bikeway } from './downtown-counts.js';
+import { hasTreeLawn } from './tree-placements.js';
 import { alongOpenSpan, footbridgeTop, groundUnderStreets, riverBridges, riverDepth, waterLevel } from './terrain.js';
 
 // A walker passing someone can be a metre off the path centreline.
@@ -165,14 +166,41 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
     const counted = e.general && bikeway(e);
     for (const sign of [-1, 1]) {
       const first = result.length;
+      const mid = sign * (e.half + 3.75);
+      const mx = e.sx + e.dx * e.len * .5 + e.rx * mid, mz = e.sz + e.dz * e.len * .5 + e.rz * mid;
+      const island = e.general && blockAt(mx, mz);
+      const lawn = hasTreeLawn(island);
+      // Lane widths are approximate on some streets. Fit the pair of
+      // tracks to the actual curb, away from the corners of a block.
+      const correction = lawn && e.len > 8 ? Math.max(-1.2, Math.min(1.2, 3.75 - curbDistance(island, mx, mz))) : 0;
+      // Clip the ends at angled corners. A checked corner connector
+      // will cover the last metre or two on the way to the next leg.
+      function fitEnd(p, direction) {
+        for (let i = 0; i < 6 && i + 1 < e.len; i++) {
+          if (blockAt(p.x, p.z) === island) {
+            const depth = curbDistance(island, p.x, p.z);
+            // Where the curb bends in, leave the back of the sidewalk
+            // clear enough to reach the crossing at the end of the track.
+            if (depth > 4.55) {
+              const shift = sign * Math.min(1.5, depth - 4.3);
+              p.x -= shift * e.rx;
+              p.z -= shift * e.rz;
+            }
+            if (depth >= .4) break;
+          }
+          p.x += .4 * direction * e.dx;
+          p.z += .4 * direction * e.dz;
+        }
+      }
       const line = (inset, bend = false) => {
         const off = sign * (e.half + inset);
         const a = { x: e.sx + e.rx * off, z: e.sz + e.rz * off };
         const b = { x: a.x + e.dx * e.len, z: a.z + e.dz * e.len };
+        if (lawn) { fitEnd(a, 1); fitEnd(b, -1); }
         const block = blockAt(a.x, a.z);
-        if (!block || block.median || blockAt(b.x, b.z) !== block) return;
+        if (!block || block.median || (lawn && block !== island) || blockAt(b.x, b.z) !== block) return;
         if (!e.general && (!onSidewalk(a.x, a.z) || !onSidewalk(b.x, b.z))) return;
-        if (inset > 3) {
+        if (inset > 3 && !lawn) {
           // A wide counted walk like William by St Mary. Only try the
           // back of the walk if it is actually paved.
           for (let s = 1; s < e.len - 1; s++) {
@@ -190,6 +218,14 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
           previous = track;
         }
       };
+      if (lawn) {
+        // Keep shoulders within the 2.9–4.6 m sidewalk. A detour down
+        // the middle still gives one person room to get past a post.
+        line(3.26 + correction);
+        line(4.24 + correction);
+        if (result.length === first) line(3.75 + correction, true);
+        continue;
+      }
       line(1.7, !e.general);
       line(2.8, !e.general);
       if (!e.general || result.length !== first) continue;
@@ -267,6 +303,16 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
     return result;
   }
 
+  function curbDistance(block, x, z) {
+    let d2 = Infinity;
+    for (let j = 0, k = block.poly.length - 1; j < block.poly.length; k = j++) {
+      const p = block.poly[j], q = block.poly[k], dx = q.x - p.x, dz = q.z - p.z;
+      const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1)));
+      d2 = Math.min(d2, (x - p.x - dx * t) ** 2 + (z - p.z - dz * t) ** 2);
+    }
+    return Math.sqrt(d2);
+  }
+
   // Stay in the sidewalk band even where angled building colliders are deliberately omitted from the road graph.
   function cornerClear(a, b, block, sidewalk = false) {
     if (!clear(a, b, block)) return false;
@@ -274,13 +320,7 @@ function createPedestrianRoutes({ walkable, onSidewalk }, blockAt, trails = null
     for (let i = 0; i <= steps; i++) {
       const x = a.x + (b.x - a.x) * i / (steps || 1), z = a.z + (b.z - a.z) * i / (steps || 1);
       if (sidewalk && !onSidewalk(x, z)) return false;
-      let distance = Infinity;
-      for (let j = 0, k = block.poly.length - 1; j < block.poly.length; k = j++) {
-        const p = block.poly[j], q = block.poly[k], dx = q.x - p.x, dz = q.z - p.z;
-        const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / (dx * dx + dz * dz || 1)));
-        distance = Math.min(distance, Math.hypot(x - p.x - dx * t, z - p.z - dz * t));
-      }
-      if (distance > 4) return false;
+      if (curbDistance(block, x, z) > (hasTreeLawn(block) ? 4.6 : 4)) return false;
     }
     return true;
   }

@@ -21,8 +21,9 @@ export class TownSounds {
     this.active = new Map();
     this.due = new Map();
     this.onOpen = (shop, door) => {
-      if (shop !== 'Dairy' || !this.beds.playing || this.audio.context.currentTime < this.nextBell) return;
-      if (this.shot('shopbell', { x: door.x, y: door.y + 2, z: door.z }, .29, 4, 16))
+      if (!this.beds.playing || this.audio.context.currentTime < this.nextBell) return;
+      const name = shop === 'Dairy' ? 'shopbell' : shop === 'Liberty' ? 'shopdoor' : null;
+      if (name && this.shot(name, { x: door.x, y: door.y + 2, z: door.z }, name === 'shopbell' ? .29 : .2, 4, 16))
         this.nextBell = this.audio.context.currentTime + 1.4;
     };
     this.onHit = (sport, at) => sport === 'tennis'
@@ -111,7 +112,15 @@ export class TownSounds {
   }
 
   shops() {
-    const shops = this.city.cm?.walkIns, dairy = shops?.dairy;
+    const shops = this.city.cm?.walkIns, dairy = shops?.dairy, argus = shops?.argus;
+    if (argus && Math.hypot(this.p.x-argus.cx, this.p.z-argus.cz) < 32) {
+      this.samples.get('shopdoor');
+      if (this.audio.acoustics?.space === 'shop' && argus.visits) {
+        this.samples.get('stall');
+        const bag = argus.visits.checkout.takeRustle();
+        if (bag) this.shot('stall', bag, .23, 3, 11, 'paper');
+      }
+    }
     if (dairy && Math.hypot(this.p.x - dairy.cx, this.p.z - dairy.cz) < 32) {
       this.samples.get('shopbell');
       if (this.audio.acoustics.space === 'shop') {
@@ -120,11 +129,15 @@ export class TownSounds {
         this.loop('cooler', counter, .079, 4.2, 20, 1450);
         if (dairy.sp.open(this.city.life)) {
           this.samples.get('scoop');
-          const order = shops.counter;
+          // The player can be waiting while the server finishes a
+          // customer's cone. The movement decides which case we hear.
+          const order = shops.counter?.scoop ? shops.counter : dairy.visits?.order || shops.counter;
           if (order?.scoop) {
             this.shot('scoop', order.scoop, .34, 3.7, 15);
             order.scoop = null;
-          } else if (!order?.waiting && this.time('scoop', 6, 15, 1.7, 4.1)) this.shot('scoop', counter, .31, 3.7, 15);
+          } else if (!dairy.visits && !order?.waiting && this.time('scoop', 6, 15, 1.7, 4.1)) {
+            this.shot('scoop', counter, .31, 3.7, 15);
+          }
         }
       }
     }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import './offline-scene.mjs';
 const THREE = await import('three/webgpu');
 const { PersonRig, PersonCrowd, PERSON_BONES:B } = await import('../../Web/js/pedestrians.js');
-const { glanceAtStreet, noticeHorn, exchange, mouthOpening, benchPose } = await import('../../Web/js/street-attention.js');
+const { glanceAtStreet, noticePasser, checkAtCurb, noticeHorn, exchange, mouthOpening, benchPose } = await import('../../Web/js/street-attention.js');
 const v = () => new THREE.Vector3(), q = () => new THREE.Quaternion();
 const pedestrian = (seed = .13) => {
   const rig = new PersonRig({seed});
@@ -57,6 +57,35 @@ for (const hz of [24,60,120]) {
   const start = p.heard.start;
   for (let i=0;i<hz*.5;i++) glanceAtStreet(p,player,start+i*dt,dt);
   assert(p.rig.gaze.yaw < -.65, 'orient towards sound, not departing vehicle');
+
+  const me = Object.assign(pedestrian(.1), {ux:0, uz:1, dir:1, v:1.4});
+  const other = Object.assign(pedestrian(.01), {ux:0, uz:1, dir:1, x:1, z:2.1, v:1.3});
+  noticePasser(me, other, 0);
+  assert(!me.passer, 'same direction');
+  other.dir = -1;
+  noticePasser(me, other, 0);
+  assert.equal(me.passer, other);
+  const off = {active:false};
+  for (let i=0;i<hz/2;i++) {
+    other.z = 2.1 - i*dt*2.7;
+    glanceAtStreet(me, off, i*dt, dt);
+  }
+  assert(me.rig.gaze.yaw > .3);
+  other.z = -.1;
+  glanceAtStreet(me, off, .5, dt);
+  noticePasser(me, other, .51);
+  assert(!me.passer, 'let go once past and do not reacquire');
+  other.dog = {x:-1.3, z:1.8, placed:true};
+  other.z = 2.2;
+  noticePasser(me, other, 20);
+  for (let i=0;i<hz/2;i++) glanceAtStreet(me, off, 20+i*dt, dt);
+  assert(me.rig.gaze.yaw < -.3 && me.rig.gaze.pitch > .28, 'look down at dog on the far side');
+  other.placed = false;
+  glanceAtStreet(me, off, 20.5, dt);
+  assert(!me.passer);
+  const scan = Array.from({length:hz*13}, (_,i)=>checkAtCurb(me,i*dt));
+  assert(Math.min(...scan) < -.69 && Math.max(...scan) > .69);
+  assert(scan.filter(angle=>!angle).length > 6*hz, 'face forward most of the wait');
 
   const a = pedestrian(.42), b = pedestrian(.71);
   const c = { a,b,duration:8 };

@@ -286,8 +286,12 @@ function upload(a, count) {
   a.needsUpdate = true;
 }
 
-export function createDogs(walkers, lean = false, reserve = 0) {
-  const max = walkers + reserve;
+export function createDogs(walkers, lean = false, reserve = 0, visits = false) {
+  // Ordinary walkers can fill the whole phone pool before the shop
+  // opens. Keep one place for the tether and the walk home afterwards.
+  const max = walkers + reserve + Number(visits);
+  const visitor = visits ? dogRig(walkers) : null;
+  let visiting = false;
   const free = [], drawn = [], lines = makeLeads(max);
   for (let i = walkers - 1; i >= 0; i--) free.push(dogRig(i));
   const hair = lean ? null : paintHair({ size: 256, strands: 4500, len: [11, 27], seed: 3911, tips: .183 }).color;
@@ -334,7 +338,17 @@ export function createDogs(walkers, lean = false, reserve = 0) {
     },
     get available() { return free.length; },
     take(pick) { return free.length ? dress(free.pop(), pick) : null; },
-    release(d) { if (d) { goodbye(d); free.push(d); } },
+    takeVisitor(pick) {
+      if (!visitor || visiting) return null;
+      visiting = true;
+      return dress(visitor,pick);
+    },
+    release(d) {
+      if (!d) return;
+      goodbye(d);
+      if (d === visitor) visiting = false;
+      else free.push(d);
+    },
     begin() {
       drawn.length = 0;
       lines.begin();

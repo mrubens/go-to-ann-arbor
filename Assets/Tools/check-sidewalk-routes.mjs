@@ -64,4 +64,21 @@ for (const [i, t] of points.entries()) {
 post(63, 1.91, 1.7);
 const closed = createPedestrianRoutes(net, blockAt).along(edge);
 assert(closed.length && closed.every((t) => t.az < 24));
-console.log('Open theater canopy, bent sidewalk, clearances and impassable lot passed');
+
+// Friends on N Fifth by Beakes were walking along the row of trees
+// instead of on the pavement. Both sides should still reach the corners.
+const fifth = net.edges.find((e) => e.street === 'N Fifth Ave' && Math.abs(e.sx - 215) < 1 && Math.abs(e.sz + 690) < 1);
+assert(fifth);
+const tracks = open.along(fifth);
+assert.equal(tracks.length, 4);
+const offsets = tracks.map((t) => {
+  for (const dir of [-1, 1]) assert(open.next(t, dir, 0, 0, () => 0)?.length);
+  const x = t.ax + t.ux * t.len / 2, z = t.az + t.uz * t.len / 2;
+  const offset = (x - fifth.sx) * fifth.rx + (z - fifth.sz) * fifth.rz;
+  const inset = Math.abs(offset) - fifth.half;
+  assert(inset >= 2.9 && inset <= 4.6);
+  return offset;
+}).sort((a, b) => a - b);
+assert(offsets[1] < 0 && offsets[2] > 0);
+assert(offsets[1] - offsets[0] > .8 && offsets[3] - offsets[2] > .8);
+console.log('Open theater canopy, bent sidewalk, clearances, impassable lot and tree lawn passed');

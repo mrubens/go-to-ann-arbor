@@ -4,6 +4,7 @@ import * as THREE from 'three/webgpu';
 import { SHADOW_PROXY_LAYER } from './scene-culling.js';
 import { fitStep, soleLift, solePitch } from './step-contact.js';
 import { mouthOpening } from './street-attention.js';
+import { hairMotion } from './hair-motion.js';
 import {
   Fn,
   If,
@@ -17,6 +18,7 @@ import {
   instanceIndex,
   attributeArray,
   cameraPosition,
+  property,
   dFdx,
   dFdy,
   time,
@@ -40,12 +42,13 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { outdoorClothes, OUTFIT, OUTFIT_UNIT } from './outdoor-clothes.js';
-import { prepareShape, sculptAvatar, HAIR_SLICES, DRAPE_SLICES } from './avatar-shape.js';
+import { prepareShape, sculptAvatar, headFit, HAIR_SLICES, DRAPE_SLICES } from './avatar-shape.js';
+import { crowdDrape, crowdLayers, hairLayers } from './hair-layers.js';
 import { paintPortrait, avatarPortrait, eyeFit } from './avatar-skin.js';
-import { eyeMotion, portrait, roundHead, sculptHead, smileDelta, partLips } from './portrait.js';
+import { eyeMotion, partLips, portrait, PortraitMaterial, roundHead, scalpNormal, sculptHead, smileDelta, templeEdge, varyFace } from './portrait.js';
 import { drivingHand } from './driving-hands.js';
 import { bumpNormal } from './surface-tile.js';
-import { HAIR_JOIN, hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
+import { HAIR_JOIN, crowdCutLength, combCrowdHair, hairSurface, jacket, sleeve, trousers, collar, bag, shoe } from './wardrobe.js';
 import { addCollar, addStraps, jacketFold, trouserFold, trouserRise, sleeveFold } from './tailoring.js';
 
 // Skinned characters for pedestrian-system.js and the player controllers.
@@ -78,6 +81,9 @@ const BONE = {
 const BONE_COUNT = 17;
 // vec4s per person in the pose buffer: (quaternion) and (translation, scale) per bone, then (seed, female, girth, hair)
 const STRIDE = BONE_COUNT * 2 + 1;
+// Append one vec4 for the loose hair to the GPU copy. The skeleton and
+// saved poses keep their layout. A shadow proxy reads the same buffer.
+const DRAW_STRIDE = STRIDE + 1;
 // The low byte holds the rig's style and smile. The next three bits
 // are the outfit. Store six bits of gaze and five bits of jaw movement
 // above both in the near draw. Even the largest code fits in 22 bits.
@@ -352,8 +358,8 @@ const _seam = new THREE.Vector3();
 const TORSO = {
   m: [
     [1.615, 0.046, 0.044, 0.048, -0.004, 1],
-    [1.575, 0.051, 0.049, 0.053, -0.008, 0],
-    [1.53, 0.058, 0.053, 0.057, -0.013, 1],
+    [1.575, 0.052, 0.049, 0.064, -0.008, 0],
+    [1.53, 0.058, 0.053, 0.063, -0.013, 1],
     [1.5, 0.065, 0.061, 0.067, -0.018, 0],
     [1.47, 0.163, 0.08, 0.082, -0.02, 1],
     [1.44, 0.188, 0.095, 0.089, -0.018, 1],
@@ -372,8 +378,8 @@ const TORSO = {
   ],
   f: [
     [1.615, 0.042, 0.04, 0.044, -0.004],
-    [1.575, 0.045, 0.043, 0.047, -0.008],
-    [1.53, 0.051, 0.047, 0.051, -0.012],
+    [1.575, 0.046, 0.043, 0.058, -0.008],
+    [1.53, 0.051, 0.047, 0.057, -0.012],
     [1.5, 0.058, 0.052, 0.06, -0.016],
     [1.47, 0.142, 0.072, 0.074, -0.018],
     [1.44, 0.164, 0.085, 0.081, -0.016],
@@ -514,29 +520,29 @@ function armSkin(d, k) {
 // [y, rx, rzFront, rzBack, centreZ, keepInFarLod]
 const HEAD = {
   m: [
-    [1.752, 0.018, 0.018, 0.02, -0.012, 1],
-    [1.738, 0.056, 0.058, 0.064, -0.013, 0],
-    [1.712, 0.078, 0.082, 0.092, -0.013, 1],
-    [1.682, 0.087, 0.09, 0.102, -0.011, 0],
-    [1.652, 0.088, 0.093, 0.103, -0.009, 1],
-    [1.622, 0.084, 0.094, 0.098, -0.007, 0],
-    [1.592, 0.078, 0.095, 0.09, -0.005, 1],
-    [1.562, 0.071, 0.091, 0.078, -0.002, 0],
-    [1.537, 0.063, 0.085, 0.066, 0.002, 1],
-    [1.514, 0.052, 0.074, 0.054, 0.008, 0],
+    [1.752, 0.009, 0.009, 0.01, -0.015, 1],
+    [1.738, 0.046, 0.051, 0.055, -0.015, 0],
+    [1.712, 0.069, 0.077, 0.083, -0.014, 1],
+    [1.682, 0.078, 0.09, 0.099, -0.011, 0],
+    [1.652, 0.079, 0.093, 0.104, -0.009, 1],
+    [1.622, 0.08, 0.092, 0.1, -0.007, 0],
+    [1.592, 0.076, 0.094, 0.089, -0.005, 1],
+    [1.562, 0.068, 0.09, 0.071, -0.002, 0],
+    [1.537, 0.059, 0.085, 0.059, 0.002, 1],
+    [1.514, 0.048, 0.076, 0.054, 0.008, 0],
     [1.497, 0.03, 0.048, 0.032, 0.016, 1]
   ],
   f: [
-    [1.748, 0.017, 0.017, 0.019, -0.012],
-    [1.734, 0.053, 0.055, 0.061, -0.013],
-    [1.709, 0.074, 0.078, 0.088, -0.013],
-    [1.68, 0.083, 0.086, 0.097, -0.011],
-    [1.651, 0.083, 0.089, 0.098, -0.009],
-    [1.622, 0.079, 0.09, 0.093, -0.007],
-    [1.594, 0.073, 0.09, 0.085, -0.005],
-    [1.566, 0.066, 0.086, 0.073, -0.002],
-    [1.543, 0.058, 0.08, 0.061, 0.002],
-    [1.522, 0.046, 0.068, 0.049, 0.008],
+    [1.748, 0.008, 0.008, 0.009, -0.015],
+    [1.734, 0.044, 0.049, 0.052, -0.015],
+    [1.709, 0.066, 0.074, 0.079, -0.014],
+    [1.68, 0.074, 0.086, 0.095, -0.011],
+    [1.651, 0.075, 0.089, 0.1, -0.009],
+    [1.622, 0.076, 0.088, 0.096, -0.007],
+    [1.594, 0.072, 0.089, 0.084, -0.005],
+    [1.566, 0.063, 0.085, 0.066, -0.002],
+    [1.543, 0.054, 0.08, 0.054, 0.002],
+    [1.522, 0.044, 0.07, 0.049, 0.008],
     [1.507, 0.026, 0.042, 0.028, 0.014]
   ]
 };
@@ -557,9 +563,7 @@ function headAt(table, y) {
 
 function hairlineY(a) {
   const s = Math.sin(a);
-  const side = Math.asin(s);
-  return 1.614 + .073 * s + .002 * Math.cos(a * 5) + .001 * Math.cos(a * 9)
-    + .036 * smooth(.1, .96, -s) + .021 * lobe(side, .02, .31) - .016 * lobe(side, .25, .18);
+  return templeEdge(s) + .002 * Math.cos(a * 5) + .001 * Math.cos(a * 9) + .043 * smooth(.1, .96, -s);
 }
 
 // Hair shell over the scalp, from the crown to the hairline, `t` thick (thinning to a soft edge at the hairline)
@@ -573,15 +577,18 @@ function hairShellRing(table, f, t, n) {
     const p = new THREE.Vector3(Math.cos(a) * rx, y, cz + Math.sin(a) * (Math.sin(a) >= 0 ? rzF : rzB));
     const fore = Math.max(0, Math.sin(a));
     const quiff = fore ** 2 * Math.sin(f * Math.PI) ** 2;
-    const bands = Math.sin(a * 13 - f * 6) + .63 * Math.cos(a * 8 - f * 5);
+    const bands = Math.sin(a * 13 - f * 4 + .61 * Math.sin(4 * a)) + .53 * Math.cos(a * 8 - f * 5);
     const groove = lobe(a, 1.21, .115) * fore;
     // Tuck the ends into the forehead so a side view cannot see
     // the sky between a swept lock and the skin.
-    const tuck = smooth(.92, 1, f) * smooth(.38, .7, fore) * (.003 + t * .09);
-    const k = t * (.96 - .87 * f * f) - tuck + (.004 + t * .23) * quiff
-      + ((t * .11 + .0004) * bands - t * .37 * groove) * Math.sin(f * Math.PI);
+    const tuck = smooth(.92, 1, f) * (.003 + t * .09 + .006 * smooth(.04, .93, -Math.sin(a)));
+    // The swept locks add volume of their own. Comb the front of the
+    // underlying shell down against the brow before its roots fade.
+    const lay = 1 - smooth(.18, .96, fore) * (.16 + .51 * smooth(.06, .76, f));
+    const k = lay * (t * (.96 - .87 * f * f) + (.003 + t * .14) * quiff
+      + ((t * .082 + .00039) * bands - t * .37 * groove) * Math.sin(f * Math.PI)) - tuck;
     p.x += (.004 + t * .23) * quiff;
-    p.y += Math.sin(11 * a) * f ** 4 * .00095;
+    p.y += (.0018 * Math.sin(11 * a) + .001 * Math.cos(7 * a)) * f ** 4;
     p.y += (.002 + t * .18) * quiff;
     const c = new THREE.Vector3(0, 1.635, -0.012);
     out.push(p.sub(c).multiplyScalar(1 + k / Math.max(0.05, p.length())).add(c));
@@ -596,13 +603,9 @@ function blendHairline(cap) {
   const scalp = new THREE.Vector3(), n = new THREE.Vector3();
   for (let i = 0; i < position.count; i++) {
     if (extra.getZ(i) < .84) continue;
-    const a = extra.getX(i) * 2 * Math.PI;
-    const edge = smooth(.84, .93, extra.getZ(i)) * smooth(.48, .72, Math.sin(a));
-    if (!edge) continue;
+    const edge = smooth(.84, .93, extra.getZ(i));
     scalp.fromBufferAttribute(position, i);
-    scalp.y = (scalp.y - 1.631) * .46;
-    scalp.z = (scalp.z + .011) * .96;
-    n.fromBufferAttribute(normal, i).lerp(scalp.normalize(), edge).normalize();
+    n.fromBufferAttribute(normal, i).lerp(scalpNormal(scalp, HEAD.m), edge).normalize();
     normal.setXYZ(i, n.x, n.y, n.z);
   }
 }
@@ -782,67 +785,34 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
   }
 
   // Hair shell (volume morph) & long hair (length morph, folded away inside the head when short)
-  const shell = (personal ? Array.from({ length: 33 }, (_, i) => i / 32) : close ? [.01, .11, .23, .37, .51, HAIR_JOIN, .75, .84, .93, 1] : hi ? [.01, .26, .55, .79, 1] : [.04, .45, 1]).map((f) => ({
+  const crownRows = personal ? Array.from({ length: 33 }, (_, i) => i / 32)
+    : close ? [.01, .065, .13, .21, .30, .39, HAIR_JOIN, .56, .64, .73, .81, .875, .94, 1]
+    : hi ? [.01, .26, HAIR_JOIN, .64, .81, 1] : [.04, HAIR_JOIN, 1];
+  const shell = crownRows.map((f) => ({
     strand: f,
     pts: hairShellRing(HEAD.m, f, 0.006, nHead),
     ptsF: hairShellRing(HEAD.f, f, 0.006, nHead),
-    ptsH: hairShellRing(HEAD.m, f, 0.022, nHead),
+    ptsH: hairShellRing(HEAD.m, f, 0.017, nHead),
     skin: [BONE.HEAD, BONE.HEAD, 0],
     axis: null
   }));
   const cap = B.loft(shell, PART.HAIR, { capStart: true });
   if (hi) blendHairline(cap);
-  const nLong = personal ? DRAPE_SLICES : close ? nHead : hi ? 12 : 6;
-  const locks = (y, rx, rzF, rzB, cz) => {
-    if (!close) return ringY(y, rx, rzF, rzB, cz, nLong, 2.2);
-    const end = (1.654 - y) / .274;
-    const drape = a => .005 * Math.sin(9 * a + 3 * end) + .003 * Math.cos(14 * a + end * 4);
-    return ringY(y, rx, rzF, rzB, cz, nLong, 2.2, drape).map((p, i) => {
-      p.y += (.008 * Math.sin(i * 1.6) + .009 * Math.cos(i * 2.3)) * end ** 4;
-      return p;
-    });
-  };
-  const sections = personal ? Array.from({ length: 25 }, (_, i) => headAt(LONG_HAIR, 1.654 - .274 * i / 24))
-    : close ? LONG_HAIR : LONG_HAIR.filter((r, i) => i % 2 === 0);
-  const longRows = sections.map(([y, rx, rzF, rzB, cz], i) => ({
-    // The folded rings collapse inside the skull. Use the row's
-    // position along the hanging locks to map strands from root to tip.
-    strand: i / (sections.length - 1),
-    pts: ringY(1.64, 0.02, 0.02, 0.02, -0.03, nLong),
-    ptsL: locks(y, rx, rzF, rzB, cz),
-    skin: personal ? [BONE.HEAD, BONE.CHEST, smooth(.18, .91, i / 24) * .8]
-      : y > 1.56 ? [BONE.HEAD, BONE.HEAD, 0] : y > 1.47 ? [BONE.HEAD, BONE.CHEST, 0.4] : [BONE.HEAD, BONE.CHEST, 0.8],
-    axis: null
-  }));
-  const join = close && !personal ? shell.findIndex(row => row.strand === HAIR_JOIN) : -1;
-  if (join >= 0) {
-    // Start the hanging locks on the full-volume crown where they turn
-    // down behind the ear. Keep both shapes joined as the head narrows.
-    const root = longRows[0], crown = shell[join];
-    root.ptsF = root.pts.map(p => p.clone());
-    for (let i = nHead / 2; i <= nHead; ++i) {
-      const k = i % nHead;
-      const at = crown.ptsH[k];
-      root.ptsL[k] = at;
-      root.pts[k].lerp(crown.pts[k], .92);
-      root.ptsF[k].copy(root.pts[k]).add(crown.ptsF[k]).sub(crown.pts[k]);
-      // Follow the slope of the crown for a few centimetres before
-      // the weight of the locks takes over below the ear.
-      const next = longRows[1].ptsL[k];
-      next.x = .39 * next.x + .61 * at.x;
-      next.z = .39 * next.z + .61 * at.z - .003;
-    }
-    // Let the lobe sit entirely in front of the hair, even in profile.
-    for (const row of longRows.slice(1, 3)) for (const p of row.ptsL) {
-      p.x *= 1 - .254 * smooth(-.054, -.021, p.z);
-    }
-  }
-  const drape = B.loft(longRows, PART.LONG_HAIR, { capEnd: !personal });
-  if (join >= 0) {
-    const start = join * (nHead + 1);
-    const normals = drape.attributes.normal;
-    for (let k = nHead / 2; k <= nHead; ++k) normals.copyAt(k, cap.attributes.normal, start + k);
-    normals.copyAt(0, normals, nHead);
+  let locks;
+  if (!personal) {
+    const join = crownRows.indexOf(HAIR_JOIN);
+    locks = crowdDrape(B, PART.LONG_HAIR, BONE.HEAD, BONE.CHEST, cap, shell[join], join, nHead, close ? 19 : hi ? 8 : 4);
+  } else {
+    // The editor fits its own cut to these rows.
+    const sections = Array.from({ length: 25 }, (_, i) => headAt(LONG_HAIR, 1.654 - .274 * i / 24));
+    const rows = sections.map(([y, rx, rzF, rzB, cz], i) => ({
+      strand: i / (sections.length - 1),
+      pts: ringY(1.64, 0.02, 0.02, 0.02, -0.03, DRAPE_SLICES),
+      ptsL: ringY(y, rx, rzF, rzB, cz, DRAPE_SLICES, 2.2),
+      skin: [BONE.HEAD, BONE.CHEST, smooth(.18, .91, i / 24) * .8]
+    }));
+    B.loft(rows, PART.LONG_HAIR);
+    locks = { columns: DRAPE_SLICES, rows: sections.length, long: true };
   }
 
   // A backpack on the upper back, rounded and boxy; folded away inside the chest on those without one
@@ -897,8 +867,13 @@ function buildPersonGeometry(detail = 1, driving = false, personal = false) {
     }), PART.BEANIE, { capStart: true, capEnd: true });
   }
 
+  const layers = personal && hairLayers(
+    { columns: nHead, rows: shell.length }, locks,
+    BONE.HEAD, BONE.CHEST);
+  if (layers) B.geometries.push(layers.geo);
+  else if (close) B.geometries.push(crowdLayers(cap, nHead, shell.length, locks));
   const geo = B.build();
-  if (personal) prepareShape(geo, HEAD.m, roundHead);
+  if (personal) prepareShape(geo, HEAD.m, roundHead, layers);
   _geometryCache.set(key, geo);
   return geo;
 }
@@ -926,6 +901,7 @@ const AVATAR_SEED = -1;
 const AVATAR_FACE_SEED = 4.2;
 const avatarLook = {
   gray: uniform(0),
+  tie: uniform(0),
   live: uniform(1),
   skin: uniform(new THREE.Color(0xc68863)),
   hair: uniform(new THREE.Color(0x3a2a1a)),
@@ -960,6 +936,9 @@ function setAvatarLook(r, still = false) {
   sculptAvatar(r);
   paintPortrait(r, still);
   u.style.value.set(r.curl, r.wave, r.hem, r.flat || 0);
+  // Centre of the gathered strands in the fitted head's bind space.
+  const tie = r.hairAddOn === 'ponytail' ? .124 : r.hairAddOn === 'bun' ? .202 : 0;
+  u.tie.value = tie ? 1.52 + tie * headFit(r) : 0;
   u.trim.value.set(r.coatTrim, r.stripes, r.bootTrim);
   u.hems.value.set(r.shortSleeves, r.shorts);
 }
@@ -979,14 +958,14 @@ function pickColorFromPalette(hexArray, tNode) {
 const qrot = (q, v) => v.add(cross(q.xyz, cross(q.xyz, v).add(v.mul(q.w))).mul(2.0));
 
 /**
- * Material for one crowd mesh. `pose` is its storage buffer (STRIDE vec4s per instance). The vertex stage morphs the
+ * Material for one crowd mesh. `pose` is its storage buffer (DRAW_STRIDE vec4s per instance). The vertex stage morphs the
  * bind pose (girth, female, hair), skins it with two bones and resolves per-instance palette colours & style flags;
  * the near LOD (`detail = 1`) adds fine procedural facial/jacket/shoe detail per body part in the fragment stage,
  * while the far LOD (`detail = 0`) shades its part colours directly in the vertex stage.
  */
 function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vector4(0, 0, 0, -1)), leftOpen = uniform(0), personal = false, festive = false, soak = null, packs = true) {
-  const mat = new THREE.MeshStandardNodeMaterial({ metalness: 0 });
-  const base = int(instanceIndex).mul(STRIDE);
+  const mat = detail ? new PortraitMaterial({ metalness: 0 }) : new THREE.MeshStandardNodeMaterial({ metalness: 0 });
+  const base = int(instanceIndex).mul(DRAW_STRIDE);
   const info = pose.element(base.add(STRIDE - 1)); // seed, female (+ style flags: STYLE), girth, hair
   // Lamp: female is the 1s bit of info.y, wearing maize or Michigan blue the 2s, dressed casually (no tailored jacket
   // whatever the hash says) the 4s; pedestrian-system.js sets the flags by where and when each one's out
@@ -1007,7 +986,11 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     // hair volume on the shell (part 6), hair length on the long hair (part 7)
     const isLong = step(PART.LONG_HAIR - 0.5, skin.w);
     // the avatar's headwear presses the shell's volume down (style.w), never the long hair's length
-    const hairAmount = mix(festive ? float(0) : clamp(info.w.mul(2.0), 0.0, 1.0).mul(isCustom.mul(avatarLook.style.w).oneMinus()).mul(knit.oneMinus()), clamp(info.w.mul(2.0).sub(1.0), 0.0, 1.0), isLong);
+    // The shared drape is either seated on the crown or folded inside
+    // the head. Only change its length below the join.
+    const longAmount = personal || festive ? clamp(info.w.mul(2).sub(1), 0, 1) : step(.67, info.w);
+    const volume = festive ? float(0) : clamp(info.w.mul(2), 0, 1).mul(isCustom.mul(avatarLook.style.w).oneMinus()).mul(knit.oneMinus());
+    const hairAmount = mix(volume, longAmount, isLong);
     const hair = step(abs(skin.w.sub(6.5)), .51);
     const headShape = mix(hairAmount, lane(11).mul(1.6).sub(.51), isHead);
     const variant = attribute('hairDelta', 'vec3');
@@ -1022,7 +1005,13 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     if (personal) {
       p.assign(p.mul(portraitPart.oneMinus()).add(attribute('avatarShape', 'vec3').mul(isCustom)));
     }
-    if (detail) p.addAssign(extra.mul(isHead).mul(smile).mul(jaw.oneMinus()));
+    if (detail) {
+      const walker = personal ? isHead.mul(isCustom.oneMinus()) : isHead;
+      If(walker.greaterThan(.5), () => {
+        varyFace(p, posAttr, lane(67).mul(2).sub(1), lane(73).mul(2).sub(1), lane(13).mul(2).sub(1));
+      });
+      p.addAssign(extra.mul(isHead).mul(smile).mul(jaw.oneMinus()));
+    }
     if (detail === 1) {
       // Drop the chin around the hinge by the ear. Keep the upper lip
       // fixed to the face, even when the avatar's chin is shorter.
@@ -1034,9 +1023,48 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     if (detail) {
       const waist = smoothstep(.002, .104, abs(p.y.sub(.94))).oneMinus().mul(isPart(PART.BODY));
       p.y.addAssign(hemY.sub(.94).mul(waist));
-      const fringe = hair.mul(extra.y).mul(lane(53).mul(1.88).sub(1));
+      const fringe = hair.mul(extra.y).mul(lane(53).mul(1.88).sub(1))
+        .mul(personal ? 1 : smoothstep(.54, .88, info.w).mul(-.86).add(1));
       p.addAssign(vec3(0, fringe, fringe.mul(-.35)).mul(personal ? isCustom.oneMinus() : 1));
       p.assign(mix(p, vec3(0, 1.62, -.01), hair.mul(bald)));
+    } else if (!personal && !festive) {
+      // Match the near silhouette without evaluating the individual locks.
+      const shorten = crowdCutLength(info.w, lane).mul(.17).sub(.02);
+      p.y.addAssign(shorten.mul(extra.z).mul(hair).mul(isLong).mul(longAmount));
+    }
+    if (detail) {
+      If(hair.greaterThan(.5), () => {
+        const fall = extra.z;
+        const angle = personal ? abs(extra.x.sub(.5)).mul(-4 / 3).add(13 / 12) : extra.x;
+        const a = angle.mul(Math.PI * 2);
+        if (!personal && !festive) {
+          combCrowdHair(p, angle, fall, info, lane, { isLong, hairAmount, knit, bald, hood, hasPack, detail });
+        }
+        if (detail !== 1) return;
+        // Bend each lock progressively below its attachment. The roots on
+        // the scalp and both faces of a lock must agree even on a hard turn.
+        const bend = pose.element(base.add(STRIDE));
+        const ends = smoothstep(.08, 1, fall).mul(fall);
+        const tip = smoothstep(.56, 1, fall);
+        const delay = sin(a.mul(5)).mul(.22).add(.72);
+        const side = mix(bend.x, bend.w, tip.mul(delay));
+        const free = smoothstep(.018, .105, abs(p.z)).mul(.5).add(.5);
+        const amount = ends.mul(isLong).mul(hairAmount).mul(free).mul(bald.oneMinus());
+        // Keep the front locks over the chest and the back outside a pack.
+        const back = smoothstep(-.085, .065, p.z);
+        const trail = mix(bend.z, max(0, bend.z.negate()).mul(.26), back);
+        const bounce = bend.y.mul(sin(a.mul(7)).mul(.16).add(.61));
+        p.addAssign(vec3(side, bounce, trail).mul(amount));
+        if (!festive) {
+          // A few millimetres through the body of a short cut. Leave the
+          // hairline, the join to long hair and a tied style in place.
+          const loose = personal
+            ? smoothstep(.1, .3, info.w).mul(step(info.w, .5)).mul(isCustom).mul(step(avatarLook.tie, 0))
+            : smoothstep(.3, .5, info.w).mul(step(info.w, .56)).mul(bald.oneMinus());
+          const arch = smoothstep(.035, .39, fall).mul(smoothstep(.46, .91, fall).oneMinus());
+          p.addAssign(bend.xyz.mul(.068).mul(loose).mul(arch).mul(isLong.oneMinus()).mul(hairAmount));
+        }
+      });
     }
     if (personal) {
       // Fit the crown under the vented liner in helmets.js. Work in
@@ -1143,7 +1171,10 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   // as avatar-looks (0 ordinary coat, 1 Santa, 2 elf). Keep the costume
   // shader out of the everyday pedestrian draw.
   const code = fract(info.y.div(EXPRESSION_UNIT)).mul(8).floor();
-  const outfit = festive ? float(OUTFIT.COAT) : code;
+  // A barista can share the customer batch without wearing a backpack
+  // behind the espresso machine.
+  const atWork = step(OUTFIT.COUNTER,code);
+  const outfit = festive ? float(OUTFIT.COAT) : mix(code,float(OUTFIT.TEE),atWork);
   const tee = step(.5, outfit).mul(step(outfit, OUTFIT.SHORTS));
   const shorts = step(abs(outfit.sub(OUTFIT.SHORTS)), .25);
   const shellOn = step(abs(outfit.sub(OUTFIT.SHELL)), .25);
@@ -1194,7 +1225,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   // A seated paddler stows the bag. Keep this a uniform so boats and
   // street crowds can use the same compiled material on each LOD.
   const hasPack = festive ? float(0) : vertexStage(av(step(lane(83.0), PACK_SHARE), avatarLook.wear.z)
-    .mul(uniform(packs ? 1 : 0))).toVar();
+    .mul(uniform(packs ? 1 : 0)).mul(atWork.oneMinus())).toVar();
   const packCol = vertexStage(av(pickColorFromPalette(PACK_COLORS, lane(59.0)), avatarLook.pack)).toVar();
   const cuffCol = vertexStage(mix(coatCol.mul(0.72), shirtCol, tailored)).toVar();
   const roughnessVal = vertexStage(
@@ -1254,7 +1285,7 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     vertexStage(
       vec4(
         mix(mix(mix(mix(mix(outer, legsCol, isLeg), upperCol, isShoe), skinCol, isHead), hairCol, isHairPart), packCol, isPack),
-        mix(mix(mix(tailored, sneaker, isShoe), bald, isHairPart), faceType, isHead)
+        mix(mix(mix(mix(tailored, sneaker, isShoe), bald, isHairPart), faceType, isHead), knit, isHand)
       )
     ),
     'vPersonPartA'
@@ -1298,6 +1329,9 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
   const finish = roughnessVal.sub(shell.mul(quilt).mul(.145)).sub(fitted.mul(handDetail.z).mul(.29));
   const vLocal = varying(vertexStage(vec4(bind, finish)), 'vPersonLocal');
 
+  // Keep the same light response across necklines, shirt cuffs and
+  // wisps at the temples. Use each surface's actual skin coverage.
+  const skinWeight = mat.skinMask = property('float');
   const fabric = Fn(() => {
     const pId = vPartC.w;
     const colA = vPartA.xyz;
@@ -1314,15 +1348,17 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const dx = dFdx(q).toVar(), dy = dFdy(q).toVar();
     const height = float(0).toVar();
     const px = max(length(dx), length(dy)).max(.0002).toVar();
+    skinWeight.assign(0);
 
     If(pId.lessThan(0.5), () => {
-      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, personal, trim?.x, short));
+      outCol.assign(jacket(q, colA, colB, vPartC.xyz, param0, vCut, dx, dy, px, height, skinWeight, personal, trim?.x, short));
     })
       .ElseIf(pId.lessThan(1.5), () => {
         outCol.assign(trousers(q, colA, param0, dx, dy, px, height, trim, festive ? upperCol : avatarLook.upper));
         if (shortsHem) {
           const bare = smoothstep(.60, .614, q.y).oneMinus().mul(shortsHem);
           const sock = smoothstep(.146, .155, q.y).oneMinus();
+          skinWeight.assign(bare.mul(sock.oneMinus()));
           const calf = vPartC.xyz.mul(smoothstep(.53, .607, q.y).mul(-.25).add(1));
           outCol.assign(mix(outCol, mix(calf, color(0xd9d6cb), sock), bare));
           height.mulAssign(bare.oneMinus());
@@ -1335,12 +1371,14 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         outCol.assign(sleeve(q, colA, colB, vCut, dx, dy, px, height, trim?.x));
         if (short) {
           const bare = smoothstep(.353, .365, q.x).mul(short);
+          skinWeight.assign(bare);
           const arm = vPartC.xyz.mul(smoothstep(.35, .41, q.x).mul(.21).add(.79));
           outCol.assign(mix(outCol, arm, bare));
           height.mulAssign(bare.oneMinus());
         }
       })
       .ElseIf(pId.lessThan(4.5), () => {
+        skinWeight.assign(param0.oneMinus()); // Knit gloves cover the hand.
         if (detail === 1) {
           const g = vPartC.xyz;
           const plate = colA.mul(vec3(1.14, 1.23, 1.24)).add(vec3(.074, .033, .026));
@@ -1366,12 +1404,14 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         outCol.assign(bag(q, colA, step(9.5, pId), dx, dy, px, height));
       })
       .ElseIf(pId.greaterThan(5.5), () => {
-        outCol.assign(hairSurface(q, colA, colB, vPartC.xyz, step(6.5, pId), dx, dy, height, personal ? vPartB.w : null));
+        outCol.assign(hairSurface(q, colA, colB, vPartC.xyz, step(6.5, pId), dx, dy, height, skinWeight,
+          personal ? vPartB.w : null, personal ? avatarLook.tie : null));
       })
       .ElseIf(pId.greaterThan(4.5), () => {
+        skinWeight.assign(1);
         const custom = step(1.5, param0);
         const traits = vec2(vPartC.x, param0.sub(custom.mul(2)));
-        const fit = personal ? mix(vec4(1, 1, .065, 4.55), eyeFit, custom) : null;
+        const fit = personal ? mix(vec4(1, 1, .065, 4.8), eyeFit, custom) : null;
         const eye = eyeMotion(q, vPartC.y, vPartC.z, fit);
         const regular = portrait(q, colA, colB, traits, dx.xy, dy.xy, eye);
         outCol.assign(personal ? mix(regular, avatarPortrait(q, colA, eye, dx.xy, dy.xy, vPartC.y), custom) : regular);
@@ -1458,7 +1498,7 @@ class PersonCrowd {
       // Lamp: on WebGL (which the game forces) three.js reads a storage buffer by index only as a "PBO", a float
       // texture fetched by texel; without that the buffer is bound as a plain vertex attribute and every
       // `pose.element(i)` ignores its index, so each vertex skins from whatever vec4 shares its vertex number.
-      const pose = attributeArray(maxCount * STRIDE, 'vec4').setPBO(true).toReadOnly();
+      const pose = attributeArray(maxCount * DRAW_STRIDE, 'vec4').setPBO(true).toReadOnly();
       // Head position and right hand opening. A negative w is on foot,
       // 2 is a bareheaded rider and 3 fits the rider's hair to a helmet.
       const driver = uniform(new THREE.Vector4(0, 0, 0, -1));
@@ -1531,9 +1571,19 @@ class PersonCrowd {
       const h = rig.headPosition, view = l.driver.value;
       view.set(h.x, h.y, h.z, view.w);
     }
-    const offset = l.count * STRIDE * 4;
+    const offset = l.count * DRAW_STRIDE * 4;
     const data = l.pose.value.array;
     data.set(rig.pose, offset);
+    if (l === this.lods[0]) {
+      const at = offset + STRIDE * 4;
+      const loose = rig.seed === AVATAR_SEED || rig.pose[STRIDE * 4 - 1] > .3;
+      if (loose && !this.driving && (!rig.perched || rig.hairClock != null) && !rig.diving && !rig.ragdolling) {
+        hairMotion(rig).toArray(data, at);
+      } else {
+        data.fill(0, at, at + 4);
+        if (rig.hairMotion) rig.hairMotion.time = NaN;
+      }
+    }
     if (l === this.lods[0] && !this.driving) relaxHands(rig, data, offset, this.grasp ?? 0);
     // A gait solved on a moving floor stays local to that floor.
     // Place only the draw copy in town, including both solved hands.
@@ -1568,9 +1618,9 @@ class PersonCrowd {
         if (!hideEmpty) {
           if (!l.hasZero) {
             const attr = l.pose.value;
-            attr.array.fill(0, 0, STRIDE * 4);
+            attr.array.fill(0, 0, DRAW_STRIDE * 4);
             attr.clearUpdateRanges();
-            attr.addUpdateRange(0, STRIDE * 4);
+            attr.addUpdateRange(0, DRAW_STRIDE * 4);
             attr.needsUpdate = true;
             l.hasZero = true;
           }
@@ -1587,7 +1637,7 @@ class PersonCrowd {
       l.mesh.visible = true;
       const attr = l.pose.value;
       attr.clearUpdateRanges();
-      attr.addUpdateRange(0, l.count * STRIDE * 4);
+      attr.addUpdateRange(0, l.count * DRAW_STRIDE * 4);
       attr.needsUpdate = true;
       // Lamp: on WebGL the shader reads the texture copy, which three.js refreshes only from compute shaders
       if (attr.pbo) attr.pbo.needsUpdate = true;
@@ -1740,6 +1790,24 @@ const hash01 = (x) => {
   const v = Math.sin(x * 12.9898) * 43758.5453;
   return v - Math.floor(v);
 };
+
+// Give a walker a consistent carriage, even when someone else sets
+// their pace. A more tucked elbow shortens the arm swing. Longer,
+// looser strides get more rotation through the shoulders.
+function walkingStyle(seed, pace) {
+  const brisk = smooth(1.2, 1.75, pace);
+  const tucked = hash01(seed + 7.31) ** 2;
+  const loose = hash01(seed + 4.19) * (1 - .63 * tucked);
+  return {
+    pitch: -.032 + .052 * brisk + .056 * hash01(seed + .6),
+    twist: -.17 + .48 * loose,
+    sway: .81 + .47 * loose,
+    spring: .73 + .55 * hash01(seed + 9.2),
+    elbow: -.06 + .36 * tucked + .1 * brisk,
+    swing: .86 + .21 * brisk + .16 * loose - .28 * tucked,
+    bias: .23 * (hash01(seed + 1.61) - .5)
+  };
+}
 // Highest a hip at (hx, hz) can be with a leg of length `reach` down to the ankle at (ax, ay, az)
 const reachTop = (ax, ay, az, hx, hz, reach) => {
   const dx = ax - hx;
@@ -1823,15 +1891,17 @@ function ankleAt(px, py, pz, yaw, pitch, pivot, s, out, slope) {
 class PersonRig {
   /**
    * @param {object} o - seed (dresses them), scale (height / 1.75 m), female, girth (build, ~0.9-1.15),
-   *   hair (0 short .. 0.5 voluminous .. 1 long), armSwing & stride (gait personality, ~1)
+   *   hair (0 short .. 0.5 voluminous .. 1 long), armSwing & stride (gait personality, ~1),
+   *   pace (preferred speed in m/s for a street walker's carriage)
    */
-  constructor({ seed = 0, scale = 1, female = false, girth = 1, hair = 0.2, armSwing = 1, stride = 1 } = {}) {
+  constructor({ seed = 0, scale = 1, female = false, girth = 1, hair = 0.2, armSwing = 1, stride = 1, pace } = {}) {
     this.seed = seed;
     this.s = scale;
     this.female = female ? 1 : 0;
     this.girth = girth;
     this.armSwing = armSwing;
     this.stride = stride;
+    this.walkStyle = pace == null ? null : walkingStyle(seed, pace);
     this.bind = BIND[this.female];
     this.placed = false;
     this.x = 0;
@@ -1897,6 +1967,7 @@ class PersonRig {
   // `fit` has a short player (under 1) slide forward on a seat till their hands reach (fitReach, grip). A new height stands
   // them up again (`placed`) so their feet start on the ground.
   applyLook({ seed = 0, scale = 1, girth = 1, female = false, hair = 0.2, clearance = 0 }) {
+    if (this.hairMotion) this.hairMotion.time = NaN;
     const i = (STRIDE - 1) * 4;
     this.seed = seed;
     if (this.s !== scale) this.placed = false;
@@ -2026,6 +2097,7 @@ class PersonRig {
   }
 
   reset(x, z, yaw, ground, owner = null, updatePose = true) {
+    if (this.hairMotion) this.hairMotion.time = NaN;
     if (this.rag) this.rag.rest = false;
     this.glide = 0;
     this.perched = false;
@@ -2475,7 +2547,8 @@ class PersonRig {
     const latR = (right.ax - x) * cosY - (right.az - z) * sinY;
     const cSum = left.contact + right.contact;
     const weightLat = cSum > 0.01 ? (left.contact * latL + right.contact * latR) / cSum : 0;
-    const swayTarget = weightLat * 0.4 * g * (1 - run * 0.65) - this.bank * 0.45 * s
+    const sway = this.walkStyle ? lerp(this.walkStyle.sway, 1, run) : 1;
+    const swayTarget = weightLat * 0.4 * g * sway * (1 - run * 0.65) - this.bank * 0.45 * s
       + (IDLE.shift * this.lean + 0.004 * Math.sin(this.time * 0.7)) * s * idle;
     this.sway += (swayTarget - this.sway) * _e12;
     const activeSplit = this.thighSplit || spreadF;
@@ -2509,7 +2582,7 @@ class PersonRig {
     this.standY += (this.standingHeight(groundAvg) - this.standY) * ease(dt, 0.085);
     const stepRatio = f > 0 ? Math.min(1.2, speed / (2 * f * 0.72 * s)) : 0;
     const walkWave = 0.5 + 0.5 * Math.cos(4 * Math.PI * (this.phase - 0.13));
-    const walkDrop = s * g * GAIT.bob * stepRatio * walkWave;
+    const walkDrop = s * g * GAIT.bob * stepRatio * walkWave * (this.walkStyle?.spring ?? 1);
     const runWave = 0.5 + 0.5 * Math.cos(4 * Math.PI * (this.phase - duty * 0.45));
     const runAmp = lerp(0.036, 0.02, sprint);
     const runBase = lerp(0.014, 0.022, sprint);
@@ -3468,8 +3541,9 @@ class PersonRig {
     // the other walker without changing a player's steering or leash grip.
     const chat = this.dogChat;
     const speech = !chat && !pet && !sport && this.speech;
-    let greeting = speech ? speech.hand * idle : 0;
-    let answer = speech ? speech.nod * idle : 0, glance = 0;
+    const talking = speech?.walking ? (1 - run) * (1 - airB) : idle;
+    let greeting = speech ? speech.hand * talking * (speech.walking ? .64 : 1) : 0;
+    let answer = speech ? speech.nod * talking : 0, glance = 0;
     if (chat && chat.a.conversation===chat && chat.b.conversation===chat) {
       const first=chat.a.rig===this;
       const self=first?chat.a:chat.b, other=first?chat.b:chat.a;
@@ -3481,13 +3555,16 @@ class PersonRig {
       greeting=weight*smooth(0,.6, .6-Math.abs(left-(first?2.48:1.13)));
       answer=weight*.09*Math.sin(left*11)*smooth(0,.45, .45-Math.abs(left-(first?1.17:2.42)));
     }
-    const chestLean = 0.012 + (0.018 * g + (0.065 + 0.035 * sprint) * run) * fwdLean
+    const style = this.walkStyle;
+    const walk = g * (1 - run) * (1 - airB);
+    const twist = 1.75 + (style?.twist ?? 0) * walk;
+    const chestLean = 0.012 + ((style?.pitch ?? 0) * walk + 0.018 * g + (0.065 + 0.035 * sprint) * run) * fwdLean
       + 0.2 * prepSquat * (1 - 0.5 * run) - 0.07 * airB * clamp01(vyNorm) + 1.15 * landNorm;
     const gaze = pet || sport || chat || this.smile || this.portraitPose ? null : this.gaze;
     _qChest.copy(_qPelvis)
-      .multiply(qY(_q, -1.75 * this.pelvisYaw + (sport?.twist || 0) + .37*glance + (gaze?.shoulder || 0)))
+      .multiply(qY(_q, -twist * this.pelvisYaw + (sport?.twist || 0) + .37*glance + (gaze?.shoulder || 0)))
       .multiply(qX(_q, chestLean + lean + breathe + (sport?.lean || 0) + (pet ? (pet.target ? .93 : .75)*pet.kneel - .38*pet.brace : 0)))
-      .multiply(qZ(_q, -0.8 * this.pelvisRoll + (speech ? speech.tilt * idle : 0)));
+      .multiply(qZ(_q, -0.8 * this.pelvisRoll + (speech ? speech.tilt * talking : 0)));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     const look = this.portraitPose ? 0 : (Math.sin(this.time * 0.37 + this.seed) * 0.22 + this.crossingLook) * idle * idle;
     const headPitch = 0.015 * idle - 0.02 * run * (1 - this.back) - 0.16 * prepSquat - 0.04 * airB * clamp01(vyNorm) - 0.38 * landNorm;
@@ -3505,12 +3582,14 @@ class PersonRig {
     const fwdRun = run * (1 - 0.6 * this.back);
     const moveJump = smooth(0.75, 3.3, this.speed) * (1 - 0.45 * this.back);
     const backScale = 1 - 0.42 * this.back;
+    const bend = style ? style.elbow * (walk + .35 * idle) : 0;
     for (let i = 0; i < 2; i++) {
       const side = SIDES[i];
       const drive = -side * armSignal * armScale;
       const posD = 0.5 * (drive + Math.sqrt(drive * drive + 0.015));
       const negD = posD - drive;
-      const walkFlex = drive * 0.46;
+      const swing = style ? 1 + (style.swing - 1 + side * style.bias) * walk : 1;
+      const walkFlex = drive * 0.46 * swing - .36 * bend;
       const runFlex = -0.03 + posD * (0.58 + 0.1 * sprint) - negD * (0.64 + 0.12 * sprint);
       const prepArmFlex = (-0.52 * prepBackswing + 0.42 * prepDrive) * backScale;
       const landArmFlex = landNorm * 0.78 * (1 - 0.65 * run) * (1 - 0.5 * this.back);
@@ -3557,7 +3636,7 @@ class PersonRig {
         .multiply(qY(_q, crossIn))
         .multiply(qX(_q, -flex));
       this.writeBone(LIMB.upperArm[i], _qUpper, _shoulder);
-      const walkElbow = (relaxed + .095) * idle + .15 * g + .42 * posD;
+      const walkElbow = (relaxed + .095) * idle + .15 * g + .42 * posD * swing + bend;
       const runElbow = (1.14 + 0.08 * sprint) + posD * (0.38 + 0.1 * sprint) - negD * 0.1;
       const prepElbow = 0.42 * prepBackswing + 1.15 * prepDrive;
       const groundElbow = lerp(walkElbow, runElbow, fwdRun) + prepElbow + landNorm * 1.95 * (1 - 0.65 * run);

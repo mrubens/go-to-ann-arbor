@@ -8,7 +8,7 @@ import { SHOP, shopBays, shopOpenShares } from './shop-types.js';
 const smooth = THREE.MathUtils.smoothstep;
 const frac = (x) => x - Math.floor(x);
 
-function paperCup(fine) {
+export function paperCup(fine) {
   const pieces = [];
   const N = fine ? 14 : 9;
   const color = new THREE.Color();
@@ -87,7 +87,7 @@ const matrix = new THREE.Matrix4(),
 
 // A sip has a lift, a short tip at the rim and a separate descent.
 // Work from the posed head, so the rim follows a nod or an uphill step.
-export function liftCup(rig, sip, tilt, clock, seated, out) {
+export function liftCup(rig, sip, tilt, clock, seated, out, offer, reach = 0) {
   const s = rig.s;
   rig.chestTransform(head, turn);
   at.set(0.235, (seated ? 0.116 : 0.055) + 0.014 * Math.sin(clock * 3.9 + rig.seed), 0.327)
@@ -110,6 +110,7 @@ export function liftCup(rig, sip, tilt, clock, seated, out) {
     .addScaledVector(axis, -0.075)
     .addScaledVector(forward, 0.043);
   at.lerp(palm, sip).addScaledVector(forward, 0.073 * Math.sin(Math.PI * sip));
+  if (offer) at.lerp(offer, reach);
   rig.reachHand(0, at, 1, axis, 0.1 * sip);
   rig.handAt(0, palm);
   return out.makeRotationFromQuaternion(rotation).setPosition(palm);

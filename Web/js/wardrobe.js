@@ -1,9 +1,9 @@
 // One shared filtered tile for the skinned characters. All the material
 // coordinates move with the bind pose, including on a bike or in a kayak.
-import { If, abs, color, float, fract, length, max, min, mix, sin, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
+import { If, abs, atan, color, cos, float, fract, length, max, min, mix, sin, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
 import { surfaceGrain, surfaceTile } from './surface-tile.js';
 
-export const HAIR_JOIN = .64;
+export const HAIR_JOIN = .46;
 let tile;
 function fibers() {
   if (tile) return tile;
@@ -28,15 +28,147 @@ function fibers() {
   return tile;
 }
 
+// Use the same cut at every distance, including on actors with
+// intermediate hair lengths such as bus passengers. 0 = long, 1 = bob.
+export function crowdCutLength(volume, lane) {
+  return max(smoothstep(.14, .9, lane(79)), smoothstep(.67, .98, volume).oneMinus());
+}
+
+export function combCrowdHair(p, angle, fall, info, lane, { isLong, hairAmount, knit, bald, hood, hasPack, detail }) {
+  const a = angle.mul(Math.PI * 2);
+  // Different parts, lengths and curl on the same crowd mesh.
+  // The first long ring and the cap at HAIR_JOIN share a frame.
+  const along = mix(fall, fall.mul(1.41).add(HAIR_JOIN), isLong);
+  const wave = lane(31), part = lane(47).sub(.5);
+  const tight = smoothstep(.61, .91, wave);
+  const x = sin(a.add(Math.PI / 2)), z = sin(a);
+  const arch = smoothstep(.01, .25, along).mul(smoothstep(.68, .985, along).oneMinus());
+  const free = hairAmount.mul(bald.oneMinus()).mul(knit.oneMinus());
+  const ripple = sin(a.mul(7).add(along.mul(9))).mul(sin(a.mul(4).sub(along.mul(6))));
+  const front = smoothstep(.02, .91, z);
+  const flowing = step(.67, info.w);
+  const bangs = smoothstep(.66, .93, lane(83).oneMinus()).mul(flowing).mul(knit.oneMinus());
+  const lift = tight.mul(ripple.mul(.005).add(.007)).mul(arch).mul(free).mul(front.mul(-.41).add(1));
+  const brush = arch.mul(front).mul(free);
+  p.addAssign(vec3(x, along.oneMinus(), z).mul(lift));
+  // Sweep tangentially around the skull. Translating across it
+  // exposed dots of skin through the temple opposite the part.
+  const sweep = part.mul(flowing.mul(.028).add(.021)).mul(brush);
+  p.x.addAssign(sweep.mul(z));
+  p.z.subAssign(sweep.mul(x));
+  p.y.addAssign(brush.mul(x.mul(part).mul(.022).sub(.001)));
+  // A parted cut turns up from the forehead before falling on
+  // either side. Keep the last ring close to the sloping brow.
+  const atPart = smoothstep(.0, .63, abs(x)).oneMinus();
+  const root = smoothstep(.27, .89, along).mul(smoothstep(.6, .77, along).mul(isLong).oneMinus());
+  const rise = root.mul(front).mul(flowing).mul(free).mul(atPart.mul(.002).add(.004));
+  const parting = atPart.mul(brush).mul(flowing);
+  p.y.subAssign(parting.mul(.004));
+  p.y.addAssign(rise);
+  p.z.subAssign(rise.mul(.4));
+  const below = smoothstep(HAIR_JOIN, .86, along).mul(isLong.oneMinus()).mul(flowing).mul(free);
+  const under = below.mul(mix(smoothstep(.65, .96, z).mul(-.91).add(1), smoothstep(.33, .78, z).oneMinus(), bangs));
+  p.x.subAssign(x.mul(.023).mul(under));
+  p.z.subAssign(z.mul(.024).mul(under));
+  const fringe = below.mul(bangs).mul(front);
+  p.y.subAssign(fringe.mul(sin(a.mul(9)).mul(.003).add(.025).add(x.mul(part).mul(.035))));
+  p.z.addAssign(fringe.mul(.01));
+  p.x.addAssign(fringe.mul(part).mul(.024));
+  if (detail === 1) {
+    // Lift a swept forelock, or let it fall just over the brow.
+    // Keep the last ring fitted and the shared drape seam fixed.
+    const fringe = smoothstep(.15, .8, lane(53)).oneMinus();
+    const flow = sin(a.mul(8).add(along.mul(4)).sub(part.mul(4)));
+    const curl = ripple.mul(.002).add(flow.mul(.001)).mul(tight);
+    const cap = sin(along.mul(Math.PI).min(Math.PI)).mul(front).mul(free).mul(flowing.mul(-.82).add(1));
+    const quiff = mix(.008, -.002, fringe).add(flow.mul(.0017)).add(curl);
+    const turn = part.mul(.021).mul(tight.oneMinus());
+    p.addAssign(vec3(turn.mul(z), quiff, fringe.mul(.004).add(curl).sub(turn.mul(x))).mul(cap));
+  }
+  const drop = fall.mul(isLong).mul(hairAmount).mul(bald.oneMinus());
+  If(drop.greaterThan(0), () => {
+    const sweepSide = smoothstep(.7, .8, angle).mul(2).sub(1);
+    const sidePart = sweepSide.mul(part);
+    const edge = smoothstep(.71, .998, z);
+    const arc = smoothstep(0, .092, drop).mul(smoothstep(.085, .28, drop).oneMinus()).mul(edge).mul(bangs.oneMinus());
+    const forelock = lane(53).mul(.008).add(.004).sub(sidePart.mul(.013));
+    p.y.subAssign(arc.mul(forelock));
+    p.x.subAssign(sweepSide.mul(arc).mul(.004));
+    const spread = smoothstep(0, .082, drop).mul(smoothstep(.09, .34, drop).oneMinus());
+    p.x.addAssign(sweepSide.mul(bangs).mul(spread).mul(edge).mul(.006));
+    p.z.addAssign(arc.mul(.006));
+    // A low side part can cross a wide brow. Roll the locks over
+    // its curvature rather than letting the temple poke through.
+    const forehead = max(0, p.y.sub(1.656)).toVar();
+    const brow = float(.093).sub(p.x.mul(p.x).mul(7.7)).sub(forehead.mul(forehead).mul(8.5));
+    const temple = smoothstep(.38, .78, z).mul(smoothstep(.01, .05, drop)).mul(smoothstep(.17, .33, drop).oneMinus());
+    p.z.addAssign(max(0, brow.sub(p.z)).mul(temple));
+    // Vary the whole shape from a jaw-length bob to long loose
+    // waves. Let the sides part at each shoulder, with the front
+    // locks over the chest and the back clear of a hood or pack.
+    const cut = crowdCutLength(info.w, lane);
+    const tip = drop.mul(drop).mul(drop);
+    const radial = p.x.mul(9.5).toVar();
+    const tuck = smoothstep(.085, .36, drop).mul(smoothstep(.06, .94, z))
+      .mul(max(smoothstep(.086, .41, radial.mul(part)), bangs.mul(.47)));
+    const wisps = sin(a.mul(7).add(wave.mul(5))).mul(.011).add(.034).sub(cut.mul(.046));
+    const length = cut.mul(-.17).add(.314);
+    const depth = drop.mul(length).sub(front.mul(wisps).mul(tip));
+    const path = z.sub(tuck.mul(.52));
+    const over = smoothstep(-.46, .71, path);
+    // A bob ends above the collar. Only bend over the pack or
+    // fan out across the shoulders if the ends reach that far.
+    const rests = smoothstep(.152, .216, length);
+    const reach = mix(.199, .252, hasPack);
+    const shoulder = mix(smoothstep(.068, reach, depth), smoothstep(.094, .223, depth), over).mul(rests);
+    const saddle = smoothstep(.01, .61, abs(path)).oneMinus();
+    const bridge = saddle.mul(max(0, depth.sub(.158)));
+    const curl = sin(drop.mul(11.6).add(a.mul(4)).add(wave.mul(5))).mul(wave).mul(.012).mul(smoothstep(.12, .48, drop));
+    const taper = tip.mul(.012).add(shoulder.mul(.016).mul(front)).add(tuck.mul(.004));
+    p.x.addAssign(radial.mul(curl.sub(taper).add(saddle.mul(shoulder).mul(.023))));
+    p.y.addAssign(drop.mul(.294).sub(depth).add(bridge));
+    const pack = info.z.sub(1).mul(.216).add(.146).mul(hasPack);
+    const back = max(pack, hood.mul(.076)).add(.122).negate();
+    const chest = info.z.mul(.088).add(smoothstep(.207, .302, depth).mul(.019)).add(hasPack.mul(.018));
+    const contour = mix(back, chest, over).add(path.mul(.012)).add(abs(x).mul(.023).mul(over.oneMinus()));
+    const loose = mix(p.z.sub(tuck.mul(.055)), contour, shoulder.mul(.94));
+    const inward = mix(.022, mix(.01, .001, hasPack), rests);
+    p.z.assign(loose.add(curl.mul(z)).sub(inward.mul(tip).mul(z)));
+    // The folded sides of a hood are wider than the neck.
+    const collar = smoothstep(.018, .112, abs(p.z.add(.095))).oneMinus()
+      .mul(smoothstep(1.443, 1.546, p.y).oneMinus()).mul(hood).mul(isLong);
+    p.x.addAssign(radial.mul(.036).mul(collar));
+  });
+}
+
 // q.xy runs around the scalp and down each meridian, continuing down
 // the longer locks. Taper the lift and value at the crown and roots.
-export function hairSurface(q, tint, skin, style, long, dx, dy, height, gray = null) {
+export function hairSurface(q, tint, skin, style, long, dx, dy, height, skinWeight, gray = null, tie = null) {
   const scale = vec2(3, mix(.9, 1.75, long));
   const along = q.y.mul(scale.y).add(long.mul(HAIR_JOIN * .9));
-  const curl = sin(along.mul(6.9).add(style.y.mul(6))).mul(style.x).mul(.044);
-  const flow = along.min(.9).mul(.26).add(curl);
+  const a = q.x.mul(6.283185);
+  const brow = sin(a);
+  const front = smoothstep(.14, .93, brow);
+  const part = style.y.sub(.5);
+  const tight = smoothstep(.61, .91, style.x);
+  // Sweep round the forehead, then hang straight down at the back.
+  // The two sides of the part turn away from one another.
+  const split = cos(a).add(part.mul(1.25)).sub(along.mul(.13));
+  const direction = smoothstep(-.27, .27, split).sub(.5);
+  const wave = sin(along.mul(7.3).add(style.y.mul(6)).add(a.mul(3)));
+  const turn = sin(along.mul(21).add(a.mul(11)).add(wave.mul(1.7)));
+  const curl = wave.mul(style.x).mul(.042).add(turn.mul(.022).mul(tight));
+  const sweep = part.mul(.69).add(direction.mul(.16)).mul(front).add(part.mul(.19));
+  const flow = smoothstep(0, .94, along).mul(sweep).add(curl);
   let st = vec2(q.x.mul(3).add(style.y).add(flow), along.add(style.x));
   const own = gray ? step(0, gray) : null;
+  if (!own) {
+    // In the long cuts the mesh itself sweeps from the part to the
+    // cheek. Keep strands running with that curve even near the seam.
+    const loose = smoothstep(.55, .89, style.z);
+    const comb = q.x.mul(4).add(style.y).add(curl.mul(.42)).add(wave.mul(.012));
+    st = mix(st, vec2(comb, along.mul(.74).add(style.x)), loose);
+  }
   if (own) {
     const down = q.y.mul(scale.y).add(long.mul(.9));
     const wave = q.x.mul(25.133);
@@ -45,17 +177,29 @@ export function hairSurface(q, tint, skin, style, long, dx, dy, height, gray = n
     const lock = q.x.mul(4).add(style.y).add(kink).add(smoothstep(0, .97, down).mul(.16));
     const turn = smoothstep(1.28, 1.92, style.x);
     const ring = sin(wave.mul(4).add(down.mul(14))).add(down.mul(32));
-    st = mix(st, vec2(lock.add(sin(ring).mul(.06).mul(turn)), down), own);
+    let comb = vec2(lock.add(sin(ring).mul(.06).mul(turn)), down);
+    if (tie) {
+      // Follow the head from temple to elastic. Three complete turns
+      // of the repeating tile meet under the tie, including at the nape.
+      const a = q.x.mul(6.283185);
+      const x = cos(a).mul(sin(q.y.mul(1.81))).mul(.094);
+      const h = q.z.sub(tie);
+      const side = atan(x, h).mul(3 / 6.283185);
+      const back = sin(a).mul(sin(q.y.mul(1.83)));
+      comb = mix(comb, vec2(side.add(back.mul(.056)), back.mul(.74)), step(1, tie));
+    }
+    st = mix(st, comb, own);
   }
   const yarn = texture(fibers(), st).grad(dx.xy.mul(scale), dy.xy.mul(scale)).toVar();
-  let fibersRG = yarn.rg;
+  const wool = vec2(yarn.a.sub(.5).mul(1.48).add(.5), yarn.a);
+  let fibersRG = mix(yarn.rg, wool, smoothstep(.61, .92, style.x).mul(.47));
   if (own) {
     // The wool channel is less directional, including at the clipper line.
     const cropped = smoothstep(.05, .1, style.z).oneMinus();
     const tight = max(cropped, smoothstep(1.04, 1.82, style.x));
-    fibersRG = mix(yarn.rg, vec2(yarn.a.sub(.5).mul(1.48).add(.5), yarn.a), own.mul(tight)).toVar();
+    fibersRG = mix(fibersRG, mix(yarn.rg, wool, tight), own).toVar();
   }
-  const forehead = smoothstep(.5, .715, sin(q.x.mul(6.283185)));
+  const forehead = own ? smoothstep(.5, .715, brow) : smoothstep(-.22, .17, brow);
   const falls = smoothstep(.51, .6, style.z);
   const root = mix(1, forehead, falls).mul(long.oneMinus());
   // Fade the bump before the roots meet the skin. Otherwise the
@@ -63,8 +207,8 @@ export function hairSurface(q, tint, skin, style, long, dx, dy, height, gray = n
   const ends = smoothstep(.83, 1, q.y);
   const lit = smoothstep(.79, .933, q.y).mul(root).oneMinus();
   const lift = smoothstep(.05, .34, q.y.add(long)).mul(ends.oneMinus().mul(.6).add(.4)).mul(lit);
-  height.assign(fibersRG.y.sub(.5).mul(.00145).mul(lift));
-  const high = fibersRG.x.mul(1.43).add(.316);
+  height.assign(fibersRG.y.sub(.5).mul(.00092).mul(lift));
+  const high = fibersRG.x.mul(1.21).add(.416);
   const dark = smoothstep(.0, .35, q.y.add(long)).mul(.37).add(.62);
   // Individual lighter strands, first around the temples.
   if (gray) {
@@ -73,23 +217,47 @@ export function hairSurface(q, tint, skin, style, long, dx, dy, height, gray = n
     const white = smoothstep(-.05, .39, at).mul(smoothstep(.0, .54, amount));
     tint = mix(tint, vec3(.64, .61, .57), mix(amount.pow(1.6), white, .24));
   }
-  const base = tint.add(vec3(.006, .005, .004)).mul(high.mul(high).mul(dark));
+  let base = tint.add(vec3(.006, .005, .004)).mul(high.mul(high).mul(dark));
   // A few strands reach past their neighbours. Blend into the scalp at
   // the actual root, leaving the locks that fall to the shoulders solid.
   const fringe = yarn.r.sub(.5).mul(.074).add(yarn.a.sub(.5).mul(.033));
   // The shared haircut has fewer rings. Finish the fade before that
   // wider last strip disappears into the head. Its tint meets the skin.
-  const crowdEdge = vec3(.842, .943, .985);
-  const edge = own ? mix(crowdEdge, vec3(.905, .977, .807), own) : crowdEdge;
-  let blend = smoothstep(edge.x, edge.y, q.y.add(fringe)).mul(root);
-  if (own) {
+  // Carry the darker temple pigment up between the roots. Leave the
+  // centre of the forehead and the nape at their natural skin tone.
+  const temple = front.mul(front.oneMinus());
+  const crowdEdge = vec3(.842, .943, temple.mul(-.81).add(.975));
+  const edge = own ? mix(crowdEdge, vec3(.905, .977, temple.mul(-.5).add(.902)), own) : crowdEdge;
+  let blend;
+  if (!own) {
+    // Short cuts show progressively more scalp at the temples and
+    // the nape. Keep the fringe and the start of the drape opaque.
+    const clipped = smoothstep(.064, .394, style.z).oneMinus();
+    const fade = clipped.mul(.66).add(.225).mul(front.mul(.9).oneMinus()).mul(root);
+    const fleck = yarn.a.sub(.5);
+    const depth = q.y.add(fleck.mul(.115)).add(fringe);
+    const taper = smoothstep(mix(.78, .42, clipped), .94, depth);
+    const arch = smoothstep(.76, 1, brow).oneMinus().mul(front);
+    const recession = clipped.mul(arch).mul(style.x.mul(.19).add(.04)).add(clipped.mul(.035));
+    blend = max(smoothstep(.805, .952, depth.add(recession)).mul(root), taper.mul(fade));
+    const buzz = smoothstep(.028, .108, style.z).oneMinus();
+    blend = max(blend, yarn.a.mul(.462).mul(buzz));
+    const groove = smoothstep(.006, .07, abs(split.add(fleck.mul(.03)))).oneMinus()
+      .mul(front).mul(smoothstep(.04, .22, along)).mul(tight.oneMinus()).mul(root);
+    const roots = smoothstep(.56, .91, q.y).mul(root).mul(clipped.oneMinus());
+    const splitRoot = smoothstep(.015, .12, abs(cos(a))).oneMinus().mul(front)
+      .mul(falls).mul(smoothstep(.36, .8, along).oneMinus());
+    base = mix(base.mul(roots.mul(-.34).add(1)).mul(splitRoot.mul(-.15).add(1)), skin, groove.mul(.024));
+  } else {
+    blend = smoothstep(edge.x, edge.y, q.y.add(fringe)).mul(root);
     const clip = smoothstep(.05, .08, style.z).oneMinus();
     const stubble = smoothstep(.023, .036, style.z).oneMinus();
     const temples = smoothstep(1.643, 1.708, q.z.add(yarn.a.sub(.5).mul(.032))).oneMinus();
     const trim = mix(temples.mul(.975), yarn.a.mul(.66), stubble);
     blend = max(trim.mul(clip).mul(own), blend);
   }
-  return mix(base, skin.mul(edge.z), blend);
+  skinWeight.assign(blend);
+  return mix(base, skin.mul(edge.z), skinWeight);
 }
 
 // Keep thin stitching under a pixel, including its normal relief.
@@ -166,7 +334,7 @@ function festiveCoat(q, cloth, fabric, front, px, style, height) {
 // per-actor flags (hood, quilted shell, team colours, backpack).
 const campusTrim = cloth => mix(color(0xffc324), color(0x0d2647), step(.25, cloth.r));
 const edgeShade = d => smoothstep(0, .019, abs(d)).oneMinus();
-export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, personal = false, style = null, short = null) {
+export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height, skinWeight, personal = false, style = null, short = null) {
   const fabric = weave(plane(q), plane(dx), plane(dy));
   const x = abs(q.x), y = q.y, front = smoothstep(.015, .062, q.z);
   const back = smoothstep(.02, .053, q.z.negate());
@@ -174,6 +342,7 @@ export function jacket(q, cloth, shirt, under, tailored, cut, dx, dy, px, height
   // A level cut exposes skin across the shoulders outside a jacket.
   const neckline = y.sub(min(x, .068).mul(.16)).add(front.mul(.004));
   const neck = smoothstep(1.490, 1.499, neckline);
+  skinWeight.assign(neck);
   const torso = smoothstep(.936, .944, y).mul(neck.oneMinus());
   const exposed = smoothstep(1.46, 1.5, y);
   const shoulder = y.sub(1.38).add(x.mul(.21)).add(back.mul(.032));

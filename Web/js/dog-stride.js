@@ -146,7 +146,9 @@ function solveLeg(d, i, s) {
 function follow(d, dt, ox, oz, fx, fz, side) {
   if (sideStep(d,dt)) { d.age += dt; return; }
   const s = d.breed.scale, out = (side < 0 ? .53 : .68) * Math.max(.8, s) * side;
-  const tx = ox + fz * out + fx * .668, tz = oz - fx * out + fz * .668;
+  const ahead = .668 + (1 - Math.abs(side)) * .4;
+  const tx = d.tether?.x ?? ox + fz * out + fx * ahead;
+  const tz = d.tether?.z ?? oz - fx * out + fz * ahead;
   if (!d.placed || (d.x - tx) ** 2 + (d.z - tz) ** 2 > 2.4 ** 2) {
     d.x = tx; d.z = tz; d.vx = d.vz = 0; d.speed = 0;
     d.yaw = Math.atan2(fx, fz); d.placed = true; d.active = false;
@@ -383,6 +385,12 @@ function pose(d, dt, s, move) {
   const sniff = r ? r.sniff : (1 - move) * Math.pow(Math.max(0, Math.sin(.83 * t + seed - 1)), 7);
   let glance = .177 * Math.sin(t * 1.8 + seed) * (1 - .72 * move);
   let nod = .079 + .038 * bob + sniff * .39 + .019 * Math.sin(5.46 * t);
+  if (d.tether) {
+    const { owner, interest } = d.tether;
+    const a = Math.atan2(owner.x-d.x, owner.z-d.z) - d.yaw;
+    glance += (clamp(Math.atan2(Math.sin(a),Math.cos(a)),-.92,.92)-glance)*interest;
+    nod += (-.39 - nod)*interest;
+  }
   if (r) {
     glance = glance * (1 - r.interest) + r.look + .18 * r.shake * Math.sin(t*30);
     nod += .46*r.sniff + .593*r.slip - .25*r.bark - r.up - .07*r.wind + .48*r.sit + .22*r.squat - .22*r.swim;
@@ -457,7 +465,8 @@ function pose(d, dt, s, move) {
   for (let i = 0; i < 4; i++) {
     const wave = Math.sin(t * (6.4 + d.id * .013) + seed - i * .37)
       + (r ? r.wag*.65*Math.sin(16*t - .49*i) + r.shake*.58*Math.sin(t*30 - .47*i) : 0)
-      + (d.hello>0 ? .78*Math.sin(19*t-.46*i) : 0);
+      + (d.hello>0 ? .78*Math.sin(19*t-.46*i) : 0)
+      + (d.tether ? d.tether.interest*.92*Math.sin(17*t-.46*i) : 0);
     const turn = ((.176 + .102 * i) * wave + .09 * Math.sin(.82 * t + seed))*(1-.93*(r?.stalk || 0));
     let lift = r?.ride ? -.16 + .19*Math.sin(t*14) : pitch + carry + (d.breed.curl ?? 0)*i + .112*Math.cos(t*5-.3*i);
     if (r?.stalk) lift += (.04 - lift)*r.stalk;

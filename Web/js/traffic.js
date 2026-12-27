@@ -5541,6 +5541,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     buses,
     peds: pedestrianSystem.peds,
     setArcade: pedestrianSystem.setArcade,
+    shopWalks: pedestrianSystem.shopWalks,
     setBikeRoutes(routes) {
       trailRides.setBikeRoutes(routes);
       pedestrianSystem.setBikeRoutes(routes);

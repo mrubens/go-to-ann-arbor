@@ -406,13 +406,13 @@ const BUILD = {
     return { geo: piece(glasses(true)), mat: GLOSS };
   },
   ponytail() {
-    // Sweep a single continuous surface through the tie. The same
-    // strand angles drive the relief, highlights and uneven cut ends.
-    const segments = 27, radial = 96;
+    // The gathered centre tapers inside the longer locks. Each lock
+    // leaves the same tie, then takes its own path to a finer end.
+    const segments = 23, radial = 56;
     const wave = (a, t) => a - .49 * t + .14 * Math.sin(5 * t + a);
     const tail = loft([[0, 1.658, -.105], [0, 1.641, -.133], [.004, 1.586, -.164],
-      [-.003, 1.52, -.168], [-.001, 1.464, -.157]], (t, a) => {
-      const r = .016 + .017 * Math.sin(Math.PI * Math.min(1, t * 1.32) * .79) - .015 * t ** 3;
+      [-.003, 1.52, -.168], [-.001, 1.474, -.157]], (t, a) => {
+      const r = .016 + .014 * Math.sin(Math.PI * t) - .014 * t ** 3;
       const phi = wave(a, t);
       const gather = 1 - .15 * Math.exp(-(((t - .122) / .041) ** 2));
       return r * gather * (1 + .065 * Math.sin(phi * 6 + 3 * t) + .05 * Math.sin(phi * 11)
@@ -426,17 +426,36 @@ const BUILD = {
         const k = i * radial + j, a = j * Math.PI * 2 / radial, phi = wave(a, t);
         const cut = .008 * Math.sin(a * 8) + .004 * Math.sin(21 * a) + .003 * Math.cos(6 * a);
         pos.setY(k, pos.getY(k) + cut * t ** 7);
-        shades[k] = 1.08 + .21 * Math.sin(6 * phi + 3 * t) + .23 * Math.sin(11 * phi)
-          + .29 * Math.cos(31 * phi - 2 * t) + .17 * Math.sin(42 * phi + a);
+        shades[k] = .92 + .17 * Math.sin(6 * phi + 3 * t) + .18 * Math.sin(11 * phi)
+          + .12 * Math.cos(22 * phi - 2 * t);
       }
     }
     tail.computeVertexNormals();
     const locks = part(tail, SLOT.HAIR);
     for (let i = 0; i < tail.index.count; ++i) locks.userData.shades[i] = shades[tail.index.getX(i)];
+    const parts = [locks];
+    for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8;
+      const fine = k % 4 === 1;
+      const dx = Math.cos(a), dz = Math.sin(a);
+      const s = Math.sin(11 * a + .2), d = Math.cos(7 * a);
+      const r = fine ? .0021 : .0073 + .0012 * d;
+      const strand = loft([
+        [dx * .009, 1.646, -.127 + dz * .006],
+        [dx * .022, 1.615, -.154 + dz * .016],
+        [.004 + dx * (fine ? .034 : .027), 1.567, -.167 + dz * .025],
+        [-.004 + dx * .024 + .004 * s, 1.505, -.168 + dz * .019],
+        [dx * .013 + .009 * s, 1.46 + .015 * d + .009 * s, -.158 + dz * .012 + .009 * d]
+      ], (t, phi) => r * (.5 + .54 * Math.sin(t * 3.7) - .22 * t ** 4)
+          * (1 + .13 * Math.sin(3 * phi + t * 4)), { segments:16, radial:6, flat:.69 });
+      parts.push(part(strand, SLOT.HAIR, 0, v =>
+        1.06 + .15 * s + .16 * Math.sin(v.x * 694 + v.z * 329 + a) + .12 * d));
+    }
     const tie = new THREE.TorusGeometry(.0215, .0045, 8, 26);
     tie.rotateX(-.72);
     tie.translate(0, 1.644, -.128);
-    return { geo: piece([locks, part(tie, SLOT.FIXED, 0x1e1c1c)]), mat: CLOTH };
+    parts.push(part(tie, SLOT.FIXED, 0x1e1c1c));
+    return { geo: piece(parts), mat: CLOTH };
   },
   puffs() {
     // Smaller coils on the two outer silhouettes catch rim light.
@@ -554,6 +573,24 @@ export function makeAccessories(scene, who, run) {
   return set;
 }
 
+// Bend about the elastic. The middle of the tail sits farther back
+// than the tips, so a shear along its arc lets the ends follow later.
+// Fold this into each wearer's matrix. All views can share the mesh.
+const tie = new THREE.Vector3(0, 1.644 - HEAD_Y, -.128 - HEAD_Z);
+const hanging = new THREE.Vector3(0, -.19, -.031).normalize();
+const tip = new THREE.Vector3(), rotation = new THREE.Quaternion();
+const swing = new THREE.Matrix4(), pivot = new THREE.Vector3();
+function swingTail(mesh, bend) {
+  const { x, y, z, w } = bend;
+  const flex = THREE.MathUtils.clamp(17 * (w - x), -.45, .45);
+  tip.set(w + .031 * flex, -.19 + y, -.031 + z).normalize();
+  swing.makeRotationFromQuaternion(rotation.setFromUnitVectors(hanging, tip));
+  swing.elements[8] += flex;
+  swing.elements[5] -= 1.4 * y;
+  pivot.copy(tie).applyMatrix4(swing).negate().add(tie);
+  mesh.matrix.multiply(swing.setPosition(pivot));
+}
+
 function meshOf(set, kind, id) {
   let m = set.meshes[id];
   if (m) return m;
@@ -616,6 +653,8 @@ export function place(set, rig, on, hat = true) {
       }
     }
     m.updateMatrix();
+    if (kind === 'hair' && set.worn.hair === 'ponytail' && Number.isFinite(rig.hairMotion?.time))
+      swingTail(m, rig.hairMotion.bend);
     m.updateMatrixWorld(true);
   }
 }

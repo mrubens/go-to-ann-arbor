@@ -12,7 +12,9 @@ const { createTrafficSystem } = await import('../../Web/js/traffic.js');
 const parked = buildParkedCars(new THREE.Group());
 const streets = createTrafficSystem(new THREE.Group(), [], [], []);
 const traffic = { laneBeside: streets.laneBeside, inView: () => true, laneFree: () => true, carComing: () => false, comingAt: () => null,
-  canDepart: () => true, reserveDeparture: () => null, joinFromPark: () => null, leaveToPark: () => null, clock: 0 };
+  // Only one departing driver so the walk and the doorway both belong
+  // to the person being tested, even on tiers that allow several jobs.
+  canDepart: () => !life.stats().now.length, reserveDeparture: () => null, joinFromPark: () => null, leaveToPark: () => null, clock: 0 };
 const player = { active: true, mode: 'car', entity: {}, x: 0, z: 0, vx: 0, vz: 0, fx: 0, fz: 1, halfW: 0.86, halfL: 2.18 };
 const hits = [];
 const life = createParkedLife(new THREE.Group(), { parked, traffic, blockedAt: () => false, playerAt: () => null, player,
@@ -61,7 +63,6 @@ camera.position.set(-20, 29, 107);
 parked.update({ position: camera.position });
 streets.update(1 / 60, 1, camera.position);
 traffic.inView = (_x, _z, radius) => radius !== 1.5;
-traffic.canDepart = () => !life.stats().now.length;
 const space = [];
 let open = false, clear = false;
 for (let i = 0; i < 60 * 85 && !clear; i++) {

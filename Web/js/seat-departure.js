@@ -57,14 +57,42 @@ export function riseAt(p, seat, hipY, at, access, floor, turn = 0) {
 // with the outside knee and lift the other foot clear of the table.
 export function leaveSeat(p, dt) {
   const st = p.departure;
-  const { actor, motion, turn } = st;
+  const { actor } = st;
+  const done = exitSeat(st, p.seat, dt);
+  p.x = actor.position.x;
+  p.z = actor.position.z;
+  p.t = (p.x - p.ax) * p.ux + (p.z - p.az) * p.uz;
+  p.dodge = (p.x - p.ax) * p.uz - (p.z - p.az) * p.ux;
+  return done;
+}
+
+export function exitSeat(st, seat, dt) {
   const delay = st.pivot;
+  st.motion.leaving = true;
   st.pivot = Math.max(0, delay - dt);
-  benchPose(actor, st, Math.max(0, dt - delay));
+  benchPose(st.actor, st, Math.max(0, dt - delay));
+  turnInChair(st, seat);
+  return st.motion.t === 0;
+}
+
+// At a café table the approach is the reverse of the same step out.
+// Turn knees and feet towards the table only once the hips are down.
+export function enterSeat(st, seat, dt) {
+  const { actor, motion } = st;
+  motion.leaving = false;
+  const extra = Math.max(0, motion.t + dt - motion.duration);
+  benchPose(actor, st, dt);
+  st.pivot = Math.min(pivotTime, st.pivot + extra);
+  turnInChair(st, seat);
+  return st.pivot === pivotTime;
+}
+
+function turnInChair(st, seat) {
   if (st.pivot) {
+    const { actor, motion, turn } = st;
     const t = 1 - st.pivot / pivotTime;
     const yaw = smoothstep(t, 0, 1);
-    actor.heading = p.seat.yaw + turn * yaw;
+    actor.heading = seat.yaw + turn * yaw;
     for (let i = 0; i < 2; i++) {
       const leading = turn > 0 ? i === 0 : i === 1;
       const start = leading ? 0 : 0.2;
@@ -83,9 +111,4 @@ export function leaveSeat(p, dt) {
       motion.pose.contacts[i] = 1 - smoothstep(lift, 0, 0.08);
     }
   }
-  p.x = actor.position.x;
-  p.z = actor.position.z;
-  p.t = (p.x - p.ax) * p.ux + (p.z - p.az) * p.uz;
-  p.dodge = (p.x - p.ax) * p.uz - (p.z - p.az) * p.ux;
-  return motion.t === 0;
 }

@@ -66,20 +66,23 @@ export class DairyService {
     if (this.carrying || !this.canOrder(p)) return '';
     const tub = selectedTub(p, camera);
     if (!tub) return '';
-    if (cm) {
-      this.visit = cm.visitSerial;
-      this.hand = freeHand(p);
-      this.center = p.position.z;
-      this.waiting = true;
-      this.age = this.t = this.bites = 0;
-      this.item ??= coneOf(this.group);
-      this.item.fill(tub.flavor);
-    }
+    if (cm) this.order(p, tub.flavor, cm.visitSerial);
     return 'Order ' + flavors[tub.flavor][0];
+  }
+
+  order(p, flavor, visit) {
+    this.visit = visit;
+    this.hand = freeHand(p);
+    this.center = p.position.z;
+    this.waiting = true;
+    this.age = this.t = this.bites = 0;
+    this.item ??= coneOf(this.group);
+    this.item.fill(flavor);
   }
 
   end() {
     if (this.item) this.item.cone.visible = false;
+    this.resetExpression();
     this.waiting = this.carrying = false;
     this.scoop = null;
     this.t = this.age = this.eat = 0;
@@ -106,19 +109,15 @@ export class DairyService {
   update(cm, dt) {
     const p = cm.entities.person;
     if (this.carrying || this.waiting) {
-      this.age += dt;
+      // A customer at the far end can take most of the wait allowance.
+      // Only count time before the server starts our scoop.
+      const timedOut = this.t === 0 && this.age + dt > 9;
       if (cm.activeMode!=='person' || cm.visitSerial!==this.visit || busy(p) ||
-          (this.waiting && (this.age>9 || !this.canOrder(p) || Math.abs(p.position.z-this.center)>.45 || cm.observing))) {
+          (this.waiting && (timedOut || !this.canOrder(p) || Math.abs(p.position.z-this.center)>.45 || cm.observing))) {
         this.end();
       }
     }
     if (p.rig) p.rig.tasting = 0;
-    // Restore any ordinary glance on the next frame, even after a mode
-    // change or the last bite. The held expression only lasts for one draw.
-    if (this.biteSmile) {
-      this.biteSmile.showSmile(this.biteSmile.smile);
-      this.biteSmile = null;
-    }
     // A bite straight off the counter can start from the handoff view.
     // Don't pull back toward chase just as the lens starts to move in.
     if (cm.activeMode!=='person' || cm.visitSerial!==this.visit) this.focus = 0;
@@ -126,15 +125,32 @@ export class DairyService {
     else if (!this.eat || this.eat >= contact || cm.viewInside || Math.abs(p.speed) > .4) {
       this.focus = Math.max(0, this.focus - dt*1.25);
     }
+    this.trackGuest(p, dt, cm);
+  }
+
+  resetExpression() {
+    if (this.biteSmile) {
+      this.biteSmile.showSmile(this.biteSmile.smile);
+      this.biteSmile = null;
+    }
+  }
+
+  // The server and the held cone use the same targets for everyone,
+  // even when a customer takes their cone with them down the street.
+  trackGuest(p, dt, cm) {
+    this.resetExpression();
     if (!this.carrying && !this.waiting) return;
+    this.age += dt;
     this.hand = freeHand(p);
-    this.lift = clamp(this.lift + (cm.viewInside && !p.sitting ? 1 : -1)*dt*3.6,0,1);
+    this.lift = clamp(this.lift + (cm?.viewInside && !p.sitting ? 1 : -1)*dt*3.6,0,1);
     const side = this.hand ? -1 : 1;
     // Meet lower and a little nearer the aisle for shorter avatars.
-    this.scale = p.rig.s;
-    this.ready = p.position.x < rail+.528 && Math.abs(p.speed)<.17 && Math.sin(p.heading)<-.985;
-    const small = 1-ease(this.scale,.76,1);
-    this.pass.set(ORIGIN_X+3.97+.145*small, this.shop.sp.rooms[0].floor+1.486-.113*small, p.position.z+.175*side);
+    if (this.waiting) {
+      this.scale = p.rig.s;
+      this.ready = p.position.x < rail+.528 && Math.abs(p.speed)<.17 && Math.sin(p.heading)<-.985;
+      const small = 1-ease(this.scale,.76,1);
+      this.pass.set(ORIGIN_X+3.97+.145*small, this.shop.sp.rooms[0].floor+1.486-.113*small, p.position.z+.175*side);
+    }
     if (this.scoop && this.t>.45) this.scoop = null;
     if (this.carrying) {
       this.t += dt;
@@ -142,8 +158,8 @@ export class DairyService {
         this.seat = p.sitting;
         this.age = 0;
       }
-      if (p.sitting && !p.sitting.motion?.leaving && this.age > 4.1 && !cm.observing) this.bite();
-      if (this.eat && !cm.observing) {
+      if (p.sitting && !p.sitting.motion?.leaving && this.age > 4.1 && !cm?.observing) this.bite();
+      if (this.eat && !cm?.observing) {
         if (this.eat < contact && this.eat + dt >= contact) this.bites++;
         this.eat += dt;
         if (this.eat > (this.bites >= 4 ? release : lower)) {
@@ -153,6 +169,17 @@ export class DairyService {
       }
     }
   }
+
+  stroll(p, dt) {
+    p.rig.tasting = 0;
+    if (this.age > (p.dog ? 13.5 : 4.3) && !p.node && !p.waiting &&
+        !p.conversation && p.v < 2 && !p.rig.pet) this.bite();
+    this.trackGuest(p,dt);
+    // Redraw the cone only if the person is also drawn.
+    this.item.cone.visible = false;
+  }
+
+  drawOnWalk(p) { this.poseGuest(null,p); }
 
   get lean() {
     if (!this.t) return 0;
@@ -184,7 +211,7 @@ export class DairyService {
     if (p.sitting) target.y = Math.max(target.y, p.position.y+p.sitting.hipY+.435);
     target.lerp(this.pass, 1-draw);
     rig.headTransform(head,turn);
-    if (bite && !cm.viewInside) {
+    if (bite && !cm?.viewInside) {
       const tilt = .19*ease(bite,.08,contact-.21)*(1-ease(bite,swallow-.12,swallow+.35));
       turn.multiply(nod.setFromAxisAngle(right,tilt));
       rig.writeBone(PERSON_BONES.HEAD,turn,head);
@@ -201,7 +228,7 @@ export class DairyService {
     rig.handAt(this.hand,this.receiving);
     if (!this.carrying) return;
     this.item.raise(this.receiving, axis, eaten);
-    this.item.cone.visible = !cm.observing && eaten<4;
+    this.item.cone.visible = !cm?.observing && eaten<4;
   }
 
   serve(person, dt, time) {

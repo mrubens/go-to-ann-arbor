@@ -1,6 +1,7 @@
 import { createSynthResources, createMotorVoice, setControlRate } from './audio-synthesis.js';
 import { createEventResources, playEvent, createWindVoice, loadDogBarks } from './audio-events.js';
 import { CityAudioSources } from './audio-sources.js';
+import { conversationTurn } from './street-attention.js';
 import { CityAcoustics } from './audio-acoustics.js';
 import { busSpeaker } from './bus-layout.js';
 import { CitySamples } from './audio-samples.js';
@@ -372,16 +373,19 @@ class CityAudioSystem {
       const pair = source.conversation;
       if (!pair || pair.a !== source.id || pair.a.conversation !== pair || pair.b.conversation !== pair) continue;
       const partner = people.find(person => person.id === pair.b && person.conversation === pair);
-      if (!partner || source.speed > 0.15 || partner.speed > 0.15) continue;
+      const speedLimit = pair.walking ? 2.1 : .15;
+      if (!partner || source.speed > speedLimit || partner.speed > speedLimit) continue;
       let state = this.conversations.get(pair);
       // Passing dog walkers only have time for a brief exchange.
       if (pair.dogs && state?.sequence >= 2) continue;
       if (!state) {
-        state = { reply: false, sequence: 0, next: now + (pair.dogs ? .08 : .3) };
+        state = { turn: -1, sequence: 0, next: now + (pair.dogs ? .08 : .3) };
         this.conversations.set(pair, state);
       }
       if (now < state.next) continue;
-      const speaker = state.reply ? partner : source;
+      const turn = pair.dogs ? state.sequence : conversationTurn(pair);
+      if (!pair.dogs && (state.turn === Math.floor(turn) || turn % 1 < .06 || turn % 1 > .58)) continue;
+      const speaker = Math.floor(turn) % 2 ? partner : source;
       // A player walking a dog is part of this conversation. Give the
       // reply enough presence to carry over passing traffic in chase view.
       const greeting = !!pair.dogs && (source.player || partner.player);
@@ -390,7 +394,7 @@ class CityAudioSystem {
         const voice = this.events[this.events.length - 1].voice;
         const pause = 0.35 + (Math.sin(speaker.seed * 53 + state.sequence * 17.13) * 0.5 + 0.5) * 0.75;
         state.next = pair.dogs ? Math.max(voice.endTime + .17, now + 1.25) : voice.endTime + pause;
-        state.reply = !state.reply;
+        state.turn = Math.floor(turn);
         state.sequence++;
       } else {
         state.next = now + 0.5;

@@ -4,8 +4,10 @@ import { transitClock } from './game-clock.js';
 import { createPocketPhones } from './pocket-phone.js';
 import { crossed, gentleRide } from './pedestrian-contact.js';
 import { createTakeaway } from './takeaway.js';
+import { createShopWalks, releasePurchase } from './shop-walks.js';
 import { makeRoom, PASS_RATE } from './bike-passing.js';
-import { benchPose, exchange, glanceAtStreet, noticeHorn } from './street-attention.js';
+import { benchPose, checkAtCurb, exchange, glanceAtStreet, noticeHorn, noticePasser } from './street-attention.js';
+import { companionLane, inStep, keepPace, startChat, walkingSpeed } from './walking-friends.js';
 import { goodbye } from './dog-greetings.js';
 import { TIER, XBOX } from './device-tier.js';
 import { COUNTERS, bikeway } from './downtown-counts.js';
@@ -188,7 +190,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   const MAX_DOGS = XBOX ? 0 : LEAN ? 4 : 20;
   // A single park can be in range. Reserve six visitors (or the smaller
   // group playing fetch at Allmendinger) and one player.
-  const dogs = createDogs(MAX_DOGS, LEAN || XBOX, 7);
+  const dogs = createDogs(MAX_DOGS, LEAN || XBOX, 7, !XBOX);
   const SIT_CAP = Math.min(LEAN ? 40 : 90, Math.round(NUM_PEDS * 0.3));
   const handPos = new THREE.Vector3(), leashHand = new THREE.Vector3();
   const sitRoot = new THREE.Object3D();
@@ -200,6 +202,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   for (let i = 0; i < NUM_PEDS; i++) {
     const female = hash(i, 1) < 0.48;
     const hairRoll = hash(i, 2);
+    const speed = i % 14 === 5 ? 2.9 + hash(i, 3) * 0.6 : 1.22 + (i % 5) * 0.1 + hash(i, 3) * 0.08;
     peds.push({
       placed: false,
       crossesStreets: i % 6 === 0, // some start near crossings; everyone can use them along their route
@@ -223,14 +226,15 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       walkDelay: 0.2 + hash(i, 8) * 1.3,
       walkAt: -1,
       // preferred walking speed; one in fourteen is out for a run (on the park paths more: spawnPed)
-      speed: i % 14 === 5 ? 2.9 + hash(i, 3) * 0.6 : 1.22 + (i % 5) * 0.1 + hash(i, 3) * 0.08,
-      baseSpeed: 0,
+      speed,
+      baseSpeed: speed,
       trail: false, // on a park path (pedestrian-routes.js trailsNear)
       onBoard: false, // assigned to a bus until both feet are down
       seat: null, // sitting there (seats.js), until sitUntil
       sitUntil: 0,
       sitPose: null, sitBase: null,
       heard: null, lookUntil: 0, nextLook: 0,
+      passer: null, passLookEnd: 0, nextPassLook: 0,
       homeless: false, // sat at a seat with no walk near (seatTrack)
       dog: null, // the dog on their leash (crowd-props.js)
       umbrella: hash(i, 13) < 0.7, // puts one up in the rain
@@ -271,6 +275,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       shout: -1,
       rig: new PersonRig({
         seed: i * 1.6180339 + 0.13,
+        pace: speed,
         female,
         scale: (female ? 0.91 : 0.97) + hash(i, 4) * 0.1,
         girth: 0.9 + hash(i, 5) * 0.24,
@@ -282,7 +287,6 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   }
 
   const KERB = 1.6; // how far along a crosswalk track pedestrians wait to cross (the curb is 2 m along)
-  for (const p of peds) p.baseSpeed = p.speed;
   const pedRoutes = createPedestrianRoutes(network, blockAt, TRAILS);
   const nearby = localWalks(pedRoutes, edgeCrowd, trailCrowd);
   let arcade, bikeRoutes;
@@ -462,7 +466,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
 
   const riders = busRiders({
     peds, player, floorAt, homeFor, hasRoom, access: () => seatAccess,
-    unavailable: p => p === dogs.play?.walk?.handler || p === lastWalker,
+    unavailable: p => p === dogs.play?.walk?.handler || p === lastWalker || p.intoShop || p.purchase,
     // At the foot of the rear steps the passenger is a normal
     // pedestrian again, including giving way and shoulder bumps.
     rejoin(p, { at, home, x, z, dir }) {
@@ -527,8 +531,10 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   }
   // gone home (out of range, or too many out): their seat and their dog are free at once, for whoever's placed next
   function goHome(p) {
-    p.heard = p.rig.gaze = p.rig.speech = null;
-    p.lookUntil = p.nextLook = 0;
+    if (p.purchase) releasePurchase(p);
+    p.intoShop = p.homeward = null;
+    p.heard = p.passer = p.rig.gaze = p.rig.speech = null;
+    p.lookUntil = p.nextLook = p.passLookEnd = p.nextPassLook = 0;
     if (p.seat) { releaseSeat(p); sitting--; }
     if (p.dog) { dogs.release(p.dog); p.dog = null; }
   }
@@ -601,8 +607,22 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     return true;
   }
 
+  // A second walking line can disappear for a whole block because of
+  // one tree or patio. Where there's space to pass locally the two can
+  // already be stopped for a chat, including on broad campus paths.
+  function joinFriend(p, out) {
+    if (p.route.edge && companionLane(p, pedRoutes.along(p.route.edge), out)) return true;
+    if (p.t < 6 || p.len - p.t < 6 || p.route.b2b || p.route.passage ||
+        (p.trail && p.route.width < 2.3) || Math.random() > .36) return false;
+    const clear = side => pedRoutes.canDodge(p, side) && passingRoom(p, side, 2.5, network.walkable);
+    if (!clear(.86) && !clear(-.86)) return false;
+    out.route = p.route;
+    out.t = p.t + p.dir * 1.28;
+    return true;
+  }
+
   // Try crosswalks first for crossing pedestrians, then fall back to sidewalks if no suitable crossing fits.
-  function spawnPed(p, rMin, rMax, protectView, prefer = null) {
+  function spawnPed(p, rMin, rMax, protectView, prefer = null, friend = null) {
     const rMinSq = rMin * rMin, rMaxSq = rMax * rMax, gapSq = QUEUE_GAP * QUEUE_GAP;
     if (p.seat) releaseSeat(p);
     if (p.dog) { dogs.release(p.dog); p.dog = null; }
@@ -611,7 +631,8 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     const trailShare = trailSum / (trailSum + edgeSum || 1);
     for (let attempt = 0; attempt < 10; attempt++) {
       let crosswalk = false, t;
-      if (prefer && attempt < 6 && prefer.sample(arrival)) {
+      const together = attempt === 0 && friend && p.baseSpeed < 2 && joinFriend(friend, arrival);
+      if (together || (prefer && attempt < 6 && prefer.sample(arrival))) {
         const route = arrival.route;
         Object.assign(track, route, { route });
         t = arrival.t;
@@ -652,7 +673,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       p.browse = null;
       // Keep the queue facing the signal. Mid-block walkers can
       // be on their way to either end, even when arriving together.
-      p.dir = !crosswalk && t > 4 && track.len - t > 4
+      p.dir = together ? friend.dir : !crosswalk && t > 4 && track.len - t > 4
         ? (Math.random() < .5 ? 1 : -1) : t < track.len * .5 ? 1 : -1;
       p.x = x;
       p.z = z;
@@ -684,6 +705,13 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       if (crosswalk) atCurb(p);
       p.homeless = false;
       dressFor(p, x, z);
+      if (together && p.speed < 2 && !p.dog) {
+        if (p.route === friend.route) {
+          p.dir = -friend.dir;
+          p.v = friend.v = 0;
+          startChat(friend, p, false);
+        } else if (inStep(friend, p, clock)) startChat(friend, p, true);
+      }
       return true;
     }
     return false;
@@ -820,7 +848,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     const ahead = p.dir > 0 ? p.len - p.t : p.t;
     const dodging = p.dodge !== 0 || p.dodgeTarget !== 0;
     if (rider && !dodging && clock >= p.avoidUntil && makeRoom(p, player, clock, canStep)) return;
-    const normalSpeed = dodging || p.pause > 0 || p.conversation || p.waiting ? 0 : p.speed;
+    const normalSpeed = dodging || p.pause > 0 || p.waiting ? 0 : walkingSpeed(p);
     const normalRoom = p.node && curbProgress(p) <= KERB + 1e-6 && (playerComing(p) || !mayCross(p))
       ? Math.max(0, KERB - curbProgress(p)) : ahead;
     const avoiding = clock < p.avoidUntil;
@@ -865,6 +893,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       && player.vx * player.vx + player.vz * player.vz > 4
       && playerContactTime(p, dir * PED_DODGE_SPEED, PED_DIVE_DISTANCE, true, dodgeTarget, true) === Infinity;
     if (sideDive || forwardDive) {
+      if (p.purchase) releasePurchase(p);
       if (p.cup) takeaway.drop(p, clock);
       p.diveStart = clock;
       if (hash(p.rig.seed, 9) < 0.75) p.shout = clock; // a shout as they jump clear
@@ -1052,6 +1081,8 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
           if (f < -1.2 || f > look) continue;
           const l = ox * rx + oz * rz;
           if (l > 2.8 || l < -2.8) continue;
+          if (p.nearFeet && f > 1.15 && f < 2.8 && Math.abs(l) > .35 && Math.abs(l) < 1.9)
+            noticePasser(p, q, clock);
           const i = nearCount++;
           nearL0[i] = l - BODY; nearL1[i] = l + BODY; nearF0[i] = f - 0.3; nearF1[i] = f + 0.3;
           if (f > 0 && l > -BODY && l < BODY && f < blockF) {
@@ -1059,7 +1090,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
             const heading = q.dir * (q.ux * fx + q.uz * fz);
             blockV = q.seat ? 0 : q.v * heading;
             // coming the other way, or stopped facing the walker but about to (not resting, talking, sitting or queuing)
-            blockFacing = heading < -0.5 && !(q.pause > 0) && !q.conversation && !q.waiting && !q.seat;
+            blockFacing = heading < -0.5 && !(q.pause > 0) && (!q.conversation || q.conversation.walking) && !q.waiting && !q.seat;
             blockKind = q.v >= 0.3 ? 0 : sameQueue(p, q) ? 1 : q.waiting || (q.node && curbProgress(q) <= KERB + 0.5) ? 3 : 0;
             blockWide = false;
           }
@@ -1244,10 +1275,29 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     const len = Math.max(0.01, Math.hypot(b.x - a.x, b.z - a.z));
     return { ax: a.x, az: a.z, ux: (b.x - a.x) / len, uz: (b.z - a.z) / len, len, node: null, side: 0, line: 0, trail: false, ...extra };
   };
+  const shopWalks = createShopWalks({
+    peds, floorAt, dogs, homeFor, hasRoom, resumeRoute, segmentOf, now: () => clock,
+    unavailable: p => p === dogs.play?.walk?.handler || p === lastWalker,
+    offscreen: (x,z,r) => Math.hypot(x-focusX,z-focusZ) > r && (!hasView || !visible(x,z,3))
+  });
   function crossMidblock(p) {
     const e = p.route?.edge;
     if (!e || p.node || p.trail || p.nextRoute?.some((leg) => leg.track.node)) return false;
     const wx = p.ux * p.dir, wz = p.uz * p.dir; // the way they're walking
+    // A destination across the block can be closer than the next
+    // traffic light. Use the existing crossing and gap checks, including
+    // both sidewalks and the driver's swept path, on the way home.
+    if (p.homeward && e.street === p.homeward.cross && Math.abs(p.x-p.homeward.at) < 1.2) {
+      const marker = p.homeward;
+      p.homeward = null;
+      const m = e.mids?.find(({m}) => Math.abs(m.x-marker.at) < 5)?.m ??
+        jayCrossingAt?.(e,marker.at,p.z);
+      if (m) {
+        p.midSeen = m;
+        const fromA = (p.x-m.x)*m.track.ux + (p.z-m.z)*m.track.uz < 0;
+        if (takeCrossing(p,m,fromA,wx,wz)) return true;
+      }
+    }
     for (const { m } of e.mids || []) {
       if (p.midSeen === m) continue;
       const along = (m.x - p.x) * wx + (m.z - p.z) * wz; // m's crosswalk this far ahead
@@ -1328,6 +1378,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     const ahead = p.dir > 0 ? p.len - p.t : p.t;
     const gdx = p.x - p.goalX, gdz = p.z - p.goalZ;
     if (clock >= p.goalTime || gdx * gdx + gdz * gdz < 625) {
+      p.homeward = null;
       const destination = nearEdges[Math.floor(Math.random() * nearEdges.length)];
       p.goalX = destination ? destination.sx + destination.dx * destination.len * 0.5 : p.x;
       p.goalZ = destination ? destination.sz + destination.dz * destination.len * 0.5 : p.z;
@@ -1335,21 +1386,21 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     }
     // A crossing starts a new line at the current feet. Finish the
     // return to the sidewalk before carrying an offset onto that line.
-    if (!avoiding && !dodging && !diving && !p.seat && crossMidblock(p)) return;
-    if (!p.toBus && !p.nextRoute && p.route && ahead < 4) {
+    if (!avoiding && !dodging && !diving && !p.seat && !p.conversation && !p.intoShop && crossMidblock(p)) return;
+    if (!p.toBus && !p.intoShop && !p.nextRoute && p.route && ahead < 4) {
       p.nextRoute = pedRoutes.next(p.route, p.dir, p.goalX, p.goalZ, queuePenalty);
       p.nextLeg = 0;
       if (!p.node && p.nextRoute) atCurb(p);
     }
     // (stopping for a moment on its walking line, away from anyone)
-    if (!p.node && (p.route?.edge || p.route?.chain) && p.t > 6 && p.t < p.len - 6 && clock >= p.restTime
+    if (!p.node && !p.conversation && (p.route?.edge || p.route?.chain) && p.t > 6 && p.t < p.len - 6 && clock >= p.restTime
       && !p.route.passage && p.shift === 0 && p.shiftTarget === 0 && hasRoom(p.x, p.z, 1.2, false, p)) {
       p.pause = 1.5 + Math.random() * 3;
       p.restTime = clock + 35 + Math.random() * 55;
     }
     if (p.route?.arcade) browse(p, dt, LIFE.hour, avoiding || dodging || diving || p.conversation, hasRoom);
     else p.browse = null;
-    let vMax = avoiding ? p.avoidSpeed : p.pause > 0 || p.conversation ? 0 : (p.browse?.speed ?? p.speed);
+    let vMax = avoiding ? p.avoidSpeed : p.pause > 0 ? 0 : walkingSpeed(p);
     // Lamp: caught out in the street as the hand starts flashing, or still in it on the steady hand, they hurry the
     // rest of the way over
     if (p.node && !avoiding && vMax > 0 && curbProgress(p) > KERB + 0.3 && curbProgress(p) < p.len - 1 && walkPhase(p).state !== 'walk') vMax *= 1.4;
@@ -1466,7 +1517,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
         p.walkAt = -1;
         if (p.node) atCurb(p); // later arrivals this frame must see the newly occupied entrance
         if (p.nextLeg === p.nextRoute.length) p.nextRoute = null;
-      } else if (p.toBus) {
+      } else if (p.toBus || p.intoShop) {
         p.v = 0;
       } else if (p.route?.backAtShelter && p.dir < 0) {
         p.v = p.speed = 0;
@@ -1536,7 +1587,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       const conversation = p.conversation;
       if (!conversation || conversation.a !== p) continue;
       conversation.remaining -= dt;
-      if (conversation.remaining <= 0) endConversation(conversation);
+      if (conversation.remaining <= 0 || (conversation.walking && !keepPace(conversation, clock))) endConversation(conversation);
     }
     if (clock < nextMeeting) return;
     nextMeeting = clock + 1;
@@ -1549,7 +1600,8 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     meetingCells.clear();
     for (let i = 0; i < peds.length; i++) {
       const p = peds[i];
-      if (!p.placed || p.node || p.seat || !(p.route?.edge || p.route?.chain) || p.rig.pet || p.conversation || clock < p.socialTime || p.t < 6 || p.t > p.len - 6) continue;
+      if (!p.placed || p.node || p.seat || !(p.route?.edge || p.route?.chain) || p.rig.pet || p.conversation ||
+          p.ragdoll || p.toBus || p.speed > 2 || clock < p.avoidUntil || clock < p.socialTime || p.t < 6 || p.t > p.len - 6) continue;
       const ix = Math.floor(p.x * 0.5), iz = Math.floor(p.z * 0.5);
       let partner = null;
       for (let dx = -1; dx <= 1 && !partner; dx++) {
@@ -1568,9 +1620,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
         }
       }
       if (partner) {
-        const duration = 6 + Math.random() * 6;
-        p.conversation = partner.conversation = { a: p, b: partner, duration, remaining: duration };
-        p.v = partner.v = 0;
+        startChat(p, partner, !LIFE.rain && inStep(p, partner, clock));
       } else {
         const key = meetingKey(ix, iz);
         let list = meetingCells.get(key);
@@ -1634,6 +1684,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     if (p.ragdoll && p.rig.rag) p.rig.kickRagdoll(vx * 0.6, vy * 0.5, vz * 0.6);
     else {
       if (p.conversation) endConversation(p.conversation);
+      if (p.purchase) releasePurchase(p);
       if (p.cup) takeaway.drop(p, clock);
       p.rig.startRagdoll(vx, vy, vz, side * Math.min(6, speed * 0.35));
       p.ragdoll = true;
@@ -1676,6 +1727,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       else {
         if (p.conversation) endConversation(p.conversation);
         p.rig.startRagdoll(vx * 0.45, 1.2 + s * 2.5, vz * 0.45, (dx * vz - dz * vx > 0 ? 1 : -1) * (1.5 + s * 3));
+        if (p.purchase) releasePurchase(p);
         if (p.cup) takeaway.drop(p, clock);
         p.ragdoll = true;
         p.shout = -1;
@@ -1776,6 +1828,17 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   }
   let dogOwner = null;
   const dogGround = (x, z) => pedGround(dogOwner, x, z);
+  // A sidewalk that fits one person may put the dog on the bench
+  // beside them. Let it tuck in just ahead of the walker until the
+  // leash side opens up again. The dog's normal stride eases across.
+  function heel(p, side) {
+    if (p.node || p.trail || !p.route?.edge) return side;
+    const out = side * .68 * Math.max(.8,p.dog.breed.scale);
+    const x = p.x + p.dir*(p.ux + p.uz*out);
+    const z = p.z + p.dir*(p.uz - p.ux*out);
+    const dx = .38 + Math.abs(p.ux)*.75, dz = .38 + Math.abs(p.uz)*.75;
+    return network.walkable(x-dx,x+dx,z-dz,z+dz) ? side : side*.24;
+  }
 
   // Visible people (and hidden ones within footstep/turn range) advance their gait; only those the camera may see
   // solve their bone transforms and are drawn, the far ones with the light LOD. Walkers also begin turning towards
@@ -1786,11 +1849,18 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     const diving = diveTime < PEDESTRIAN_DIVE_DURATION;
     const dx = p.x - focusX, dz = p.z - focusZ;
     const distSq = dx * dx + dz * dz;
+    if (p.purchase) {
+      p.purchase.stroll(p, dt);
+      if (!p.purchase.carrying) releasePurchase(p);
+    }
     if (!draw && !diving && distSq > 2500) {
       p.rig.placed = false;
       return;
     }
-    const other = p.conversation && (p.conversation.a === p ? p.conversation.b : p.conversation.a);
+    // Turn to face a friend only after coming to rest. Walking friends
+    // turn their shoulders and heads, leaving each foot on its path.
+    const other = p.conversation && !p.conversation.walking && p.v < .3 &&
+      (p.conversation.a === p ? p.conversation.b : p.conversation.a);
     const partner = other?.position ?? other; // the player's handler is a controller entity
     const sideStep = p.dodgeTarget - p.dodge;
     let fx = p.ux * p.dir, fz = p.uz * p.dir;
@@ -1815,17 +1885,18 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       : Math.abs(sideStep) > 0.01 ? Math.atan2(p.uz * Math.sign(sideStep), -p.ux * Math.sign(sideStep))
       : Math.atan2(fx, fz) - (p.browse?.turn || 0) * 1.24;
     // Lamp: an umbrella up in the rain (not running), near the camera only
-    const sheltered = p.toBus || p.route?.arcade || (leg?.track.arcade && ahead < .83);
+    const sheltered = p.toBus || p.intoShop || p.purchase || p.route?.arcade || (leg?.track.arcade && ahead < .83);
     const hold = LIFE.rain && !sheltered && p.umbrella && p.speed < 2.4 && !diving && distSq < UMBRELLA_RANGE * UMBRELLA_RANGE ? 1 : 0;
     p.hold = clamp(p.hold + clamp(hold - p.hold, -dt * 2, dt * 2), 0, 1);
     p.rig.hold = p.hold;
     // Look up the street toward the approaching car, then ease back to
     // facing the crossing as it clears. Leave the walking line alone.
-    const look = p.waiting && p.node && playerComing(p) ? Math.sign(player.vz * fx - player.vx * fz) * .85 : 0;
+    const look = p.waiting && p.node ? (playerComing(p)
+      ? Math.sign(player.vz * fx - player.vx * fz) * .85 : checkAtCurb(p, clock)) : 0;
     p.rig.crossingLook += (look - p.rig.crossingLook) * Math.min(1, dt * 5);
     // The trail's short lead goes in the right hand, except when
     // the walker already has an umbrella in it.
-    const right = p.trail && p.route?.b2b && !(LIFE.rain && p.umbrella);
+    const right = p.trail && p.route?.b2b && !p.purchase && !(LIFE.rain && p.umbrella);
     p.rig.leash = p.dog && !diving ? (right ? -1 : 1) : 0;
     p.nearFeet = distSq < 32 * 32;
     if (draw && !diving && p.nearFeet) {
@@ -1840,10 +1911,11 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       dogOwner = p;
       const near = draw && distSq < DOG_RANGE * DOG_RANGE;
       dogs.step(p.dog, dt, p.x, p.z, p.ux * p.dir, p.uz * p.dir, dogGround, near,
-        near ? p.rig.handAt(right ? 1 : 0, leashHand) : null, right ? -1 : 1, Math.sqrt(distSq));
+        near ? p.rig.handAt(right ? 1 : 0, leashHand) : null, heel(p,right ? -1 : 1), Math.sqrt(distSq));
     }
     if (!draw) return;
-    if (p.cup && !diving && distSq < 55*55) {
+    if (p.purchase) p.purchase.drawOnWalk(p);
+    else if (p.cup && !diving && distSq < 55*55) {
       if (!p.nearFeet) takeaway.sip(p, clock, dt);
       takeaway.add(p, clock);
     }
@@ -1916,7 +1988,9 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
         let patio = 0, bench = 0;
         benchTop = 0;
         for (const st of SIT_SPOTS.within(focusX, focusZ, PLACE_MAX, seatScratch)) {
-          if (st.kind === 'bleacher' || !seatInPlace(st)) continue;
+          // Shop customers enter through the doors. Never place a
+          // sidewalk pedestrian inside as though this were a patio.
+          if (st.indoor || st.kind === 'bleacher' || !seatInPlace(st)) continue;
           const isPatio = st.y != null && !st.covered;
           if (st.covered) {
             // The people waiting for a bus keep their seat through a shower.
@@ -1952,7 +2026,10 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     if (lastWalker && (!lastWalker.placed || !lastWalker.dog ||
         (lastWalker.x-x)**2+(lastWalker.z-z)**2 > DOG_RANGE*DOG_RANGE)) lastWalker = null;
     for (const p of peds) {
-      if (p === handler) continue;
+      if (p === handler) {
+        if (p.purchase) releasePurchase(p);
+        continue;
+      }
       if (p.placed) {
         placedCount++;
         if (p.seat) sitting++;
@@ -1964,6 +2041,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
         continue;
       }
       // gone home: their seat and their dog freed
+      if (p.purchase) releasePurchase(p);
       if (p.seat) releaseSeat(p);
       if (p.dog) { dogs.release(p.dog); p.dog = null; }
     }
@@ -1975,11 +2053,14 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
     let pedBudget = jump ? NUM_PEDS : 6;
     const keepRadius = jump ? NEAR_RADIUS : PED_RADIUS;
     const keepRadiusSq = keepRadius * keepRadius;
+    let friend = null;
+    let localPair = false;
     for (let scanned = 0; scanned < NUM_PEDS && pedBudget > 0; scanned++) {
       const p = peds[pedCursor];
       pedCursor = (pedCursor + 1) % NUM_PEDS;
       if (p === handler || p === lastWalker || p.onBoard || p.toBus) continue;
       const d2 = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
+      if ((p.intoShop || p.purchase) && d2 < 86 ** 2) continue;
       // In slow frames trim distant pedestrians before anyone nearby,
       // including people who have just passed the camera.
       if (p.placed && placedCount > wanted && (jump ||
@@ -1998,10 +2079,18 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       if (p.placed) { if (p.conversation) endConversation(p.conversation); goHome(p); p.placed = false; placedCount--; }
       if (placedCount >= wanted) continue;
       const prefer = local < localTarget ? nearby.local : next < nextTarget ? nearby.next : null;
-      if (spawnPed(p, jump ? 0 : prefer ? 27 : PLACE_MIN, jump ? NEAR_RADIUS : PLACE_MAX, !jump, prefer)) {
+      // Spend two of the ordinary arrivals on a pair occasionally. The
+      // second still has to pass all the same room and visibility checks.
+      const join = friend;
+      friend = null;
+      if (spawnPed(p, jump ? 0 : prefer ? 27 : PLACE_MIN, jump ? NEAR_RADIUS : PLACE_MAX, !jump, prefer, join)) {
         placedCount++;
         if (!p.seat) {
           const d = (p.x - focusX) ** 2 + (p.z - focusZ) ** 2;
+          if (p.conversation && d < LOCAL ** 2) localPair = true;
+          const chance = d < LOCAL ** 2 ? (localPair ? .12 : .62) : .26;
+          if ((p.route?.edge || p.route?.chain) && !p.node && !p.dog && !p.conversation &&
+              p.speed < 2 && !LIFE.rain && hash(p.index, 43) < chance) friend = p;
           if (d < LOCAL ** 2) local++;
           else if (d < NEXT_BLOCK ** 2) next++;
         }
@@ -2013,7 +2102,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       sitCheck = clock + 0.5;
       for (let k = 0; k < 2; k++) {
         const p = peds[Math.floor(Math.random() * NUM_PEDS)];
-        if (!p.placed || p === lastWalker || p.toBus || p.seat || p.ragdoll || p.node || clock - p.diveStart < PEDESTRIAN_DIVE_DURATION || nearView(p.x, p.z, 2, PED_SPAWN_DISTANCE)) continue;
+        if (!p.placed || p === lastWalker || p.toBus || p.intoShop || p.purchase || p.seat || p.ragdoll || p.node || clock - p.diveStart < PEDESTRIAN_DIVE_DURATION || nearView(p.x, p.z, 2, PED_SPAWN_DISTANCE)) continue;
         if (!sitDown(p, PLACE_MIN * PLACE_MIN, PLACE_MAX * PLACE_MAX, true)) continue;
         if (p.dog) { dogs.release(p.dog); p.dog = null; }
       }
@@ -2075,6 +2164,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
       renderPed(p, dt);
     }
     outing?.wait(dt,pedCrowd,x,z);
+    shopWalks.waitingDog?.(dt, x, z);
     dogs.play?.games?.update(dt,x,z,pedCrowd,dogs);
     pedCrowd.end();
     umbrellas.end();
@@ -2164,7 +2254,7 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
 
   function setRailCrossings(list) { rails = list || []; }
 
-  return { riders, peds, dogs, honk: car => noticeHorn(peds, car, clock), meshes: [...pedCrowd.meshes, umbrellas.mesh, takeaway.mesh, phones.mesh, ...headlamps.meshes, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setBikeRoutes, setArcade, setHitListener(fn) { onHit = fn; }, knockBy, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
+  return { riders, peds, dogs, shopWalks, honk: car => noticeHorn(peds, car, clock), meshes: [...pedCrowd.meshes, umbrellas.mesh, takeaway.mesh, phones.mesh, ...headlamps.meshes, ...(dogs ? dogs.meshes : [])], update, setBusy, stats, setRailCrossings, setBikeRoutes, setArcade, setHitListener(fn) { onHit = fn; }, knockBy, onRiderHit: (x, z, speed) => onHit?.(x, z, speed) };
 }
 
 export { createPedestrianSystem, setSitSpots };

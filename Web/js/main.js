@@ -599,9 +599,14 @@ async function initApp() {
     ...restroomsPart.made.footprints,
     // the cafes' tables and chairs out on the sidewalks, walked round (never in the way of the cars' lanes)
     ...(seatingPart.made.obstacles || []).map((o) => ({ minX: o.x - o.r, maxX: o.x + o.r, minZ: o.z - o.r, maxZ: o.z + o.r, pedestrianOnly: true })),
+    // The rotated picnic benches extend onto the walking line outside
+    // the Dairy. Include the trestles even though we skip rotated buildings.
+    ...landmarks.made.colliders.filter(c => c.obb && c.picnic).map(({minX,maxX,minZ,maxZ}) =>
+      ({minX,maxX,minZ,maxZ,pedestrianOnly:true})),
     ...allColliders.filter((c) => !c.obb
       && (c.minY ?? 0) - groundHeight((c.minX + c.maxX) * 0.5, (c.minZ + c.maxZ) * 0.5) < 3.5)
   ], details.made.signalIntersections, await closuresReady, await busFeeds)), { inputs: [heights, grid, outskirtsPart, landmarks, blocks, details, seatingPart, polesPart, busFeeds, rackData], from: [CITY_MAP, 'data/city-closures.json', 'js/pedestrian-system.js', 'js/pedestrian-arrivals.js', 'js/arcade-walk.js', 'js/street-attention.js', 'js/pedestrians.js',
+    'js/walking-friends.js', 'js/shop-walks.js', 'js/takeaway.js',
     'js/traffic.js', 'js/downtown-counts.js', 'js/downtown-riders.js', 'js/b2b-riders.js', 'js/trail-turns.js', 'js/traffic-cycles.js', 'js/cycle-transfer.js', 'js/player-bicycle.js', 'js/town-clock.js', 'js/car-horn.js', 'js/car-shade.js', 'js/axle-contact.js', 'js/traffic-controls.js', 'js/ped-signals.js', 'js/bus-bays.js', 'js/bus-sites.js', 'js/transit-shelter.js', 'js/shelter-locations.js',
     'js/shelter-display.js', 'js/transit-prints.js', 'js/shelter-model.js', 'js/shelter-finish.js', 'js/rack-layout.js', 'js/theride.js', 'js/stop-routes.js', 'js/stop-sign.js', 'js/stop-art.js', 'js/metalwork.js', ...busFiles, 'js/bus-people.js', 'js/bus-step.js', 'js/bus-aisle.js', 'js/bus-boarding.js', 'js/transit-riders.js', 'js/crowd-props.js', 'js/dog-stride.js', 'js/dog-model.js', 'js/dog-walking.js', 'js/pedestrian-routes.js', 'js/road-network.js', 'js/curb-parking.js', 'js/street-plan.js', 'js/street-sites.js'] });
   const trafficSystem = traffic.made;
@@ -1044,7 +1049,9 @@ async function initApp() {
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-mirror.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
   // their furniture in full only near the player
-  const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js'] });
+  const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js',
+    'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/argus-market.js', 'js/market-bag.js',
+    'js/dairy-dog.js', 'js/dairy-checkout.js', 'js/seat-departure.js', 'js/takeaway.js'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, walkInsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, snowBanksPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, metersPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   pack = null; // the static city is complete, release its packing workspace
   for (const part of parts) {
@@ -1318,6 +1325,7 @@ async function initApp() {
   trafficSystem.setBikeRoutes(bikeRoutesPart.made);
   controllerManager.parking = parkingPart.made;
   controllerManager.walkIns = walkInsPart.made;
+  walkInsPart.made.setShopWalks(trafficSystem.shopWalks, controllerManager);
   setSitSpots(seatSpots, controllerManager);
   trafficSystem.setArcade(walkInsPart.made.arcade);
   controllerManager.bikeRacks = racksPart.made;

@@ -7,6 +7,10 @@ function hashPos(x, y, z) {
   return s - Math.floor(s);
 }
 
+// Use the same side of the curb for planting and walking. On these
+// blocks the grass runs from 0.6 to 2.9 m, then concrete to 4.6 m.
+export const hasTreeLawn = block => !!block?.lawn && !block.parkName && block.area >= 600;
+
 // Fit surveyed street trees to the modeled curbs, preserving nearby park and plaza trees.
 // kinds and heights (tree-geodata.js): each surveyed tree's kind (trees.js SPECIES, 255 not known) and height (m, 0 not known)
 function placeStreetTrees(points, existingSites, isClear, kinds = null, heights = null) {
@@ -88,7 +92,7 @@ function placeStreetTrees(points, existingSites, isClear, kinds = null, heights 
     if (blockAt(edge.x + nx * 0.9, edge.z + nz * 0.9) !== edge.block) { nx = -nx; nz = -nz; }
     // Lamp: Ann Arbor's residential blocks have a grass tree lawn between the curb and the sidewalk (0.6 to 2.9 m in,
     // build-annarbor.py TREE_LAWN): their trees stand in the grass, no pit
-    const treeLawn = edge.block.lawn && !edge.block.parkName && edge.block.area >= 600;
+    const treeLawn = hasTreeLawn(edge.block);
     const inset = treeLawn ? 1.75 : 0.9;
     const move = !originalBlock || edge.distance < inset || (treeLawn && edge.distance > 2.6);
     const x = move ? edge.x + nx * inset : sourceX;

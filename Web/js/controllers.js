@@ -4050,6 +4050,7 @@ class ThirdPersonControllerManager {
     p._charHidden = false;
     p.mesh.visible = p.onBus || !this.viewInside;
     p.rig.perch(anchor, pose);
+    p.rig.hairClock = null;
     // The passenger looks down at the actual hands and knees. Cull
     // only the near head and collar, as on a bicycle.
     p.crowd.begin(null, this.viewInside && p.onBus ? p.rig.headPosition : null, false, p.busPassenger);
@@ -4063,6 +4064,9 @@ class ThirdPersonControllerManager {
     const focus = focusPos || this.getActiveEntity()?.position;
     const maxDistSq = 320 * 320;
 
+    // Pedalling, paddling, a swing or a golf shot can move the head
+    // without advancing the gait clock. Sample these in simulation time.
+    this.poseTime = (this.poseTime ?? 0) + (dt || 0);
     const p = this.entities.person;
     if (p) {
       const dx = focus ? p.position.x - focus.x : 0;
@@ -4134,6 +4138,7 @@ class ThirdPersonControllerManager {
           }
           p.rig.perch(c.chassisPivot, c.riderPose, liftPose(c, p.rig));
         }
+        p.rig.hairClock = this.poseTime;
         p.crowd.begin(null, p.rig.headPosition, c.riderMesh.isMesh);
         p.crowd.add(p.rig, 0);
         p.crowd.end();
@@ -4196,6 +4201,7 @@ class ThirdPersonControllerManager {
         // Keep the rig live for the leash without looking through a face.
         this.walkIns?.counter?.poseGuest(this,p);
         const observing=this.observing && this.activeMode==='person';
+        p.rig.hairClock = this.poseTime;
         if (!observing) p.crowd.add(p.rig, 0);
         p.crowd.end();
         placeEarbuds(p.earbuds, p.rig, !observing && this.earbuds && !helmet?.visible && this.activeMode === 'person');
@@ -4236,6 +4242,7 @@ class ThirdPersonControllerManager {
         if (moved) {
           plantBicycleFoot(b, this);
           b.riderRig.ride(b.leanPivot, b.pedalPhase, b.bikeFrame, liftPose(b, b.riderRig), this.pedalBike ? b.effort : 0);
+          b.riderRig.hairClock = this.poseTime;
           b.riderCrowd.begin(null, b.riderRig.headPosition, true);
           b.riderCrowd.add(b.riderRig, 0);
           b.riderCrowd.end();
@@ -4297,6 +4304,7 @@ class ThirdPersonControllerManager {
         // and hide the head from the player's eye. Anchor the test to
         // the steady view, not the head bobbing over each chute.
         const eye = boatEye(k, k._eye ??= new THREE.Vector3());
+        k.paddlerRig.hairClock = this.poseTime;
         k.paddlerCrowd.begin(null, eye);
         const observing = this.observing && this.activeMode === 'kayak';
         if (!observing) {

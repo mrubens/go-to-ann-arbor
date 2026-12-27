@@ -1,6 +1,6 @@
 // Compact styles for the shared pedestrian mesh. Keep the lower byte
 // of pose.y for the rig's own appearance, campus colours and expression.
-export const OUTFIT = { EVERYDAY: 0, TEE: 1, SHORTS: 2, SHELL: 3, COAT: 4, KNIT: 5 };
+export const OUTFIT = { EVERYDAY: 0, TEE: 1, SHORTS: 2, SHELL: 3, COAT: 4, KNIT: 5, COUNTER: 6 };
 export const OUTFIT_UNIT = 256;
 
 // Only a fallback for an unavailable reading. A warm February afternoon

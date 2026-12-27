@@ -873,6 +873,16 @@ More from the generator, each in `GEO`:
   pools, trees and fences. `backyard-fires.js` picks a subset per Detroit date and shares
   it across seats, animations, collision, positional crackle and a flickering light drawn
   from the existing streetlight pool. Run `node Assets/Tools/check-backyard-fires.mjs` to verify.
+- Visit Washtenaw Dairy at noon. Walk up to the case while someone is choosing a flavor.
+  They'll make room unless the server is already handing them a cone. Customers pay at the
+  reader, eat by the window or take their cones outside. Watch the Ashley door for a dog walker
+  picking up the leash on the way back to Madison. The Xbox setting omits sidewalk dogs.
+  At Argus Farm Stop on W Liberty, watch someone pick out an apple, get a bag at the register
+  and head out through the greenhouse. A shopper can take the other door if you block the aisle.
+  - `shop-walks.js` passes the same pedestrian between the sidewalk and `shop-visits.js` at the
+    landing. The indoor chairs share their occupant with `seats.js`. Run
+    `node Assets/Tools/check-shop-visits.mjs light` to follow customers across both thresholds.
+    The same check accepts `full`, `slow`, `phone` and `xbox`.
 - City sound follows the listener. Each footfall uses the landing shoe's position and the surface
   beneath it (pavement, grass, wood chips, dirt or gravel, boards, snow). Steps alternate between
   takes. The river follows the banks, with a second voice at drops like Argo and a splash per stroke.
@@ -885,7 +895,8 @@ More from the generator, each in `GEO`:
     on a Saturday morning for the paper bags, produce crates and market chatter.
   - Passing train cars clatter at the gaps. Traffic recedes in Nickels Arcade. Listen to the
     echoes under a railroad bridge or on a covered parking deck, then walk through a door
-    at Washtenaw Dairy for the bell, cooler and ice cream scoop.
+    at Washtenaw Dairy for the bell and cooler. Listen for the scoop at the case the server is
+    working on. Over at Argus you can hear the doors open and the paper bag rustle at checkout.
   - Dogs' tags jingle as they set off, their nails tap on hard paths and they catch their
     breath after a run. G slips the leash in dog mode. Listen for the clasp on reattachment.
     On dry fall days, shoes and paws crunch the leaves under trees. Racket and bat sounds

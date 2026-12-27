@@ -697,6 +697,7 @@ for (const female of [0, 1]) for (const breadth of [-.51, 1.09]) {
   const chins = [1, 2].map(detail => {
     const { skin, position: p, femaleDelta: f, hairDelta: h } = buildPersonGeometry(detail).attributes;
     let chin = Infinity, jaw = Infinity;
+    let nose = -Infinity, lips = -Infinity;
     for (let i = 0; i < skin.count; ++i) {
       if (skin.getW(i) !== 5) continue;
       const x = p.getX(i) + f.getX(i) * female + h.getX(i) * breadth;
@@ -704,7 +705,13 @@ for (const female of [0, 1]) for (const breadth of [-.51, 1.09]) {
       const z = p.getZ(i) + f.getZ(i) * female + h.getZ(i) * breadth;
       if (z > .044) chin = Math.min(chin, y);
       if (z > .014 && Math.abs(x) > .027) jaw = Math.min(jaw, y);
+      // Find the same features by their bind coordinates. In profile
+      // the two morphs used to push the lips in front of the nose.
+      const bindY = p.getY(i);
+      if (bindY > 1.580 && bindY < 1.603) nose = Math.max(nose, z);
+      if (bindY > 1.543 && bindY < 1.562) lips = Math.max(lips, z);
     }
+    assert.ok(nose - lips > .007 && nose - lips < .021, 'nose and mouth in profile');
     assert.ok(jaw >= chin && jaw - chin < .008, 'rounded turn under the chin');
     return chin;
   });
@@ -741,25 +748,35 @@ for (const detail of [1, .5]) {
   head.dispose();
 }
 
-// The back of a full-length cut must meet the scalp at exactly the
-// same vertices, shading and strand angles, on both body shapes.
-{
+// The outer locks must start on the crown, including both ends of
+// the wrap at the part. The lining returns on the inside of the cut.
+for (const detail of [1, .5, 0]) {
   const { HAIR_JOIN } = await import('../../Web/js/wardrobe.js');
-  const { skin, position, extra, normal, femaleDelta, hairDelta } = buildPersonGeometry(1).attributes;
+  const { skin, position, extra, normal, femaleDelta, hairDelta } = buildPersonGeometry(detail).attributes;
   const crown = new Map(), locks = [], lengths = new Set();
+  const key = i => Math.round(extra.getX(i) * 10000) % 10000;
+  const full = (axis, i) => position[axis](i) + hairDelta[axis](i);
+  const cheeks = new Set();
   for (let i = 0; i < skin.count; ++i) {
-    const angle = extra.getX(i), along = extra.getZ(i);
-    if (skin.getW(i) === 6 && Math.abs(along - HAIR_JOIN) < 1e-6) crown.set(angle, i);
+    const along = extra.getZ(i);
+    if (!locks.length && skin.getW(i) === 6 && Math.abs(along - HAIR_JOIN) < 1e-6) crown.set(key(i), i);
     if (skin.getW(i) !== 7) continue;
     lengths.add(along);
-    if (along === 0 && angle >= .5) locks.push(i);
+    if (along === 0) locks.push(i);
+    if (along < .22 || along > .46) continue;
+    const x = full('getX', i), z = full('getZ', i);
+    if (z > .03 && Math.abs(x) > .063) cheeks.add(Math.sign(x));
+    assert.ok(z < .04 || Math.abs(x) > .05, 'keep the eyes and mouth clear');
   }
+  assert.equal(cheeks.size, 2, 'locks frame both cheeks in front of the ears');
   assert.ok(lengths.size > 2 && locks.length > 2, 'strands run the length of each lock');
-  for (const i of locks) {
-    const j = crown.get(extra.getX(i));
+  assert.equal(locks.length, crown.size * 2 + 1, 'lined cut spans the crown');
+  for (const i of locks.slice(0, crown.size + 1)) {
+    const j = crown.get(key(i));
     assert.ok(j != null);
+    near(extra.getY(i), extra.getY(j), 1e-6, 'same fringe movement');
     for (const axis of ['getX', 'getY', 'getZ']) {
-      near(position[axis](i) + hairDelta[axis](i), position[axis](j) + hairDelta[axis](j), 1e-6, 'hair join');
+      near(full(axis, i), full(axis, j), 1e-6, 'hair join');
       near(femaleDelta[axis](i), femaleDelta[axis](j), 1e-6, 'narrow cut');
       near(normal[axis](i), normal[axis](j), 1e-6, 'continuous light over the crown');
     }
@@ -841,21 +858,46 @@ for (const detail of [1, .5]) {
   }
   apply({});
   const { position, skin } = walking.attributes;
+  // Trace the visible profile, including off-centre points. A crease
+  // appeared under the jaw even when the centreline was smooth.
+  function profile(axis, cut, depth, extreme) {
+    let value;
+    const index = walking.index.array;
+    for (let i = 0; i < index.length; i += 3) {
+      if (skin.getW(index[i]) !== 5) continue;
+      for (let j = 0; j < 3; j++) {
+        const a = index[i + j], b = index[i + (j + 1) % 3];
+        const lo = shape[axis](a), hi = shape[axis](b);
+        if (lo > cut || hi <= cut) continue;
+        const point = THREE.MathUtils.lerp(shape[depth](a), shape[depth](b), (cut - lo) / (hi - lo));
+        value = value === undefined ? point : extreme(value, point);
+      }
+    }
+    assert.ok(Number.isFinite(value), 'missing head cross-section');
+    return value;
+  }
+  const jawline = [.01, .02, .03, .04, .05, .06].map(z => profile('getZ', z, 'getY', Math.min));
+  for (let i = 1; i < jawline.length; i++) assert.ok(jawline[i] < jawline[i - 1], 'notch under the chin');
+  const [brow, forehead, crown] = [1.645, 1.675, 1.705].map(y => profile('getY', y, 'getZ', Math.max));
+  assert.ok(brow > forehead && forehead - crown > brow - forehead, 'forehead should arc back into the hairline');
+
   // The smile should move flesh and carry the ink with it. It cannot
   // deform the bridge, ears, forehead or the upper edge of the eyelid.
   const delta = walking.attributes.extra;
-  const corners = [], pads = [], lids = [];
+  const corners = [], pads = [], lids = [], cupid = [];
   for (let i = 0; i < position.count; ++i) {
     if (skin.getW(i) !== 5) continue;
     const x = Math.abs(position.getX(i)), y = position.getY(i), z = position.getZ(i);
     if (z < .023 || y > 1.633) assert.equal(delta.getY(i), 0);
     if (z < .06) continue;
     if (Math.abs(x - .023) < .003 && Math.abs(y - 1.553) < .004) corners.push(i);
+    if (x < .003 && Math.abs(y - 1.553) < .003) cupid.push(i);
     if (Math.abs(x - .04) < .004 && Math.abs(y - 1.597) < .004) pads.push(i);
     if (Math.abs(x - .032) < .003 && Math.abs(y - 1.621) < .002) lids.push(i);
   }
-  for (const group of [corners, pads, lids]) assert.ok(group.length >= 2);
+  for (const group of [corners, pads, lids, cupid]) assert.ok(group.length >= 2);
   for (const i of corners) assert.ok(delta.getX(i) * Math.sign(position.getX(i)) > .002 && delta.getY(i) > .0035);
+  for (const i of cupid) assert.ok(delta.getY(i) > .0016 && delta.getY(i) < .0035, 'upper lip follows the smile');
   for (const i of pads) assert.ok(delta.getY(i) > .003 && delta.getZ(i) > .001);
   for (const i of lids) assert.ok(delta.getY(i) > .0009 && delta.getY(i) < .0024);
 
@@ -909,6 +951,22 @@ for (const detail of [1, .5]) {
   for (const style of ['center', 'sidewaves', 'lob']) {
     assert.ok(frontEdge(style) > bangs + .04, style + ' leaves the brow clear');
     assert.deepEqual(part(walking, 6), part(driving, 6));
+  }
+  // Both long front locks grow out of the part above the forehead.
+  // Starting them at the ears left a short cap above a long back.
+  const ends = new Map();
+  for (let i = 0; i < skin.count; i++) {
+    const u = delta.getX(i);
+    if (skin.getW(i) === 7 && delta.getZ(i) === 0 && (u === 0 || u === .5)) ends.set(u, i);
+  }
+  assert.equal(ends.size, 2);
+  for (const hairStyle of ['center', 'lob', 'sidewaves', 'bob', 'straight', 'wavy', 'ringlets']) {
+    apply({ hairStyle });
+    for (const i of ends.values()) {
+      assert.ok(shape.getY(i) > 1.67 && shape.getZ(i) > .048, hairStyle + ' starts over the brow');
+    }
+    const gap = shape.getX(ends.get(.5)) - shape.getX(ends.get(0));
+    assert.ok(gap > 0 && gap < .065, hairStyle + ' opens to either side of the part');
   }
   apply({ hairStyle: 'ringlets', headwear: 'cap' });
   const tucked = part(walking, 7);

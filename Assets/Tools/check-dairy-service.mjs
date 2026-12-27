@@ -63,6 +63,9 @@ guest.sitting = null;
 assert(order());
 assert.equal(order(),'Cancel order');
 assert(!counter.waiting);
+assert(order());
+for (let i=0; i<183; i++) counter.update(cm,.05);
+assert(!counter.waiting && !counter.carrying, 'Unattended order failed to time out');
 
 let maxGap = 0, maxJump = 0;
 for (const fps of [20,30,60,120]) for (const s of [.76, .92, 1, 1.08]) {

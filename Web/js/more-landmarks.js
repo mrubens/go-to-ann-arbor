@@ -12,6 +12,7 @@ import { arcadeGallery } from './nickels-arcade.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
+import { shopVisits } from './shop-visits.js';
 import { furnishDairy } from './dairy-interior.js';
 import { prepareDairyArt } from './dairy-art.js';
 import { localReflections, shopGlass } from './street-reflections.js';
@@ -2285,6 +2286,7 @@ function solidBox(B, cx, cz, ax, az, hx, hz, y0, y1) {
 }
 function seatAt(B, x, y, z, fx, fz, kind) {
   const seat = { x, z, y, yaw: Math.atan2(fx, fz), kind };
+  if (kind === 'chair') seat.indoor = true;
   B.seats.push(seat);
   return seat;
 }
@@ -2294,7 +2296,8 @@ function seatAt(B, x, y, z, fx, fz, kind) {
 // hand ('cone', 'donut' or 'cup': HELD below)
 function inShop(x, z, yaw, pose, o = {}) {
   const sp = { x, z, yaw, pose, h: o.h, role: o.role, table: o.table, hold: o.hold, roam: o.roam ? o.roam[0] : 0, seat: o.seat || null };
-  if (sp.seat) sp.seat.busy = () => sp.here === true;
+  if (o.visit) sp.visit = o.visit;
+  if (sp.seat) sp.seat.busy = () => sp.here === true && !sp.moving;
   if (o.roam) { sp.rx = o.roam[1]; sp.rz = o.roam[2]; }
   return sp;
 }
@@ -2878,7 +2881,7 @@ function washtenawDairy(B, T) {
   });
   const seated = (i) => {
     const seat = chairs[i];
-    return inShop(seat.x, seat.z, seat.yaw, 'sit', { h: 0.47, table: true, seat });
+    return inShop(seat.x, seat.z, seat.yaw, 'sit', { h: 0.47, table: true, seat, visit: i === 1 ? 'window' : null });
   };
   const EAST = Math.PI / 2, edge = ORIGIN_X + FRONT;
   const dairy = B.walkIns[B.walkIns.length - 1];
@@ -2894,8 +2897,15 @@ function washtenawDairy(B, T) {
     seated(1), seated(5)
   ];
   for (const p of dairy.people) p.y = FL;
+  dairy.windowSeats = chairs.slice(0,4);
+  const run = .3*Math.max(1, Math.round((FL-g-swE)/.18));
+  const [rx, ry, rz] = P(E, 4.25+.18, g+swE+.9, run+.1);
+  dairy.hook = { x:rx, y:ry, z:rz };
   // Its colliders: the walls (open at the two doors), the partition to the back room, the roof (a deck, stood on), the
   // counters, cooler, grocery shelves and dining area
+  dairy.fittings = dairyFixtures.map(([x0, x1, z0, z1, height]) => polyCollider(
+    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [ORIGIN_X + x, ORIGIN_Z + z]),
+    FL - .5, FL + height));
   const cols = [
     ...wallColliders(E, 0, E.L - CUT, g - 1, PAR, 0.3, [[3.2, 4.25, DOOR]]),
     ...wallColliders(C, 0, C.L, g - 1, PAR, 0.3, [[C.L / 2 - 0.6, C.L / 2 + 0.6, DOOR + 0.05]]),
@@ -2904,9 +2914,7 @@ function washtenawDairy(B, T) {
     ...wallColliders(W, 0, W.L, g - 1, PAR, 0.3),
     polyCollider([[PX - 0.15, 632.3], [PX, 632.3], [PX, 649], [PX - 0.15, 649]], FL - 1, TOP),
     polyCollider(ringPairs(shell), ceiling, TOP, { deck: true }),
-    ...dairyFixtures.map(([x0, x1, z0, z1, height]) => polyCollider(
-      [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [ORIGIN_X + x, ORIGIN_Z + z]),
-      FL - .5, FL + height))
+    ...dairy.fittings
   ];
   return { s, maxY: PAR + 0.1, colliders: cols };
 }
@@ -3293,18 +3301,23 @@ function argusLiberty(B, T) {
     for (const y of [FL + 2.4, TOP - 0.7]) Bc.box(-307.65, -305.85, y, y + 0.08, PZ - 0.08, PZ - 0.06, [0.58, 0.54, 0.46], R);
     for (const [x0, w] of [[-305.3, 0.5], [-304.7, 0.4]]) Bc.box(x0, x0 + w, FL + 2.0, FL + 2.32, PZ - 0.5, PZ - 0.1, [0.62, 0.48, 0.32], R);
     // the low tables of crates, one beside the register and one in the middle of the room
-    for (const [DX, DZ] of [[1.05, -2.45], [0, 0]]) {
-    B.box(DX - 306.95, DX - 303.85, FL + 0.38, FL + 0.44, DZ + 78.45, DZ + 79.5, [0.28, 0.2, 0.13], R);
-    for (const x of [DX - 306.85, DX - 303.95]) for (const z of [DZ + 78.55, DZ + 79.4]) B.box(x - 0.04, x + 0.04, FL, FL + 0.38, z - 0.04, z + 0.04, [0.12, 0.12, 0.12], R);
+    for (const DZ of [-2.45, 0]) {
+    // Slightly narrower crates on the table beside the till, leaving
+    // a metre of aisle around the corner of the register.
+    const left = DZ ? -305.39 : -306.95, span = DZ ? .72 : 1.02;
+    const right = left + 3*span + .04;
+    B.box(left, right, FL + 0.38, FL + 0.44, DZ + 78.45, DZ + 79.5, [0.28, 0.2, 0.13], R);
+    for (const x of [left + .1, right - .1]) for (const z of [DZ + 78.55, DZ + 79.4]) B.box(x - 0.04, x + 0.04, FL, FL + 0.38, z - 0.04, z + 0.04, [0.12, 0.12, 0.12], R);
     for (let k = 0; k < 6; k++) {
-      const x0 = DX - 306.92 + (k % 3) * 1.02, x1 = x0 + 0.98, z0 = k < 3 ? DZ + 78.47 : DZ + 78.99, z1 = z0 + 0.5, y = FL + 0.44;
+      const x0 = left + .03 + (k % 3) * span, x1 = x0 + span - .04, z0 = k < 3 ? DZ + 78.47 : DZ + 78.99, z1 = z0 + 0.5, y = FL + 0.44;
       B.box(x0, x1, y, y + 0.26, z0, z0 + 0.02, [0.55, 0.47, 0.38], R);
       B.box(x0, x1, y, y + 0.26, z1 - 0.02, z1, [0.55, 0.47, 0.38], R);
       for (const x of [x0, x1 - 0.02]) B.box(x, x + 0.02, y, y + 0.26, z0, z1, [0.5, 0.42, 0.33], R);
       B.box(x0, x1, y + 0.18, y + 0.2, z0 + 0.02, z1 - 0.02, [0.5, 0.42, 0.33], R);
       if (!hi) continue;
       // potatoes, yellow onions, apples, butternut squash, acorn squash, red potatoes
-      const kind = (k + (DZ ? 3 : 0)) % 6;
+      // The near table also has an apple crate at the aisle end.
+      const kind = DZ ? [2, 4, 5, 0, 1, 3][k] : k;
       for (let j = 0; j < (kind === 3 || kind === 4 ? 5 : 10); j++) {
         const u = (j * 0.618) % 1, v = (j * 0.382 + 0.2) % 1, x = x0 + 0.1 + u * (x1 - x0 - 0.2), z = z0 + 0.1 + v * 0.3, yy = y + 0.2;
         if (kind === 0 || kind === 5) L(x, yy, z, [[0, 0], [0.045, 0.01], [0.055, 0.035], [0.04, 0.06], [0, 0.065]], kind ? [0.62, 0.24, 0.22] : [0.62, 0.48, 0.3], 8, 1.3, 1);
@@ -3481,22 +3494,27 @@ function argusLiberty(B, T) {
   // waiting; shoppers at the coolers, the produce and the shelves, and at the greenhouse's shelves; one on the bench,
   // one across the table, one on the sofa with a book, one by the glass watching the street
   const lib = B.walkIns[B.walkIns.length - 1];
+  lib.aisleSeats = [...chairs, ...win];
   lib.open = (l) => l.hour >= 8 && l.hour < 20;
   lib.people = [
     inShop(-312.2, 74.35, Math.PI, 'counter', { h: 1.0, role: 'staff', roam: [1.5, 1, 0] }),
-    inShop(-313.6, 72.9, 0, 'counter', { h: 1.0, hold: 'cup' }),
+    inShop(-313.6, 72.9, 0, 'counter', { h: 1.0, hold: 'cup', visit:'coffee' }),
     inShop(-307.7, 74.85, Math.PI / 2, 'counter', { h: 1.0, role: 'staff' }),
-    inShop(-306.0, 74.85, -Math.PI / 2, 'counter', { h: 1.0 }),
+    inShop(-306.15, 74.87, -Math.PI / 2, 'counter', { h: 1.0, visit:'groceries' }),
     inShop(-303.6, 79.9, 0, 'browse'),
-    inShop(-305.3, 78.05, 0.1, 'browse'),
+    inShop(-304.22, 77.99, 0, 'browse', { visit:'produce' }),
     inShop(-307.2, 78.5, -Math.PI / 2, 'browse'),
-    inShop(-302.7, 77.6, Math.PI / 2, 'browse'),
+    inShop(-302.7, 79.2, Math.PI / 2, 'browse'),
     inShop(GH_SEATS[1][0], GH_SEATS[1][1], -Math.PI / 2, 'sit', { h: 0.46, table: true, seat: chairs[1] }),
     inShop(GH_SEATS[5][0], GH_SEATS[5][1], Math.PI / 2, 'sit', { h: 0.46, table: true, seat: chairs[5] }),
     inShop(GH_SEATS[7][0], GH_SEATS[7][1], Math.PI / 2, 'read', { h: 0.46, table: true, seat: chairs[7] }),
     inShop(WIN[1][0], WIN[1][1], Math.PI, 'sit', { h: 0.47, seat: win[1], hold: 'cup' })
   ];
   for (const p of lib.people) p.y = FL;
+  const counters = [
+    polyCollider([[-314.05, 73.3], [-306.55, 73.3], [-306.55, 74.05], [-314.05, 74.05]], FL - 0.5, FL + 1.0),
+    polyCollider([[-313.45, 74.55], [-310.55, 74.55], [-310.55, 75.0], [-313.45, 75.0]], FL - 0.5, FL + 0.95)
+  ];
   const cols = [
     ...wallColliders(F, 0, 6, g - 1, SIGN, 0.25, [[3.55, 4.55, FL + 2.2]]),
     ...wallColliders(Wst, 0, 11, g - 1, PAR, 0.25),
@@ -3515,14 +3533,13 @@ function argusLiberty(B, T) {
     // the coffee bar (its counter and back bar); in the produce room its register, the coolers and shelves down the west
     // wall, the produce case, the crate tables, the east shelf; in the greenhouse its wall of shelves, the crates, the
     // farm table and bench, the sofa and the stumps
-    polyCollider([[-314.05, 73.3], [-306.55, 73.3], [-306.55, 74.05], [-314.05, 74.05]], FL - 0.5, FL + 1.0),
+    ...counters,
     polyCollider([[-307.25, 74.0], [-306.55, 74.0], [-306.55, 75.7], [-307.25, 75.7]], FL - 0.5, FL + 1.0),
-    polyCollider([[-313.45, 74.55], [-310.55, 74.55], [-310.55, 75.0], [-313.45, 75.0]], FL - 0.5, FL + 0.95),
     polyCollider([[-308.3, 76.15], [-307.75, 76.15], [-307.75, 80.35], [-308.3, 80.35]], FL - 0.5, FL + 2.1),
     polyCollider([[-308.3, 80.45], [-301.2, 80.45], [-301.2, 81.3], [-308.3, 81.3]], FL - 0.5, FL + 2.2),
     polyCollider([[-302.2, 71.75], [-301.2, 71.75], [-301.2, 80.45], [-302.2, 80.45]], FL - 0.5, FL + 2.2),
     polyCollider([[-304.85, 71.7], [-302.15, 71.7], [-302.15, 72.25], [-304.85, 72.25]], FL - 0.5, FL + 2.1),
-    polyCollider([[-305.95, 75.95], [-302.75, 75.95], [-302.75, 77.1], [-305.95, 77.1]], FL - 0.5, FL + 0.75),
+    polyCollider([[-305.42, 75.95], [-303.16, 75.95], [-303.16, 77.1], [-305.42, 77.1]], FL - 0.5, FL + 0.75),
     polyCollider([[-307.0, 78.4], [-303.8, 78.4], [-303.8, 79.55], [-307.0, 79.55]], FL - 0.5, FL + 0.75),
     polyCollider([[-308.25, 70.95], [-306.95, 70.95], [-306.95, 71.4], [-308.25, 71.4]], FL - 0.5, FL + 2.35),
     polyCollider([[-305.05, 70.95], [-303.75, 70.95], [-303.75, 71.4], [-305.05, 71.4]], FL - 0.5, FL + 2.35),
@@ -3530,6 +3547,7 @@ function argusLiberty(B, T) {
     ...GH_TABLES.map(([x0, x1, z0, z1]) => polyCollider([[x0 - 0.05, z0 - 0.05], [x1 + 0.05, z0 - 0.05], [x1 + 0.05, z1 + 0.05], [x0 - 0.05, z1 + 0.05]], FL - 0.5, FL + 0.76)),
     ...[-307.15, -304.75].map((x) => polyCollider([[x - 0.22, 63.98], [x + 0.22, 63.98], [x + 0.22, 64.42], [x - 0.22, 64.42]], FL - 0.5, FL + 0.5))
   ];
+  lib.fittings = cols.filter(c => c.minY < FL+.24 && c.maxY > FL+.31);
   return { s, maxY: SIGN + 0.1, colliders: cols };
 }
 
@@ -3917,29 +3935,51 @@ function buildWalkIns(group, specs = [], covered = []) {
     return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: sp.roam && s.sp.key === 'Dairy' ? 1.045 : (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
       girth: 0.9 + hash1(seed * 6.6) * 0.22, hair: female ? (hair < 0.68 ? 1 : 0.3 + hair * 0.25) : hair < 0.08 ? 1 : hair * 0.35 }) };
   }));
-  function pose(dt, x, z) {
+  let street, access;
+  function setShopWalks(walks, cm) {
+    if (street && street !== walks) for (const s of shops) {
+      s.visits?.close();
+      s.visits = null;
+    }
+    street = walks;
+    access = cm;
+  }
+  function pose(dt, x, y, z, onFoot) {
     clock += dt;
     crowd.begin();
     for (const s of shops) {
       const open = Boolean(s.near && s.sp.open?.(LIFE));
-      for (const sp of s.sp.people || []) sp.here = open && !sp.seat?.taken;
+      if (!open) s.visits?.close();
+      for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken;
       if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
       if (!open) continue;
-      for (const p of peopleOf(s)) {
+      const folk = peopleOf(s);
+      if (street && s.sp.fittings) {
+        s.visits ??= shopVisits(group, s, street, top, s === dairy ? counter : null, access);
+        s.visits.update(dt,clock,x,y,z,onFoot);
+      }
+      for (const p of folk) {
         const sp = p.spot;
         if (!sp.here) continue;
+        if (sp.moving) {
+          crowd.add(p.rig, Math.hypot(p.position.x - x, p.position.z - z));
+          continue;
+        }
         if (sp.roam) {
-          if (s === dairy) counter.serve(p, dt, clock);
+          if (s.visits) s.visits.serve(p,dt,clock);
+          else if (s === dairy) counter.serve(p, dt, clock);
           else workCounter(p, dt, clock);
-          crowd.add(p.rig, Math.hypot(p.rig.x - x, p.rig.z - z), OUTFIT.TEE);
+          crowd.add(p.rig, Math.hypot(p.rig.x - x, p.rig.z - z), OUTFIT.COUNTER);
           continue;
         }
         root.position.set(sp.x, sp.y, sp.z);
         root.rotation.set(0, sp.yaw, 0);
         root.updateMatrixWorld(true);
         const P = poseOf(p, clock);
+        if (sp.role === 'staff') s.visits?.checkout?.counter?.(P);
         p.rig.perch(root, P);
-        crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z), sp.role === 'staff' ? OUTFIT.TEE : 0);
+        if (sp.role === 'staff') s.visits?.checkout?.ring(p.rig);
+        crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z), sp.role === 'staff' ? OUTFIT.COUNTER : 0);
         const held = sp.hold && heldOf(p);
         if (held) {
           const R = P.hands[1];
@@ -3948,6 +3988,7 @@ function buildWalkIns(group, specs = [], covered = []) {
           held.updateMatrixWorld(true);
         }
       }
+      s.visits?.finish();
     }
     crowd.end();
   }
@@ -3959,9 +4000,11 @@ function buildWalkIns(group, specs = [], covered = []) {
     let hit = false;
     for (const s of shops) {
       if (!s.near || !s.folk || Math.abs(pos.x-s.cx) > 30 || Math.abs(pos.z-s.cz) > 30) continue;
-      for (const { spot, rig } of s.folk) {
-        if (!spot.here || pos.y < spot.y - 1.6 || pos.y >= spot.y + (spot.seat ? 1.28 : 1.74)*rig.s) continue;
-        const { x, z } = spot.roam ? rig : spot;
+      for (const { spot, rig, position, sitting } of s.folk) {
+        if (!spot.here) continue;
+        const at = position || spot;
+        if (pos.y < at.y - 1.6 || pos.y >= at.y + ((spot.moving ? sitting : spot.seat) ? 1.28 : 1.74)*rig.s) continue;
+        const { x, z } = spot.roam ? rig : at;
         const dx = pos.x-x, dz = pos.z-z;
         const gap = .29 + .29*rig.s;
         if (dx*dx + dz*dz >= gap*gap - 1e-8) continue;
@@ -3994,7 +4037,8 @@ function buildWalkIns(group, specs = [], covered = []) {
         s.far.visible = true;
       }
       for (const dr of s.doors) {
-        const near = onFoot && Math.hypot(x - dr.x, z - dr.z) < DOOR_REACH && Math.abs(y - dr.y) < 2;
+        const near = onFoot && Math.hypot(x - dr.x, z - dr.z) < DOOR_REACH && Math.abs(y - dr.y) < 2 ||
+          s.visits?.opens(dr);
         const t = Math.max(0, Math.min(1, dr.t + (near ? dt * 2.4 : -dt * 1.4)));
         if (t === dr.t) continue;
         if (dr.t < .18 && t >= .18) onOpen?.(s.sp.key, dr);
@@ -4004,7 +4048,7 @@ function buildWalkIns(group, specs = [], covered = []) {
         dr.pivot.updateMatrixWorld(true);
       }
     }
-    pose(dt, x, z);
+    pose(Math.max(.0001,dt), x, y, z, onFoot);
   }
   // The floor or step under (x, z) the player on foot stands on, coming from height y: the highest of a shop's decks
   // (its floor, the steps up to its doors) no more than a step above them, or -Infinity (controllers.js
@@ -4127,8 +4171,9 @@ function buildWalkIns(group, specs = [], covered = []) {
   const passage = covered.find(r => r.arcade);
   const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
+  const argus = shops.find(s => s.sp.key === 'Liberty');
   const counter = dairy && new DairyService(group, dairy);
-  return { update, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, counter, contacts: crowd.contacts, level: true, count: shops.length };
+  return { update, setShopWalks, top, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, counter, contacts: crowd.contacts, level: true, count: shops.length };
 }
 
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {
