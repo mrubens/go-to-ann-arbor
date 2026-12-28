@@ -2481,7 +2481,7 @@ async function buildCityGrid(scene, yards = null) {
   // Park playgrounds (playgrounds.js, GEO.playgrounds)
   const playgrounds = buildPlaygrounds(group, GEO.playgrounds, flatGeo, toRing, LAWN_Y + 0.01);
   // Golf courses' fairways, greens, tees, bunkers, cart paths and pins (golf.js, GEO.golf)
-  buildGolf(group, GEO.golf, flatGeo, toRing, LAWN_Y + 0.006);
+  buildGolf(group, GEO.golf, flatGeo, toRing);
   buildTrails(group, TRAILS, LAWN_Y);
 
   // Instanced plaza & park furniture: NYC Parks slatted benches (seat facing +z) & cast-iron lampposts with globes

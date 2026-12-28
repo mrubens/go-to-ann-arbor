@@ -102,6 +102,10 @@ const FOREARM = 0.255;
 // Maximum travel of the wrist along the cup, in millimetres. The
 // knuckles hold the sleeve while the forearm comes up from underneath.
 const CUP_WRIST_MM = 35;
+// The next closed-hand slot after all the cup offsets. Golfers hold
+// a narrower shaft diagonally across the palm, heel toward the cap.
+const CLUB_GRIP = 2 * (CUP_WRIST_MM * 2 + 2);
+const CLUB_HEEL = .05, CLUB_WRIST = .06;
 const ARM_BIND_ABDUCTION = 0.14;
 const PELVIS_Y = 0.96;
 const HIP_Y = ANKLE_H + SHIN + THIGH;
@@ -1118,14 +1122,17 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
     const ta = pose.element(ia.add(1));
     const qb = pose.element(ib);
     const tb = pose.element(ib.add(1));
-    // A cup fills a wider arc of the hand than a handlebar. Spread the
-    // knuckles to the tapered sleeve, then unroll each digit to keep
-    // its length as the radius grows. Keep the wrist fixed at the cuff.
+    // Wrap the fingers around a larger cup or a narrower golf handle.
+    // Keep each digit the same length as the radius changes.
     if (detail === 1) {
       n = n.toVar();
       If(ta.w.greaterThanEqual(2).and(fitted.greaterThan(.5)), () => {
         const side = step(BONE.GRIP_R-.5,skin.x).mul(2).sub(1);
-        const dr = float(.0335).div(tb.w).add(p.x.mul(side).mul(.11)).sub(.0196)
+        const club = ta.w.equal(CLUB_GRIP);
+        const sleeve = float(.0335).div(tb.w).add(p.x.mul(side).mul(.11));
+        // The rubber tapers another 0.8 mm under the trailing hand.
+        // Allow the finger pads to compress against that smaller radius.
+        const dr = select(club, float(.013).sub(side.mul(.00038)), sleeve).sub(.0196)
           .mul(smoothstep(.029,.063,p.y).oneMinus()).toVar();
         const turn = skin.z.mul(dr).div(dr.add(.03)).negate();
         const c = cos(turn), s = sin(turn);
@@ -1133,8 +1140,16 @@ function createPersonMaterial(pose, detail = 1, driver = uniform(new THREE.Vecto
         const radius = length(p.yz);
         const offset = ta.w.mul(.5).floor().sub(CUP_WRIST_MM+1).mul(.001);
         const yz = wrap(p).mul(radius.add(dr).div(radius)).toVar();
-        const heel = smoothstep(.008,.076,yz.x).mul(offset);
-        p.assign(vec3(p.x.add(heel),yz));
+        const heel = smoothstep(.008,.076,yz.x);
+        // A golf grip runs diagonally across the palm. Bring the thumb
+        // down the narrow top of the handle without stretching its pad.
+        const thumb = smoothstep(0, .58, skin.z.negate());
+        const pad = smoothstep(.64, 1.5, skin.z.negate());
+        const along = thumb.mul(.007).add(pad.mul(.004)).sub(heel.mul(CLUB_HEEL));
+        const tuck = heel.mul(CLUB_WRIST - .07).sub(thumb.mul(.006)).add(pad.mul(.013));
+        const curl = smoothstep(.24, 2.48, skin.z).mul(.14);
+        const hold = vec3(along.mul(side).sub(p.x.mul(curl)), tuck, thumb.mul(.0073));
+        p.assign(vec3(p.x, yz).add(select(club, hold, vec3(heel.mul(offset), 0, 0))));
         n.assign(vec3(n.x,wrap(n)));
       });
     }
@@ -2959,7 +2974,7 @@ class PersonRig {
 
   // After solving an arm, align its knuckles to the actual shaft. Its
   // axis and the elbow determine the plane of the back of the hand.
-  grip(i, target, across, roll = 0, press = 0, tilt = 0, wrist = null, drop = 0) {
+  grip(i, target, across, roll = 0, press = 0, tilt = 0, wrist = null, drop = 0, palm = .07) {
     _bx.copy(across).normalize();
     if (wrist) _by.copy(wrist);
     else _by.subVectors(_knee, target);
@@ -2980,7 +2995,7 @@ class PersonRig {
     }
     // Having found the palm's plane, place the wrist on it. The forearm
     // can then meet even a steeply tilted paddle without bending the palm.
-    _wrist.copy(target).addScaledVector(_by, .07 * this.s);
+    _wrist.copy(target).addScaledVector(_by, palm * this.s);
     if (drop) _wrist.addScaledVector(_bx,drop*this.s);
     this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _wrist,
       UPPER_ARM * this.s, FOREARM * this.s, _pole, _fwd, SIDES[i] * ARM_BIND_ABDUCTION);
@@ -4020,7 +4035,7 @@ class PersonRig {
     const ankleY = p.foot[1] + 0.01;
     // Settle tall drivers into a low seat. Leave room from the hips to
     // the crown without moving the wheel, pedals or cockpit camera.
-    const pelvisY = p.standing ? ankleY + this.legLength * 0.975 + (PELVIS_Y - HIP_Y) * s
+    const pelvisY = p.standing ? ankleY + this.legLength * 0.975 + (PELVIS_Y - HIP_Y) * s - (p.hipDrop ?? 0)
       : Math.min(p.hip[1] + .06, (p.ceiling ?? Infinity) - .85 * s);
     const pelvisZ = p.hip[2] + (p.standing ? 0 : .02);
     const pitch = p.standing ? .04 + lean * .5 : lean * .6;
@@ -4031,8 +4046,9 @@ class PersonRig {
     if (p.lean) _qPelvis.multiply(qZ(_q, p.lean)); // weight over the inside runner on a sled
     if (mount) _pelvis.copy(mount.hip);
     else toWorld(_pelvis.set(0, pelvisY, pelvisZ));
-    this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     _qChest.copy(_qPelvis).multiply(qX(_q, bend));
+    if (p.hipTurn) _qPelvis.multiply(qY(_q, p.hipTurn));
+    this.writeBone(BONE.PELVIS, _qPelvis, _pelvis);
     if (p.twist) _qChest.multiply(qY(_q, p.twist));
     this.writeBone(BONE.CHEST, _qChest, this.jointFrom(BONE.PELVIS, BONE.CHEST, _qPelvis, _pelvis, _chest));
     if (p.grip && !p.standing && !mount) {
@@ -4067,19 +4083,33 @@ class PersonRig {
       if ((mount || p.ankles) && p.grip) {
         _target.sub(_shoulder).clampLength(0, (UPPER_ARM + FOREARM + .045) * s).add(_shoulder);
       }
-      _pole.set(side * 0.6, -1, -0.4).applyQuaternion(body);
-      this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
+      if (p.clubRotation) {
+        // Both wrists turn with one handle. The mirrored palms have
+        // opposite local X axes, with both index fingers down the shaft.
+        _pole.set(side * .48, -.94, -.72).applyQuaternion(body);
+        _across.set(0, side, 0).applyQuaternion(p.clubRotation).applyQuaternion(_qRoot);
+        const wrist = _wrist.copy(_clubWrist[i]).applyQuaternion(p.clubRotation).applyQuaternion(_qRoot);
+        this.grip(i, _target, _across, 0, 0, 0, wrist, side * CLUB_HEEL, CLUB_WRIST);
+        this.pose[LIMB.grip[i] * 8 + 7] = CLUB_GRIP;
+      } else {
+        _pole.set(side * 0.6, -1, -0.4).applyQuaternion(body);
+        this.limb(LIMB.upperArm[i], LIMB.forearm[i], _shoulder, _target, UPPER_ARM * s, (FOREARM + 0.07) * s, _pole, _fwd, side * ARM_BIND_ABDUCTION);
+      }
       if (p.grip || p.handAxes?.[i]) {
-        // A wheel, club or rod can present a different axis to each palm.
+        // A wheel or rod can present a different axis to each palm.
         if (p.handAxes) _across.fromArray(p.handAxes[i]);
         else _across.set(p.grip[0], side * p.grip[1], side * p.grip[2]);
         const roll = i === 1 && p.reach ? p.handRoll - p.reach * .8 : p.handRoll;
         this.grip(i, _target, _across.applyQuaternion(_qRoot), roll, i === 0 ? p.press : 0, p.tilt);
       }
 
-      // Over a door sill each foot has its own target. Riders keep a
-      // symmetric stance on the pegs or deck.
-      if (p.ankles) toWorld(_target.fromArray(p.ankles[i]));
+      // On a pivot, turn and lift the heel around a stationary toe joint.
+      const lift = p.heelLifts?.[i], turn = p.footTurns?.[i] || 0;
+      if (lift) {
+        const tip = TOE_JOINT.z * s;
+        toWorld(ankleAt(side * p.foot[0] - Math.sin(turn) * tip, ankleY - ANKLE_H * s,
+          p.foot[2] - .03 + (1 - Math.cos(turn)) * tip, turn, lift, TOE_JOINT, s, _target, 0));
+      } else if (p.ankles) toWorld(_target.fromArray(p.ankles[i]));
       else toWorld(_target.set(side * p.foot[0], ankleY + (p.footOffsets?.[i] ?? 0), p.foot[2] - 0.03));
       this.jointFrom(BONE.PELVIS, LIMB.thigh[i], _qPelvis, _pelvis, _hip);
       // (Lamp: the knees ahead and up of the seat as the seat itself is turned, not level ahead in the world: tipped
@@ -4089,9 +4119,9 @@ class PersonRig {
       const ankle = this.solveLeg(i, _hip, _target, this.yaw, mount?.knees[i] || knee?.applyQuaternion(_qRoot));
       _qa.copy(_qRoot);
       if (mount) _qa.slerp(mount.feet[i], 1 - mount.on[i]);
-      if (p.footTurns) _qa.multiply(qY(_q, p.footTurns[i]));
-      if (p.footPitch) _qa.multiply(qX(_q, p.footPitch));
-      this.writeFoot(i, ankle, _qa, 0);
+      if (turn) _qa.multiply(qY(_q, turn));
+      if (lift || p.footPitch) _qa.multiply(qX(_q, lift || p.footPitch));
+      this.writeFoot(i, ankle, _qa, lift ? -lift : 0);
       // Save the solved soles for the nearby contact pass. A person
       // sitting at a fixed bench has no walking-foot trajectory.
       if (p.footOffsets) {
@@ -4099,13 +4129,14 @@ class PersonRig {
         const foot = feet[i];
         foot.px = ankle.x; foot.py = ankle.y - .08 * s; foot.pz = ankle.z;
         foot.pitch = foot.groundPitch = 0;
-        foot.yaw = this.yaw + (p.footTurns?.[i] || 0);
+        foot.yaw = this.yaw + turn;
         foot.contact = p.contacts?.[i] ?? 1;
       }
     }
   }
 }
 const _seatKnee = new THREE.Vector3();
+const _clubWrist = [.866, -.994].map(angle => new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)));
 const _target2 = new THREE.Vector3();
 const _hand0 = new THREE.Vector3();
 const _hand1 = new THREE.Vector3();

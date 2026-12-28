@@ -75,8 +75,14 @@ assert.equal(golf.on.club, 0);
 stepGolf({ left:1, forward:.55 }, 6);
 assert.equal(golf.on.club, 0, 'diagonal stick aims without changing the club');
 assert.ok(golf.on.aim < driverAim);
-const head = golf.head.getWorldPosition(v());
-assert.ok(Math.hypot(head.x - golf.on.ball.x, head.z - golf.on.ball.z) < .001);
+// The face starts just behind the ball, square to the chosen line.
+function faceGap() {
+  const back = v().set(-Math.cos(golf.on.aim), 0, -Math.sin(golf.on.aim));
+  const [hit] = new THREE.Raycaster(v().copy(golf.on.ball), back).intersectObject(golf.head);
+  assert.ok(hit, 'the club must be in line with the ball after aiming');
+  return hit.distance - golf.ball.geometry.parameters.radius;
+}
+assert.ok(faceGap() > 0 && faceGap() < .06, 'club at address');
 stepGolf({ up: true }, 36);
 const chosen = golf.snapshot();
 assert.ok(Math.abs(golf.on.power - powerAt(.6)) < 1e-7);
@@ -124,10 +130,11 @@ for (let i = 0; i < 88; ++i) {
   assert.ok(Number.isFinite(golf.on.phi));
   assert.ok(golf.club.matrixWorld.elements.every(Number.isFinite));
   grips(p.golf.pose);
+  if (golf.on.phase === 'flight' && golf.on.hangTime === 0) assert.ok(Math.abs(faceGap()) < .0005, 'club at impact');
   if (i === 39) assert.ok(golf.on.phi > 1);
 }
 assert.equal(golf.on.phase, 'flight');
-assert.ok(golf.on.phi < -2);
+assert.ok(Math.abs(golf.on.phi + golf.on.top) < .01, 'half swing finishes as far forward as the takeaway');
 for (const scale of [.76, 1, 1.08]) for (const female of [true, false]) {
   p.rig.applyLook({ scale, female });
   for (const putt of [false, true]) {

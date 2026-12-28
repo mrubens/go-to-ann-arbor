@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawOver, footbridgeTop } from './terrain.js';
-import { TRAIL_RISE, TRAIL_PULL } from './ground-lifts.js';
+import { LIFT, TRAIL_RISE, TRAIL_PULL } from './ground-lifts.js';
 import { trailFinish } from './hiking-trails.js';
 import { earthMaterial } from './forest-tread.js';
 import { createParkLawnMaterial, createTrailMaterials, treeWind, cityUniforms } from './tsl-materials.js';
@@ -224,7 +224,15 @@ function layOutHoles(golf) {
   return mappedHoles(golf, GOLF_HOLES);
 }
 
-function buildGolf(group, golf, flatGeo, toRing, y) {
+// Height above the terrain of each playable surface, shared with the
+// ball and the golfer. Even a centimetre of air shows up on a putt.
+export const GOLF_HEIGHT = {
+  rough: LIFT.lawn, fairway: LIFT.lawn + .006, tee: LIFT.lawn + .010,
+  bunker: LIFT.lawn + .012, green: LIFT.lawn + .014
+};
+
+function buildGolf(group, golf, flatGeo, toRing) {
+  const y = GOLF_HEIGHT.fairway;
   if (!golf) return;
   golf = layOutHoles(golf);
   const fairways = [], greens = [], tees = [], bunkers = [];
@@ -234,13 +242,13 @@ function buildGolf(group, golf, flatGeo, toRing, y) {
   }
   for (const rings of golf.tees) {
     const r = rings.map(toRing);
-    tees.push(tagged(flatGeo(r, y + 0.004), mowAngle(r[0])));
+    tees.push(tagged(flatGeo(r, GOLF_HEIGHT.tee), mowAngle(r[0])));
   }
   for (const rings of golf.greens) {
     const r = rings.map((f) => smooth(toRing(f), 2));
-    greens.push(tagged(flatGeo(r, y + 0.008), mowAngle(r[0]) + Math.PI / 4));
+    greens.push(tagged(flatGeo(r, GOLF_HEIGHT.green), mowAngle(r[0]) + Math.PI / 4));
   }
-  for (const rings of golf.bunkers) bunkers.push(flatGeo(rings.map((f) => smooth(toRing(f), 2)), y + 0.006));
+  for (const rings of golf.bunkers) bunkers.push(flatGeo(rings.map((f) => smooth(toRing(f), 2)), GOLF_HEIGHT.bunker));
   // the course's own lawn, cut closer: a little lighter on the fairways, more on the tees and greens
   addMerged(group, fairways, createParkLawnMaterial(false, { width: 8, lift: 0.1 }), 'GolfFairways');
   addMerged(group, tees, createParkLawnMaterial(false, { width: 2, lift: 0.18 }), 'GolfTees');

@@ -10,21 +10,22 @@
 // Holes: Huron Hills' from golf-holes.js, every other course's from golf-courses.js (OpenStreetMap's numbered holes,
 // each tee to its green as mapped), the tee and pin snapped to the mapped tee box and green nearest each end.
 import * as THREE from 'three/webgpu';
+import { length, smoothstep, uv, vec4 } from 'three/tsl';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { phoneCanvas, uploadOnce } from './device-tier.js';
 import { ShotMeter, SWING, powerAt, swingAt, turn, lift, change, relative, tapIn } from './shot-meter.js';
 import { hot, log, random, rumble, sound, save, load } from '../lamp-game.js';
 import { setupSceneCulling } from './scene-culling.js';
-import { layOutHoles } from './golf.js';
+import { GOLF_HEIGHT, layOutHoles } from './golf.js';
 import { GOLF_HOLES } from './golf-holes.js';
 import { GOLF_COURSES } from './golf-courses.js';
 import { GEO } from './city-geodata.js';
-import { groundHeight, waterLevel, riverDepth } from './terrain.js';
+import { groundHeight, groundSlope, waterLevel, riverDepth } from './terrain.js';
 
-// the courses' grass is drawn over the ground a little above its height (golf.js lays it on the city's lawn): the ball,
-// the markers and the aim sit on top of it
-const TURF = 0.205;
 const TEE_MARKS_V = 3; // raised when the tee markers and boards change, so the open game builds them again
-const turf = (x, z) => groundHeight(x, z) + TURF;
+// Leave clearance for markers and camera targets. The ball itself sits
+// directly on the corresponding cut of grass.
+const turf = (x, z, lie) => groundHeight(x, z) + (lie ? GOLF_HEIGHT[lie] : .205);
 
 const YD = 1.0936;
 const BALL_R = 0.0214, CUP_R = 0.108;
@@ -231,6 +232,47 @@ function mergeTwo(a, b) {
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 
+// A right-handed swing, sampled by the same signed angle as the power
+// meter. The hands describe a shallower arc than the head. Lead with
+// the left arm going back and let the right extend through the ball.
+//   angle   left palm x/y/z (m)    shaft arc, roll, chest turn, bend, tilt (rad)
+const SWING_KEYS = [
+  [-2.10,  .389, 1.679, .084, -3.669,  2.49,  1.237, .244, -.025],
+  [-1.68,  .411, 1.471, .149, -2.862,  2.11,  1.119, .311,  .065],
+  [-1.20,  .367, 1.222, .205, -1.959,  1.61,   .965, .385,  .123],
+  [ -.77,  .256, 1.028, .237, -1.174,  1.08,   .756, .451,  .132],
+  [ -.36,  .111,  .910, .285,  -.499,   .51,   .448, .500,  .123],
+  [    0, -.057,  .870, .318,      0,     0,   .173, .527,  .114],
+  [  .36, -.218,  .900, .308,   .489,  -.49,  -.156, .525,  .105],
+  [  .77, -.362,  .993, .276,  1.124, -1.03,  -.474, .510,  .085],
+  [ 1.20, -.462, 1.146, .252,  1.839, -1.52,  -.716, .492,  .055],
+  [ 1.67, -.490, 1.352, .210,  2.650, -1.96,  -.944, .475,  .032],
+  [ 2.05, -.451, 1.523, .160,  3.317, -2.28, -1.117, .459,  .029],
+  [ 2.35, -.383, 1.648, .112,  3.848, -2.53, -1.259, .443,  .041]
+];
+const swing = new THREE.CubicInterpolant(SWING_KEYS.map(k => k[0]), SWING_KEYS.flatMap(k => k.slice(1)), 8);
+const DOWN = new THREE.Vector3(0, -1, 0);
+const KNEE_FLEX = .035, GRIP_GAP = .079, FACE = .009, TOE = .038;
+
+// The driver's lofted metal face and rounded graphite crown. Sweep
+// oval sections from the centre of the face toward the back of the head.
+function woodHead() {
+  const rings = [[0,0], [.51,.0004], [.78,.0014], [.84,.0024], [.9,.004], [.96,.01], [1,.024],
+    [1,.037], [.96,.054], [.89,.07], [.74,.084], [.51,.096], [.28,.102], [0,.105]];
+  const head = new THREE.LatheGeometry(rings.map(([r, d]) => new THREE.Vector2(r, d)), 24);
+  const { position } = head.attributes;
+  const color = new THREE.BufferAttribute(new Float32Array(position.count * 3), 3);
+  const crown = new THREE.Color(0x293344), face = new THREE.Color(0xd5d8dc);
+  for (let i = 0; i < position.count; i++) {
+    const d = position.getY(i), back = d / .105, h = position.getX(i);
+    const y = .003 + h * (h < 0 ? .023 : .027) * (1 - back * .24);
+    position.setXYZ(i, FACE - d - y * .15, y, TOE + position.getZ(i) * .058 + back * .008);
+    (d < .003 ? face : crown).toArray(color.array, i * 3);
+  }
+  head.computeVertexNormals();
+  return head.setAttribute('color', color);
+}
+
 export class GolfPlay {
   constructor({ scene, cm, cameraSystem, notice, soundOn, onChange }) {
     this.scene = scene;
@@ -251,15 +293,35 @@ export class GolfPlay {
     const white = new THREE.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 0.35, emissive: 0x9a9a9a });
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(BALL_R, 16, 12), white);
     this.ball.castShadow = true;
+    // A soft, depth-tested sighting dot for distant shots. The ball itself stays
+    // the size of the physics sphere and casts its own shadow throughout.
+    const dot = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false });
+    const r = length(uv().sub(.5)).mul(2);
+    const light = smoothstep(.48, .72, r).oneMinus();
+    dot.colorNode = vec4(light, light, light, smoothstep(.62, 1, r).oneMinus());
+    this.tracker = new THREE.Sprite(dot);
+    this.tracker.visible = false;
+    this.ball.add(this.tracker);
+    // At this scale a shadow-map texel can cover the whole ball.
+    const shade = new THREE.MeshBasicNodeMaterial({ color: 0x151a10, transparent: true, depthWrite: false });
+    shade.opacityNode = smoothstep(.04, 1, r).oneMinus().mul(.48);
+    this.contact = new THREE.Mesh(new THREE.PlaneGeometry(.088, .088).rotateX(-Math.PI / 2), shade);
+    this.contact.position.y = .0015 - BALL_R;
+    this.ball.add(this.contact);
     // the club: a steel shaft with a black grip and a head
     const club = this.club = new THREE.Group();
     const steel = new THREE.MeshStandardNodeMaterial({ color: 0xc9ccd0, metalness: 0.9, roughness: 0.3 });
     const black = new THREE.MeshStandardNodeMaterial({ color: 0x1b1b1d, roughness: 0.7 });
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0055, 0.0075, 1, 8).translate(0, 0.5, 0), steel);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.011, 0.26, 10).translate(0, 0.13, 0), black);
-    this.head = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.045, 0.06).translate(0.035, 0, 0), steel);
-    shaft.castShadow = grip.castShadow = this.head.castShadow = true;
-    club.add(shaft, grip, this.head);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.007, .005, 1, 10).translate(0, -.5, 0), steel);
+    // The handle extends past both fists. Its origin is the lead palm.
+    this.grip = new THREE.Mesh(new THREE.CylinderGeometry(.016, .0135, .257, 16).translate(0, -.0575, 0), black);
+    this.iron = new RoundedBoxGeometry(.018, .042, .099, 1, .004).rotateZ(.19).translate(0, 0, TOE);
+    this.putter = new RoundedBoxGeometry(.034, .03, .11, 1, .004).translate(FACE - .017, -.005, TOE);
+    this.wood = woodHead();
+    this.crown = new THREE.MeshStandardNodeMaterial({ vertexColors: true, metalness: .52, roughness: .28 });
+    this.head = new THREE.Mesh(this.wood, this.crown);
+    shaft.castShadow = this.grip.castShadow = this.head.castShadow = true;
+    club.add(shaft, this.grip, this.head);
     this.shaft = shaft;
     g.add(this.ball, club);
     this.scene.add(g);
@@ -373,7 +435,13 @@ export class GolfPlay {
     this.teeMarks?.removeFromParent();
     this.teeMarks?.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
     this.group.removeFromParent();
-    this.group.traverse((o) => { o.geometry?.dispose(); });
+    const materials = new Set([this.crown]);
+    this.group.traverse((o) => {
+      if (o.isMesh && o !== this.head) o.geometry.dispose();
+      if (o.material) materials.add(o.material);
+    });
+    for (const geo of [this.iron, this.wood, this.putter]) geo.dispose();
+    for (const mat of materials) mat.dispose();
     if (this.on) {
       this.hud.hidden = true;
       this.meter.hideMeter();
@@ -443,7 +511,6 @@ export class GolfPlay {
     o.hole = i;
     o.strokes = 0;
     o.ball.x = h.tee[0]; o.ball.z = h.tee[1];
-    o.ball.y = turf(h.tee[0], h.tee[1]) + BALL_R;
     o.ball.vx = o.ball.vy = o.ball.vz = 0;
     this.address();
     this.keep();
@@ -477,6 +544,7 @@ export class GolfPlay {
     const toPin = Math.hypot(h.pin[0] - b.x, h.pin[1] - b.z);
     const lie = o.strokes === 0 || (b.x === h.tee[0] && b.z === h.tee[1]) ? 'tee' : surfaceAt(b.x, b.z); // (teed again after a penalty too)
     o.lie = lie;
+    b.y = turf(b.x, b.z, lie) + BALL_R;
     o.putt = lie === 'green' || (toPin < 16 && lie !== 'bunker' && lie !== 'rough');
     o.distance = toPin;
     o.close = o.putt && toPin <= tapIn;
@@ -599,76 +667,83 @@ export class GolfPlay {
     this.wind.title = mph + ' ' + way;
   }
 
-  // the player beside the ball, the club's head behind it; how far the club is drawn back says the pose
   swingFrame(phi) {
-    const club = CLUBS[this.on.club], putt = !!club.putt;
-    // the plane the hands and club swing in, in the player's own space: +Z toward the ball, +X down the hole
-    const ay = putt ? -0.9 : -0.83, az = putt ? 0.43 : 0.56, al = Math.hypot(ay, az);
-    const A = [0, ay / al, az / al], s = this.cm.entities.person.rig?.s ?? 1;
-    // Scale the swing with the player. The hands travel around the
-    // shoulder line as the wrists hinge, staying within both arms' reach.
-    const height = .08 + 1.28 * s, drop = .35 * s;
-    const len = (height - drop - BALL_R) / -A[1];
-    const psi = putt ? phi : phi * (phi > 0 ? 1.82 : 1.75);
-    const reach = putt ? .23 : phi > 0 ? .41 : .33;
-    const c = Math.cos(phi);
-    const hands = [-Math.sin(phi) * reach * s, height - c * drop, (.145 + c * .175) * s];
-    const dir = [-Math.sin(psi), Math.cos(psi) * A[1], Math.cos(psi) * A[2]];
-    // The club finishes over the lead shoulder.
-    if (phi < 0 && !putt) hands[1] += Math.min(.09, -phi * .045) * s;
-    return { hands, dir, len, head: [hands[0] + dir[0] * len, hands[1] + dir[1] * len, hands[2] + dir[2] * len] };
+    const o = this.on, s = this.cm.entities.person.rig?.s ?? 1;
+    // The putter rocks with the shoulders, keeping the face square.
+    const [x, y, z, arc, roll, twist, bend, tilt] = o.putt
+      ? [-.055 - .23 * phi, .865 + .09 * phi * phi, .291, .57 * phi, 0, .175 - .47 * phi, .55, .125 - .185 * phi]
+      : swing.evaluate(phi);
+    // A planted player's shoe soles and the ball can be on different
+    // levels. Fit the shaft once to the lie and keep its length in flight.
+    const reach = (o.putt ? .35 : .54) * s;
+    const drop = ((o.putt ? .865 : .87) - KNEE_FLEX) * s - BALL_R - (o.planted?.rise ?? 0);
+    const hands = [x * s, (y - KNEE_FLEX) * s, z * s];
+    return { hands, arc, roll, twist, bend, tilt, reach, angle: Math.atan2(reach, drop), len: Math.hypot(reach, drop) };
   }
 
-  // stands the player where the club's head meets the ball, facing it, and poses them
+  // Pivot about the ball on a change of aim, +X toward the pin, +Z ahead.
   place() {
     const o = this.on, p = this.cm.entities.person, b = o.ball;
-    const h = Math.atan2(-Math.sin(o.aim), Math.cos(o.aim)); // their left down the aim
-    const sn = Math.sin(h), cs = Math.cos(h);
-    const rest = this.swingFrame(0).head;
-    // local (x, z) → world: x along their left (cos h, -sin h), z ahead (sin h, cos h)
-    // Pivot around the ball, keeping the club head on it through a change of aim.
+    const h = -o.aim, sn = Math.sin(h), cs = Math.cos(h);
     if (!o.planted || o.at?.h !== h) {
-      const fx = b.x - (rest[0] * cs + rest[2] * sn), fz = b.z - (-rest[0] * sn + rest[2] * cs);
-      // on the grass as it's drawn, where the ball is, not sunk into it as people walking are
-      o.planted = { x: fx, z: fz, y: Math.max(this.cm.getGroundHeight(fx, fz, 'person'), turf(fx, fz) - 0.02) };
+      const rest = this.swingFrame(0);
+      const x = rest.hands[0] + FACE + BALL_R, z = rest.hands[2] + rest.reach + TOE;
+      const fx = b.x - (x * cs + z * sn), fz = b.z - (-x * sn + z * cs);
+      const y = turf(fx, fz, surfaceAt(fx, fz));
+      o.planted = { x: fx, z: fz, y, rise: b.y - BALL_R - y };
     }
-    const fx = o.planted.x, fz = o.planted.z, fy = o.planted.y;
-    p.position.set(fx, fy, fz);
+    const { x, y, z } = o.planted;
+    p.position.set(x, y, z);
     p.heading = h;
     p.speed = p.verticalVel = 0;
-    o.at = { x: fx, z: fz, h };
+    o.at = { x, z, h };
     this.pose(o.phi || 0);
   }
 
   pose(phi) {
     const o = this.on, p = this.cm.entities.person, f = this.swingFrame(phi);
-    const g = p.golf || (p.golf = { pose: { hip: [0, 0.95, -0.06], shoulder: [0, 1.45, 0.16], hand: [0.02, 0.9, 0.5], foot: [0.24, 0.07, 0.02], standing: true, hands: [[0, 0, 0], [0, 0, 0]] } });
-    const pz = g.pose;
-    const putt = CLUBS[o.club].putt, s = p.rig?.s ?? 1;
-    pz.foot[0] = (putt ? .17 : .23) * s;
-    pz.hip[2] = -.06 * s;
-    pz.shoulder[2] = pz.hip[2] + .22;
-    pz.twist = putt ? 0 : -phi * .53;
-    const finish = putt ? 0 : Math.max(0, -phi / 2.1);
-    pz.head = [finish * 1.3, .58 - finish * .65];
-    pz.handAxes = [f.dir, f.dir];
-    // both hands on the grip, the lead one above the other
-    for (let i = 0; i < 3; i++) {
-      pz.hands[0][i] = f.hands[i];
-      pz.hands[1][i] = f.hands[i] + f.dir[i] * .077 * s;
-    }
-    // the club, from the hands, into the world
-    const h = p.heading, sn = Math.sin(h), cs = Math.cos(h);
-    const wx = (l) => p.position.x + l[0] * cs + l[2] * sn, wz = (l) => p.position.z - l[0] * sn + l[2] * cs;
-    this.club.position.set(wx(f.hands), p.position.y + f.hands[1], wz(f.hands));
-    _v.set(f.dir[0] * cs + f.dir[2] * sn, f.dir[1], -f.dir[0] * sn + f.dir[2] * cs).normalize();
-    _q.setFromUnitVectors(_up, _v);
-    this.club.quaternion.copy(_q);
-    // the shaft reaches down to the head; the head turned square to the line of play
+    const g = p.golf ??= { pose: { hip: [0, .95, 0], shoulder: [0, 1.45, 0], foot: [0, .07, .02],
+      standing: true, hands: [[], []], clubRotation: new THREE.Quaternion(),
+      footTurns: [0, 0], heelLifts: [0, 0], knees: [[.2, 0, 1], [0, 0, 1]] } };
+    const pose = g.pose, s = p.rig?.s ?? 1;
+    pose.foot[0] = (o.putt ? .17 : .22) * s;
+    pose.foot[1] = .08 * s - .01;
+    pose.hipDrop = KNEE_FLEX * s;
+    pose.hip[2] = -.096 * s;
+    pose.shoulder[2] = pose.hip[2] + .5 * Math.tan(f.bend);
+    pose.twist = f.twist;
+    pose.lean = f.tilt;
+    const finish = o.putt ? 0 : Math.max(0, -phi / 2.1);
+    pose.head = [finish * 1.3, .58 - finish * .65];
+    // Turn through the shot over the left leg, letting the right heel
+    // rise as the club comes around. Keep a quiet stance on the green.
+    pose.hipTurn = o.putt ? 0 : f.twist * (.42 + finish * .26);
+    const pivot = THREE.MathUtils.smoothstep(finish, 0, 1);
+    pose.footTurns[0] = o.putt ? .06 : .24;
+    pose.footTurns[1] = .66 * pivot;
+    pose.heelLifts[1] = .78 * pivot;
+    pose.knees[1][0] = 1.65 * pivot;
+
+    // Leave the ball in view just ahead of the face at address. Close
+    // that small gap on the takeaway so the downswing meets it exactly.
+    const takeaway = o.phase === 'address' || o.phase === 'back' || (o.close && o.phase === 'down' && o.t < .128);
+    const gap = takeaway ? .057 * (1 - THREE.MathUtils.smoothstep(phi, 0, .17)) : 0;
+    this.club.rotation.set(-f.angle, f.roll, -f.arc - gap, 'XZY');
+    pose.clubRotation.copy(this.club.quaternion);
+    _v.fromArray(f.hands).toArray(pose.hands[0]);
+    this.club.position.copy(_v);
+    _v.copy(DOWN).applyQuaternion(pose.clubRotation).multiplyScalar(GRIP_GAP * s).add(this.club.position).toArray(pose.hands[1]);
+
+    // The rendered shaft and both grips use exactly the same moving frame.
+    _q.setFromAxisAngle(_up, p.heading);
+    this.club.position.applyQuaternion(_q).add(p.position);
+    this.club.quaternion.premultiply(_q);
+    this.grip.scale.setScalar(s);
     this.shaft.scale.y = f.len;
-    this.head.position.set(0, f.len, 0);
-    this.head.quaternion.setFromAxisAngle(_up, 0);
-    this.club.scale.setScalar(1);
+    this.head.geometry = o.putt ? this.putter : o.club <= 1 ? this.wood : this.iron;
+    this.head.material = this.head.geometry === this.wood ? this.crown : this.shaft.material;
+    this.head.position.y = -f.len;
+    this.head.rotation.x = f.angle;
     this.club.updateMatrixWorld(true);
   }
 
@@ -676,13 +751,22 @@ export class GolfPlay {
   // the same line the ball will actually leave on, before wind and roll.
   mark(camera) {
     const o = this.on, m = this.meter;
-    // Keep a launched ball legible even at the height of its arc. Scale
-    // just the mesh, with the base fixed where it touches the grass.
-    const ball = this.ball, distance = camera.position.distanceTo(ball.position);
-    const px = o.phase === 'flight' ? 3.8 : 2.5;
-    const radius = Math.max(BALL_R, px * 2 * distance / (camera.projectionMatrix.elements[5] * window.innerHeight));
-    ball.scale.setScalar(radius / BALL_R);
-    ball.position.y = o.ball.y + radius - BALL_R;
+    const ball = this.ball, dot = this.tracker;
+    dot.visible = false;
+    // Fade the marker in only after launch, when the projected ball is
+    // getting too small to follow. No change at impact or on putts.
+    if (o.phase === 'flight' && !o.putt) {
+      const depth = -_v.copy(ball.position).applyMatrix4(camera.matrixWorldInverse).z;
+      if (depth > 8) {
+        const perPixel = 2 * depth / (camera.projectionMatrix.elements[5] * window.innerHeight);
+        const fade = THREE.MathUtils.smoothstep;
+        const opacity = fade(depth, 8, 14) * (1 - fade(2 * BALL_R / perPixel, 1.5, 3.6))
+          * fade(o.hangTime, .03, .2) * fade(Math.hypot(o.ball.vx, o.ball.vz), .5, 5);
+        dot.visible = opacity > .01;
+        dot.material.opacity = opacity;
+        dot.scale.setScalar(THREE.MathUtils.clamp(window.innerHeight * .007, 3.5, 5.5) * perPixel);
+      }
+    }
     // The scene only updates registered dynamic roots. The golf ball moves independently.
     ball.updateMatrixWorld(true);
     if (o.phase !== 'address' && o.phase !== 'back' && o.phase !== 'line') {
@@ -849,19 +933,30 @@ export class GolfPlay {
       this.aim(dt, p, k);
     } else if (o.phase === 'down') {
       o.t += dt;
-      const T = club.putt ? 0.32 : 0.2, u = Math.min(1, o.t / T);
-      o.phi = o.top * (1 - u * u);
+      // Land exactly on contact at 30/60 Hz despite fractional frame times.
+      const T = club.putt ? 0.32 : 0.2, u = o.t >= T - 1e-9 ? 1 : o.t / T;
+      // A tap-in skips the power meter. Give the hands time to draw
+      // the putter back within the same stroke, then swing through.
+      const down = o.close ? (u - .4) / .6 : u;
+      o.phi = o.top * (down < 0 ? THREE.MathUtils.smoothstep(u, 0, .4) : 1 - down * down);
       this.pose(o.phi);
       if (u >= 1) this.strike();
     } else if (o.phase === 'flight' || o.phase === 'rest' || o.phase === 'holed') {
-      // the follow-through, held
-      const finish = club.putt ? -o.top : -2.1;
-      if (o.phi > finish) {
-        o.phi = Math.max(finish, o.phi - dt * (club.putt ? 1.6 : 11));
+      // Carry the wrists through contact and ease to a stop. A short
+      // chip finishes lower than a drive, a putt mirrors its takeaway.
+      if (o.t < .32) {
+        o.t = Math.min(.32, o.t + dt);
+        const finish = club.putt ? o.top : Math.min(2.1, o.top);
+        o.phi = -finish * (1 - (1 - o.t / .32) ** (club.putt ? 2 : 3));
         this.pose(o.phi);
       }
       if (o.phase === 'flight') this.fly(dt);
       else if ((o.wait -= dt) <= 0) { this.next(); if (this.on !== o) return; }
+    }
+    this.contact.visible = o.phase !== 'flight' || o.rolling;
+    if (this.contact.visible && (this.ball.position.x !== b.x || this.ball.position.z !== b.z)) {
+      const [gx, gz] = groundSlope(b.x, b.z, .06);
+      this.contact.quaternion.setFromUnitVectors(_up, _v.set(-gx, 1, -gz).normalize());
     }
     this.ball.position.set(b.x, b.y, b.z);
     this.ball.visible = o.phase !== 'holed';
@@ -871,6 +966,7 @@ export class GolfPlay {
     const o = this.on, club = CLUBS[o.club], b = o.ball, p = o.power;
     o.strokes++;
     o.phase = 'flight';
+    o.t = 0;
     o.rolled = 0;
     o.landed = false;
     const t = o.target || { x: b.x + Math.cos(o.aim) * o.dist, z: b.z + Math.sin(o.aim) * o.dist };
@@ -887,13 +983,12 @@ export class GolfPlay {
       // through the air at the club's angle and spin, struck to come down on the spot in still air (higher or lower
       // ground there allowed for); the wind then carries it where it will
       const th = club.launch * Math.PI / 180, cs = Math.cos(th), w = (club.spin || 0) * Math.PI / 30;
-      const dh = turf(t.x, t.z) + BALL_R - b.y;
+      const dh = turf(t.x, t.z, surfaceAt(t.x, t.z)) + BALL_R - b.y;
       const v = launchSpeed(d, th, w, Math.min(dh, d * Math.tan(th) * 0.5));
       b.vx = cx * cs * v; b.vz = cz * cs * v; b.vy = Math.sin(th) * v;
       b.spin = w;
       o.treeHit = false;
       log(`[golf] ${Math.round(v * 2.237)} mph off the face, ${club.launch}° up, ${club.spin} rpm`);
-      b.y += 0.01;
       o.rolling = false;
     }
     if (this.sounds.v !== 2) this.sounds = { v: 2, club: strikeSound(false), putt: strikeSound(true), cup: this.sounds.cup };
@@ -919,11 +1014,13 @@ export class GolfPlay {
         b.spin = (b.spin || 0) * (1 - step / SPIN_DECAY);
         b.x += b.vx * step; b.y += b.vy * step; b.z += b.vz * step;
         if (trees.length) this.throughTrees(b, trees, step);
-        const g = turf(b.x, b.z) + BALL_R;
+        const base = groundHeight(b.x, b.z) + BALL_R;
+        if (b.y > base + GOLF_HEIGHT.green) continue; // Skip the lie lookup until we reach the highest surface.
+        const lie = surfaceAt(b.x, b.z), g = base + GOLF_HEIGHT[lie];
         if (b.y > g) continue;
         b.y = g;
         if (inWater(b.x, b.z)) return this.penalty('In the water');
-        const surf = SURFACE[surfaceAt(b.x, b.z)];
+        const surf = SURFACE[lie];
         // straight in the cup on the fly, or close enough to drop off the bounce
         if (Math.hypot(b.x - h.pin[0], b.z - h.pin[1]) < CUP_R + 0.03 && Math.hypot(b.vx, b.vz) < 9) return this.holed();
         // backspin takes some of the hop out of a landing (a wedge sits down where a driver bounds on)
@@ -943,7 +1040,8 @@ export class GolfPlay {
         if (b.vy < 1.2) { b.vy = 0; o.rolling = true; }
       } else {
         const sp = Math.hypot(b.vx, b.vz);
-        const surf = o.close ? SURFACE.green : SURFACE[surfaceAt(b.x, b.z)];
+        const lie = o.close ? 'green' : surfaceAt(b.x, b.z);
+        const surf = SURFACE[lie];
         // down the slope (a rolling ball takes 5/7 of it), and slowed by the grass
         const e = 0.25, gx = (turf(b.x + e, b.z) - turf(b.x - e, b.z)) / (2 * e), gz = (turf(b.x, b.z + e) - turf(b.x, b.z - e)) / (2 * e);
         if (!o.close) { b.vx -= 7 * gx * step; b.vz -= 7 * gz * step; }
@@ -951,7 +1049,7 @@ export class GolfPlay {
         const sp2 = Math.hypot(b.vx, b.vz);
         if (sp2 <= slow) { b.vx = b.vz = 0; } else { b.vx *= 1 - slow / sp2; b.vz *= 1 - slow / sp2; }
         b.x += b.vx * step; b.z += b.vz * step;
-        b.y = turf(b.x, b.z) + BALL_R;
+        b.y = turf(b.x, b.z, lie) + BALL_R;
         if (trees.length) this.throughTrees(b, trees, step);
         o.rolled += sp * step;
         const toCup = Math.hypot(b.x - h.pin[0], b.z - h.pin[1]);
@@ -1062,7 +1160,7 @@ export class GolfPlay {
     const o = this.on, b = o.ball;
     o.strokes++;
     b.x = o.from.x; b.z = o.from.z;
-    b.y = turf(b.x, b.z) + BALL_R;
+    b.y = turf(b.x, b.z, o.lie) + BALL_R;
     b.vx = b.vy = b.vz = 0;
     o.phase = 'rest';
     o.wait = 1.6;
@@ -1074,7 +1172,7 @@ export class GolfPlay {
 
   holed() {
     const o = this.on, h = this.hole(), b = o.ball;
-    b.x = h.pin[0]; b.z = h.pin[1]; b.y = turf(b.x, b.z) - 0.05;
+    b.x = h.pin[0]; b.z = h.pin[1]; b.y = turf(b.x, b.z, 'green') - 0.05;
     b.vx = b.vy = b.vz = 0;
     o.phase = 'holed';
     o.wait = 3.2;
@@ -1172,7 +1270,7 @@ export class GolfPlay {
     o.strokes = s.strokes | 0;
     o.card = Array.isArray(s.card) ? s.card : [];
     o.played = Array.isArray(s.playedRefs) ? s.playedRefs.map(at).filter((k) => k >= 0) : Array.isArray(s.played) ? s.played : [];
-    if (Number.isFinite(s.ball?.x) && Number.isFinite(s.ball?.z)) { o.ball.x = s.ball.x; o.ball.z = s.ball.z; o.ball.y = turf(s.ball.x, s.ball.z) + BALL_R; }
+    if (Number.isFinite(s.ball?.x) && Number.isFinite(s.ball?.z)) { o.ball.x = s.ball.x; o.ball.z = s.ball.z; }
     this.address();
     if (o.played.includes(i)) { this.next(); return; }
     if (!o.close && Number.isFinite(s.aim)) o.aim = s.aim;
