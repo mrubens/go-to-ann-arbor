@@ -157,11 +157,11 @@ function rootLevel(x, z) {
 // Ten-metre patches live just around the player's feet. Only
 // their roots change when travelling. Reuse the buffers, build closest
 // first and cap the work per frame after a teleport.
-export function createLawnBlades(scene, yards, courts, onAirfield, pavilions, pressure) {
+export function createLawnBlades(scene, yards, courts, onAirfield, pavilions, pressure, indoorFloors = []) {
   const full = TIER.name === 'full';
   if (!full && TIER.name !== 'light') return null;
   const reach = full ? 15 : 11, rows = full ? 37 : 28;
-  const exclusions = lawnExclusions({ ...GEO, trails: TRAILS, parking: GEO.parking.concat(ACCESS_LANES), parkSurfaces:hardscape }, GEO.golf && layOutHoles(GEO.golf), courts, pavilions);
+  const exclusions = lawnExclusions({ ...GEO, trails: TRAILS, parking: GEO.parking.concat(ACCESS_LANES), parkSurfaces: hardscape.concat(indoorFloors) }, GEO.golf && layOutHoles(GEO.golf), courts, pavilions);
   const blades = tuft(), mat = grassMaterial(reach);
   const group = new THREE.Group();
   group.name = 'NearGrass';

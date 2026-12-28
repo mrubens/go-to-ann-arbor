@@ -106,9 +106,12 @@ export function campusRooms(B, group, { seatAt, inShop }, key, name, atlasHeight
     box(x, z, X, Z, y, Y, hex);
     return solid(x, z, X, Z, y, Y);
   }
+  function cameraBlock(x0, z0, x1, z1, minY, maxY) {
+    tallFittings.push({ x0, z0, x1, z1, minY, maxY });
+  }
   function fixture(x, z, X, Z, y, Y, hex) {
     if (hex != null) box(x, z, X, Z, y, Y, hex);
-    if (Y - y >= 1.42) tallFittings.push({ x0: x, x1: X, z0: z, z1: Z, minY: y, maxY: Y });
+    if (Y - y >= 1.42) cameraBlock(x, z, X, Z, y, Y);
     solid(x, z, X, Z, y, Y).thin = true;
   }
   function floor(x, z, X, Z, y, colour, tile = 0) {
@@ -237,6 +240,7 @@ export function campusRooms(B, group, { seatAt, inShop }, key, name, atlasHeight
     solid,
     wall,
     fixture,
+    cameraBlock,
     chair,
     person,
     sign,

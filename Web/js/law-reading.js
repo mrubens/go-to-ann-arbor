@@ -128,6 +128,8 @@ function paneling(r, art, y) {
 function desk(r, x, z, y, reader) {
   const { m } = r;
   r.fixture(x - 0.596, z - 2.03, x + 0.596, z + 2.03, y, y + 0.752);
+  // The low chase camera behind a dog sits level with the lamp shade.
+  r.cameraBlock(x - 0.1, z - 1.9, x + 0.1, z + 1.9, y + 0.75, y + 1.35);
   // Trestle ends, rolled desk edge, and a shared brass shade.
   for (const k of [-1, 1]) {
     const a = z + 1.68 * k;

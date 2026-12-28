@@ -2021,7 +2021,7 @@ class CameraSystem {
       // inside a shop walked into (more-landmarks.js buildWalkIns): eased in close over their shoulder, as the room's
       // too small for the street's framing, rather than snapping in and out against its walls and counters; the
       // shop's own rooms keep it in below (keepIndoors), so the buildings' test isn't wanted there
-      const walkIns = entity.type === 'person' ? this.controllerManager.walkIns : null;
+      const walkIns = entity.type === 'person' || entity.type === 'dog' ? this.controllerManager.walkIns : null;
       const room = walkIns?.roomAt(entity.position.x, entity.position.y, entity.position.z)?.room;
       const inShop = !!room;
       const ease = 1 - Math.exp(-dt * 3);

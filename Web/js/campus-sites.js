@@ -2,6 +2,7 @@
 // independent of Three, drawing code and the rest of the landmark data.
 export const DIAG = { x: 838.5, z: 338.56, nx: 0, nz: -1 };
 export const UGLI = { x: 927.5, z: 406.5, nx: 0, nz: -1 };
+export const LAW_FLOOR = 40.432;
 export const HATCHER = 42.1,
   SHAPIRO = 40.13,
   BRIDGE = 48.3;
@@ -36,6 +37,9 @@ const pads = [
   [1135, 99, 1161, 106, 43.42], // Museum of Natural History, level plaza
   [1149, 59, 1156, 69, 43.42],
   [1092, 69, 1145, 99, 43.42], // West Atrium and Darwin's Café
+  // The hill under the east stacks pokes through the parquet. Only
+  // cut the high side. Raising the west end would lift the Quad paths.
+  [703.84, 636.41, 780.16, 651.59, LAW_FLOOR - 0.18, true],
   [737, 623, 747, 631, 39.4], // Law Quad steps
   [737.5, 538.5, 742.5, 554, 39.29], // Lawyers Club walk
   [599.3, 487, 606.8, 498, 40.51], // foot of Michigan Union's State Street steps
@@ -46,7 +50,7 @@ const pads = [
 ];
 export function gradeCampus({ x0, z0, step, cols, rows, heights }, pins) {
   const margin = 7;
-  for (const [xMin, zMin, xMax, zMax, floor] of pads) {
+  for (const [xMin, zMin, xMax, zMax, floor, cutOnly] of pads) {
     const pad = Math.min(step, 3.5);
     const i0 = Math.max(0, Math.floor((xMin - pad - margin - x0) / step)),
       i1 = Math.min(cols - 1, Math.ceil((xMax + pad + margin - x0) / step));
@@ -58,7 +62,7 @@ export function gradeCampus({ x0, z0, step, cols, rows, heights }, pins) {
           z = z0 + j * step,
           k = j * cols + i;
         const d = Math.max(xMin - x, x - xMax, zMin - z, z - zMax) - pad;
-        if (d >= margin) continue;
+        if (d >= margin || (cutOnly && heights[k] <= floor - 0.31)) continue;
         if (d <= 0) pins?.push(k);
         const t = Math.max(0, d / margin),
           y = floor - 0.31;

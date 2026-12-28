@@ -4107,7 +4107,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // Look ahead along the approach only. Walking past on the sidewalk
   // or teleporting to a different building shouldn't trigger a door.
   let lastX = Infinity, lastZ = Infinity;
-  function update(dt, x, y, z, onFoot, onOpen) {
+  function update(dt, x, y, z, onFoot, onOpen, companion) {
     const vx = onFoot && dt > 0 ? (x - lastX) / dt : 0;
     const vz = onFoot && dt > 0 ? (z - lastZ) / dt : 0;
     const speed = Math.hypot(vx, vz);
@@ -4130,7 +4130,10 @@ function buildWalkIns(group, specs = [], covered = []) {
       }
       for (const dr of s.doors) {
         const dx = x - dr.x, dz = z - dr.z;
-        const near = onFoot && Math.abs(y - dr.y) < 2 && (Math.hypot(dx, dz) < DOOR_REACH ||
+        // Leave time for the trailing dog or handler to clear the doorway too.
+        const trailing = companion && Math.abs(companion.y - dr.y) < 2 &&
+          Math.hypot(companion.x - dr.x, companion.z - dr.z) < DOOR_REACH;
+        const near = trailing || onFoot && Math.abs(y - dr.y) < 2 && (Math.hypot(dx, dz) < DOOR_REACH ||
           lookAhead && Math.abs(vx * dr.nx + vz * dr.nz) > 4 &&
             Math.hypot(dx + vx * lookAhead, dz + vz * lookAhead) < DOOR_REACH) || s.visits?.opens(dr);
         const t = Math.max(0, Math.min(1, dr.t + (near ? dt * 2.4 : -dt * 1.4)));
@@ -4255,8 +4258,28 @@ function buildWalkIns(group, specs = [], covered = []) {
     return out;
   }
   // each shop's first door and the middle of its rooms, for the Teleport list's Hangouts (main.js)
-  const entrances = () => shops.flatMap(({ sp, doors, cx, cz }) =>
-    [sp, ...(sp.otherEntrances ?? [])].map(({ key, name, arrive, door = 0 }) => ({ key, name, arrive, door: doors[door], cx, cz })));
+  // Only a room at an entrance's level occupies the ground below it.
+  // The public path under the Hatcher–Shapiro bridge stays open.
+  const entries = [], groundRooms = [];
+  for (const { sp, doors, cx, cz } of shops) {
+    const doorsHere = [sp, ...(sp.otherEntrances ?? [])].map(({ key, name, arrive, door = 0 }) =>
+      ({ key, name, arrive, door: doors[door], cx, cz }));
+    entries.push(...doorsHere);
+    const levels = doorsHere.filter(e => e.door).sort((a, b) => a.door.y - b.door.y);
+    for (const { ring, floor } of sp.rooms) {
+      const entrance = levels.find(e => Math.abs(e.door.y - floor) < .05);
+      if (entrance) groundRooms.push({ ring, entrance });
+    }
+    // Raised porches and their treads are outside the room, but a
+    // click there can still land on the terrain beneath the steps.
+    for (const { ring, top } of sp.decks) {
+      const entrance = levels.find(e => top <= e.door.y + .05);
+      if (entrance) groundRooms.push({ ring, entrance });
+    }
+  }
+  const entrances = () => entries;
+  const entranceAt = (x, z) => groundRooms.find(r => inRing(r.ring, x, z))?.entrance;
+  const footprints = groundRooms.map(r => r.ring);
   // Bring the chase camera in over the shoulder on the walk up to an
   // entrance. While the open doorway is between the eye and the player
   // it can follow them through, provided the line fits between the jambs.
@@ -4266,7 +4289,10 @@ function buildWalkIns(group, specs = [], covered = []) {
     let k = 0, open = false;
     for (const s of shops) if (s.near) for (const dr of s.doors) {
       const x = at.x - dr.x, z = at.z - dr.z;
-      if (Math.abs(at.y - dr.y) > .9) continue;
+      // Some staircases start a metre below the sill, already in
+      // camera range. Fade across different levels before the steps.
+      const height = Math.abs(at.y - dr.y);
+      if (height >= 1.9) continue;
       const along = (dx * dr.nx + dz * dr.nz) / len;
       const facing = Math.abs(along), side = Math.abs(x * dr.nz - z * dr.nx);
       if (facing < .2 || side > dr.halfWidth + 1.8) continue;
@@ -4275,11 +4301,12 @@ function buildWalkIns(group, specs = [], covered = []) {
       // Ease in as the player turns toward the doorway. On the way out,
       // let the eye clear the wall before returning to full distance.
       const reach = d < 0 ? len + 1.35 : dr.halfWidth > 1 ? 5.6 : 3.2;
-      k = Math.max(k, THREE.MathUtils.smoothstep(facing, .2, .78)
+      k = Math.max(k, (1 - THREE.MathUtils.smoothstep(height, 1.2, 1.9))
+        * THREE.MathUtils.smoothstep(facing, .2, .78)
         * (1 - THREE.MathUtils.smoothstep(side, dr.halfWidth + .35, dr.halfWidth + 1.8))
         * (1 - THREE.MathUtils.smoothstep(Math.abs(d), d < 0 ? 1.4 : .4, reach)));
       // Use the actual intersection with the jambs only for passage.
-      if (dr.t > .83 && facing >= .78 && d < .88 && d > -1.56
+      if (height < .9 && dr.t > .83 && facing >= .78 && d < .88 && d > -1.56
         && Math.abs(dx * z - dz * x) < (dr.halfWidth - .16) * len * facing) open = true;
     }
     if (!k) return false;
@@ -4298,7 +4325,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   const studyHalls = shops.filter(s => s.sp.studyHall);
   const counter = dairy && new DairyService(group, dairy);
   const coffee = argus && new CoffeeOrder(group, argus);
-  return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, arcade, dairy, argus, studyHalls,
+  return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, entranceAt, footprints, arcade, dairy, argus, studyHalls,
     // A purchase stays with the player after leaving the shop.
     get counter() {
       if (coffee?.waiting || coffee?.carrying || coffee?.focus) return coffee;

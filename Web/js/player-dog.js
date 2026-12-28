@@ -48,8 +48,8 @@ export class PlayerDog {
     this.friends = new ParkDogs(cm);
     this.trail = new ScentTrail(cm);
     footing(cm,this);
-    this.ground = (x,z) => {
-      const floor = cm._personStanding?.size ? cm.personFloor(x,z,true) : cm.getGroundHeight(x,z,'person',this.position.y,true);
+    this.ground = (x,z,y = this.position.y) => {
+      const floor = cm._personStanding?.size ? cm.personFloor(x,z,true) : cm.getGroundHeight(x,z,'person',y,true);
       return this.footing.support ? Math.max(floor,this.footing.surface(x,z)) : floor;
     };
     this.owner = new DogOwner(this);

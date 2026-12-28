@@ -1140,7 +1140,7 @@ async function initApp() {
     }).catch(() => ({ lawns: [], paved: [] })));
     return lawnSquares.get(key);
   };
-  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons), roots?.pressure);
+  const blades = createLawnBlades(scene, lawnsOf, streetFurniture?.courts, onAirfield, pavilions.sites.concat(landings, gasCanopies, marketAprons), roots?.pressure, walkInsPart.made.footprints);
   const shoeContacts = createShoeContacts(scene, blades);
   // where on the tree lawn it stands: from the curb in toward the house (yaw faces the street) to the grass's near
   // edge, if that's within a metre and a half (any further is a front yard's, behind the sidewalk), and a little in
@@ -3686,6 +3686,10 @@ async function initApp() {
     onTeleport: (x, z) => {
       const stop = southBandemer.find(p => p.x === x && p.z === z) || tailgatePlaces(LIFE).find(p=>p.x===x && p.z===z);
       if (stop) return visit(x,z,stop.heading);
+      // Map search and taps give us a point in plan, often inside a
+      // building. Use the same approach as its Teleport menu button.
+      const entrance = walkInsPart.made.entranceAt(x, z);
+      if (entrance) return visitEntrance(entrance);
       return toFishingSpot(x,z) || teleportTo(x,z);
     }
   });
@@ -3815,15 +3819,16 @@ async function initApp() {
 
   // the Hangouts: a shop to walk into (more-landmarks.js buildWalkIns), arrived at on foot a few steps out from its
   // door, facing it
+  function visitEntrance(e) {
+    const d = e.door, ox = d.nx ?? d.x - e.cx, oz = d.nz ?? d.z - e.cz, len = Math.hypot(ox, oz) || 1;
+    const x = e.arrive?.x ?? d.x + ox / len * 3.5, z = e.arrive?.z ?? d.z + oz / len * 3.5;
+    const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
+    return visit(x, z, Math.atan2(d.x - x, d.z - z), 0, footArrivalMode(current, e.key));
+  }
   document.querySelectorAll('[data-hangout]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const e = walkInsPart.made.entrances?.().find((s) => s.key === btn.dataset.hangout);
-      if (e?.door) {
-        // (out along the door's own wall's outward side, where it has one; else away from the middle of the rooms)
-        const d = e.door, ox = d.nx ?? d.x - e.cx, oz = d.nz ?? d.z - e.cz, len = Math.hypot(ox, oz) || 1;
-        const x = e.arrive?.x ?? d.x + ox / len * 3.5, z = e.arrive?.z ?? d.z + oz / len * 3.5;
-        visit(x, z, Math.atan2(d.x - x, d.z - z));
-      }
+      if (e?.door) visitEntrance(e);
       closePopovers();
     });
   });
@@ -4570,7 +4575,13 @@ async function initApp() {
       controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null, waterSplash, lens);
     planesPart.made.update(dt, lightingSystem.lookId);
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, controllerManager, trafficSystem);
-    { const pp = controllerManager.getActiveEntity().position; walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person', audioSystem.town.onOpen); }
+    {
+      const pp = controllerManager.getActiveEntity().position;
+      const walkingDog = controllerManager.activeMode === 'dog' && !dog.riding;
+      const companion = walkingDog ? dog.owner.human.position : dog.following ? dog.position : null;
+      walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person' || walkingDog,
+        audioSystem.town.onOpen, companion);
+    }
     shoeContacts?.update(controllerManager, trafficSystem.peds, cameraSystem.currentPos, elapsed, gatherings);
     scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
     racksPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);

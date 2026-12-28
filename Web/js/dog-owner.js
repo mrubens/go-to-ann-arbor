@@ -384,7 +384,8 @@ export class DogOwner {
     game.walk?.passBy(pos);
     if (!game.park) game.clearTraffic(pos,.245);
     this.cm.dogContact(pos, .245, 1.68);
-    const h = game.ground(pos.x,pos.z);
+    // On stairs the dog can already be several treads below the handler.
+    const h = game.ground(pos.x,pos.z,pos.y);
     const level = waterLevel(pos.x,pos.z);
     // riverDepth is a shore mask. Use metres below the surface to decide
     // when to swim, including a little hysteresis on the way back out.

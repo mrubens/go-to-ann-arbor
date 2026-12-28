@@ -6,8 +6,8 @@ import { lawArt } from './law-art.js';
 import { lawGate } from './law-gate.js';
 import { lime, trim, dark, slate, facade, masonry, gable } from './law-stone.js';
 import { readingRoom } from './law-reading.js';
+import { LAW_FLOOR as F } from './campus-sites.js';
 
-const F = 40.432;
 function lanterns(m, x, z) {
   const patina = 0x45483c;
   const p = [x, F + 1.8, z - 0.31];

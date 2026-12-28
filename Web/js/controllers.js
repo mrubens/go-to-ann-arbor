@@ -1123,7 +1123,7 @@ class ThirdPersonControllerManager {
       ent.position.x = destination.x;
       ent.position.z = destination.z;
       ent.heading = heading;
-      ent.position.y = heli ? altitude : this.getGroundHeight(destination.x, destination.z, this.activeMode, atY);
+      ent.position.y = destination.y ?? (heli ? altitude : this.getGroundHeight(destination.x, destination.z, this.activeMode, atY));
     }
     ent.speed = 0;
     if (ent.fall) standBike(ent);
@@ -1232,7 +1232,13 @@ class ThirdPersonControllerManager {
     };
     const clear = (p) => {
       if (!p) return false;
-      const baseY = heli ? altitude : this.getGroundHeight(p.x, p.z, onPaws ? 'person' : this.activeMode, atY);
+      // Old saves can be on the terrain below a walk-in, too far
+      // below its floor to reach it with the normal step allowance.
+      // Test the body and handler at the same level we will restore.
+      const entrance = !heli && this.walkIns?.entranceAt?.(p.x, p.z);
+      if (entrance && !onPaws && this.activeMode !== 'person') return false;
+      const level = entrance ? Math.max(atY, entrance.door.y) : atY;
+      const baseY = heli ? altitude : this.getGroundHeight(p.x, p.z, onPaws ? 'person' : this.activeMode, level);
       // Keep other player models out of both the arrival and its default chase view. A corridor also prevents a
       // parked car between camera and character from hiding the character even when the camera itself is outside it.
       const viewTop = baseY + Math.max(body[entity.type][1], cameraUp);
@@ -1249,10 +1255,8 @@ class ThirdPersonControllerManager {
         if (this.activeMode==='car' && c.stadium && carSurface(p.x,p.z)!==null) continue;
         if (buildingContact(c, p.x, baseY, p.z, shape)) return false;
       }
-      if (onPaws) {
-        p.y = baseY;
-        return entity.owner.landing(p,heading);
-      }
+      p.y = baseY;
+      if (onPaws) return entity.owner.landing(p,heading);
       return true;
     };
     const origin = clampPoint(x, z);
