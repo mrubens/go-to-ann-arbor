@@ -232,8 +232,8 @@
           <div class="metric"><div class="metric-k">Parts</div><div class="metric-v" id="m-parts">—</div></div>
         </div>
         <label class="drop-zone" id="drop-zone">
-          Drop BS&amp;A photo or spec `.json` (or click)
-          <input id="file-input" type="file" accept="image/*,.json" hidden />
+          Drop BS&amp;A photo, spec `.json` or `.facade` (or click)
+          <input id="file-input" type="file" accept="image/*,.json,.facade" hidden />
         </label>
       </div>
     </aside>
@@ -292,6 +292,8 @@
     import * as THREE from 'three';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
     import { renderSpec } from './js/drafted/spec-render.js';
+    import { compile } from './js/drafted/facade/compile.js';
+    import { toThree } from './js/drafted/facade/three.js';
 
     const params = new URLSearchParams(location.search);
     if (params.get('clean') === '1') document.body.classList.add('clean');
@@ -369,7 +371,7 @@
     scene.add(houseRoot);
 
     let buildings = [];
-    let current = null; // { address, grade, spec }
+    let current = null; // { address, grade, spec }, where spec is the JSON description or, in the newer format, the .facade text
     let currentView = params.get('view') || 'front';
     let showYard = params.get('yard') === '1';
     let lastBounds = { width: 10, depth: 10, height: 6 };
@@ -404,23 +406,40 @@
       renderer.render(scene, camera);
     }
 
+    // What a pasted text or a dropped file holds: a .facade text as it is, or a spec as JSON
+    function read(text) {
+      if (/^\s*facade\s/.test(text)) return { spec: text };
+      const parsed = JSON.parse(text), spec = parsed.facade || parsed.spec || parsed;
+      if (typeof spec !== 'string' && !Array.isArray(spec.masses)) throw new Error('JSON must have a `masses` array (Open Facades spec) or a `facade` text.');
+      return { spec, address: parsed.address, grade: parsed.grade };
+    }
+
+    function build(spec, yard) {
+      if (typeof spec !== 'string') {
+        return { model: renderSpec(spec, { yard }), notes: spec.notes || '', text: JSON.stringify(spec, null, 2),
+          parts: `${spec.masses?.length || 0}m · ${spec.openings?.length || 0}o · ${spec.chimneys?.length || 0}c` };
+      }
+      const built = compile(spec, { yard });
+      return { model: toThree(built), notes: /^note "?(.*?)"?$/m.exec(spec)?.[1] || '', text: spec,
+        parts: `${built.parts.length}m · ${built.openings.length}o · ${(spec.match(/^\s*chimney\b/gm) || []).length}c` };
+    }
+
     function showSpec(spec, { title = 'Custom Spec', grade = null, view = null, yard = showYard, syncEditor = true } = {}) {
       disposeGroup(houseRoot);
-      const model = renderSpec(spec, { yard });
+      const { model, notes, parts, text } = build(spec, yard);
       houseRoot.add(model);
       lastBounds = model.userData || { width: 10, depth: 10, height: 6 };
 
       document.getElementById('status-title').textContent = title;
       document.getElementById('status-sub').textContent =
-        (grade != null ? `grade ${grade} · ` : '') + (spec.notes || '');
+        (grade != null ? `grade ${grade} · ` : '') + notes;
       document.getElementById('m-size').textContent =
         `${lastBounds.width.toFixed(1)}×${lastBounds.depth.toFixed(1)}`;
       document.getElementById('m-height').textContent = `${lastBounds.height.toFixed(1)} m`;
-      document.getElementById('m-parts').textContent =
-        `${spec.masses?.length || 0}m · ${spec.openings?.length || 0}o · ${spec.chimneys?.length || 0}c`;
+      document.getElementById('m-parts').textContent = parts;
 
       if (syncEditor) {
-        jsonEditor.value = JSON.stringify(spec, null, 2);
+        jsonEditor.value = text;
         jsonErr.classList.remove('show');
       }
       if (view) fitCamera(view);
@@ -430,7 +449,8 @@
     function selectBuilding(b, view = currentView) {
       current = b;
       document.querySelectorAll('.house-item').forEach((el) => el.classList.toggle('active', el.dataset.id === b.id));
-      showSpec(b.spec, { title: b.address || b.id, grade: b.grade, view, yard: showYard });
+      current = { ...b, spec: b.facade || b.spec };
+      showSpec(current.spec, { title: b.address || b.id, grade: b.grade, view, yard: showYard });
     }
 
     function renderList(filter = '') {
@@ -464,12 +484,10 @@
       if (!file) return;
       if (file.type.startsWith('image/')) {
         setReferencePhoto(URL.createObjectURL(file));
-      } else if (file.name.endsWith('.json') || file.type === 'application/json') {
+      } else if (/\.(json|facade)$/.test(file.name) || file.type === 'application/json') {
         try {
-          const parsed = JSON.parse(await file.text());
-          const spec = parsed.spec || parsed;
-          if (!Array.isArray(spec.masses)) throw new Error('JSON must have a `masses` array (Open Facades spec).');
-          current = { id: file.name, address: parsed.address || file.name, grade: parsed.grade ?? null, spec };
+          const { spec, address, grade } = read(await file.text());
+          current = { id: file.name, address: address || file.name, grade: grade ?? null, spec };
           showSpec(spec, { title: current.address, grade: current.grade, view: currentView, yard: showYard });
         } catch (err) {
           jsonDrawer.classList.add('open');
@@ -523,8 +541,7 @@
     });
     document.getElementById('btn-apply').addEventListener('click', () => {
       try {
-        const spec = JSON.parse(jsonEditor.value);
-        if (!Array.isArray(spec.masses)) throw new Error('Spec needs a `masses` array');
+        const { spec } = read(jsonEditor.value);
         jsonErr.classList.remove('show');
         current = { ...(current || { id: 'custom', address: 'Custom Spec', grade: null }), spec };
         showSpec(spec, { title: current.address || 'Custom Spec', grade: current.grade, yard: showYard, syncEditor: false });
@@ -534,6 +551,7 @@
       }
     });
     document.getElementById('btn-format').addEventListener('click', () => {
+      if (/^\s*facade\s/.test(jsonEditor.value)) return;
       try { jsonEditor.value = JSON.stringify(JSON.parse(jsonEditor.value), null, 2); jsonErr.classList.remove('show'); }
       catch (e) { jsonErr.textContent = e.message; jsonErr.classList.add('show'); }
     });

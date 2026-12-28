@@ -10,6 +10,7 @@ import { TIER } from './device-tier.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { polygonContains } from './building-collision.js';
 import { renderSpec } from './drafted/spec-render.js';
+import { facadeHouse, facadeSkin, under } from './drafted-facades.js';
 import { buildDraftedYard, hedgeDriveways } from './drafted-yards.js';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -17,7 +18,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Houses drafted from street photos by Open Facades (data/drafted-houses.json, saved from its map with "Save for
 // Go To Ann Arbor"): each is a description of one real building (its masses, roofs, openings, chimneys) drawn by
 // that project's own renderer (drafted/spec-render.js) where the building really stands, turned the way it really
-// faces, in place of the survey's block there (`replaces`, as the landmarks do). `colliders` are their boxes.
+// faces, in place of the survey's block there (`replaces`, as the landmarks do). `colliders` are their boxes. A house
+// in that project's newer format has its text as `facade` in place of `spec`, and drafted-facades.js draws it.
 //
 // Each house also comes with its yard as attributes in the game's frame (`yard`: trees with their trunk position,
 // height, crown width and leaves; fences from one end to the other with a style; shrubs, hedges, beds, walks,
@@ -26,14 +28,28 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // city's own (trees.js), so they look like the rest of the city.
 
 // A drafted house is used only where it is good enough to be an improvement: Jev graded it at least MIN_GRADE against
-// the photos (0 to 100), and its footprint covers much the same ground as the survey's block (so a house-sized draft
+// the photos (0 to 100; a `facade` is graded by eye, 1 to 5, times 20), and its footprint covers much the same ground as the survey's block (so a house-sized draft
 // never stands in for a school, and one turned the wrong way is left out). Elsewhere the game's own house stays.
 const MIN_GRADE = 60, MIN_OVERLAP = 0.5;
+const SEA = 227.71; // the city's zero (terrain.js) in metres above the sea, from the survey's ground around 150 houses
 
 // How a draft's own axes (x along its front, z back from it) sit in the game's frame: the drawn model's origin is the
 // draft's middle (`center`, saved with it), turned by `rot` and put at (x, z)
+/**
+ * How high a house's zero stands. One drawn from the survey stands where the survey found it, its foot in the ground
+ * where the lot rises; the others stand on the highest ground they touch.
+ * @returns {{y:number, minG:number, toGame:Function, grade:(x:number, z:number)=>number}}  minG: the lowest ground at its
+ *   outline; grade: how high the lawn lies at a place in the drawing, from the house's zero
+ */
+export function standsAt(h) {
+  const n = h.ring.length, middle = h.ring.reduce((s, [x, z]) => [s[0] + x / n, s[1] + z / n], [0, 0]);
+  const grounds = [middle, ...h.ring].map(([x, z]) => groundHeight(x, z)), minG = Math.min(...grounds), maxG = Math.max(...grounds);
+  const y = h.level != null ? Math.min(maxG + .1, Math.max(minG - .4, h.level - SEA)) : maxG, { toGame } = placing(h);
+  return { y, minG, toGame, grade: (x, z) => groundHeight(...toGame(x, z)) + LIFT.lawn - y };
+}
+
 function placing(h) {
-  const all = h.spec.masses, c = Math.cos(h.rot), s = Math.sin(h.rot);
+  const all = h.spec?.masses, c = Math.cos(h.rot), s = Math.sin(h.rot);
   const mid = h.center || { x: (Math.min(...all.map((m) => m.x)) + Math.max(...all.map((m) => m.x + m.w))) / 2, z: (Math.min(...all.map((m) => m.z)) + Math.max(...all.map((m) => m.z + m.d))) / 2 };
   return {
     toDraft: (wx, wz) => { const dx = wx - h.x, dz = wz - h.z; return [dx * c - dz * s + mid.x, mid.z - (dx * s + dz * c)]; },
@@ -41,16 +57,20 @@ function placing(h) {
   };
 }
 
-// How much the draft's footprint and the survey's block share: the area in both over the area in either
-function overlap(h, b) {
-  const solid = h.spec.masses.filter((m) => !m.open), { toDraft } = placing(h);
-  const inDraft = (wx, wz) => { const [sx, sz] = toDraft(wx, wz); return solid.some((m) => sx >= m.x && sx <= m.x + m.w && sz >= m.z && sz <= m.z + m.d); };
+// How much the draft's footprint and the survey's block share: the area in both over the area in either. `made`: a
+// .facade house's outlines, whose roofed porches count only where the block has them too (the survey takes in some).
+// Such a house has its place from the survey itself, so three quarters of it inside the block will do where the block
+// runs on over a deck or a shed, as long as the house is at least half of it
+function overlap(h, b, made) {
+  const solid = h.spec?.masses.filter((m) => !m.open), { toDraft } = placing(h);
+  const inDraft = (wx, wz) => { const [sx, sz] = toDraft(wx, wz); return made ? under(made.solid, sx, sz) : solid.some((m) => sx >= m.x && sx <= m.x + m.w && sz >= m.z && sz <= m.z + m.d); };
   const xs = h.ring.map((p) => p[0]), zs = h.ring.map((p) => p[1]);
-  let both = 0, either = 0;
+  let both = 0, either = 0, drawn = 0, block = 0;
   for (let x = Math.min(b.minX, ...xs) - 2; x <= Math.max(b.maxX, ...xs) + 2; x += 0.5) for (let z = Math.min(b.minZ, ...zs) - 2; z <= Math.max(b.maxZ, ...zs) + 2; z += 0.5) {
-    const a = inDraft(x, z), v = b.polygons.some((p) => p.outer?.length && polygonContains(p, x, z));
-    if (a && v) both++; if (a || v) either++;
+    const v = b.polygons.some((p) => p.outer?.length && polygonContains(p, x, z)), a = inDraft(x, z) || (v && !!made && under(made.porches, ...toDraft(x, z)));
+    if (a && v) both++; if (a || v) either++; if (a) drawn++; if (v) block++;
   }
+  if (made && both > .75 * drawn && drawn > .5 * block) return Math.max(MIN_OVERLAP, both / either);
   return either ? both / either : 0;
 }
 
@@ -89,8 +109,8 @@ function merger(group) {
       // between its two triangles, also for the extra lighting data.
       const g = o.geometry.clone();
       if (!g.index) g.setIndex(Array.from({ length: g.attributes.position.count }, (_, i) => i));
-      const finish = g.attributes.finish;
-      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(name)) g.deleteAttribute(name);
+      const finish = g.attributes.finish, own = o.userData.facade ? 'look' : o.userData.sash ? 'sash' : ''; // (a .facade house's: drafted-facades.js)
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', own].includes(name)) g.deleteAttribute(name);
       if (!g.attributes.normal) g.computeVertexNormals();
       const n = g.attributes.position.count;
       if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2));
@@ -100,7 +120,7 @@ function merger(group) {
         g.setAttribute('color', new THREE.Float32BufferAttribute(rgb, 3));
       }
       g.applyMatrix4(o.matrixWorld);
-      const mk = tagPane(o, g) ? 'sash' : keyOf(o.material), mat = shared(o.material, mk);
+      const mk = o.userData.facade ? 'facade' : tagPane(o, g) ? 'sash' : keyOf(o.material), mat = mk === 'facade' ? o.material : shared(o.material, mk);
       if (lit && !o.material.transparent && mk !== 'sash') porchOffsets(g, lamps, finish);
       const e = o.matrixWorld.elements, cell = `${Math.floor(e[12] / CELL)},${Math.floor(e[14] / CELL)}`;
       const k = `${mk}#${o.castShadow ? 1 : 0}#${cell}`;
@@ -162,29 +182,35 @@ export async function buildDraftedHouses(group) {
   const colliders = [], entries = [], yard = [];
   const data = await jsonAsset('data/drafted-houses.json');
   if (!data || !Array.isArray(data.buildings)) return { colliders, yard };
-  let drawn = 0, weak = 0, misfit = 0;
+  let drawn = 0, weak = 0, misfit = 0, skin = null;
   const { gather, finish } = merger(group);
   for (const h of data.buildings) {
-    if (!h.spec || !Array.isArray(h.ring) || h.ring.length < 3) continue;
+    if (!(h.spec || h.facade) || !Array.isArray(h.ring) || h.ring.length < 3) continue;
     if (!(h.grade >= MIN_GRADE)) { weak++; continue; }
     const xs = h.ring.map((p) => p[0]), zs = h.ring.map((p) => p[1]);
     const cx = xs.reduce((a, b) => a + b, 0) / xs.length, cz = zs.reduce((a, b) => a + b, 0) / zs.length;
     // the survey's block it would stand in: the one with the outline's middle inside it
     const b = REAL_BUILDINGS.find((b) => cx >= b.minX && cx <= b.maxX && cz >= b.minZ && cz <= b.maxZ && b.polygons.some((p) => p.outer?.length && polygonContains(p, cx, cz)));
-    if (!b || overlap(h, b) < MIN_OVERLAP) { misfit++; continue; }
+    if (!b || (h.spec && overlap(h, b) < MIN_OVERLAP)) { misfit++; continue; }
     // Leave the silhouette and doors at their surveyed heights. Fit
     // the outdoor details down to the visible yard on all four sides.
-    const grounds = [groundHeight(cx, cz), ...h.ring.map(([x, z]) => groundHeight(x, z))];
-    const y = Math.max(...grounds), minG = Math.min(...grounds);
-    const { toGame } = placing(h);
-    const grade = (x, z) => groundHeight(...toGame(x, z)) + LIFT.lawn - y;
-    const outline = [];
-    let model, plan;
+    const { y, minG, toGame, grade } = standsAt(h);
+    const outline = [], full = TIER.name === 'full' || TIER.name === 'light';
+    let model, plan, parts, number;
     try {
-      plan = fitDraft(h.spec, grade);
-      model = renderSpec(plan.spec, { yard: false, outline });
-      model.userData.lotSeed = Math.floor(h.x * 5.3 + h.z * 17.1);
-      dressEntry(model, plan, TIER.name === 'full' || TIER.name === 'light');
+      if (h.facade) {
+        const made = facadeHouse(h, grade, skin ||= facadeSkin(full), { full, outline });
+        if (overlap(h, b, made) < MIN_OVERLAP) { misfit++; continue; }
+        ({ model, plan, parts, number } = made);
+      } else {
+        plan = fitDraft(h.spec, grade);
+        model = renderSpec(plan.spec, { yard: false, outline });
+        model.userData.lotSeed = Math.floor(h.x * 5.3 + h.z * 17.1);
+        dressEntry(model, plan, full);
+        number = h.spec.number?.text;
+        parts = h.spec.masses.filter((m) => !m.open).map((m) => ({ x: m.x, z: m.z, w: m.w, d: m.d, base: m.base_h || 0,
+          top: Math.max(m.wall_h, m.roof.ridge_h || 0, m.roof.high_h || 0), roof: (...at) => roofOf(m, ...at) }));
+      }
     } catch (e) {
       log?.(`drafted house ${h.address || h.id} could not be drawn: ${e.message}`);
       continue;
@@ -194,7 +220,7 @@ export async function buildDraftedHouses(group) {
     // outline along, to be kept out of it (drafted-yards.js).
     for (const item of h.yard || []) yard.push({ ...item, house: h.id, ...(item.kind === 'hedge' && h.ring ? { ring: h.ring } : {}) });
     model.position.set(h.x, y, h.z); model.rotation.y = h.rot;
-    if (y - minG > .05) {
+    if (h.spec && y - minG > .05) { // (a .facade house reaches down to the ground by itself)
       for (const m of h.spec.masses) {
         if (m.open || m.base_h > .05) continue;
         const base = minG - y - .3;
@@ -211,21 +237,22 @@ export async function buildDraftedHouses(group) {
     const v = new THREE.Vector3();
     outline.forEach((p, i) => v.copy(p).applyMatrix4(model.matrixWorld).toArray(edges, i * 3));
     const home = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, edges,
-      houseNumber: parseInt(h.spec.number?.text || h.address, 10) || 0,
+      houseNumber: parseInt(number || h.address, 10) || 0,
       polygon: b.polygons.find(p => p.outer?.length && polygonContains(p, cx, cz)) };
-    h.spec.masses.filter((m) => !m.open).forEach((m, i) => {
+    parts.forEach((m, i) => {
       const corners = [[m.x, m.z], [m.x + m.w, m.z], [m.x + m.w, m.z + m.d], [m.x, m.z + m.d]].map(([sx, sz]) => toGame(sx, sz));
       const [mx, mz] = toGame(m.x + m.w / 2, m.z + m.d / 2);
       const c = { minX: Math.min(...corners.map((p) => p[0])), maxX: Math.max(...corners.map((p) => p[0])), minZ: Math.min(...corners.map((p) => p[1])), maxZ: Math.max(...corners.map((p) => p[1])),
-        minY: (m.base_h || 0) > 0.05 ? y + m.base_h : minG, maxY: y + Math.max(m.wall_h, m.roof.ridge_h || 0, m.roof.high_h || 0), keepsSurvey: true,
+        minY: m.base > 0.05 ? y + m.base : minG, maxY: y + m.top, keepsSurvey: true,
         obb: { cx: mx, cz: mz, hx: m.w / 2, hz: m.d / 2, cs: Math.cos(h.rot), sn: Math.sin(h.rot) }, wall: { look: 'siding' } };
-      const roof = roofOf(m, y, toGame, ux, uz);
+      const roof = m.roof(y, toGame, ux, uz);
       if (roof) c.roofs = [roof];
       c.draftedHome = home;
       if (i === 0) c.replaces = b;
       colliders.push(c);
     });
   }
+  skin?.seal();
   const draws = finish();
   // hidden where the survey's houses around them are let go (buildings.js streams them within TIER.stream), so they
   // never stand alone on the horizon: the scene's culling scales this by farCut, hence the division

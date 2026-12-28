@@ -2,7 +2,7 @@
 // coordinates as the photo draft, then batch with its opaque trim.
 import * as THREE from 'three/webgpu';
 import { metalwork } from './metalwork.js';
-import { entryDoor } from './drafted-door.js';
+import { entryDoor, wallLamp } from './drafted-door.js';
 import { tex } from './drafted/generator.js';
 
 const trim = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .7, side: THREE.DoubleSide });
@@ -70,6 +70,7 @@ export function dressEntry(model, plan, full) {
   for (const b of plan.stone) stoneBase(model, b);
   const a = metalwork(), mid = model.userData.center;
   for (const o of plan.spec.openings) if (o.kind === 'door') entryDoor(model, a, plan.spec, o, full);
+  for (const l of plan.spec.lamps || []) wallLamp(model, a, l, full);
   for (const p of plan.flights) if (p.n >= 4) balusters(a, mid, p, full);
   const g = a.geometry();
   if (!g.attributes.position.count) return;

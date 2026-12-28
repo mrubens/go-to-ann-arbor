@@ -74,15 +74,16 @@ export function entryDoor(model, a, spec, o, full) {
     }
     a.face(...rings[3], paint);
   }
-  const style = Math.abs(Math.floor(model.userData.lotSeed + 13 * o.x)) % 6;
+  // (a .facade drawing says what glass a door has and draws it: `lights` is how far up it starts, 1 for none)
+  const style = o.lights === undefined ? Math.abs(Math.floor(model.userData.lotSeed + 13 * o.x)) % 6 : 0;
   const W = w - .32;
   const glazed = style > 1;
   for (const s of [-1, 1]) {
     const u = s * W * .268;
-    panel(u, h * (glazed ? .304 : .225), W * .457, h * (glazed ? .436 : .272));
+    if (!(o.lights < .4)) panel(u, h * (glazed ? .304 : .225), W * .457, h * (glazed ? .436 : .272));
     if (!glazed) {
-      panel(u, h * .565, W * .457, h * .294);
-      panel(u, h * .842, W * .457, h * .154);
+      if (!(o.lights < .72)) panel(u, h * .565, W * .457, h * .294);
+      if (!(o.lights < 1)) panel(u, h * .842, W * .457, h * .154);
     }
   }
   if (glazed) {
@@ -103,16 +104,43 @@ export function entryDoor(model, a, spec, o, full) {
     if (style !== 4) box(0, Y + (style === 2 ? H * .19 : 0), .103, width, .023, .025, style === 3 ? stop : base);
   }
   if (!full || o.y > 1.6 || spec.boxes.some(b => /entry (?:light|lantern)|door light|wall-mounted light/i.test(b.label))) return;
+  // A drawing that shows a lamp by this door has its own lantern hung there.
+  if (spec.lamps?.some(l => {
+    const dx = l.x - x, dz = l.z - z, up = l.y + l.h / 2 - o.y;
+    return Math.abs(dx * nx + dz * nz) < .8 && Math.abs(dz * nx - dx * nz) < 2.4 && up > 1 && up < 3.6;
+  })) return;
   const u = lampSite(spec, m, o, dir);
   if (u === undefined) return;
-  box(u, 1.79, .022, .133, .231, .055, iron);
-  box(u, 1.88, .102, .035, .032, .196, iron);
-  box(u, 1.748, .187, .144, .225, .136, 0xffe7b1, { kind: 255 });
-  box(u, 1.626, .187, .18, .026, .171, iron);
-  box(u, 1.881, .187, .212, .045, .21, iron);
-  box(u, 1.929, .187, .139, .058, .134, iron);
-  box(u, 1.975, .187, .043, .052, .045, brass);
-  for (const i of [-1, 1]) for (const j of [-1, 1])
-    box(u + i * .07, 1.748, .187 + j * .067, .016, .23, .016, iron);
+  lantern(box, u, 1.807);
   (model.userData.porchLights ||= []).push(new THREE.Vector3(...point(u, 1.748, .187)));
+}
+
+/** A lantern on its bracket, the middle of it `y` up; k: its size, 1 being .39 m tall. */
+function lantern(box, u, y, k = 1) {
+  const part = (i, up, out, w, h, d, tint, f) => box(u + i * k, y + up * k, out * k, w * k, h * k, d * k, tint, f);
+  part(0, -.017, .022, .133, .231, .055, iron);
+  part(0, .073, .102, .035, .032, .196, iron);
+  part(0, -.059, .187, .144, .225, .136, 0xffe7b1, { kind: 255 });
+  part(0, -.181, .187, .18, .026, .171, iron);
+  part(0, .074, .187, .212, .045, .21, iron);
+  part(0, .122, .187, .139, .058, .134, iron);
+  part(0, .168, .187, .043, .052, .045, brass);
+  for (const i of [-1, 1]) for (const j of [-1, 1])
+    part(i * .07, -.059, .187 + j * .067, .016, .23, .016, iron);
+}
+
+/**
+ * A lamp that a .facade drawing shows on a wall: { x, z, y, w, h, out, n, color } in the plan (drafted/facade/compile.js).
+ * One about as tall as it is wide or taller is a lantern; a floodlight or a flat fitting stays the box it was drawn as.
+ */
+export function wallLamp(model, a, l, full) {
+  const mid = model.userData.center, [nx, nz] = l.n, turned = Math.abs(nx) > .5;
+  const point = (u, y, d) => [l.x - mid.x - nz * u + nx * d, y, mid.z - l.z - nx * u - nz * d];
+  const box = (u, y, depth, w, h, d, tint, f) => a.box(turned ? d : w, h, turned ? w : d, ...point(u, y, depth), tint, f);
+  const y = l.y + l.h / 2;
+  if (full && l.w < .37 && l.h > .13 && l.h > l.w * .75) {
+    const k = Math.min(1.25, Math.max(.6, l.h / .36));
+    lantern(box, 0, y, k);
+    (model.userData.porchLights ||= []).push(new THREE.Vector3(...point(0, y - .059 * k, .187 * k)));
+  } else box(0, y, l.out / 2, l.w, l.h, l.out, new THREE.Color(l.color).getHex());
 }

@@ -11,6 +11,7 @@ import { localReflections } from './street-reflections.js';
 import { tex } from './drafted/generator.js';
 
 export function tagPane(o, g) {
+  if (o.userData.sash) return true; // (drafted-facades.js has measured its panes itself)
   if (!o.material.map || o.geometry.type !== 'PlaneGeometry' || o.material.map !== tex('glass')) return false;
   const { width, height } = o.geometry.parameters;
   const e = o.matrixWorld.elements;

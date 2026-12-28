@@ -592,7 +592,7 @@ async function initApp() {
   // the town's public restrooms and portable toilets, where the map has them (restrooms.js)
   const restroomsPart = await live.keep('restrooms', () => cityPart((g) => buildRestrooms(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/restrooms.js', 'js/allmendinger-shelter.js', 'data/restrooms.json'] });
   // houses drafted from street photos by Open Facades, each in place of the survey's block where it really stands (drafted-houses.js)
-  const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted-steps.js', 'js/drafted-joinery.js', 'js/drafted-door.js', 'js/drafted-glass.js', 'js/house-glass.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
+  const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted-facades.js', 'js/drafted/facade/compile.js', 'js/drafted/facade/parse.js', 'js/drafted/facade/geometry.js', 'js/drafted/facade/look.js', 'js/drafted-steps.js', 'js/drafted-joinery.js', 'js/drafted-door.js', 'js/drafted-glass.js', 'js/house-glass.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
   const landmarkColliders = [...landmarks.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
   markInit('landmarks');
   await showLoadingStage('Generating building footprints and facades...');
