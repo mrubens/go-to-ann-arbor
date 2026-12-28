@@ -33,7 +33,7 @@ const parcels=[
 const camps=tailgateLayout().filter(p=>p.lot===0);
 
 export class PassportSeasons {
-  constructor(wildlife=true) {
+  constructor() {
     this.gifts={
       id:'december',name:'December delivery',many:'parcels',
       guide:'In December, walk or trot up to a brown-paper parcel tied with ribbon.',
@@ -56,10 +56,9 @@ export class PassportSeasons {
           hint:'On a football Saturday, walk between the tents across from the Big House before kickoff.',
           available:(_,p)=>this.session && camps.some(c=>attends(c,this.session) &&
             (p.x-c.x)**2+(p.z-c.z)**2 < 16**2)},
-        {id:'year.roost',name:wildlife?'Winter crow roost':'Winter sunset',label:wildlife?'Crow roost':'Sunset',
-          icon:wildlife?'crow':'sunset',x:846,z:284,radius:54,place:'The Diag',replay:roostDate,
-          hint:wildlife?'Look above the Diag on a dry winter evening just before sundown.':
-            'Visit the Diag on a dry winter evening just before sundown.',
+        {id:'year.roost',name:'Winter crow roost',label:'Crow roost',
+          icon:'crow',x:846,z:284,radius:54,place:'The Diag',replay:roostDate,
+          hint:'Look above the Diag on a dry winter evening just before sundown.',
           available:()=>this.roost}
       ]
     };

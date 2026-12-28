@@ -66,7 +66,7 @@ const PAINTS = {
 };
 const DK = 0x26282a, CH = 0xdfe2e5, STEEL = 0x55595d, AMBER = 0xf09018, RED = 0xb3141b, LAMP = 0xf3efe0, GL = 0x1b2329;
 // a box with its edges and corners rounded (radius `r`)
-// (on a phone, not the Xbox, two segments round each edge and fewer round a tyre: still rounded, about half the corners)
+// (on a phone, two segments round each edge and fewer round a tyre: still rounded, about half the corners)
 const rbox = (w, h, d, r, hex, x, y, z, rx, ry, rz, opt) => piece(new RoundedBoxGeometry(w, h, d, LIGHT ? 2 : 3, Math.min(r, w / 2, h / 2, d / 2) * 0.999), hex, x, y, z, rx, ry, rz, opt);
 
 // ---------------------------------------------------------------------------------------------------------------------

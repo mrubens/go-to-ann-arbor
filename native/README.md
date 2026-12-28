@@ -1,10 +1,9 @@
 # The native host
 
-A way to run the game with no browser: its unchanged code from `Web/`, on a JavaScript engine embedded in a small C
-program, against a shim that stands in for the page. Made to find out whether the game can be a native Xbox (GDK)
-title. The findings are in `xbox-native-report.md` at the repository's top; this file says what is here and how to run it.
-
-Nothing in `Web/` is changed or needed by this folder, and the browser version doesn't load any of it.
+Use this offline harness to compare how the game runs in Chrome, Node, QuickJS and Hermes.
+The standalone host loads files from `Web/` and provides a minimal browser environment on a Mac.
+The shipped game does not load this folder. The standalone host defaults to `light` and
+the Chrome benchmark to `full`. Both accept `full`, `light`, `slow` and `phone`.
 
 ## What is here
 
@@ -20,12 +19,9 @@ Nothing in `Web/` is changed or needed by this folder, and the browser version d
 | `host/core/host.c` | QuickJS, the module loader (the page's import map), files, clock, gzip, UTF-8 | built and run on a Mac |
 | `host/core/webgl2_gl.c` | WebGL 2 bound to OpenGL (ES 3.0's functions) | built and run on a Mac |
 | `host/core/platform_posix.c`, `platform_macgl.c`, `platform_headless.c` | The Mac's side, for development | built and run |
-| `host/core/platform_win32.c`, `gl_win32.h` | Windows: the window, Mesa's GLon12 | written, never compiled |
-| `host/win/` | The GDK title: start, GameInput, XAudio2, XGameSave, CMake, MicrosoftGame.config | written, never compiled |
 | `host/hermes/`, `run-hermes.js` | The same host on Hermes: the bundler, the JSI host, QuickJS's calls laid over JSI for the GL binding | runs on a Mac |
-| `host/runner.js`, `run-node.mjs`, `run-qjs.js`, `run-gl.js`, `play.js` | Boot the game and time it (node, QuickJS), draw it, play it | the first four run |
+| `host/runner.js`, `run-node.mjs`, `run-qjs.js`, `run-gl.js` | Boot the game and time it (node, QuickJS), draw it | runs on a Mac |
 | `measure/results/native-frame.jpg` | A frame of the game drawn by the native host on a Mac | proof |
-| `research/` | Notes on GeaStack and on the graphics and platform options, with sources | read-only research |
 
 ## Running it on a Mac
 
@@ -86,7 +82,7 @@ $B/bin/shermes -O -Xes6-block-scoping -exported-unit=game -c -o /tmp/game.o /tmp
 Chrome with and without its JIT (starts its own muted headless Chrome and its own server on ports 478xx):
 
 ```bash
-node native/measure/measure.mjs jitless xbox 30
+node native/measure/measure.mjs jitless light 30
 ```
 
 ## How the layers sit
@@ -102,18 +98,12 @@ host/core/host.c, webgl2_gl.c               portable C: the engine, modules, Web
         |
 core/platform.h, gl_api.h                   what a platform must give: clock, log, thread, gzip, an OpenGL context
         |
-platform_posix.c + platform_macgl.c    |    platform_win32.c + win/*.cpp (GDK: Gaming.Desktop.x64, then Scarlett)
+platform_posix.c + platform_macgl.c
 ```
-
-Moving to the console is the right-hand column only: the window and how the OpenGL context is made. Everything above
-`platform.h` is the same code on every machine.
 
 ## Licences of what this pulls in
 
 | What | Licence | Kept here? |
 |---|---|---|
 | QuickJS-ng | MIT | no, fetched at build |
-| miniz (Windows gzip) | MIT | no, fetched by CMake |
-| Mesa GLon12 (Windows/Xbox OpenGL on Direct3D 12) | MIT | no, placed beside the program |
-| Microsoft GDK | Microsoft GDK License Agreement (free, proprietary) | no, and must not be |
 | zlib, OpenGL (Mac development only) | zlib licence; the system's | the system's |

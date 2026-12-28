@@ -10,9 +10,9 @@ import { grade } from './park-model.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
 import { poseOf } from './shop-interiors.js';
 import { fireRing } from './fire-ring.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 
-const small = TIER.name === 'phone' || XBOX || TIER.name === 'slow';
+const small = TIER.name === 'phone' || TIER.name === 'slow';
 const reach = small ? 82 : 125;
 const roll = n => {
   n = Math.imul(n ^ n>>>16, 0x45d9f3b);

@@ -3,18 +3,25 @@
 
 import { southBandemer } from './bandemer-site.js';
 
-// A pin with a viewpoint can launch its Teleport trip. Fishing signs
-// and trees have their own approach on foot. Argo's pin is in the
-// channel, so only capture a close hit on it or on a tree. Even at
-// low zoom the surrounding water and streets stay freely selectable.
+// These pins sit inside solid buildings. Use the same approach as the
+// Teleport menu. Keep walk-in doors, courtyards and playing surfaces
+// directly selectable, and don't pull nearby street taps off the road.
+const exteriorViews = new Set([
+  'burton', 'hill', 'league', 'umma', 'rackham', 'kerrytown',
+  'library', 'towerplaza', 'gandy', 'huron', 'atomic'
+]);
+
+// Fishing signs and trees have their own approach on foot. Argo's pin
+// is in the channel, so only capture a close hit on it or on a tree.
 export function landingPin(landmarks, point, radius) {
   let best = null;
   for (const l of landmarks) {
     const argo = l.id === 'cascades';
-    const trip = argo || l.overview || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark';
+    const exterior = exteriorViews.has(l.id);
+    const trip = argo || exterior || l.overview || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark';
     if (!trip && l.art !== 'fish' && l.art !== 'hook' && l.art !== 'tree') continue;
     const d = Math.hypot(l.x - point.x, l.z - point.z);
-    if (d >= radius || ((argo || l.art === 'tree') && d > 2.5)) continue;
+    if (d >= radius || (exterior && d > 6) || ((argo || l.art === 'tree') && d > 2.5)) continue;
     best = { x: l.x, z: l.z, key: trip ? l.id : null };
     radius = d;
   }

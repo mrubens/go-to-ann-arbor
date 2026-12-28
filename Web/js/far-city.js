@@ -1,7 +1,7 @@
 // Lamp: the far city. Every building beyond the detailed buildings' reach drawn as a plain block: its surveyed
 // outline (simplified) up to its height, in its wall colour with a flat roof, and every house as its oriented box with
 // a gable in its siding and shingle colours (houses.js houseFarLook), merged into one draw per 1.5 km tile (2 km on the slow tier, a
-// phone or the Xbox). A faint grid of window rows on the walls, filtered away where it would shimmer, lights up at
+// phone). A faint grid of window rows on the walls, filtered away where it would shimmer, lights up at
 // night with the interiors (cityUniforms.uInteriorGlow).
 //
 // No building is drawn twice and none goes missing: each block belongs to the detailed mesh that draws its building
@@ -13,7 +13,7 @@
 // go) its blocks are back at once. A tile whose units are all detailed is hidden outright.
 //
 // What the tier gets (device-tier.js): full and light every building and house; slow the bigger buildings and the
-// larger houses; a phone and the Xbox only buildings over a size threshold.
+// larger houses. Phones show only buildings over a size threshold.
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, varying, textureLoad, ivec2, int, float, vec2, vec3, positionLocal, positionWorld, screenCoordinate,
@@ -307,7 +307,6 @@ function buildFarCity(scene, farRecords, houseStream) {
       for (let o = m; o; o = o.parent) if (!o.visible) return false;
       return true;
     }
-    // (merged away into a bundle on the Xbox, scene-culling.js: its own distance, as the culling would judge it)
     const s = m.geometry.boundingSphere;
     if (!s) return false;
     _s.copy(s.center);

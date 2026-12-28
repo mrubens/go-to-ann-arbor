@@ -26,7 +26,7 @@ import { workCounter } from './counter-staff.js';
 // that kind in reach, each fitted to its own bay, mirrored by the side its door is on, in its own colors), a clear
 // pane of glass with the sky in it, and people (the town's own: pedestrians.js PersonCrowd and PersonRig.perch):
 // staff behind the counter, customers by the hour, sitting, queueing, browsing, never still. Far shops keep the
-// painted room. None of this on a phone or the Xbox.
+// painted room. None of this on a phone.
 //
 // The rooms are lit by themselves (the sun doesn't reach in): each kind's own light, brighter against the dark after
 // sunset, daylight falling in from the window by day, dim with a night light when the business is shut.

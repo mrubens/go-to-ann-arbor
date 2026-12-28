@@ -1,4 +1,4 @@
-// node Assets/Tools/check-museum.mjs [full|phone|xbox]
+// node Assets/Tools/check-museum.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
 import { visit } from './walk-campus.mjs';
 

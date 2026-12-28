@@ -1,5 +1,5 @@
 // The game under the native host (core/host.c: QuickJS) on the shim, drawing nothing: its JavaScript alone, interpreted.
-// Usage: host <Web folder> run-qjs.js [--frames N] [--tier xbox|full] [--verbose]
+// Usage: host <Web folder> run-qjs.js [--frames N] [--tier full|light|slow|phone] [--verbose]
 import { installPolyfills } from './shim/polyfills.js';
 import { run } from './runner.js';
 
@@ -41,7 +41,7 @@ const { result } = await run({
   yieldToLoop: () => new Promise(r => native.macrotask(r)),
   engine: native.engine,
   importMain: () => importLeavesFirst('js/main.js'),
-  options: { tier: arg('tier', 'xbox'), frames: Number(arg('frames', 400)), loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose') },
+  options: { tier: arg('tier', 'light'), frames: Number(arg('frames', 400)), loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose') },
 });
 result.heapMB = Math.round(native.memory() / 1048576);
 native.print('RESULT ' + JSON.stringify(result));

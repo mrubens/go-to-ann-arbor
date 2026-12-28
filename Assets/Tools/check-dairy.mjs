@@ -1,10 +1,10 @@
-// node Assets/Tools/check-dairy.mjs [full|light|slow|phone|xbox]
+// node Assets/Tools/check-dairy.mjs [full|light|slow|phone]
 // Exercise real walk-in geometry, colliders, LOD transitions and seats
 // without starting another copy of Lamp or requiring a GPU.
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?tier=' + (process.argv[2] || 'full');
+location.search = '?tier=' + checkTier();
 globalThis.Path2D = class extends Path2D { roundRect() {} arc() {} };
 const THREE = await import('three/webgpu');
 const { buildMoreLandmarks, buildWalkIns } = await import('../../Web/js/more-landmarks.js');

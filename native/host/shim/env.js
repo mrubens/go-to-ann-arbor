@@ -156,8 +156,8 @@ export function installBrowser(host, pageHTML) {
   g.visualViewport = { width, height, scale: 1, offsetLeft: 0, offsetTop: 0, addEventListener() {}, removeEventListener() {} };
   g.isSecureContext = true; g.name = ''; g.closed = false; g.crossOriginIsolated = false;
   const nav = {
-    userAgent: host.userAgent || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) GoToAnnArbor/native',
-    platform: 'Win32', language: 'en-US', languages: ['en-US', 'en'], hardwareConcurrency: host.cores || 8, deviceMemory: 8, maxTouchPoints: 0, onLine: true, vendor: '',
+    userAgent: host.userAgent || 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) GoToAnnArbor/native',
+    platform: 'MacIntel', language: 'en-US', languages: ['en-US', 'en'], hardwareConcurrency: host.cores || 8, deviceMemory: 8, maxTouchPoints: 0, onLine: true, vendor: '',
     cookieEnabled: false, webdriver: false, pdfViewerEnabled: false,
     getGamepads: () => host.gamepads ? host.gamepads() : [],
     userActivation: { hasBeenActive: true, isActive: true },
@@ -186,6 +186,12 @@ export function installBrowser(host, pageHTML) {
     HTMLVideoElement, SVGElement: dom.Element, ImageData, Path2D })) g[name] = value;
   for (const name of ['KeyboardEvent', 'MouseEvent', 'PointerEvent', 'WheelEvent', 'TouchEvent', 'FocusEvent', 'InputEvent', 'UIEvent', 'ErrorEvent', 'PromiseRejectionEvent', 'GamepadEvent', 'MessageEvent', 'ProgressEvent', 'StorageEvent'])
     g[name] = class extends dom.Event { constructor(type, init = {}) { super(type, init); if (this.key === undefined && name === 'KeyboardEvent') { this.key = ''; this.code = ''; } this.getModifierState = () => false; } };
+  g.Option = function Option(text = '', value = text) {
+    const option = document.createElement('option');
+    option.textContent = String(text);
+    option.value = value;
+    return option;
+  };
   g.Image = function Image(w, h) { const i = document.createElement('img'); if (w) i.width = w; if (h) i.height = h; return i; };
   g.Audio = function Audio(src) { const a = document.createElement('audio'); if (src) a.src = src; return a; };
   g.ImageBitmap = class ImageBitmap { constructor(w = 1, h = 1) { this.width = w; this.height = h; } close() {} };

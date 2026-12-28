@@ -4,12 +4,12 @@ import { installBrowser } from './shim/env.js';
 import { createNullWebGL2 } from './shim/webgl2-null.js';
 
 export async function run({ host, engine, yieldToLoop, importMain, pageHTML, options, out }) {
-  const { tier = 'xbox', frames: wantFrames = 400, loadSeconds = 900 } = options;
+  const { tier = 'light', frames: wantFrames = 400, loadSeconds = 900 } = options;
   const logs = [];
   if (options.traceGL) globalThis.__traceGL = true;
   host.width = options.width || 1920; host.height = options.height || 1080; host.ownTimers = true; host.ownClock = true; host.cores = 8;
-  host.query = tier === 'full' ? '?tier=full' : '';
-  host.userAgent = tier === 'xbox' ? undefined : 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) GoToAnnArbor/native';
+  if (!['full', 'light', 'slow', 'phone'].includes(tier)) throw new Error('Unknown quality tier ' + tier);
+  host.query = '?tier=' + tier;
   host.log = (level, text) => { logs.push(text); if (level === 'error' || options.verbose) out(`[${level}] ${text.slice(0, 700)}`); };
   if (!host.createGL) host.createGL = (canvas, attributes) => (host.gl = createNullWebGL2(canvas, attributes));
   const env = installBrowser(host, pageHTML);

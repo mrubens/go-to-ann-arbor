@@ -1,9 +1,7 @@
 import { log } from '../lamp-game.js';
 
-// Lamp: what the device is really doing, to tell a slow GPU from a slow processor. `probe` logs once a page which
-// graphics card WebGL draws with (the console's own GPU or a software one) and how long a fixed JavaScript loop takes
-// (a few ms with the browser's fast JavaScript on; ten times that or more with it off); `gpuTimer` times each frame's
-// drawing on the GPU (EXT_disjoint_timer_query_webgl2), read back a few frames later, for the [frame] line.
+// Log the WebGL renderer and the time for a fixed JavaScript loop once per page.
+// Report whether GPU timer queries are available without enabling them.
 
 function probe(renderer) {
   if (renderer.userData?.probed) return;
@@ -31,7 +29,6 @@ function gpuTimer(renderer) {
   const u = (renderer.userData ||= {});
   if (u.gpuTimer) return u.gpuTimer;
   const gl = renderer.backend?.gl;
-  // (not turned on for now: the Xbox lost its graphics within seconds of every start after this was added)
   const ext = null;
   const free = [], pending = [];
   let active = null, total = 0, count = 0;

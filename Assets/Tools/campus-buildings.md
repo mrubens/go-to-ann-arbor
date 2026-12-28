@@ -32,7 +32,7 @@ in game. The plan, furnishings and hours are simplified for play.
   opening and silence the second leaf. Keep fixed geometry in a culled mesh.
 - Use the same seats for students and visitors. Give the room a study hall
   position for indoor voices, and keep the route open when the students leave.
-- Run `node Assets/Tools/check-ross.mjs` and repeat with `phone` and `xbox`.
+- Run `node Assets/Tools/check-ross.mjs` and repeat with `phone` and `slow`.
   In-game, use Teleport → Central Campus → Ross School of Business. Try both doors
   in each direction, climb the stairs and walk back down with a dog.
 
@@ -56,7 +56,7 @@ its floor at 48.3 m in game coordinates and the ground around 40 m.
 The 2016 lidar puts the top of the stacks at about 44 m above the walk
 and the ridge above North about 25 m above the Diag plaza. Test using
 `node Assets/Tools/check-libraries.mjs` for the route, plus `phone` and
-`xbox` as arguments for the other quality settings. Check the avatar
+`slow` as arguments for the other quality settings. Check the avatar
 as well as the camera. A long stride sampled against the ground below
 a flight can pull a character through an otherwise solid tread.
 

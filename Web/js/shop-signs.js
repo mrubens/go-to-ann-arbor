@@ -103,7 +103,7 @@ function batch(label, art) {
   return { polygon, mesh };
 }
 
-// One byte per texel on phone and Xbox. Carry paint on the vertices
+// One byte per texel on phones. Carry paint on the vertices
 // and store just ink coverage, so a letter gets 160 x 25 samples per
 // name instead of 82 x 13 for the same texture budget. Work eight
 // rows at a time to avoid a second full-size copy on the CPU.

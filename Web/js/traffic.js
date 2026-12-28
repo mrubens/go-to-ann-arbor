@@ -1,6 +1,6 @@
 import { LOCAL_RANGE, streetFlow, streetRate } from './street-flow.js';
 import { transitClock } from './game-clock.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { fleetGeometry } from './fleet-shapes.js';
 import { hearHorn, answerHorn } from './car-horn.js';
 import { carCasters, carRoofHeight, SHADE_REACH } from './car-shade.js';
@@ -77,7 +77,7 @@ import { findMidblockCrossings, pressMid, midState, jayCrossing, dropJays } from
 // Ann Arbor: a quiet college town, not Manhattan; fewer on a phone (device-tier.js)
 const NUM_CARS = Math.round(70 * TIER.traffic);
 // Lamp: the cars kept for the freeways (US-23, I-94, M-14), out only on one near the player, so a freeway is busy
-// without taking the town's cars off its streets (fewer on a phone, the Xbox or the slow tier); beyond the near cars'
+// without taking the town's cars off its streets (fewer on a phone or the slow tier); beyond the near cars'
 // reach the far fleet fills it (createHighwayTraffic, freewayLanes)
 const NUM_FREEWAY = Math.round(28 * TIER.traffic);
 // Lamp: and one more car slot, outside traffic's share: the cruiser watching a safety corridor's speed (speedTrap),
@@ -3859,7 +3859,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   let pulledOver = 0;
   let pulledForPlayer = 0, pulledLogged = 0, pulledLogAt = 0; // (logged every 5 s while it climbs: `[siren]`)
 
-  // Lamp: the ambulance (the first van, white with a red band, no names): every 5-10 minutes (10-20 on the Xbox) while
+  // Lamp: the ambulance (the first van, white with a red band, no names): every 5-10 minutes while
   // it's out near the player, it runs to University Hospital's emergency entrance on E Medical Center Dr, lights and
   // siren on, through the reds, each turn the shortest way there (toHospital: the road graph's distances to it, worked
   // out on the first run), and goes quiet once there (or after four minutes).
@@ -3932,7 +3932,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       if (done && !v.conn) {
         if (v.edge) log(`[ambulance] ${toHospital.goal.has(v.edge) ? 'at University Hospital' : 'run over'} after ${Math.round(clock - v.runFrom)} s, ${pulledOver} cars pulled over`);
         v.goal = null; v.isPolice = false; v.v0 = v.baseV0;
-        v.nextRun = clock + (XBOX ? 600 + Math.random() * 600 : 300 + Math.random() * 300);
+        v.nextRun = clock + 300 + Math.random() * 300;
       }
       return;
     }
@@ -4883,7 +4883,6 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     return best;
   }
 
-  let spawnTick = 0;
   // Lamp: how many of traffic's cars are out at the hour shown (main.js, from town-clock.js trafficShare)
   let carTarget = NUM_CARS, freewayTarget = NUM_FREEWAY;
   function setTrafficShare(share) {
@@ -5017,10 +5016,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     // 1. Cars & buses
     // Limit attempted placements, not just successes, and rotate through the pool so an awkward location
     // cannot monopolize a frame. Previous-frame lane lists protect spawn spacing; rebuild before driving.
-    // (on the Xbox, short of processor, the scan for cars to bring in runs every third frame, with the same budget)
-    spawnTick++;
     const localSlots = arrivals.slots(carTarget);
-    let budget = jump ? vehicles.length : XBOX && spawnTick % 3 ? 0 : 4;
+    let budget = jump ? vehicles.length : 4;
     for (let scanned = 0; scanned < vehicles.length && budget > 0; scanned++) {
       const v = vehicles[vehicleCursor];
       vehicleCursor = (vehicleCursor + 1) % vehicles.length;
@@ -5729,7 +5726,7 @@ function createHighwayTraffic(scene, lanes, opts = {}) {
   if (!lanes?.length) return { group, update() {}, cars: [], lanes: lanes ?? [], setShare() {}, stats: () => ({ cars: 0 }) };
   const KINDS = Object.keys(CAR_KINDS).filter((kind) => !CAR_KINDS[kind].moto && !CAR_KINDS[kind].rig);
   // Lamp: as Ann Arbor's far fleet (opts.far): the near fleet's radius round the player where none is drawn (or heard),
-  // the gap between cars in a lane by the tier (thinner on a phone, the Xbox or the slow tier), and how far out
+  // the gap between cars in a lane by the tier (thinner on a phone or the slow tier), and how far out
   const hideNear = opts.hideNear || 0;
   const gapScale = opts.gapScale || 1;
   const farCull = opts.farCull || HWY_FAR_CULL;

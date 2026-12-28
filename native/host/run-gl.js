@@ -1,6 +1,6 @@
 // The game drawn by the native host: QuickJS, the shim and WebGL 2 on the machine's OpenGL, no browser anywhere.
 // Runs some frames, says how long they took and writes one as a PNG.
-// Usage: host <Web folder> run-gl.js --out frame.png [--frames N] [--tier xbox|full] [--size 1280x720] [--mode car|helicopter]
+// Usage: host <Web folder> run-gl.js --out frame.png [--frames N] [--tier full|light|slow|phone] [--size 1280x720] [--mode car|helicopter]
 import { installPolyfills } from './shim/polyfills.js';
 import { createNativeWebGL2 } from './shim/webgl2-native.js';
 import { run } from './runner.js';
@@ -39,7 +39,7 @@ const yieldToLoop = () => new Promise(r => native.macrotask(r));
 const { result, env } = await run({
   host, out: (text) => native.print(text), pageHTML: decoder.decode(host.readFile('index.html')), yieldToLoop, engine: native.engine,
   importMain: () => importLeavesFirst('js/main.js'),
-  options: { tier: arg('tier', 'xbox'), frames: 0, loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose'), width, height },
+  options: { tier: arg('tier', 'light'), frames: 0, loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose'), width, height },
 });
 const shoot = (name) => { const ok = native.writePNG(name, host.gl.readCanvas(), host.gl.canvas.width, host.gl.canvas.height); native.print(`${ok ? 'wrote' : 'could not write'} ${name} (${host.gl.canvas.width}x${host.gl.canvas.height})`); };
 if (result.loadSeconds && host.gl) {

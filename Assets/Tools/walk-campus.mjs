@@ -1,12 +1,9 @@
 // Geometry and controller checks shared by the walkable U-M buildings.
 // Use the real city survey, terrain, people and doors on every quality tier.
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?tier=' + (process.argv[2] || 'full');
-// The Xbox profile shares the phone tier name. Exercise its actual
-// atlas sizes and controller paths when a check asks for Xbox.
-if (process.argv[2] === 'xbox') Object.defineProperty(navigator, 'userAgent', { value: 'Xbox' });
+location.search = '?tier=' + checkTier();
 globalThis.Path2D = class extends Path2D {
   roundRect() {}
   arc() {}

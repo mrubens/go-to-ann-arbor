@@ -1,6 +1,6 @@
 import { asset } from './city-asset.js';
 import { dogVoice, setControlRate } from './audio-synthesis.js';
-import { XBOX, TIER } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { fieldCall, fieldCalls } from './bird-calls.js';
 
 const TAU = Math.PI * 2;
@@ -953,9 +953,7 @@ function lazy(target, key, build) {
 
 // The everyday sounds (footsteps, speech, horns, signals, the wind's gusts) are made at once; the rarer ones (crashes,
 // splashes, the door, the train's horn, the squirrel and the deer) on first use, or one set at a time in idle moments
-// after (`warm`), so none of them lands on one frame. The Cube's clang and the birds' calls are made only if something
-// calls for them (neither the Cube nor the birds are in the city now); the squirrel's and deer's are not warmed on the
-// Xbox, which hides the animals.
+// afterwards. Build the Cube's clang and bird calls on demand.
 export function createEventResources(ctx, resources) {
   const speakers = [
     { pitch: 99, formants: 0.88, breath: 0.06 }, { pitch: 119, formants: 0.94, breath: 0.10 },
@@ -1024,7 +1022,7 @@ export function createEventResources(ctx, resources) {
   for (const kind of fieldCalls) lazy(out.animals, kind, () => fieldCall(ctx, kind));
   // (not the old train horn: the railroad's own horns are rail-sounds.js's, and it's made only if ever asked for)
   const warm = [(o) => o.crashes.body, (o) => o.door, (o) => o.splashes, (o) => o.crashes.metal,
-    (o) => o.crashes.debris, ...(XBOX || TIER.name === 'phone' ? [] : [(o) => o.animals.chatter, (o) => o.animals.snort])];
+    (o) => o.crashes.debris, ...(TIER.name === 'phone' ? [] : [(o) => o.animals.chatter, (o) => o.animals.snort])];
   const idle = globalThis.requestIdleCallback ? (f) => requestIdleCallback(f, { timeout: 3000 }) : (f) => setTimeout(f, 80);
   const next = () => { if (warm.length) { warm.shift()(out); idle(next); } };
   idle(next);

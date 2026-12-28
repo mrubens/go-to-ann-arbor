@@ -111,7 +111,7 @@ function buildAnimals(group, flowers) {
   // --- trees, in cells -------------------------------------------------------------------------------------------
   // Kept up as the city's colliders change: only what's new since the last look is read (the list grows at its end,
   // and is cut back to an earlier length now and then before growing again), so a change costs a compare of the list
-  // and the new entries, not a rebuild of every tree's cell (that stalled frames by 100-170 ms on the Xbox). Trees whose
+  // and the new entries, not a rebuild of every tree's cell. Trees whose
   // colliders have gone (streamed out with their square of the town, trees.js) leave their cells too, so a tree planted
   // again is known once, by its live collider, and the old ones' fields aren't held on to
   const cells = new Map(), seen = [], known = new WeakSet(), infoOf = new WeakMap(), cellOf = new WeakMap();

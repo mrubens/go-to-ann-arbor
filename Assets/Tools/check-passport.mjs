@@ -351,7 +351,7 @@ assert.ok(roostEvening(evening));
 for (const change of [{month:7},{look:'midday'},{rain:true},{evening:false}]) assert.ok(!roostEvening({...evening,...change}));
 seasons.refresh({...dusk,version:++version},true);
 assert.ok(birds.available());
-assert.equal(new PassportSeasons(false).year.entries[2].name,'Winter sunset');
+assert.equal(seasons.year.entries[2].name,'Winter crow roost');
 const gifts=seasons.gifts.entries;
 visitTime(gifts[0]);
 delivery.update(seasons.december);

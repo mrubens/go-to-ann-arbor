@@ -14,7 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hot, log, random, sound } from '../lamp-game.js';
 import { drawOver, groundHeight } from './terrain.js';
 import { blockAt, TOWN_BOUNDS } from './city-config.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 
 const G = 9.81;
 const DAMP = 0.12;          // 1/s: the air on a steel ring and its cord
@@ -190,7 +190,7 @@ export class HookGame {
     local.matrixAutoUpdate = false;
     local.matrix.copy(basis);
     g.add(local);
-    const small = XBOX || TIER.name === 'phone';
+    const small = TIER.name === 'phone';
     const black = new THREE.MeshStandardNodeMaterial({ color: 0x141517, roughness: 0.55 });
     const trim = new THREE.MeshStandardNodeMaterial({ color: 0xeeeeea, roughness: 0.6 });
     const grey = new THREE.MeshStandardNodeMaterial({ color: 0x575d63, roughness: 0.75 });

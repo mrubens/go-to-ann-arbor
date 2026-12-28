@@ -2192,7 +2192,7 @@ const followRay = uniform(new THREE.Vector4()).setGroup(renderGroup).onRenderUpd
  * pass (alpha-tested in the shadow maps: dappled shadows). Wind: gusts rolling across the city sway the crowns
  * (shadows follow), branches bob and leaves flutter.
  */
-function createTreeMaterial(leafAtlas, { merged = false } = {}) {
+function createTreeMaterial(leafAtlas) {
   // Use alpha-test nodes rather than `alphaTest`: switching that property on the shared shadow material
   // changes its version and forces shader-cache checks for shadow casters.
   const mat = new TreeNodeMaterial({
@@ -2245,14 +2245,7 @@ function createTreeMaterial(leafAtlas, { merged = false } = {}) {
     // Pin each spray to its branch. Its tips can still flutter.
     const tip = detailed ? smoothstep(0.02, 0.68, fract(uv().y.mul(3)).oneMinus()) : float(1);
     const flex = mix(1, 0.22, shrub);
-    const moved = p.add(sway).add(vec3(0.0, bob.mul(flex), 0.0)).add(normalLocal.mul(flutter.mul(tip).mul(flex)));
-    if (!merged) return moved;
-    // Lamp: one geometry holding every species' shape at this level (trees.js, the Xbox): each tree keeps only its
-    // own, the rest fold to one point and draw nothing. A bare tree's inner leaf cards fold away too (its crown shell's
-    // cards keep its twigs): winter's crowns cost the Xbox less fill than summer's, not more
-    const own = step(abs(attribute('aKind', 'float').sub(attribute('aTreeKind', 'float'))), 0.5);
-    const innerCard = isLeaf.mul(float(1.0).sub(step(0.5, uv().x).mul(step(0.5, uv().y))));
-    return mix(vec3(0.0, -1000.0, 0.0), moved, own.mul(float(1.0).sub(innerCard.mul(step(leafShare, 0.02)))));
+    return p.add(sway).add(vec3(0.0, bob.mul(flex), 0.0)).add(normalLocal.mul(flutter.mul(tip).mul(flex)));
   })();
 
   // Coverage: leaf cards from the atlas; bark is opaque from outside (its back faces are dropped)
@@ -4685,7 +4678,7 @@ function createParkLawnMaterial(isMeadow = false, mown = null, bank = false) {
     const lawn = mix(greenSoft, straw, dormant).mul(relief);
     // Lamp: fallen leaves under the trees in late fall (cityUniforms.uLitter, litterMap): drifts thickest under the
     // crowns, broken up leaf by leaf, rust, ochre and brown, raked away or under the snow by mid December
-    // (not on the phone/Xbox or slow tiers: a texture read and three noises on every lawn pixel, all year, for a
+    // (not on the phone or slow tiers: a texture read and three noises on every lawn pixel, all year, for a
     // few weeks of leaves)
     const box = cityUniforms.uLitterBox;
     // (the map is coarse, about 10 m a texel: read it with a smooth, not straight-line, blend between texels, its

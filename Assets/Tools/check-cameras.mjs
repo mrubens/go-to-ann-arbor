@@ -42,6 +42,24 @@ function inSeat() {
   assert(cs.camera.position.distanceTo(eye.clone().add(car.position)) < 1e-6);
 }
 
+// The dog has its own low chase camera. A landmark's upward tilt
+// should reveal the clock and fade back to the dog's normal view.
+{
+  const dog = {
+    type:'dog', position:new THREE.Vector3(), speed:0, heading:0, rig:{breed:{scale:1}},
+    view(out, aim) { out.set(0, 1.25, -4); aim.set(0, .5, 2); }
+  };
+  const manager = { ...cm, dog, getActiveEntity:()=>dog, dogSight:()=>1 };
+  const cam = new CameraSystem({style:{}, addEventListener:noop}, manager, new THREE.PerspectiveCamera(56,16/9));
+  cam.resetForTeleport();
+  cam.lookUp = 4;
+  cam.update(1/60, 0);
+  assert.ok(cam.currentLookAt.y > 4);
+  dog.speed = 2;
+  for (let i=1; i<=180; i++) cam.update(1/60, i/60);
+  assert.ok(Math.abs(cam.currentLookAt.y - .5) < .01);
+}
+
 // Compare every frame with and without a passenger, from the approach
 // through the jump cut and the return to the original driving view.
 for (const view of ['chase','pov']) {

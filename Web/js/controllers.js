@@ -378,8 +378,7 @@ const BICYCLE_DRIVE = {
 const BIKE_GEARS = [1.15, 1.35, 1.55, 1.8, 2.05, 2.35, 2.65, 3.0, 3.4, 3.85, 4.3];
 const BIKE_WHEEL = 2 * Math.PI * CYCLE_RADIUS; // m the 35 cm wheel rolls each turn
 
-// The triggers' own motors, where the controller and the browser have them (Chromium's 'trigger-rumble': an Xbox
-// controller in Edge or the Xbox's web view); elsewhere nothing (lamp-game.js rumble has only the two big motors)
+// Use trigger motors where the controller and browser support trigger-rumble.
 function triggerRumble(left, right, seconds) {
   try {
     const pad = [...(navigator.getGamepads?.() || [])].find((g) => g?.connected);
@@ -888,8 +887,7 @@ class ThirdPersonControllerManager {
     };
 
     const onKey = (e, isDown) => {
-      // only the keyboard's own keys: on the Xbox every controller's stick and buttons come as made-up key presses too
-      // (lamp.js), which would steer the first player from the second's controller; controllers are read as pads
+      // Controller input is handled separately. Ignore synthesized keystrokes.
       if (!e.isTrusted) return;
       // Cmd (on a Mac no keyup comes for a key let go while it's held): every key held is let go with it, so a shortcut's
       // letter can't stay down driving on its own
@@ -1252,8 +1250,12 @@ class ThirdPersonControllerManager {
       const baseY = heli ? altitude : this.getGroundHeight(p.x, p.z, onPaws ? 'person' : this.activeMode, level);
       // A street can cross open water on a bridge. Keep searches dry
       // while leaving free taps on open water available to swimmers.
-      if ((arrival?.address || arrival?.street) && !heli &&
-          (this.pools?.at(p.x, p.z) || this.openWater(p.x, p.z, .08, streetY))) return false;
+      if ((arrival?.address || arrival?.street) && !heli) {
+        const together = onPaws || (this.activeMode === 'person' && this.dog?.following);
+        const clearance = initial.car ? Math.hypot(initial.hx, initial.hz + Math.abs(initial.centerZ))
+          : together ? 2.1 : Math.max(initial.radius, body[entity.type][0]);
+        if (this.pools?.at(p.x, p.z, true, clearance) || this.openWater(p.x, p.z, .08, streetY)) return false;
+      }
       if (lookAt) p.heading = Math.atan2(lookAt.x - p.x, lookAt.z - p.z);
       const shape = p.heading == null ? initial : shapeFor(p.heading);
       const sinH = shape.sin, cosH = shape.cos;
@@ -2995,9 +2997,9 @@ class ThirdPersonControllerManager {
     // Lamp: the ground's own height there (terrain.js), with what's laid on it, and up on a road work's dirt pile
     // (road-work.js pileTop), which is driven and walked over like a ramp
     // and on the airport's pavement, laid over the town's lawn (airport.js PAVE)
-    // in a swimming pool: its floor (pools.js), under its water
-    const pool = mode !== 'kayak' && this.pools?.at(x, z);
-    if (pool) return pool.floor(x, z);
+    // On the concrete rim use its top. Inside the pool use the floor under the water.
+    const pool = mode !== 'kayak' && this.pools?.at(x, z, true);
+    if (pool) return pool.floor(x, z, true);
     // under a street or railway bridge (swimming, wading or driven along the river's bed, more than a step below its
     // deck): the bed and banks under it, not the deck over them
     const at = y ?? this.entities?.[mode]?.position.y;
@@ -3222,7 +3224,7 @@ class ThirdPersonControllerManager {
   driftBoats(dt, elapsed) {
     for (const b of this.looseBoats()) {
       if (!b.vx && !b.vz && !b.w && !b.settle) continue;
-      if (b.at === elapsed) continue; // (two players: once a frame)
+      if (b.at === elapsed) continue; // once a frame
       b.at = elapsed;
       const step = Math.min(dt, 0.05);
       const fromX = b.x, fromZ = b.z;
@@ -3590,8 +3592,7 @@ class ThirdPersonControllerManager {
   // The road under the player's car or bike, felt each frame: its surface (road-feel.js) and wetness for the sound
   // and the spray (`surface`, `roadWet`: audio-system.js ride, skid-effects.js), and through a controller the bricks'
   // fine fast drumming, the crunch of gravel and dirt, a boardwalk's planks and the tail sliding; and where the
-  // controller has trigger motors (an Xbox pad in Edge or the Xbox's web view) the right trigger buzzes with a
-  // wheelspin off the line and the left with the brakes' anti-lock under hard braking
+  // controller has trigger motors, wheelspin and anti-lock braking pulse the right and left triggers.
   feelRoad(e, dt, throttle) {
     const road = roadCondition(e.position);
     e.roadWet = road.wet;

@@ -24,7 +24,7 @@ const game = {
     build.onResolve({ filter: /^three\/tsl$/ }, () => ({ path: path.join(web, 'three/three.tsl.js') }));
     build.onResolve({ filter: /^three\/addons\// }, (a) => ({ path: path.join(web, 'three/addons', a.path.slice(13)) }));
     build.onResolve({ filter: /lamp-(device|build)\.js$/ }, (a) => ({ path: a.path.includes('device') ? 'device' : 'build', namespace: 'lamp' }));
-    build.onLoad({ filter: /.*/, namespace: 'lamp' }, (a) => ({ contents: a.path === 'device' ? 'export default globalThis.__lampDevice || {};' : 'export default "native";', loader: 'js' }));
+    build.onLoad({ filter: /.*/, namespace: 'lamp' }, (a) => ({ contents: a.path === 'device' ? 'export default {};' : 'export default "native";', loader: 'js' }));
     build.onLoad({ filter: /\.js$/, namespace: 'file' }, (a) => {
       let source = readFileSync(a.path, 'utf8'), head = '';
       if (!a.path.startsWith(web + path.sep)) return { contents: source, loader: 'js' };

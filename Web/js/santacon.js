@@ -1,7 +1,7 @@
 // SantaCon on South First, Liberty and Main. Use the same walking, talk
 // poses, detours and player contact as the crowds outside a home game.
 import * as THREE from 'three/webgpu';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { onStreetLife } from './street-life.js';
 import { grade } from './park-model.js';
 import { PersonCrowd, PERSON_STYLE } from './pedestrians.js';
@@ -11,7 +11,7 @@ import { approach, followLane, mixSeed } from './game-day-paths.js';
 import { supporter, fanDistance, routeFan } from './game-days.js';
 import { santaConSession } from './santacon-site.js';
 
-const small = TIER.name === 'phone' || XBOX;
+const small = TIER.name === 'phone';
 const blocks = [
   {
     key: 'first', x: -229, z: -49, radius: 42,

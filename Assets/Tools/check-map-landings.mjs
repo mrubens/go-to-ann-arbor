@@ -1,16 +1,17 @@
-// node Assets/Tools/check-map-landings.mjs [full|phone|xbox]
-import './offline-scene.mjs';
+// node Assets/Tools/check-map-landings.mjs [full|light|slow|phone]
+import { checkTier } from './offline-scene.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const tier = process.argv[2] || 'full';
+const tier = checkTier();
 location.search = '?season=12-15&tier=' + tier;
 const THREE = await import('three/webgpu');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
-const { LANDMARKS, ROADS, inTown } = await import('../../Web/js/city-config.js');
+const { LANDMARKS, ROADS, TELEPORT_LOCATIONS, inTown } = await import('../../Web/js/city-config.js');
 const { landingPin, streetTarget } = await import('../../Web/js/map-search.js');
 const { loadTerrain, groundHeight, streetDeckTop } = await import('../../Web/js/terrain.js');
 const { buildParkingStructures } = await import('../../Web/js/parking-structures.js');
+const { buildPools } = await import('../../Web/js/pools.js');
 globalThis.__menorahWatch?.unref();
 
 const argo = LANDMARKS.find(l => l.id === 'cascades');
@@ -23,6 +24,24 @@ for (const pin of [argo, tree]) {
   assert.equal(landingPin([pin], {x:pin.x+1, z:pin.z}, .5), null, 'beyond screen radius');
 }
 if (fish) assert.equal(landingPin(LANDMARKS, fish, 6).key, null);
+
+// Solid landmarks need the same viewpoint as a search. Don't change a
+// tap into an arena, a passage or a building with a working entrance.
+const html = readFileSync(new URL('../../Web/index.html', import.meta.url), 'utf8');
+for (const id of ['rackham', 'hill', 'burton', 'league', 'umma', 'towerplaza', 'gandy', 'kerrytown', 'library', 'atomic', 'huron']) {
+  const pin = LANDMARKS.find(l => l.id === id);
+  assert.ok(TELEPORT_LOCATIONS[id] && html.includes(`data-teleport="${id}"`), id + ' has a Teleport button');
+  assert.equal(landingPin(LANDMARKS, pin, 6)?.key, id);
+  assert.equal(landingPin([pin], {x:pin.x+5, z:pin.z}, 12)?.key, id);
+  assert.equal(landingPin([pin], {x:pin.x+7, z:pin.z}, 120), null);
+}
+for (const id of ['law', 'union', 'angell', 'nickels', 'amtrak', 'yost', 'crisler', 'stadium', 'diag']) {
+  const pin = LANDMARKS.find(l => l.id === id);
+  assert.ok(pin, id);
+  assert.equal(landingPin(LANDMARKS, pin, 6), null, id);
+}
+const hill = TELEPORT_LOCATIONS.hill;
+assert.ok(hill.z > 90 && Math.cos(hill.heading) < -.9, 'face Hill from North University');
 
 await loadTerrain();
 const parking = await buildParkingStructures(new THREE.Group());
@@ -109,10 +128,34 @@ cm.pools = null;
 const water = land(799,-3457,-Infinity,{address:true});
 assert.ok(!cm.openWater(water.x,water.z,.08));
 
+// The raised pool edge off Wembley Court is dry ground in December.
+// Direct taps can stand on it, while a search leaves room for the body.
+cm.pools = await buildPools(new THREE.Group());
+const rim = cm.pools.at(-848,2800.35,true);
+assert.ok(rim);
+assert.equal(cm.pools.at(-848,2800.35),null);
+assert.equal(land(-848,2800.35).y,rim.level + .07);
+assert.equal(land(-846,2801).y,rim.floor(-846,2801));
+assert.equal(cm.pools.at(-845,2797.2,true),null);
+assert.equal(cm.pools.at(-845,2797.2,true,.58),rim);
+const clearOfRim = land(-845,2797.2,-Infinity,{address:true});
+assert.equal(cm.pools.at(clearOfRim.x,clearOfRim.z,true,.58),null);
+// The former landing now clears a person but would still clip a car.
+assert.equal(cm.pools.at(-850.22,2799.92,true,.58),null);
+assert.equal(cm.pools.at(-850.22,2799.92,true,2.4),rim);
+const { pools } = JSON.parse(readFileSync(new URL('../../Web/data/pools.json', import.meta.url)));
+assert.equal(cm.pools.count,pools.length);
+for (const outline of pools) {
+  for (let i=2; i<outline.length; i+=2) {
+    assert.ok(cm.pools.at(outline[i],outline[i+1],true),'pool edge missing from collision grid');
+  }
+}
+cm.pools = null;
+
 // The first clear spot can be off to one side of the public walk.
 const lookAt = { x:0, z:7 };
 cm.traffic = {blocksArrival: p => Math.hypot(p.x,p.z)<1};
 const offset = land(0,0,-Infinity,{lookAt});
 assert.ok(Math.hypot(offset.x,offset.z)>1);
 assert.equal(offset.heading, Math.atan2(lookAt.x-offset.x,lookAt.z-offset.z));
-console.log(tier, samples, 'ramp arrivals, street decks, edge streets, map pins, water and obstructed landings passed.');
+console.log(tier, samples, 'ramp arrivals, street decks, edge streets, map pins,', pools.length, 'pool rims, water and obstructed landings passed.');

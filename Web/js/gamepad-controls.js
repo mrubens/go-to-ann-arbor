@@ -77,8 +77,7 @@ class GamepadControls {
       this.reset();
     });
     document.addEventListener('visibilitychange', () => this.reset());
-    // On the Xbox the pad's A also comes as an Enter pressed on whatever has focus, which presses it (lamp.js): in the
-    // toolbar this file presses it itself, so that one is let go, or a button would be pressed twice
+    // Ignore synthesized Enter presses so confirming a toolbar action only fires once.
     window.addEventListener('keydown', (e) => {
       if (!e.isTrusted && e.key === 'Enter' && this._padFocus && inMenu(document.activeElement)) e.preventDefault();
     });

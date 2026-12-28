@@ -53,10 +53,8 @@ import { reportMemory, memoryCheckpoint, MEASURE_MEMORY } from './memory-report.
 import { gpuOnly, releaseUploaded, useRenderer, keepUndrawnArrays } from './gpu-only.js';
 import { createVertexPacker } from './vertex-pack.js';
 import { multiRange, setMultiRangeRenderer } from './multi-range.js';
-import { TIER, XBOX, MOBILE as mobile, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, richLights } from './device-tier.js';
-// Keep the Xbox's opt-out. Phones have a smaller birds-only budget.
-const NO_ANIMALS = XBOX;
-import { FILLS, fillWindow, stageSize, RENDER_SCALE } from './stage.js';
+import { TIER, MOBILE as mobile, QUALITY_CHOOSABLE, qualityChoice, setQualityChoice, richLights } from './device-tier.js';
+import { fillWindow, stageSize, RENDER_SCALE } from './stage.js';
 import { GolfPlay } from './golf-play.js';
 import { fillMeter, moveNeedle } from './shot-meter.js';
 import { DiscGolf } from './disc-golf.js';
@@ -107,7 +105,6 @@ import { Binoculars } from './binoculars.js';
 import { angellAction } from './angell-site.js';
 import { telescope } from './angell-telescope.js';
 import { southDial } from './campus-landmarks.js';
-import { roostEvening } from './bird-flight.js';
 import { fireNear } from './backyard-fires.js';
 import { createCalendar, describeCalendar } from './calendar.js';
 import { setRoadWeather } from './road-feel.js';
@@ -244,11 +241,10 @@ async function initApp() {
   let warmStart = false;
   let paintedAt = -Infinity;
   const LAST_STAGE = 'Preparing shadows and the first frame...';
-  // Keep Safari's idle windows and the conservative path on Xbox,
-  // native and low-memory phones. Browsers without a memory hint stay
-  // conservative too. With headroom, still yield for paint and input.
+  // Keep idle scheduling in Safari, the native app, and browsers with low or
+  // unknown memory. Yield for paint and input even with room to spare.
   const conserveMemory = TIER.name === 'phone' &&
-    (XBOX || window.LampNative?.available || !(navigator.deviceMemory >= 8));
+    (window.LampNative?.available || !(navigator.deviceMemory >= 8));
   async function showLoadingStage(message) {
     if (loadingStatus) loadingStatus.textContent = message;
     if (loadingTrack) loadingTrack.classList.add('is-indeterminate');
@@ -313,10 +309,7 @@ async function initApp() {
     }
     return made;
   });
-  // The graphics lost (the Xbox drops the page's GPU context when it runs short, e.g. while a change builds most of
-  // the city again beside the old one): three.js then draws nothing for good, a black screen at 60 fps. Opening the
-  // page again doesn't help (its browser then refuses WebGL to the page until the app itself is opened again), so it
-  // says so on screen.
+  // Report a lost graphics context rather than leaving the player with a black screen.
   renderer.onDeviceLost = (info) => { renderer._isDeviceLost = true; graphicsGone(info?.message || 'no reason given'); };
   if (renderer._isDeviceLost) graphicsGone('lost before this change');
   useRenderer(renderer); setMultiRangeRenderer(renderer);
@@ -784,7 +777,7 @@ async function initApp() {
   for (const c of parkedCars.colliders) allColliders.push(c);
   // The boxes that come and go as the city streams (parked cars, trees) and the cars the player leaves, patched into
   // the player's 48 m cells in place (controllers.js nearColliders): dropping the cells rebuilt them over every collider
-  // in the city on the next step, 5-9 ms on a Mac and tens on the Xbox, every few seconds of driving downtown. A box
+  // in the city on the next step, 5-9 ms on a Mac, every few seconds of driving downtown. A box
   // taken out swaps places with the last in the list (the cells keep each box's order in `_order`, not its place),
   // and leaves the cells around it too (a parked car shoved since it was put in them). A box may come back later
   // (a parked car drawn again), so it's left as it is.
@@ -843,7 +836,7 @@ async function initApp() {
   log(`[potholes] ${potholes.count} on the streets`);
   // trash, recycling and compost carts out at the curb on today's pickup route (curb-carts.js): they fly when hit
   const collection = await jsonAsset('data/collection-days.json');
-  // (none out on a phone, not the Xbox: their bodies, boxes and shaders for a few blocks' worth of carts)
+  // (none out on a phone: their bodies, boxes and shaders for a few blocks' worth of carts)
   const cartData = mobile ? null : collection;
   const cartsPart = live.keep('curb-carts', () => cityPart((g) => buildCurbCarts(g, cartData, addresses, busBays), { cull: setupSceneCulling }), { inputs: [heights, grid, traffic], from: ['js/curb-carts.js', 'js/cart-model.js', 'js/metalwork.js', 'js/scene-culling.js', 'js/tsl-materials.js', 'data/collection-days.json', 'data/addresses.json'] });
   log(`[carts] ${cartsPart.made.count} carts${cartsPart.made.bags ? ` and ${cartsPart.made.bags} bags of leaves` : ''} out for ${cartsPart.made.day || 'no pickup today'}`);
@@ -959,7 +952,7 @@ async function initApp() {
       addColliders(boxes(added));
     };
   }
-  // where the sun's shadows aren't drawn (an Xbox), soft shade on the ground under what stands there
+  // where the sun's shadows aren't drawn, soft shade on the ground under what stands there
   // and along the foot of the buildings (ground-shade.js)
   // (it looks round the view from the first player's collision cells, made below, rather than through every box in town)
   const groundShade = createGroundShade(new THREE.Group(), { colliders: allColliders, peds: trafficSystem.peds,
@@ -1112,8 +1105,7 @@ async function initApp() {
     log(`[knock] a ${it.kind} lies across ${Math.round(L)} m, ${wall ? 'a wall' : timber ? 'a log' : 'a bump'}`);
   }
   // Lamp: Ann Arbor's animals, near the player only; never anyone's obstacle (animals.js)
-  // (none on the Xbox, where they're never shown: an empty part, so their models and shaders aren't made there at all)
-  const animalsPart = live.keep('animals', () => cityPart((g) => (NO_ANIMALS ? { update() {} } : buildAnimals(g, docksPart.made.flowers))), { inputs: [heights, details, docksPart], from: ['js/animals.js', 'js/monarchs.js', 'js/monarch-rig.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/bird-steps.js', 'js/campus-grounds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/bird-plumage.js', 'js/bird-habitats.js', 'js/bark.js', 'js/bird-months.js', 'js/deer.js'] });
+  const animalsPart = live.keep('animals', () => cityPart((g) => buildAnimals(g, docksPart.made.flowers)), { inputs: [heights, details, docksPart], from: ['js/animals.js', 'js/monarchs.js', 'js/monarch-rig.js', 'js/utility-poles.js', 'js/animal-models.js', 'js/animal-birds.js', 'js/bird-steps.js', 'js/campus-grounds.js', 'js/river-birds.js', 'js/city-birds.js', 'js/bird-flight.js', 'js/bird-plumage.js', 'js/bird-habitats.js', 'js/bark.js', 'js/bird-months.js', 'js/deer.js'] });
   // the rooms behind the shopfronts' glass, near the player: furniture and people (shop-interiors.js)
   const shopRoomsPart = live.keep('shopRooms', () => cityPart((g) => createShopInteriors(g)), { inputs: [blocks], from: ['js/shop-interiors.js', 'js/shop-mirror.js', 'js/shop-light.js', 'js/reflected-traffic.js', 'js/mirror-traffic.js', 'js/street-reflections.js', 'js/shop-holiday.js', 'js/shop-kits.js', 'js/shop-kits-b.js', 'js/shop-kits-c.js', 'js/shop-kit-core.js', 'js/shop-types.js'] });
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
@@ -1126,17 +1118,6 @@ async function initApp() {
   for (const part of parts) {
     scene.add(part.group);
     cullAlso(part.culled);
-  }
-  // On an Xbox the shadow passes draw the city's casters again for each cascade, on a CPU that pays far more for each
-  // draw: only what's a person's height or more casts (houses, trees, cars, walls), not the bike racks, posts and signs
-  if (XBOX && QUALITY.shadows) {
-    let small = 0;
-    for (const part of parts) part.group.traverse((o) => {
-      if (!o.isMesh || !o.castShadow || o.userData.shadowProxy || !o.geometry) return;
-      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
-      if ((o.geometry.boundingSphere?.radius ?? Infinity) < 0.9) { o.castShadow = false; small++; }
-    });
-    log(`[xbox] ${small} small kinds of thing no longer cast shadows`);
   }
   // What a part hooks on its scene's renders is on its group, which three.js never calls (the trees follow the view
   // camera for their level of detail, trees.js): the scene calls it for each part.
@@ -1597,7 +1578,7 @@ async function initApp() {
   if (![keptCamera.position.x, keptCamera.position.y, keptCamera.position.z, keptCamera.quaternion.w].every(Number.isFinite)) {
     keptCamera.position.set(0, 50, 100); keptCamera.quaternion.identity(); keptCamera.updateMatrixWorld(true);
   }
-  // a camera kept from an earlier run takes this tier's reach (the Xbox's is shorter: device-tier.js)
+  // a camera kept from an earlier run takes this tier's reach
   if (keptCamera.far !== (TIER.far || 60000)) { keptCamera.far = TIER.far || 60000; keptCamera.updateProjectionMatrix(); }
   const cameraSystem = new CameraSystem(renderer.domElement, controllerManager, keptCamera);
   const dog = new PlayerDog({ scene, cm: controllerManager, traffic: trafficSystem, camera: cameraSystem,
@@ -1641,7 +1622,7 @@ async function initApp() {
   }
   // the window's shape (stage.js): the camera as wide as the drawing, set again on each resize
   let stage = stageSize();
-  cameraSystem.onResize(stage.w, stage.h, FILLS);
+  cameraSystem.onResize(stage.w, stage.h, true);
   const touchControls = new TouchControls(controllerManager);
   const soundButton = document.getElementById('btn-sound');
   const audioSystem = new CityAudioSystem({ controllerManager, trafficSystem, highwayTraffic, streetDetails }, {
@@ -2022,7 +2003,7 @@ async function initApp() {
   const swingCreak = (at, loud) => audioSystem?.cue('creak', at, loud);
   // the camera as wide as what it draws into
   function fitCameras() {
-    cameraSystem.onResize(stage.w, stage.h, FILLS);
+    cameraSystem.onResize(stage.w, stage.h, true);
   }
 
   // The guide to each mode's controls, written once: the keys the city reads (by their codes, as controllers.js and the
@@ -2068,7 +2049,7 @@ async function initApp() {
   };
   controlHints.motorboat = [{ keys: ['KeyW', 'KeyS'], does: 'Throttle' }, { keys: ['KeyA', 'KeyD'], does: 'Steer' },
     { pad: [STICK.LEFT], does: 'Drive' }, orbit];
-  if (!NO_ANIMALS) for (const mode of ['person','kayak','motorboat']) {
+  for (const mode of ['person','kayak','motorboat']) {
     controlHints[mode].push({keys:['KeyO'],pad:[BUTTON.RSTICK],does:'Binoculars',observe:true});
   }
   for (const mode of ['kayak','motorboat','bmx','helicopter','plane']) controlHints[mode].push({ keys:['KeyB'], pad:[BUTTON.B], does:'Bark', passenger:true });
@@ -2605,8 +2586,7 @@ async function initApp() {
   });
 
   // Quality (the toolbar's gauge): Automatic (device-tier.js's own choice, by this computer and how its frames ran),
-  // Full or Lighter, kept in this browser and read as the city's built, so a change reloads the page. Not on a phone
-  // or the Xbox, whose city is what they can hold.
+  // Changing quality reloads the scene. Phones always use their own preset.
   const qualityBtn = document.getElementById('btn-quality');
   const QUALITY_WORDS = { auto: 'Automatic', full: 'Full', lighter: 'Lighter' };
   if (qualityBtn && QUALITY_CHOOSABLE) {
@@ -3736,14 +3716,14 @@ async function initApp() {
     }
   });
   const passport = new Passport(controllerManager, mapSystem, {
-    scene,dog,discGolf,fishing,streetFurniture,wildlife:!NO_ANIMALS,audioSystem,avatars,
+    scene,dog,discGolf,fishing,streetFurniture,audioSystem,avatars,
     // Date shortcuts are deterministic offline. The calendar still offers
     // historical weather when choosing a date manually.
     replay:ms=>chooseDate(ms,null,FAIR)
   });
   const birding = new Binoculars(cameraSystem,passport,animalsPart.made,trafficSystem,
     ()=>!mapSystem.isFullMapOpen && !championFlying && !golf.active && !discGolf.active &&
-      !fishing.active && !hookGame.active && !sledding.active, NO_ANIMALS ? null : scene, moonPart.made, NO_ANIMALS);
+      !fishing.active && !hookGame.active && !sledding.active, scene, moonPart.made);
   // Snow can arrive before the UI is built, or change with the date.
   // Use the same visible cover threshold as footprints.
   // Golf courses close in the snow, the other way round: off the map, the
@@ -4051,14 +4031,14 @@ async function initApp() {
   // while individual jobs yield to the browser.
   // Each outstanding job holds graphics memory until the link finishes. Use
   // four in a browser with room or parallel GPU linking and no memory
-  // hint. Native, Xbox and devices reporting less than 8 GB stay serial.
+  // hint. Native and devices reporting less than 8 GB stay serial.
   const COMPILE_POOL = conserveMemory && !parallelPhone ? 1 : mobile ? 4 : 16;
   async function precompileShaders() {
     await showLoadingStage('Preparing reflections and bloom...');
     // Lamp calls fillWindow when play starts. Before then the canvas can still be 300x150.
     // Build the clustered light grid at the playing resolution now. Growing it on the first
     // frame would replace its bindings and invalidate every scene shader we just prepared.
-    if (FILLS && QUALITY.shadows) {
+    if (QUALITY.shadows) {
       const { w, h } = stageSize();
       renderer.setDrawingBufferSize(w, h, 1);
     }
@@ -4101,11 +4081,9 @@ async function initApp() {
       job.push(o);
     });
 
-    // On an Xbox, or without shadows (a phone), and with no warm-up frame there, only what's within
-    // LATER_BEYOND of where the player starts is compiled behind the loading screen; the rest compiles while they play,
-    // a few at a time, well before they get there. ANGLE on the Xbox makes each shader slowly, and most are far off.
+    // Without a warm-up frame, compile nearby materials before play and queue the rest.
     const later = [];
-    if (!QUALITY.shadows || XBOX) {
+    if (!QUALITY.shadows) {
       const { x, z } = groundStreamCenter();
       const near = (o) => {
         if (!o.geometry) return true;
@@ -4202,10 +4180,8 @@ async function initApp() {
     log(`[compile] ${count} shaders of ${what} compiled during play, in ${Math.round((performance.now() - began) / 1000)} s`);
   }
 
-  // Lamp: on the Xbox, where ANGLE makes each shader slowly, the shaders of what's within `warmReach` of the player are
-  // made ahead of them, nearest first, one between frames: the hidden too (a tree cell, a street square, a house just
-  // streamed in), which would otherwise be made on the frame each first shows (arriving somewhere new stuttered for
-  // ~10 s). One of each material and geometry layout is enough; the scene's looked over every two seconds.
+  // Prepare shaders for streamed objects before they come into view, nearest first.
+  // One of each material and geometry layout is enough.
   const preparedColor = new Set();
   const warmSeen = new Set(), warmChecked = new WeakSet(), warmQueue = [], warmSphere = new THREE.Sphere();
   // (looked over again sooner when the last look found something, later, up to every 16 s, when it found nothing,
@@ -4367,8 +4343,7 @@ async function initApp() {
   // logic and the drawing it hands the graphics (the profile above) over 50 ms, so it couldn't make 20 frames a second
   // however fast the screen. Judged by that work, never by frames a second, which a screen that refreshes 30 times a
   // second holds at 30 however little each frame takes. Only when it holds: most frames of two half-minutes running,
-  // once the city's in, with no map over it or recording. A phone, an Xbox and the slow city
-  // itself are left as they are.
+  // once the city's in, with no map over it or recording. Skip phone and slow.
   // The mark is a measurement, not a verdict: it lapses after a week (device-tier.js), Reset game clears it, it steps
   // down one tier at a time (full to light, then light to slow), and a lighter city started by it that runs with
   // plenty to spare (under 10 ms of work in most frames of two half-minutes running) clears it for the next start.
@@ -4399,7 +4374,6 @@ async function initApp() {
   }
 
   let frameAt = 0; // (when the last frame began, by the clock: see rawDt)
-  let radarTick = false;
   // (the police helicopter's roofs: the tallest building within 15 m of a point, so it flies low but over them)
   const heliRoofAt = (x, z) => {
     let top = -Infinity;
@@ -4493,7 +4467,7 @@ async function initApp() {
       spin = controllerManager.swings.update(dt, walker.position, swingCreak);
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
-    const roost = NO_ANIMALS ? roostEvening(animalCtx) : animalsPart.made.cityBirds?.roostCount>0;
+    const roost = animalsPart.made.cityBirds?.roostCount>0;
     passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost, birding?.active);
     if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
@@ -4650,9 +4624,8 @@ async function initApp() {
     animalCtx.rain = LIFE.rain;
     animalCtx.evening = lightingSystem.activePresetId !== 'now' || LIFE.hour >= 12;
     animalCtx.paddlers = riverPeoplePart.made.people || animalCtx.paddlers;
-    // Lamp: no animals on the Xbox (their tree lookups stalled frames there by 100-170 ms; the person chose to do without)
-    if (!NO_ANIMALS) animalsPart.made.update(dt, elapsed, animalCtx);
-    const birds = NO_ANIMALS ? null : animalsPart.made.riverBirds?.birds;
+    animalsPart.made.update(dt, elapsed, animalCtx);
+    const birds = animalsPart.made.riverBirds?.birds;
     waterSplash.flock(birds, animalCtx.camera.position, dt, controllerManager.entities.kayak?.ripples);
     birding?.observe(rawDt);
     mark('animals');
@@ -4702,15 +4675,13 @@ async function initApp() {
     lightingSystem.update(cameraSystem.currentPos);
     dog.scents.update(dt, cameraSystem.camera);
     colorGrade.update(dog.nose.pov);
-    // (the radar every other frame on the Xbox, where each redraw of it costs a few tenths of a millisecond)
-    radarTick = !radarTick;
     mapSystem.setPursuer?.(trafficSystem.pursuer?.());
     // (the police helicopter's roofs, this run's: after a change to the code, the helicopter's or this file's, it's
     // given them again, not left asking the controllers from before)
     if (trafficSystem.policeHeli && trafficSystem.policeHeli.roofAt !== heliRoofAt) trafficSystem.policeHeli.roofAt = heliRoofAt;
     policeHeliHome();
     mapSystem.setPoliceHeli?.(trafficSystem.policeHeli?.active && !trafficSystem.policeHeli.leaving ? trafficSystem.policeHeli.position : null);
-    if (!XBOX || radarTick || mapSystem.isFullMapOpen) mapSystem.update();
+    mapSystem.update();
     placeChampionSign();
     // (by the clock, as the weather is: a frame of play counts at most 0.05 s, and none while the page was hidden)
     if (calendarTime() == null && lightingSystem.activePresetId === 'now' && Date.now() - nowCheckedAt > 60e3) {
@@ -4742,8 +4713,6 @@ async function initApp() {
       audioSystem.ride(controllerManager.getActiveEntity(), controllerManager.activeMode);
     }
     mark('light, map, weather, sound');
-    // on the Xbox, short of processor, the culling runs every third frame and the ground's streaming every fourth (each
-    // at once after a jump of the camera)
     const camAt = cameraSystem.camera.position;
     const leapt = Math.abs(camAt.x - lastChecked.x) + Math.abs(camAt.z - lastChecked.z) > 40;
     checkTick++;
@@ -4751,8 +4720,8 @@ async function initApp() {
     // which gives the map's own drawing the frame; the canvas keeps the last picture, and closing it draws again
     const mapCovers = warmedUp && mapSystem.isFullMapOpen && mapOpenedAt != null && performance.now() - mapOpenedAt > 300 && !videoRecorder.recording;
     // the warm-up frame draws every chunk (below); a first frame without one culls as every later frame does
-    const warmupFrame = !warmedUp && !warmStart && QUALITY.shadows && !XBOX;
-    if (!warmupFrame && !mapCovers && (!warmedUp || !XBOX || leapt || checkTick % 3 === 0)) {
+    const warmupFrame = !warmedUp && !warmStart && QUALITY.shadows;
+    if (!warmupFrame && !mapCovers) {
       updateSceneCulling(camAt);
       // Big rigs and trail buggies have whole undercarriages. Keep
       // them about twice as far as parked cars, and through binoculars.
@@ -4772,7 +4741,7 @@ async function initApp() {
       updateGroundStreaming(x, z);
       houseStream?.update(x, z);
       yardFences.update(x, z);
-    } else if (TIER.stream) putStreamedGround(); // (the tiles waiting go in one a frame, between the Xbox's scans)
+    } else if (TIER.stream) putStreamedGround();
     // the far city's blocks give way to the detailed buildings and houses now drawn (far-city.js)
     farCityPart.made.update(rawDt, camAt, leapt && !warmupFrame);
     // the still parts' script copies let go once uploaded; the memory logged again once they've mostly gone
@@ -4791,7 +4760,7 @@ async function initApp() {
     // Some meshes only become visible on their first update. Pause
     // here so the first draws include those too, with the player and
     // simulation held still until the complete frame can be presented.
-    if (!warmedUp && !warmStart && !window.lampPreview && !XBOX && renderer.backend.gl?.fenceSync) {
+    if (!warmedUp && !warmStart && !window.lampPreview && renderer.backend.gl?.fenceSync) {
       if (loadingStatus) loadingStatus.textContent = 'Drawing the first view...';
       setLoadingProgress(0);
       const draws = firstDraws({
@@ -4806,7 +4775,7 @@ async function initApp() {
 
   function drawFrame(now, rawDt, mapCovers) {
     // Render frame via TSL RenderPipeline (SSR + Bloom)
-    if (!warmedUp && !warmStart && QUALITY.shadows && !XBOX) {
+    if (!warmedUp && !warmStart && QUALITY.shadows) {
       // First frame = pipeline warm-up behind the loading screen, for what precompileShaders() can't reach (the shadow
       // map passes): with frustum culling off, every visible material's pipelines compile now instead of stalling the
       // first time the camera turns towards it (one chunk / shadow stand-in per shared pipeline is enough)
@@ -4863,14 +4832,10 @@ async function initApp() {
       const gpu = gpuTime.take();
       log(`[frame] ms a frame: ${parts}; logic ${logic.toFixed(1)}, render ${((prof.parts.get('render') || 0) / prof.n).toFixed(1)}, GPU ${gpu == null ? 'n/a' : gpu.toFixed(1)}; ${Math.round(prof.draws / prof.n)} draws, ${(prof.tris / prof.n / 1e6).toFixed(2)}M triangles; slowest ${prof.worst.toFixed(0)} (${prof.worstLine})`);
       prof.worst = 0;
-      prof.lastDraws = prof.draws / prof.n;
       prof.parts.clear(); prof.n = prof.draws = prof.tris = 0;
       // once a run, what the camera has in front of it, part by part (triangle-report.js)
-      // (and on the Xbox again whenever a view draws a lot, at most once a minute, to see what's behind it)
-      const many = XBOX && prof.lastDraws > 350 && elapsed >= (prof.reportAgain || 0);
-      if (!prof.measured || many) {
-        prof.reportAgain = elapsed + 60;
-        if (!prof.measured && renderer.userData.deviceLine) log(renderer.userData.deviceLine + ' (as found when the page opened)');
+      if (!prof.measured) {
+        if (renderer.userData.deviceLine) log(renderer.userData.deviceLine + ' (as found when the page opened)');
         prof.measured = true;
         showTriangles.frame = `${parts}; ${renderer.info.render.drawCalls} draws`;
         // (the shadow cascades' walks only while shadows are drawn)
@@ -4913,8 +4878,8 @@ async function initApp() {
         // every kind of car ready to get into, compiled a few seconds into play (compileLater)
         // (not on a phone, where each is compiled when the player first gets into one)
         if (TIER.name !== 'phone') compileLater([controllerManager.carsToPrepare()], { detached: true, what: 'cars to get into' });
-        // and the squirrels' and the deer's skinned bodies (animals.js; none on the Xbox)
-        if (!NO_ANIMALS && animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
+        // and the squirrels' and the deer's skinned bodies (animals.js)
+        if (animalsPart.made?.toPrepare) compileLater([animalsPart.made.toPrepare()], { detached: true, what: 'animals' });
         audioSystem.ready = true;
         // Lamp: the Mac app lets the page play sound unasked, so the city is heard as it appears, not at the first key
         audioSystem.unlock();
@@ -5088,7 +5053,7 @@ async function initApp() {
   }
 
   // sharp: drawing smaller never made frames faster here (the log showed it undone every time), it only blurred the city
-  // fill: drawn at the window's shape everywhere but the Xbox (stage.js), which keeps the fixed 1920x1080 stage
+  // fill: draw at the window's aspect ratio (stage.js)
   let stopFilling = null;
   // A frame that throws is logged with where it came from and skipped, rather than stopping the game's loop for good
   // (a frozen picture); in the first frames after a start or a change it's thrown on, so a change that fails as it runs
@@ -5116,14 +5081,12 @@ async function initApp() {
   };
   game({ renderer, init() {
     framesRun = 0;
-    // the Xbox: Lamp's stage at 1920x1080 (scale 1); elsewhere the window's shape at the tier's pixels
     stopFilling?.();
     stopFilling = fillWindow(renderer, (w, h) => { stage = { w, h }; fitCameras(); });
     const was = pendingRestore();
     if (was) startFrom(was);
     else { golf.resume(); if (!golf.active) discGolf.resume(); }
-  // (on an Xbox too: the runtime's own steps, from 1920x1080, undid its smaller size and left it at 960x540 or full size)
-  }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: XBOX || TIER.name !== 'phone', fill: FILLS,
+  }, frame: guardedFrame, touch: false, keyboard: false, snapshot, sharp: TIER.name !== 'phone', fill: true,
     // What this run made that no part keeps goes with it: the map and the camera system are made afresh by the next.
     // (the sound too: the next run makes its own, and this one's left playing would layer under it, frozen, a voice
     // more each run, until the browser runs out and the sound cuts out)

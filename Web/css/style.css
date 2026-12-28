@@ -165,7 +165,7 @@ body::after {
   border-radius: var(--r-panel);
   box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow);
 }
-/* The phone, slow and Xbox tiers (city-map.js sets the class from TIER): a solid fill instead of blurring the live 3D
+/* The phone and slow tiers (city-map.js sets the class from TIER): a solid fill instead of blurring the live 3D
    canvas behind every panel every frame */
 html.flat-glass .panel, html.flat-glass .popover {
   background: var(--grain), var(--glass-strong);

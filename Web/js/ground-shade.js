@@ -1,4 +1,4 @@
-// Where the sun's shadows aren't drawn (an Xbox), what keeps the city from looking flat: a soft dark
+// When shadows are off, ground nearby objects with a soft dark
 // blob under each tree, bench, lamp post, bin, hydrant and person near the view (one instanced mesh),
 // and a darker band on the ground along the foot of each building. Two draws in
 // all, laid out again when the view has moved REFRESH m, the people every frame. The cars (parked too) and the player

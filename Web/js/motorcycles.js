@@ -817,7 +817,7 @@ function createMotoMaterial(fixedHex = null, { parked = false } = {}) {
   const paint = fixed ? paintUniform : attribute('paintColor', 'vec3');
   const mat = new THREE.MeshStandardNodeMaterial({ side: THREE.DoubleSide });
   // Clip the player's own helmet only from the eye inside it. It still
-  // casts a shadow and is seen in reflections and by a second player.
+  // casts a shadow and is seen in reflections.
   if (fixed && !parked) {
     const helmet = step(part.y, -.5);
     mat.positionNode = positionLocal.mul(helmet.mul(step(length(modelPosition.sub(cameraPosition)), .34)).oneMinus());

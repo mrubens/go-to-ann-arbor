@@ -1,7 +1,7 @@
 // The game under the Hermes host (hermes/host_hermes.cpp) on the shim, drawing nothing unless the host has graphics:
 // its JavaScript alone, as Hermes bytecode or compiled ahead of time by Static Hermes. Hermes loads no modules, so
 // this file and the game are bundled into one script first (hermes/bundle.mjs), the game as globalThis.__gameMain.
-// Usage: host-hermes <Web folder> <bundle> [--frames N] [--tier xbox|full] [--verbose] [--out frame.png [--size 1920x1080] [--mode car|helicopter]]
+// Usage: host-hermes <Web folder> <bundle> [--frames N] [--tier full|light|slow|phone] [--verbose] [--out frame.png [--size 1920x1080] [--mode car|helicopter]]
 import { installPolyfills } from './shim/polyfills.js';
 import { run } from './runner.js';
 import { createNativeWebGL2 } from './shim/webgl2-native.js';
@@ -12,7 +12,6 @@ installPolyfills(native);
 const arg = (name, fallback) => { const i = native.args.indexOf('--' + name); return i < 0 ? fallback : native.args[i + 1]; };
 const rootURL = 'file://' + native.root.split('/').map(encodeURIComponent).join('/') + '/';
 globalThis.__rootURL = rootURL;
-globalThis.__lampDevice = arg('tier', 'xbox') === 'xbox' ? { layout: 'xbox', controller: 'xbox' } : {};
 const decoder = new TextDecoder();
 const host = {
   checkpoint: () => new Promise(r => native.macrotask(r)),
@@ -32,7 +31,7 @@ const yieldToLoop = () => new Promise(r => native.macrotask(r));
     const { result, env } = await run({
       host, out: (text) => native.print(text), pageHTML: decoder.decode(host.readFile('index.html')), yieldToLoop, engine: native.engine,
       importMain: () => globalThis.__gameMain(),
-      options: { tier: arg('tier', 'xbox'), frames: drawing ? 0 : frames, loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose'), width, height },
+      options: { tier: arg('tier', 'light'), frames: drawing ? 0 : frames, loadSeconds: Number(arg('load-seconds', 1800)), verbose: native.args.includes('--verbose'), width, height },
     });
     if (drawing && result.loadSeconds && host.gl) {
       const shoot = (name) => { const ok = native.writePNG(name, host.gl.readCanvas(), host.gl.canvas.width, host.gl.canvas.height); native.print(`${ok ? 'wrote' : 'could not write'} ${name} (${host.gl.canvas.width}x${host.gl.canvas.height})`); };

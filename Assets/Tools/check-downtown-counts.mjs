@@ -1,8 +1,8 @@
-// node Assets/Tools/check-downtown-counts.mjs [full|light|slow|phone|xbox]
+// node Assets/Tools/check-downtown-counts.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?tier=' + (process.argv[2] || 'full');
+location.search = '?tier=' + checkTier();
 globalThis.Path2D = class extends Path2D { roundRect() {} arc() {} };
 const THREE = await import('three/webgpu');
 const { COUNTERS, bikeway } = await import('../../Web/js/downtown-counts.js');

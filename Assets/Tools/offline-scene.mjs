@@ -29,6 +29,14 @@ registerHooks({
   }
 });
 
+// A misspelled or retired tier should fail a check instead of running
+// the desktop default and reporting a pass for the requested setting.
+export function checkTier(fallback = 'full') {
+  const tier = process.argv[2] || fallback;
+  if (!['full', 'light', 'slow', 'phone'].includes(tier)) throw new Error('Unknown quality tier ' + tier);
+  return tier;
+}
+
 // Procedural texture painters need a canvas. No browser is needed for the geometry or shader checks.
 export const noop = () => {};
 const gradient = () => ({ addColorStop: noop });

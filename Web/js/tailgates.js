@@ -1,7 +1,7 @@
 // The calendar, the parked cars, the campers and every solid part of the
 // setup use one attendance decision, even when changing dates in place.
 import * as THREE from 'three/webgpu';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { LIFE, onStreetLife } from './street-life.js';
 import { grade } from './park-model.js';
 import { lots, tailgateLayout, attends, tailgateSession } from './tailgate-site.js';
@@ -11,7 +11,7 @@ import { approach, followLane, mixSeed } from './game-day-paths.js';
 import { PersonCrowd } from './pedestrians.js';
 import { poseOf } from './shop-interiors.js';
 
-const small = TIER.name === 'phone' || XBOX;
+const small = TIER.name === 'phone';
 const back = Math.PI;
 function camp(site,colliders) {
   const { angle, id, canopy, boards } = site, c = Math.cos(angle), s = Math.sin(angle);

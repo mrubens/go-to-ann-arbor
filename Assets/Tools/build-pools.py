@@ -9,6 +9,7 @@
 # .lamp/reference/aa/aa_bldg.geojson.
 # Run: .lamp/reference/venv/bin/python -I Assets/Tools/build-pools.py <app folder>
 import json, math, os, sys
+from shapely.affinity import translate
 from shapely.geometry import Polygon, Point, shape
 from shapely.strtree import STRtree
 
@@ -28,6 +29,7 @@ for e in osm:
         p = Polygon([xz(q['lon'], q['lat']) for q in e['geometry']])
         if p.is_valid:
             buildings.append(p)
+city_start = len(buildings)
 for f in json.load(open(os.path.join(REF, 'aa_bldg.geojson')))['features']:
     g = f.get('geometry')
     if not g:
@@ -41,6 +43,24 @@ for f in json.load(open(os.path.join(REF, 'aa_bldg.geojson')))['features']:
     if s.is_valid:
         buildings.append(s)
 tree = STRtree(buildings)
+
+# The pool and building surveys disagree by a metre or two in a few
+# backyards. Move only a small pool whose rim would run into a wall,
+# keeping the shape intact. Allow 38 cm for the coping, half a metre
+# for a walker, and a little slack for the game's rounded footprints.
+def clear_wall(poly, pts):
+    ids = tree.query(poly.buffer(3.5))
+    if all(i < city_start or poly.distance(buildings[i]) >= .7 for i in ids):
+        return pts
+    nearby = [buildings[i] for i in ids]
+    for step in range(1, 13):
+        for k in range(32):
+            angle = k * math.pi / 16
+            dx, dz = step * .2 * math.cos(angle), step * .2 * math.sin(angle)
+            moved = translate(poly, dx, dz)
+            if all(moved.distance(wall) >= 1.05 for wall in nearby):
+                return [(x + dx, z + dz) for x, z in pts]
+    return pts
 
 pools, skipped = [], {'roof or indoor': 0, 'in a building': 0, 'tiny': 0}
 for e in osm:
@@ -62,6 +82,8 @@ for e in osm:
         skipped['in a building'] += 1
         continue
     big = poly.area > 180 or (t.get('access') not in ('private',) and poly.area > 120)
+    if not big:
+        pts = clear_wall(poly, pts)
     depth = 2.4 if big else 1.8
     flat = []
     for x, z in pts:

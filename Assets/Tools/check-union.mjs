@@ -1,4 +1,4 @@
-// node Assets/Tools/check-union.mjs [full|phone|xbox]
+// node Assets/Tools/check-union.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
 import { visit } from './walk-campus.mjs';
 import { LEVEL as F, PLAZA as P, EAST, NORTH } from '../../Web/js/union-site.js';

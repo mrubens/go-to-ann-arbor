@@ -602,7 +602,7 @@ class LightingSystem {
 
     this.scene.environmentIntensity = p.envIntensity;
     // Lamp: the sky's reflections are baked again only when the sky has changed enough to see: "Now" is put on again
-    // every minute, and a bake is a stall (on the Xbox, part of a 180-290 ms one). One measure of how far the sky has
+    // every minute, and a bake is a stall. One measure of how far the sky has
     // moved since the last bake, against a single tolerance, so the fields stepping at their own moments around sunset
     // don't each set off a bake: the sun's bearing (5 degrees, about 20 minutes; it counts less as night takes over the
     // sky, since the night color covers it), how far night has come in, and the relative change of the sky's
@@ -648,7 +648,7 @@ class LightingSystem {
     // stays sharp with 1536px tiles, and expand it with altitude (helicopter / observatory) so shadows reach down to street level.
     // Lamp: altitude above the ground under the camera (terrain.js)
     const altitude = focusPos && Number.isFinite(focusPos.y) ? Math.max(0, focusPos.y - groundHeight(focusPos.x, focusPos.z)) : 0;
-    const near = TIER.shadowFar || 200; // (an Xbox: 140 m, device-tier.js)
+    const near = TIER.shadowFar || 200;
     this.sunLight.shadow.camera.far = Math.max(near, Math.min(560, near - 20 + altitude * 1.5));
   }
 }

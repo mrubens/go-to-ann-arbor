@@ -7,7 +7,7 @@
 // A car knocks one off its base (knockdowns.js `meter`, `paystation`): it's thrown tumbling, bounces and comes to rest on
 // its side where it can be knocked again, with a clank and its coins spilling over the pavement (createCoinSpill).
 // Instanced: one draw per material and kind, cut into squares and culled by distance (scene-culling.js), with fewer
-// facets and a shorter reach on the phone tier and the Xbox.
+// facets and a shorter reach on the phone tier.
 import * as THREE from 'three/webgpu';
 import { color, mix, vec2, positionGeometry, normalGeometry, smoothstep, step, texture } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -19,7 +19,7 @@ import { curbCutTest } from './yards.js';
 import { blockAt, nearestRoads, TOWN_BOUNDS } from './city-config.js';
 import { landUseAt, LAND_USE } from './districts.js';
 import { detailRange } from './scene-culling.js';
-import { TIER, XBOX, MOBILE } from './device-tier.js';
+import { TIER, MOBILE } from './device-tier.js';
 
 // (the middle of town where curb-parking.js meters the curbs: build-annarbor.py PARK_TOWN, x east and z south of Main &
 // Liberty, m)
@@ -328,12 +328,11 @@ function buildParkingMeters(group, { avoid = [], trees = [], stops = [], busBays
     }
   }
 
-  // Fewer facets on the phone tier and the Xbox; they're culled sooner there too
-  const low = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
+  // Use fewer facets on phone and slow.
+  const low = TIER.name === 'phone' || TIER.name === 'slow';
   // (a pay station is about 4,000 triangles in full, 1,300 on the lighter tiers; a single meter about 1,500 and 600)
   const seg = low ? { box: 1, fine: 0, round: 12, small: 6, key: 0, curve: 4 } : { box: 2, fine: 1, round: 28, small: 12, key: 0, curve: 8 };
-  // drawn within 260 m (scaled down with the tier's far things on the lighter Mac tiers), and within 110 m on the phone
-  // tier and the Xbox, whose far cut (scene-culling.js multiplies by it) would otherwise leave them only 30 m
+  // Keep meters visible to 110 m on phone and slow after the global distance adjustment.
   const reach = low ? 110 / Math.max(0.1, TIER.farCut) : 260;
   const obstacles = [];
   const metalMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.55 });
@@ -347,7 +346,7 @@ function buildParkingMeters(group, { avoid = [], trees = [], stops = [], busBays
   glassMat.userData.snow = 0;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
   // The desktop and phone batches gather nearby copies for both materials.
-  // Xbox and the slow tier keep their original 250 m cells.
+  // The slow tier keeps its original 250 m cells.
   const CELL = 250;
   const lay = (list, geos, kind, r, height, label) => {
     const far = low && !MOBILE ? null : distantStation(kind === 'paystation');
@@ -390,8 +389,8 @@ function buildParkingMeters(group, { avoid = [], trees = [], stops = [], busBays
 // The coins out of a meter knocked off its base: a scatter of quarters, dimes, nickels and pennies flung out with it,
 // spinning and bouncing on the pavement, lying there a while and then gone. One instanced mesh for all of them.
 function createCoinSpill(scene) {
-  const MAX = XBOX || TIER.name === 'phone' ? 60 : 160;
-  const geo = new THREE.CylinderGeometry(0.012, 0.012, 0.0018, XBOX ? 8 : 14);
+  const MAX = TIER.name === 'phone' ? 60 : 160;
+  const geo = new THREE.CylinderGeometry(0.012, 0.012, 0.0018, 14);
   const mat = new THREE.MeshStandardNodeMaterial({ roughness: 0.3, metalness: 0.9 });
   const mesh = new THREE.InstancedMesh(geo, mat, MAX);
   mesh.name = 'MeterCoins';

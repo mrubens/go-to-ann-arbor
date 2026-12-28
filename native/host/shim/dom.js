@@ -252,6 +252,7 @@ export class Element extends Node {
   get value() { return this._value !== undefined ? this._value : (this.getAttribute('value') ?? (this.localName === 'select' ? (this.querySelector('option[selected]') || this.querySelector('option'))?.value ?? '' : this.localName === 'option' || this.localName === 'textarea' ? this.textContent : '')); }
   set value(v) { this._value = String(v); this._changed(); }
   get options() { return this.querySelectorAll('option'); }
+  add(option) { this.appendChild(option); }
   get selectedIndex() { const o = this.options; const v = this.value; return o.findIndex(x => x.value === v); } set selectedIndex(i) { const o = this.options[i]; if (o) this.value = o.value; }
   get valueAsNumber() { return Number(this.value); }
   select() {} setSelectionRange() {} checkValidity() { return true; } reportValidity() { return true; }

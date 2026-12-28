@@ -60,6 +60,16 @@ const insidePoly = (pts, x, z) => {
   return inside;
 };
 
+function edgeDistance(pts, x, z) {
+  let d = Infinity;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], ex = bx - ax, ez = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
+    d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t));
+  }
+  return d;
+}
+
 // each corner pushed `d` outwards along the mitre of its two sides (pts with a negative area in (x, z), whose outside
 // is on the left of each side: outward is (-dz, dx) of a side's direction)
 function offset(pts, d) {
@@ -295,7 +305,8 @@ function createPools(group, data) {
       gmax = Math.max(gmax, g); gmin = Math.min(gmin, g);
       cx += x / n; cz += z / n;
     }
-    for (const [x, z] of offset(pts, COPING)) { const g = groundHeight(x, z); gmax = Math.max(gmax, g); gmin = Math.min(gmin, g); }
+    const outer = offset(pts, COPING);
+    for (const [x, z] of outer) { const g = groundHeight(x, z); gmax = Math.max(gmax, g); gmin = Math.min(gmin, g); }
     // (over a park's lawn, which the ground draws a little above itself)
     const level = gmax + LIFT.lawn + 0.05;
     // its long way, along its longest wall (square to its walls, an L-shaped pool too): the shallow end at one end of
@@ -328,28 +339,26 @@ function createPools(group, data) {
     // how far out from the walls the floor curves up: wider for a deeper pool, at most a third of its width
     const bowl = Math.max(1, Math.min(0.34 * (w1 - w0), 0.34 * len, 1.2 + depth * 0.8));
     const pool = {
-      pts, level, kind, depth,
+      pts, outer, level, kind, depth,
       minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity,
       // the floor: about a metre down at the shallow end, sloping to `depth` at the deep end, and curving up along
       // every wall to the rim like a bowl's, so whatever falls in can drive or climb back out
-      floor(x, z) {
+      floor(x, z, standing = false) {
         const base = level - (depth - (depth - (wading ? 0.03 : 1.05)) * shallowAt(x, z));
-        let d = Infinity;
-        for (let i = 0; i < n; i++) {
-          const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], ex = bx - ax, ez = bz - az;
-          const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1)));
-          d = Math.min(d, Math.hypot(x - ax - ex * t, z - az - ez * t));
-        }
+        const d = edgeDistance(pts, x, z);
         // (outside the outline, the grid's margin past the walls, it's kept under the lawn and the coping: at the rim's
         // height as far as the coping reaches, so the floor's cells across the wall don't dip and leave notches along
         // the waterline, and down under the lawn only past it, where the coping's skirt hides the slope)
-        if (!insidePoly(pts, x, z)) return d <= COPING ? level - 0.03 : Math.min(level - 0.03, groundHeight(x, z) - 0.1);
+        if (!insidePoly(pts, x, z)) {
+          if (standing) return level + LIP;
+          return d <= COPING ? level - 0.03 : Math.min(level - 0.03, groundHeight(x, z) - 0.1);
+        }
         if (d >= bowl) return base;
         const u = 1 - d / bowl;
         return base + (level - 0.03 - base) * u ** 1.6;
       }
     };
-    for (const [x, z] of pts) {
+    for (const [x, z] of outer) {
       pool.minX = Math.min(pool.minX, x); pool.maxX = Math.max(pool.maxX, x);
       pool.minZ = Math.min(pool.minZ, z); pool.maxZ = Math.max(pool.maxZ, z);
     }
@@ -439,7 +448,7 @@ function createPools(group, data) {
     }
 
     // the coping: a flat ring round the water, its inner face down into the water, its outer skirt down to the lawn
-    const outer = offset(pts, COPING), top = level + LIP, low = Math.min(gmin, level) - 0.25;
+    const top = level + LIP, low = Math.min(gmin, level) - 0.25;
     const rb = rim.pos.length / 3;
     for (let i = 0; i < n; i++) {
       const [x, z] = pts[i], [ox, oz] = outer[i];
@@ -678,13 +687,16 @@ function createPools(group, data) {
       for (const piece of splitByCell(o, 300)) { piece.renderOrder = order; piece.userData.cullDistance = 500; }
     }
   }
-  // the pool whose water is at (x, z), or null
-  function at(x, z) {
-    const list = buckets.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
+  // Swimmers use the water outline. Feet and tyres also stand on the
+  // raised rim. Only arrival checks need clearance across bucket edges.
+  function at(x, z, rim = false, clearance = 0) {
+    const list = clearance ? pools : buckets.get(key(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
     if (!list) return null;
     for (const p of list) {
-      if (x < p.minX || x > p.maxX || z < p.minZ || z > p.maxZ) continue;
-      if (insidePoly(p.pts, x, z)) return p;
+      const pad = clearance && p.kind === 1 ? clearance + DECK : clearance;
+      if (x < p.minX - pad || x > p.maxX + pad || z < p.minZ - pad || z > p.maxZ + pad) continue;
+      const outline = rim ? p.outer : p.pts;
+      if (insidePoly(outline, x, z) || (pad && edgeDistance(outline, x, z) <= pad)) return p;
     }
     return null;
   }

@@ -914,8 +914,7 @@ class CityMapSystem {
     this.fullStaticKey = '';
     this.elHoverInfo = document.getElementById('fullmap-hover-info');
     this.hoverDefault = this.elHoverInfo ? this.elHoverInfo.textContent : '';
-    // the phone, slow and Xbox tiers (the Xbox's is 'phone'): the HUD's glass is a solid fill, not a blur of the live
-    // city behind it every frame (style.css)
+    // Skip the live backdrop blur on slower devices.
     document.documentElement.classList.toggle('flat-glass', TIER.name === 'phone' || TIER.name === 'slow');
     this.elPlayerInfo = document.getElementById('fullmap-player-info');
     this.elSearchInput = document.getElementById('fullmap-search');

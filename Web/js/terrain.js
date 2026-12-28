@@ -34,7 +34,7 @@ import { OVERPASSES } from './overpass-data.js';
 import { carveCascades, cascadeDepth, cascadeLevel, cascadeCrossing } from './cascades.js';
 import { baseHeight, digAt, levelAt, onDeck, streetDeckY, BUCKET, bucketKey, drapeLayer, CORE_SOURCE, coreHeight, inCore, splitsOf, CORE_FLOOR } from './ground-core.js';
 import { LIFT } from './ground-lifts.js';
-import { TIER, XBOX, MOBILE } from './device-tier.js';
+import { TIER, MOBILE } from './device-tier.js';
 import { unpackGrid, magicOf, unpackPhoneGround } from './packed-data.js';
 
 let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
@@ -217,10 +217,9 @@ export function clampUnderDecks(g) {
 // bed are dug into it here, then it's made into one mesh of right triangles that strays no more than 10 cm from them
 // (25 cm in its smallest triangles, about 11 m across and less, which are cut again only at a bank or a street's edge)
 // (ground-core.js), which the ground layers are all cut along, and a coarser one for the ground under the city.
-// (on an Xbox, within TIER.ground: device-tier.js)
-// (on a phone, not the Xbox, the ground under the city (outskirts.js), only seen past the streamed ground, cut to 2 m:
+// (on a phone, the ground under the city (outskirts.js), only seen past the streamed ground, cut to 2 m:
 // its corners are let down by however far it then strays over the fine ground, so it still never shows through)
-const CORE_TOLERANCE = TIER.ground || 0.1, UNDER_TOLERANCE = TIER.name === 'phone' && !XBOX ? 2 : TIER.ground ? 0.8 : 0.5, CORE_SMALLEST = 4, SMALL_STRAY = 2.5;
+const CORE_TOLERANCE = TIER.ground || 0.1, UNDER_TOLERANCE = TIER.name === 'phone' ? 2 : TIER.ground ? 0.8 : 0.5, CORE_SMALLEST = 4, SMALL_STRAY = 2.5;
 export const PHONE_CUT = [CORE_TOLERANCE, UNDER_TOLERANCE, CORE_SMALLEST, SMALL_STRAY];
 async function readCore(g, url) {
   try {
@@ -2130,7 +2129,7 @@ function terrainTexture() {
   if (groundTexture) return groundTexture;
   let data = grid ? grid.heights : new Float32Array(1), cols = grid ? grid.cols : 1, rows = grid ? grid.rows : 1;
   // (on a phone every other height each way, a quarter of the texture: what reads it is shading, a few metres apart)
-  if (grid && TIER.name === 'phone' && !XBOX) {
+  if (grid && TIER.name === 'phone') {
     const c2 = (cols + 1) >> 1, r2 = (rows + 1) >> 1, half = new Float32Array(c2 * r2);
     for (let w = 0; w < r2; w++) for (let c = 0; c < c2; c++) half[w * c2 + c] = data[Math.min(rows - 1, w * 2) * cols + Math.min(cols - 1, c * 2)];
     data = half; cols = c2; rows = r2;
@@ -2645,7 +2644,7 @@ async function cutOnCores(ground, jobs, { most = 8, streaming = false, cutters }
     }
   });
   // Keep the split points and result order identical to the parallel cut.
-  const reuse = streaming && TIER.name === 'phone' && !XBOX && !cutterFailed && typeof Worker === 'function';
+  const reuse = streaming && TIER.name === 'phone' && !cutterFailed && typeof Worker === 'function';
   const batches = Array.from({ length: reuse ? 1 : Math.min(cores, pieces.length) }, () => []);
   pieces.forEach((p, i) => batches[i % batches.length].push(p));
   // A worker that fails (it couldn't start, or ran out of memory) has its share cut here instead, from fresh copies of
@@ -2999,7 +2998,7 @@ async function buildTiles(list, now = false) {
       layer.group.add(mesh);
       mesh.updateMatrixWorld(true);
     };
-    // Lamp: on the Xbox one a frame (putStreamedGround), so a batch's uploads don't all land on one frame
+    // Spread uploads across frames on memory-constrained devices.
     if (TIER.spreadLoads && !now) (stream.pending ||= []).push(put); else put();
   });
   return missing.length;

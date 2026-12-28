@@ -1,11 +1,11 @@
-// node Assets/Tools/check-shop-signs.mjs [full|light|phone|xbox]
+// node Assets/Tools/check-shop-signs.mjs [full|light|slow|phone]
 // Use real streets and tenants, with a single facade material to
 // exercise bay assignment without starting the renderer.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?season=12-15&tier=' + (process.argv[2] || 'full');
+location.search = '?season=12-15&tier=' + checkTier();
 globalThis.Path2D = class extends Path2D { roundRect() {} arc() {} };
 const THREE = await import('three/webgpu');
 const { uniform } = await import('three/tsl');

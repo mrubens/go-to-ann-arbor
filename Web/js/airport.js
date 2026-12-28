@@ -1284,8 +1284,6 @@ function createAirport(group) {
   }
   // far from the airport (over 1.8 km off) its aircraft and airstairs, a few draws each and specks at that distance,
   // aren't drawn (`far`, set here)
-  // Lamp: on the Xbox the whole field isn't drawn from over a kilometre beyond its edge (device-tier.js), but for
-  // airstairs and ground trucks the player left standing somewhere else
   function update(dt, cam) {
     if (socks.length) blowSocks();
     const off = cam ? Math.hypot(cam.x - AIRFIELD_CENTRE.x, cam.z - AIRFIELD_CENTRE.z) : 0;

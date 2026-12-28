@@ -4,9 +4,9 @@
 import { timber, ink } from './park-model.js';
 import { print } from './metalwork.js';
 import { darker, flat } from './market-produce.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 
-const compact = TIER.name === 'phone' || XBOX;
+const compact = TIER.name === 'phone';
 const cloth = { rough: 0.94, metal: 0 };
 const steel = { rough: 0.5, metal: 0.55 };
 const linens = [0x375269, 0x9b4534, 0xd7ba8c, 0x557358, 0x79394b, 0xeee0c0];

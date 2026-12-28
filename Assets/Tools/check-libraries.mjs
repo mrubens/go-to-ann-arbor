@@ -1,4 +1,4 @@
-// node Assets/Tools/check-libraries.mjs [full|phone|xbox]
+// node Assets/Tools/check-libraries.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
 import { visit } from './walk-campus.mjs';
 import { HATCHER as F, SHAPIRO as S, BRIDGE as U } from '../../Web/js/campus-sites.js';

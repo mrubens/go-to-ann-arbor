@@ -1,4 +1,4 @@
-import { XBOX, TIER } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { CAR_RATIOS, BUS_RATIOS, FAST_RATIOS, BIKE_RATIOS, BIKE_IDLE, newGearState, shiftGear, engineRPM } from './gearbox.js';
 // Shared procedural audio and continuously running, mono vehicle voices. Spatial placement and overall mixing
 // belong to the caller; every source and processing node created by a voice is released by dispose().
@@ -353,10 +353,9 @@ export function createSynthResources(context) {
     fastJobs.push(job);
     Object.defineProperty(combustion, kind, { get: () => finish(job), enumerable: true });
   }
-  // made ahead, a little at a time, so the first sports car within earshot costs no frame (~30 ms each); not on the
-  // Xbox, short of memory, where only those heard are made
-  // (nor on a phone, where memory is as short)
-  if (!XBOX && TIER.name !== 'phone') makeAhead(fastJobs);
+  // Prepare a few engines at a time to avoid a ~30 ms delay on first use.
+  // Phones only build the sounds within earshot.
+  if (TIER.name !== 'phone') makeAhead(fastJobs);
   return {
     noise,
     impulse,

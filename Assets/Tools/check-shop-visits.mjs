@@ -1,11 +1,10 @@
-// node Assets/Tools/check-shop-visits.mjs [full|light|slow|phone|xbox]
+// node Assets/Tools/check-shop-visits.mjs [full|light|slow|phone]
 // Use the live sidewalk network, the two real rooms and their customers.
 // A visit should be one walk, including the frame each rig changes hands.
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?tier=' + (process.argv[2] || 'light');
-if (process.argv[2] === 'xbox') Object.defineProperty(navigator, 'userAgent', { value:'Xbox' });
+location.search = '?tier=' + checkTier('light');
 globalThis.Path2D = class extends Path2D { roundRect() {} arc() {} };
 const THREE = await import('three/webgpu');
 const { buildMoreLandmarks, buildWalkIns } = await import('../../Web/js/more-landmarks.js');
@@ -16,7 +15,7 @@ const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.
 const { LIFE, setStreetLife } = await import('../../Web/js/street-life.js');
 const { cases, flavors, SUPERMAN, ORIGIN_X, ORIGIN_Z, FRONT } = await import('../../Web/js/dairy-layout.js');
 const { PersonRig } = await import('../../Web/js/pedestrians.js');
-const { TIER, XBOX } = await import('../../Web/js/device-tier.js');
+const { TIER } = await import('../../Web/js/device-tier.js');
 globalThis.__menorahWatch?.unref();
 
 const walls = [], specs = [], seats = [], group = new THREE.Group();
@@ -76,7 +75,7 @@ const card = group.getObjectByName('Dairy card');
 const terminal = new THREE.Vector3(-157.86,at.y+1.13,641.52);
 const diner = guests.find(g => g.spot.visit === 'till').rig;
 assert.equal(flavors[buyer.flavor][1], SUPERMAN);
-if (!XBOX) assert(lab);
+assert(lab);
 const orders = [], incoming = new Set(), flags = new Set();
 let chair, closest = Infinity;
 const last = new Map();
@@ -341,4 +340,4 @@ for (let i=0; i<12/frame && counter.waiting; i++) {
   if (counter.t) assert(firstServed, 'Interrupted a scoop in progress');
 }
 assert(counter.carrying, 'Player lost their cone during the second handoff');
-console.log('Shop visits', XBOX ? 'xbox' : TIER.name, [...flags], 'Argus order, passing at door, coffee on Liberty.');
+console.log('Shop visits', TIER.name, [...flags], 'Argus order, passing at door, coffee on Liberty.');

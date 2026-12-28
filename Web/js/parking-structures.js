@@ -9,9 +9,8 @@ import { LIFT } from './ground-lifts.js';
 import { REAL_BUILDINGS } from './building-geodata.js';
 import { polygonContains } from './building-collision.js';
 import { cityUniforms } from './tsl-materials.js';
-import { XBOX, TIER } from './device-tier.js';
-// (what the Xbox leaves out of the garages, left out on a phone too)
-const LEAN = XBOX || TIER.name === 'phone';
+import { TIER } from './device-tier.js';
+const LEAN = TIER.name === 'phone';
 
 // Lamp: the town's parking structures (data/parking-structures.json, Assets/Tools/build-parking-structures.py, from
 // OpenStreetMap), driven and walked up floor by floor. Each stands on its mapped outline in place of the survey's plain
@@ -504,7 +503,7 @@ function createParkingStructures(group, data) {
     return m;
   };
   const paint = new THREE.MeshStandardNodeMaterial({ color: 0xe9e6dc, roughness: 0.8 });
-  // Lamp: on the Xbox the stall lines and wheel stops are left out, and the lights show only close by (fewer draws downtown)
+  // Skip stall lines and wheel stops on phones.
   if (!LEAN) {
     inst(new THREE.PlaneGeometry(0.11, 5.0).rotateX(-Math.PI / 2), paint, stripes, 160);
     const stopMat = new THREE.MeshStandardNodeMaterial({ color: PAINT.stop, roughness: 0.95 });

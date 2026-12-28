@@ -619,11 +619,11 @@ const TELEPORT_LOCATIONS = {
   mainst: { x: -19.2, z: 112, heading: Math.PI }, // Main St between William and Liberty, looking north up Main
   diag: view(846, 284, 838, 380, 0), // the Diag, looking north up the walk to the block M and the Graduate Library
   stadium: view(-175, 1450, -29, 1529, 3), // Michigan Stadium from the west
-  burton: view(866, -2, 799, 22, 4), // Burton Tower from the east, looking up at the clock
+  burton: view(845, -20, 797.3, 22.6, 4), // across Ingalls Mall, clear of the summer canopy
   theater: view(541, 40, 523, 20, 2.5), // the Michigan Theater's marquee from across Liberty
-  kerrytown: view(208, -586, 175, -556, 1), // Kerrytown's brick market halls
+  kerrytown: view(192, -584, 175, -556, 1), // Kerrytown's brick market halls
   gallup: view(3989, 321, 3955, 313, 0), // Gallup Park's canoe livery, on the bank by its docks and pedal boats (gallup-livery.js)
-  hill: view(736, 8, 770, 36, 1), // Hill Auditorium's columns
+  hill: view(769, 103, 769, 79, 2.25), // Hill Auditorium's arches facing North University
   law: view(740.65, 616.7, 742, 632, 2.4),
   angell: view(662.7, 320, 688, 320, 3),
   hatcher: view(838.5, 326.5, 838.5, 352, 1),
@@ -631,7 +631,7 @@ const TELEPORT_LOCATIONS = {
   ross: view(848, 756, 877, 756, 1), // Tappan entrance to the Davidson Winter Garden
   union: view(648, 470, 597, 494, 3), // the Michigan Union's front on State St
   umma: view(640, 425, 690, 450, 1), // UMMA's glass wing
-  library: view(178, 190, 205, 160, 1.5), // the downtown library's Fifth Ave entrance
+  library: view(171, 169, 205, 160, 1.5), // the downtown library's Fifth Ave entrance
   crisler: view(142.5, 1706, 142.5, 1623, 0.5), // south floor tunnel
   amtrak: view(418, -870, 429, -903, 1), // the Amtrak station's glass front
   rotary: { ...view(4535.38, 664.95, 4537.71, 654.27), foot: true }, // east end of Gallup, facing the nest and sails
@@ -646,7 +646,7 @@ const TELEPORT_LOCATIONS = {
   rackham: view(846, -70, 834, -130, 1.5), // Rackham's south entrance
   yost: view(604.25, 1259, 604.25, 1320, 1.5), // north ice gate, west of the goal
   market: view(206, -500, 155, -478, 0.5), // the Farmers Market sheds
-  towerplaza: view(548, 203, 496, 182, 7), // Tower Plaza, looking up
+  towerplaza: view(553, 210, 496, 182, 6.5), // Tower Plaza, looking up
   skatepark: { ...view(-2566, -536, -2546, -570, 0), foot: true }, // on the plaza at Veterans Memorial Park's skate park, looking at the bowl
   fisher: { ...view(514,1308,517,1323), foot:true },
   hutchins: { ...view(429,1477,419,1468), foot:true },
@@ -665,9 +665,9 @@ const TELEPORT_LOCATIONS = {
   leslie: view(1629, -3149, 1841, -3307, 0), // Leslie Park
   skyline: view(-2521, -2642, -2380, -2837, 2), // Skyline High from its lot
   vets: view(-2380, -503, -2441, -421, 0), // Veterans Memorial Park
-  huron: view(3688, -98, 3768, -205, 1), // Huron High School, its spine and round pods from the south-west
+  huron: view(3698, -105, 3746, -205, 1), // Huron High School, its spine and round pods from the south-west
   nickels: { ...view(621, 140.2, 590, 140.6, 1), foot: true }, // at Nickels Arcade's State St end, looking down its passage
-  atomic: view(-101, -281, -134, -280, 1), // Atomic Object's brick front across Ashley
+  atomic: view(-103, -280, -126, -279, 1), // across Ashley, clear of the posts
   bandshell: { ...view(-737, -528, -737, -490, 1), foot: true }, // on West Park's lawn, facing the band shell
   airport: view(130, 6052, 130, 6075, 0), // Ann Arbor Municipal's apron by the FBO, facing the parked helicopters (airport.js)
   ...GOLF_TEES, // each golf course's first tee, on foot

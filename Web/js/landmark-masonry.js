@@ -17,7 +17,7 @@ import {
   vec2,
   vec3
 } from 'three/tsl';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { surfaceGrain, surfaceTile, bumpNormal } from './surface-tile.js';
 import { groundHeight } from './terrain.js';
 import { cityUniforms, filteredPulse } from './tsl-materials.js';
@@ -147,7 +147,7 @@ export function masonryMaterial(side = THREE.DoubleSide) {
   const work = brick.add(stone);
   m.colorNode = mix(c.rgb, color.mul(float(1).sub(feet)), work);
   m.roughnessNode = float(0.85).sub(work.mul(wet).mul(base.mul(0.14).add(0.08)));
-  if (TIER.name !== 'phone' && !XBOX) {
+  if (TIER.name !== 'phone') {
     const relief = sample.b
       .mul(0.0055)
       .mul(brick)

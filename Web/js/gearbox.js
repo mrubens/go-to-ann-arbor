@@ -57,7 +57,7 @@ export function engineRPM(state, speed, throttle, ratios, idle, bus = false) {
 }
 
 // Instruments use the same ratios and shift points as the engine.
-// One state per driver, including when two players share the screen.
+// One state per driver.
 export function instrumentCluster() {
   const box = newGearState();
   const reading = { gear: 'N', rpm: 800, index: 0 };

@@ -69,7 +69,7 @@ function lookOf(mat) {
   return [...LOOK.map((k) => mat[k]), mat.color?.getHexString(), mat.emissive?.getHexString(), ...maps].join('|');
 }
 
-// `share`: pieces whose materials look the same take one of them first, so they merge too (the Xbox: device-tier.js)
+// `share`: pieces whose materials look the same take one of them first, so they merge too
 export function mergeStatic(root, cell = 400, { share = false } = {}) {
   root.updateMatrixWorld(true);
   if (share) {

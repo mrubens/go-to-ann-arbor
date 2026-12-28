@@ -1,7 +1,4 @@
-import { MOBILE, TIER, XBOX } from './device-tier.js';
-// Trees kept apart on the Xbox were tried (half the triangles, ~140 more draws) and made frames no faster: there each
-// draw costs ~70 us, and triangles barely count. Set here, not in its tier, so a change rebuilds only the street details.
-const MERGE_TREES = TIER.mergeTrees;
+import { MOBILE, TIER } from './device-tier.js';
 import { log } from '../lamp-game.js';
 import * as THREE from 'three/webgpu';
 import { uniform } from 'three/tsl';
@@ -44,8 +41,8 @@ const smooth = (e0, e1, x) => {
 //    Full and light add a third row for spruce shoots and boughs.
 //    Texels: r = leaf brightness, g = per-leaf hue jitter, b = twig / stalk mask, a = coverage
 // =====================================================================================================================
-// (512 on a phone, not the Xbox, where a leaf card is rarely more than a few hundred pixels on the screen)
-const ATLAS_SIZE = TIER.name === 'phone' && !XBOX ? 512 : 1024;
+// (512 on a phone, where a leaf card is rarely more than a few hundred pixels on the screen)
+const ATLAS_SIZE = TIER.name === 'phone' ? 512 : 1024;
 const TILE = ATLAS_SIZE / 2;
 const DETAILED_TREES = TIER.name === 'full' || TIER.name === 'light';
 const ATLAS_HEIGHT = DETAILED_TREES ? TILE * 3 : ATLAS_SIZE;
@@ -1619,9 +1616,9 @@ function treeLightsGeometry(sp, variant, model) {
     if (b.level > 1) continue;
     // the trunk from the ground, the limbs to most of the way out
     const n = b.level === 0 ? b.pts.length : Math.ceil(b.pts.length * 0.8);
-    // (on a phone, not the Xbox, wound a little looser and five steps a turn, not seven: downtown's lit trees' strings
+    // (on a phone, wound a little looser and five steps a turn, not seven: downtown's lit trees' strings
     // were most of the street details' graphics memory there)
-    if (TIER.name === 'phone' && !XBOX) windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.44 : 0.54, 0, 0.05, 5);
+    if (TIER.name === 'phone') windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.44 : 0.54, 0, 0.05, 5);
     else windRound(strings, b.pts.slice(0, n), b.rad.slice(0, n), b.level === 0 ? 0.34 : 0.42, 0);
   }
   const g = strings.geometry();
@@ -1761,48 +1758,6 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     l1: [0, 1].map((v) => makeType(geos[s][v][1], `Trees_${sp.name}_v${v}_lod1`)),
     l2: [0, 1].map((v) => makeType(geos[s][v][2], `Trees_${sp.name}_v${v}_lod2`))
   }));
-  // Lamp: on the Xbox, where setting up each draw is what costs, a level's shapes of every species are one geometry
-  // (each vertex knowing its shape, `aKind`) and each tree its shape (`aTreeKind`): the material folds the others away,
-  // so a cell's trees at a level are one draw rather than one per species and variant
-  const mergeLevel = (l) => {
-    const parts = [];
-    let verts = 0, tris = 0;
-    geos.forEach((variants, s) => variants.forEach((levels, v) => {
-      const g = levels[l];
-      parts.push({ g, kind: s * 2 + v });
-      verts += g.attributes.position.count;
-      tris += g.index.count / 3;
-    }));
-    // every tree runs every shape's vertices: only where that's cheap
-    if (tris > MERGE_TREES) { log(`[trees] level ${l} kept apart (${Math.round(tris / 1000)}k triangles merged)`); return null; }
-    const geo = new THREE.BufferGeometry();
-    const names = ['position', 'normal', 'uv', 'aTree'];
-    const arrays = names.map((n) => new Float32Array(verts * parts[0].g.attributes[n].itemSize));
-    const kind = new Float32Array(verts), index = new Uint32Array(tris * 3);
-    let vo = 0, io = 0;
-    const box = new THREE.Box3();
-    for (const { g, kind: k } of parts) {
-      names.forEach((n, j) => arrays[j].set(g.attributes[n].array, vo * g.attributes[n].itemSize));
-      const n = g.attributes.position.count;
-      kind.fill(k, vo, vo + n);
-      const src = g.index.array;
-      for (let i = 0; i < src.length; i++) index[io + i] = src[i] + vo;
-      io += src.length; vo += n;
-      box.union(g.boundingBox);
-    }
-    names.forEach((n, j) => geo.setAttribute(n, new THREE.BufferAttribute(arrays[j], parts[0].g.attributes[n].itemSize)));
-    geo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
-    geo.setIndex(new THREE.BufferAttribute(index, 1));
-    geo.boundingBox = box;
-    geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const type = makeType(geo, `Trees_all_lod${l}`);
-    type.merged = true;
-    log(`[trees] level ${l}: ${parts.length} shapes as one draw a cell (${Math.round(tris / 1000)}k triangles)`);
-    return type;
-  };
-  const MERGED = MERGE_TREES ? [0, 1, 2].map(mergeLevel) : [null, null, null];
-  const mergedMaterial = MERGED.some(Boolean) ? createTreeMaterial(atlas.texture, { merged: true }) : null;
-
   // Lamp: park, wood and yard trees (`likeStreet`) take their heights from the surveyed street trees of their kind,
   // each picked by its place, so a park's maples grow as the street's maples do
   const surveyed = SPECIES.map(() => []);
@@ -1894,7 +1849,6 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   const py = new Float32Array(capacity);
   const pz = new Float32Array(capacity);
   const meshOf = new Int32Array(capacity * 3); // mesh index per level
-  const kindOf = new Uint8Array(capacity); // species * 2 + variant, for a merged level's material
   const cellOf = new Array(capacity);
   const farOf = new Array(capacity);
   const tier = new Uint8Array(capacity);
@@ -1957,9 +1911,8 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     const far = farOf[i] = cellAt(FAR_CELL_SIZE, true);
     const mi = meshIndex[sp];
     const treeTypes = [mi.l0[variant], mi.l1[variant], mi.l2[variant]];
-    kindOf[i] = sp * 2 + variant;
     for (let l = 0; l < 3; l++) {
-      const type = MERGED[l] || treeTypes[l];
+      const type = treeTypes[l];
       const cell = l === 2 ? far : near, key = cell.key;
       let index = cell.meshes.get(type);
       if (index === undefined) {
@@ -2031,8 +1984,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     // when the levels change.
     const treeData = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
     geo.setAttribute('aTreeData', treeData);
-    if (m.type.merged) geo.setAttribute('aTreeKind', new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
-    const mesh = new THREE.InstancedMesh(geo, m.type.merged ? mergedMaterial : material, cap);
+    const mesh = new THREE.InstancedMesh(geo, material, cap);
     // Bounded once, by its cell's trees wherever they lean in the wind or lie felled, rather than measured instance by
     // instance at every change of level
     mesh.boundingSphere = new THREE.Sphere(new V3(m.cell.cx, m.cell.cy, m.cell.cz),
@@ -2089,8 +2041,6 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
         dstD[dstDOff + 1] = data[srcD + 1];
         dstD[dstDOff + 2] = data[srcD + 2];
         dstD[dstDOff + 3] = data[srcD + 3];
-        const kinds = mesh.geometry.attributes.aTreeKind;
-        if (kinds) kinds.array[c] = kindOf[i];
       }
       let visible = false;
       for (let m = 0; m < mIndices.length; m++) {
@@ -2102,8 +2052,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
         if (n > 0) {
           visible = true;
           // main.js swaps instanceMatrix for a storage attribute: look it up here on every changed cell.
-          for (const attr of [mesh.instanceMatrix, mesh.geometry.attributes.aTreeData, mesh.geometry.attributes.aTreeKind]) {
-            if (!attr) continue;
+          for (const attr of [mesh.instanceMatrix, mesh.geometry.attributes.aTreeData]) {
             attr.clearUpdateRanges();
             attr.addUpdateRange(0, n * attr.itemSize);
             attr.needsUpdate = true;
@@ -2347,7 +2296,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       matrix = foldBranches(_brush.copy(stem), tree);
       const type = meshes[meshOf[i * 3]].type;
       const end = stemEnds.get(type.geo);
-      if (end && !type.merged) {
+      if (end) {
         if (!fallen.has(i)) fallen.set(i, fallenTree(group, type.geo, material, end, TIER.shadows !== false));
         fallen.get(i).pose(stem, matrix);
       }
@@ -2403,7 +2352,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       m.dispatchEvent({ type: 'dispose' });
     }
     for (const mesh of instanced) {
-      dropBuffers([mesh.instanceMatrix, mesh.geometry.attributes.aTreeData, mesh.geometry.attributes.aTreeKind].filter(Boolean));
+      dropBuffers([mesh.instanceMatrix, mesh.geometry.attributes.aTreeData]);
       for (const type of types) { const k = type.meshes.indexOf(mesh); if (k >= 0) type.meshes.splice(k, 1); }
       // the renderer's own objects for it (its render objects and bindings) go too; its shared shape is not disposed
       mesh.dispose();
@@ -2460,9 +2409,9 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   // crown spread, clearance), planted as the camera comes within `stream` of one and let go 400 m further off.
   // The canopy's fill trees (`likeStreet`, most of the sites) are checked against the buildings as they're planted,
   // not all at start-up; the others now, since the street details ask which of their street trees were planted.
-  // (on a phone, not the Xbox, planted in 400 m squares, and let go TIER.keepBeyond past the reach rather than 400 m:
+  // (on a phone, planted in 400 m squares, and let go TIER.keepBeyond past the reach rather than 400 m:
   // the kilometre squares kept up to 900 m off held about three times the trees there)
-  const SMALL = TIER.name === 'phone' && !XBOX;
+  const SMALL = TIER.name === 'phone';
   // The last word distinguishes trees awaiting clearance (0), cleared (1) and
   // protected champions (2). A measured spread alone grants no protection.
   const PACK = 13, CHUNK = SMALL ? 400 : FAR_CELL_SIZE, KEEP = SMALL ? TIER.keepBeyond ?? 300 : 400;
@@ -2554,7 +2503,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   group.matrixAutoUpdate = false;
   group.matrixWorldAutoUpdate = false;
   let lastX = start.x, lastZ = start.z;
-  // Planting a square takes tens of milliseconds on a Mac (more on the Xbox): a few milliseconds of it a frame
+  // Planting a square takes tens of milliseconds on a Mac: a few milliseconds of it a frame
   const BUDGET = TIER.spreadLoads ? 2 : 3;
   // After a jump of the camera (a teleport, a tap on the map), the squares this near are planted at once, the rest of
   // those in reach a slice a frame until all are: never just the one square under the camera

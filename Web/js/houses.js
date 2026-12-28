@@ -2987,8 +2987,6 @@ async function streamHouses(records, addresses, { radius, x, z, farCut = 1 }) {
       }
       showDetails(made, d, px, pz);
     }
-    // Lamp: on the Xbox a square every few frames (about 4 at 60 fps) rather than every frame, so arriving doesn't stack
-    // them up; timed, since the Xbox calls this only every few frames itself (main.js)
     if (TIER.spreadLoads) {
       const now = performance.now();
       if (now - lastBuilt < 64) return;

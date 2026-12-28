@@ -3,7 +3,7 @@ import { attribute, positionWorld, normalWorld, cameraPosition, vertexColor, mx_
   abs, floor, fract, float, vec3, normalize, sin } from 'three/tsl';
 import { polygonContains } from './building-collision.js';
 import { cityUniforms } from './tsl-materials.js';
-import { XBOX, TOUCH_DEVICE, TIER } from './device-tier.js';
+import { TOUCH_DEVICE, TIER } from './device-tier.js';
 import { splitByCell } from './merge-static.js';
 import { namedFront } from './shop-types.js';
 
@@ -20,10 +20,8 @@ import { namedFront } from './shop-types.js';
 // steps up to it; a rose window in the front gable where it fits. The tower, at one end, is one of: a broached spire
 // with pinnacles, a battlemented top with corner pinnacles, an octagonal cupola with a dome (brick), or a white
 // steeple of belfry stage and spire (clapboard); its belfry openings louvred. Small chapels have a bellcote instead.
-// Every church goes into two meshes (masonry and glass) for the whole city; on a phone, the Xbox or a tier without
-// shadows the arches have fewer steps, the windows wider apart on big outlines, and there's no tracery, hood moulds,
-// buttresses, louvres, door planks or quarries' lead (about 1,200 triangles a church against 4,000), and on the Xbox
-// and a phone the two meshes are cut into 600 m squares, each hidden past the landmarks' reach.
+// Churches share masonry and glass meshes. Without shadows, simplify the arches
+// and trim. On phones, split the meshes into cells to cull them by distance.
 
 // (Lamp: Ann Arbor's stone churches are brown and gray fieldstone and rubble, St Andrew's, First Methodist, Zion)
 const STONE = [[0.6, 0.53, 0.45], [0.52, 0.48, 0.43], [0.66, 0.6, 0.52], [0.56, 0.5, 0.44]];
@@ -122,7 +120,7 @@ export function churchLayout(ch) {
 }
 
 export function buildChurches(items, signBands = []) {
-  const lean = XBOX || TOUCH_DEVICE || TIER.shadows === false;
+  const lean = TOUCH_DEVICE || TIER.shadows === false;
   const ARC = lean ? 2 : 4;
   const stone = { pos: [], col: [], pat: [] }, glass = { pos: [], col: [] };
   // colors are written as seen (sRGB); the vertex colors want them linear
@@ -580,15 +578,13 @@ export function buildChurches(items, signBands = []) {
     geometry.computeBoundingSphere();
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
-    if (!XBOX && !TOUCH_DEVICE) mesh.userData.drawCell = 760;
+    if (!TOUCH_DEVICE) mesh.userData.drawCell = 760;
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
   add(stone, masonryMaterial(lean), 'ChurchMasonry');
   add(glass, stainedGlass(lean), 'ChurchGlass');
-  // on the Xbox and a phone, cut by where they stand so the far ones are culled and hidden by distance as the
-  // landmarks are, rather than the whole city's churches drawn whenever one is in view
-  if (XBOX || TOUCH_DEVICE) {
+  if (TOUCH_DEVICE) {
     for (const o of [...group.children]) splitByCell(o, 600);
     const reach = TIER.landmarkReach || 900;
     for (const o of group.children) o.userData.cullDistance = reach / (TIER.farCut || 1);

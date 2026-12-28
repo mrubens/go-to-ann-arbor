@@ -33,8 +33,7 @@ const glass=`
   </button>`;
 
 export class Binoculars {
-  constructor(cameraSystem, passport, animals, traffic, canWatch, scene, moon, scopeOnly=false) {
-    this.scopeOnly=scopeOnly;
+  constructor(cameraSystem, passport, animals, traffic, canWatch, scene, moon) {
     this.cs=cameraSystem;
     this.cm=cameraSystem.controllerManager;
     this.book=passport.book;
@@ -138,7 +137,7 @@ export class Binoculars {
     const ok=this.available();
     if (this.active && (!ok || this.player!==this.cm.getActiveEntity() ||
         this.serial!==this.cm.visitSerial || this.preset!==this.cs.activePresetId)) this.stop();
-    if (!this.scopeOnly && this.button.hidden===ok) this.button.hidden=!ok;
+    if (this.button.hidden===ok) this.button.hidden=!ok;
   }
 
   setEye() {
@@ -150,7 +149,7 @@ export class Binoculars {
   }
 
   start(method,scope=null) {
-    if (this.active || (this.scopeOnly && !scope) || !this.available() || document.querySelector('.popover:popover-open, dialog[open]')) return false;
+    if (this.active || !this.available() || document.querySelector('.popover:popover-open, dialog[open]')) return false;
     const {cs,cm}=this;
     this.player=cm.getActiveEntity();
     this.scope=scope;
@@ -330,7 +329,6 @@ export class Binoculars {
       this.padX=stick.x; this.padY=stick.y;
       return true;
     }
-    if (this.scopeOnly) return false;
     if (pressed && this.available() && !this.active) this.padDown=0;
     if (this.padDown!=null) {
       if (!held) {

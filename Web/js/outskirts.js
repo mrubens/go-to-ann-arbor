@@ -8,7 +8,7 @@ import { cityUniforms } from './tsl-materials.js';
 import { seasonDay } from './seasons.js';
 import { log } from '../lamp-game.js';
 import { TOWN_SIZE, TOWN_X0, TOWN_Z0, TOWN_PX, townColor, townGlow } from './town-map.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 
 // Washtenaw County around the detailed city: the real hills and the Huron valley (terrain.js) as farm fields, woodlots
 // and the suburbs' tree cover, out to the fogged horizon. Nothing here is driven on; the city's edge is a lawn border.
@@ -52,7 +52,7 @@ function streetLamps(spacing) {
 
 // The town's street lamps seen from the air at night: one soft warm dot each, a couple of pixels across however far
 // (from ~300 m out, where the lamps' own heads are left off, to the haze), added over the city in one draw that's only
-// drawn after dark (`update`). Every other lamp on a phone, the Xbox and the slow tier
+// drawn after dark (`update`). Every other lamp on phone and slow presets
 function farLampSprites() {
   const lamps = streetLamps(TIER.antialias ? 35 : 70);
   const n = lamps.length / 2, at = new Float32Array(n * 3);
@@ -254,9 +254,9 @@ function buildOutskirts(scene) {
   group.name = 'Outskirts';
   const B = TOWN_BOUNDS;
   // a 50 m grid of the real heights out to 6 km beyond the city, with a hole where the city is
-  // (a 100 m grid on a phone, not the Xbox: a quarter the corners, each set at the lowest of the ground round it so the
+  // (a 100 m grid on a phone: a quarter the corners, each set at the lowest of the ground round it so the
   // coarser land stays under the town's own where they meet)
-  const LIGHT = TIER.name === 'phone' && !XBOX;
+  const LIGHT = TIER.name === 'phone';
   const STEP = LIGHT ? 100 : 50, MARGIN = 6000;
   const x0 = Math.floor((B.minX - MARGIN) / STEP) * STEP, x1 = Math.ceil((B.maxX + MARGIN) / STEP) * STEP;
   const z0 = Math.floor((B.minZ - MARGIN) / STEP) * STEP, z1 = Math.ceil((B.maxZ + MARGIN) / STEP) * STEP;
@@ -270,9 +270,8 @@ function buildOutskirts(scene) {
       pos[k] = x; pos[k + 1] = y - 0.15; pos[k + 2] = z;
     }
   }
-  // in PIECES x PIECES pieces of the grid, so those behind the camera or out to the side aren't drawn (one piece on the
-  // Xbox, where a draw costs more than the triangles it saves)
-  const PIECES = XBOX ? 1 : 3;
+  // Split the grid so pieces outside the camera frustum can be culled.
+  const PIECES = 3;
   const pieceIdx = Array.from({ length: PIECES * PIECES }, () => []);
   for (let j = 0; j + 1 < nz; j++) {
     for (let i = 0; i + 1 < nx; i++) {
@@ -391,10 +390,8 @@ function finishOutskirts(scene, group, pos, nx, nz, x0, x1, z0, z1, mat) {
   return { group, colliders: [], update() { lamps.visible = cityUniforms.uInteriorGlow.value > 0.72; } };
 }
 
-// The city's mesh, coarsely cut, 0.9 m under it, over the city's bounds
-// how far the coarse ground is kept under the fine at least: on an Xbox the fine ground strays further (TIER.ground,
-// terrain.js); and where a coarse triangle rises over the fine ground (a dip or a bank it spans), its corners go down
-// by that much and a margin more, so it never shows through a street or a lawn
+// Keep coarse ground underneath the detailed surface. Allow for the larger
+// terrain error on the lower presets and lower corners that span dips.
 const UNDER_DROP = TIER.ground ? 3 : 0.9, UNDER_MARGIN = 0.5;
 function undergroundOf({ core, under }, B, mat) {
   const tri = coreTriangles(core, under), size = core.size, drops = underDrops(core, under);

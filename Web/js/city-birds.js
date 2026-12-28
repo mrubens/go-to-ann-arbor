@@ -28,13 +28,13 @@ import { createBirdKit, BIRD_FOLDED, drawFarBird, finishBirdBatch } from './anim
 import { hopDistance, stepBird, stepDistance, turnOnPerch } from './bird-steps.js';
 import { birdWalks, frequency, inSeason, makeBranch, perchMaterial } from './bird-habitats.js';
 import { voiceFor } from './bird-calls.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { log } from '../lamp-game.js';
 
 const FULL = TIER.name === 'full';
 const CELL = 38;
 const POPULATE = FULL ? 90 : 72, RELEASE = POPULATE + 22;
-const MAX = TIER.name === 'phone' || XBOX ? 44 : FULL ? 92 : 64;
+const MAX = TIER.name === 'phone' ? 44 : FULL ? 92 : 64;
 const ROOST = FULL ? 144 : 68;
 // Pigeons on wide public paving and cardinal pairs alongside footpaths.
 // In particular a search for the nearest curb on the Diag puts every
@@ -43,9 +43,6 @@ const FEEDING = [
   ['pigeon', 844, 294, 9, 3], ['pigeon', 201, -584, 6, 1.8], ['pigeon', -11, 99, 5, 1.6],
   ['cardinal', 3979, 318, 2, 1.6], ['cardinal', 855, 292, 2, 1.4]
 ];
-// on the Xbox, where the processor is short, the birds not flying think, move and are posed every other frame, half
-// of them each frame (their time kept up), the ones in the air every frame
-const HALVED = XBOX;
 const NEAR_DIST = 30; // skinned bodies within this far; the rest are baked stand-ins
 
 // How each kind moves and how much it lets come near (m): `foot` someone walking up, `miss` how close something
@@ -775,9 +772,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
   function draw(b, near) {
     const kit = kits[b.kind];
     if (near) {
-      const had = !!b.body;
       takeBody(b);
-      if (!b.skip || !had) kit.pose(b.body, b.p);
+      kit.pose(b.body, b.p);
       const m = b.body.mesh;
       m.quaternion.copy(b.q);
       m.position.set(b.x, b.y, b.z);
@@ -799,9 +795,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
 
   const order = [], given = Object.fromEntries(Object.keys(KIND).map(k => [k, 0]));
   const still = { x: 0, z: 0, d: 0 };
-  let lastX = Infinity, lastZ = Infinity, checkedAt = -10, lastLog = 0, reported = false, tick = 0;
+  let lastX = Infinity, lastZ = Infinity, checkedAt = -10, lastLog = 0, reported = false;
   function update(dt, now, ctx, threats, player) {
-    tick++;
     cue = ctx.cue || null;
     look = ctx.look || 'midday';
     const cp = ctx.camera.position;
@@ -857,13 +852,8 @@ function createCityBirds(group, { parkAt, treesNear }) {
     for (const b of birds) {
       let s = null;
       if (pl && b.kind === 'pigeon') { still.x = pl.x; still.z = pl.z; still.d = Math.hypot(pl.x - b.x, pl.z - b.z); s = still; }
-      b.lag = (b.lag || 0) + dt;
-      b.skip = HALVED && b.mode !== 'air' && !b.fresh && ((tick + Math.floor(b.seed * 10)) & 1) === 1;
-      if (!b.skip) {
-        think(b, b.lag, now, threats, s);
-        move(b, b.lag, now);
-        b.lag = 0;
-      }
+      think(b, dt, now, threats, s);
+      move(b, dt, now);
       if (b.mode === 'gone' || b.mode === 'tree') { dropBody(b); continue; }
       b.d2 = ((b.x - cp.x) ** 2 + (b.y - cp.y) ** 2 + (b.z - cp.z) ** 2) * (b.mode === 'air' ? 0.5 : 1);
       order.push(b);

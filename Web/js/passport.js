@@ -14,7 +14,7 @@ import { Delivery } from './passport-gifts.js';
 import { birdPage } from './passport-birds.js';
 
 export class Passport {
-  constructor(cm, map, {scene,dog,discGolf,fishing,streetFurniture,wildlife,replay,audioSystem,avatars}) {
+  constructor(cm, map, {scene,dog,discGolf,fishing,streetFurniture,replay,audioSystem,avatars}) {
     this.cm = cm;
     this.discGolf = discGolf;
     this.fishing = fishing;
@@ -22,9 +22,9 @@ export class Passport {
     const spots = fishing.spotsHere();
     const firsts = makeFirsts(spots), fish = makeFishGuide(spots);
     const walks = [makeBoxes(streetFurniture?.libraries || []),treeTown];
-    const seasons = this.seasons = new PassportSeasons(wildlife);
+    const seasons = this.seasons = new PassportSeasons();
     const pages=[parks,firsts,jumps,...walks,fish,...townPages,...seasons.pages];
-    if (wildlife) pages.push(birdPage);
+    pages.push(birdPage);
     this.library = new AvatarPassports(pages,avatars,{
       load, save, today:()=>isoDay(detroitParts(gameMoment()))
     }, book=>{

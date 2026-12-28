@@ -2,7 +2,7 @@ import { groundUnderStreets, footbridgeTop, landingRise } from './terrain.js';
 import { trailTurns, trailAdvance, trailPose, trailLimit } from './trail-turns.js';
 import { LIFE } from './street-life.js';
 import { bikewayLimit } from './downtown-riders.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { B2B_ROUTE } from './b2b-route.js';
 import { b2bTop } from './b2b-trail.js';
 
@@ -12,9 +12,9 @@ import { b2bTop } from './b2b-trail.js';
 // player and slowing behind them when they can't, on through the joins between mapped ways, round and back at its
 // ends; brought in 90-320 m off and out of the camera's eye and let go past 360 m. How many by the hour, weekend,
 // weather and cold (`wanted`): most on mild evenings and weekend mornings, hardly any after dark or in snow, fewer
-// below freezing. None on a phone or the Xbox.
+// below freezing. None on a phone.
 
-const TRAIL_BIKES = XBOX || TIER.name === 'phone' ? 0 : TIER.name === 'full' ? 9 : TIER.name === 'light' ? 7 : 3;
+const TRAIL_BIKES = TIER.name === 'phone' ? 0 : TIER.name === 'full' ? 9 : TIER.name === 'light' ? 7 : 3;
 const NEAR = 320, SPAWN_MIN = 90, KEEP = 360;
 
 // how many are out now: by the hour (the park's), the weather and the season

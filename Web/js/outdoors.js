@@ -9,7 +9,7 @@ import { REAL_TREES } from './tree-geodata.js';
 import { cityUniforms, treeWind, waterDisturb } from './tsl-materials.js';
 import { worldNow, calendarTime } from './game-clock.js';
 import { sunTimes } from './lighting.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { OutdoorsAudio } from './audio-outdoors.js';
 import { createBackyards } from './backyard-fires.js';
 import { clearings } from './backyard-sites.js';
@@ -22,14 +22,13 @@ import { log } from '../lamp-game.js';
 //   Huron and the ponds while it rains (tsl-materials.js waterDisturb.rain)
 // - the wind KARB reports in the trees (tsl-materials.js treeWind), the hydrant spray and a kayak's drift; offline, or
 //   under a set time of day, the old gentle breeze
-// - fireflies blinking low over the parks for an hour or two after sunset in June and July (not on the Xbox, with the
-//   other animals)
+// - fireflies over the parks for an hour or two after sunset in June and July
 // - the sounds of all of it (audio-outdoors.js), told what's around the listener: rain on a car's roof or under trees,
 //   the river and its weirs, and the insects by month, hour and temperature
 // The flash only lifts the sky's fill and reflections for a fraction of a second (lighting.js's preset is put back,
 // and the reflections are never baked again for it).
 
-const SMALL = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
+const SMALL = TIER.name === 'phone' || TIER.name === 'slow';
 const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : 0));
 
 // A debug switch for the season: ?date=2026-07-04T21:45 on the page's address (or TRY_DATE here) makes the insects and
@@ -283,7 +282,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
   const chairs = [];
   const bolt = createBolt();
   scene.add(bolt.mesh);
-  const flies = XBOX ? null : createFireflies(SMALL ? 120 : 260);
+  const flies = createFireflies(SMALL ? 120 : 260);
   if (flies) scene.add(flies.mesh);
 
   let weather = null, look = null;

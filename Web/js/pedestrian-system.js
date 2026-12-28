@@ -9,7 +9,7 @@ import { makeRoom, PASS_RATE } from './bike-passing.js';
 import { benchPose, checkAtCurb, exchange, glanceAtStreet, noticeHorn, noticePasser } from './street-attention.js';
 import { companionLane, inStep, keepPace, startChat, walkingSpeed } from './walking-friends.js';
 import { goodbye } from './dog-greetings.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { COUNTERS, bikeway } from './downtown-counts.js';
 import { blockAt, districtAt, LANDMARKS, HIKES } from './city-config.js';
 import { blockLift } from './wheel-support.js';
@@ -34,7 +34,7 @@ import { cityUniforms } from './tsl-materials.js';
 // avoidance.
 // Traffic supplies crossing permissions and view checks; this system owns the crowd and its animation.
 const NUM_PEDS = Math.round(520 * TIER.people); // the pool (fewer on a phone, device-tier.js); how many are out at once follows the place, the hour and the frame rate
-// The phone's and the Xbox's few people are kept nearer (within 180 m, placed 50-160 m off) than the Mac's 520 (320 m,
+// The phone's few people are kept nearer (within 180 m, placed 50-160 m off) than the Mac's 520 (320 m,
 // placed 60-280 m off), so the same small pool stands about three times as thick on the streets the player can see
 const LEAN = TIER.name === 'phone';
 const PED_RADIUS = LEAN ? 180 : 320;
@@ -180,17 +180,17 @@ function createPedestrianSystem(network, { player, nearEdges, nearSignals, mayCr
   // One instanced draw per level of detail; every pedestrian has a PersonRig that plants its footsteps on the
   // sidewalk (no sliding), with their own build, height, sex, hair, clothes and gait
   const pedCrowd = new PersonCrowd(NUM_PEDS + GAME_PLAYERS, { weather: LIFE });
-  // Lamp: umbrellas in the rain (near people only) and dogs on the leash (none on the Xbox, where animals are left out)
+  // Umbrellas and leashed dogs are visible only at close range.
   const UMBRELLA_RANGE = 70, DOG_RANGE = 90;
-  const umbrellas = createUmbrellas(Math.max(8, Math.min(160, Math.round(NUM_PEDS * 0.4))), !LEAN && !XBOX);
-  const phones = createPocketPhones(Math.min(NUM_PEDS,24), !LEAN && !XBOX);
-  const takeaway = createTakeaway(Math.min(NUM_PEDS,64), !LEAN && !XBOX);
+  const umbrellas = createUmbrellas(Math.max(8, Math.min(160, Math.round(NUM_PEDS * 0.4))), !LEAN);
+  const phones = createPocketPhones(Math.min(NUM_PEDS,24), !LEAN);
+  const takeaway = createTakeaway(Math.min(NUM_PEDS,64), !LEAN);
   const headlamps = createHeadlamps(LEAN ? 6 : 24);
   // (20 at once: enough for the hikes' woods, where about half the walkers have one)
-  const MAX_DOGS = XBOX ? 0 : LEAN ? 4 : 20;
+  const MAX_DOGS = LEAN ? 4 : 20;
   // A single park can be in range. Reserve six visitors (or the smaller
   // group playing fetch at Allmendinger) and one player.
-  const dogs = createDogs(MAX_DOGS, LEAN || XBOX, 7, !XBOX);
+  const dogs = createDogs(MAX_DOGS, LEAN, 7, true);
   const SIT_CAP = Math.min(LEAN ? 40 : 90, Math.round(NUM_PEDS * 0.3));
   const handPos = new THREE.Vector3(), leashHand = new THREE.Vector3();
   const sitRoot = new THREE.Object3D();

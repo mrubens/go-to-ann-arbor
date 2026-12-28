@@ -31,7 +31,7 @@ import { polygonContains } from './building-collision.js';
 import { groundHeight } from './terrain.js';
 import { LIFT } from './ground-lifts.js';
 import { cityUniforms, createSidewalkMaterial } from './tsl-materials.js';
-import { XBOX, TIER, phoneCanvas, uploadOnce } from './device-tier.js';
+import { phoneCanvas, uploadOnce } from './device-tier.js';
 import { onStreetLife, LIFE } from './street-life.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
 import { OUTFIT } from './outdoor-clothes.js';
@@ -2562,12 +2562,12 @@ function clothMaterial() {
   m.colorNode = vertexColor();
   return m;
 }
-// Keep the view through the doors on both sides, including on the Xbox.
+// Keep the view through the doors on both sides.
 function shopWindowGlass() {
   // Hinged leaves and the actual cut-out panes see the same street
   // as the painted shopfronts. Let the room show through when
   // looking straight in, with sky at the grazing angles.
-  if (localReflections && !XBOX) {
+  if (localReflections) {
     const m = new THREE.MeshBasicNodeMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false });
     const view = cameraPosition.sub(positionWorld).normalize();
     const pane = positionWorld.x.mul(normalWorld.z).sub(positionWorld.z.mul(normalWorld.x)).div(1.52);
@@ -3827,12 +3827,12 @@ function yostGlass() {
   return m;
 }
 
-// Wire glass, one see-through material (on the Xbox a pale opaque tint): a little green, a little milky, and lit from
+// Wire glass, one see-through material: a little green, a little milky, and lit from
 // below at dusk and night as the gallery's lamps come on
 function skylightGlass() {
   const m = new THREE.MeshStandardNodeMaterial({ color: 0xd4e2dc, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide,
-    transparent: !XBOX, opacity: XBOX ? 1 : 0.34, depthWrite: XBOX });
-  m.emissiveNode = color(0xffd7a0).mul(mix(float(XBOX ? 0.05 : 0.01), float(0.55), smoothstep(0.35, 1.3, cityUniforms.uInteriorGlow)));
+    transparent: true, opacity: 0.34, depthWrite: false });
+  m.emissiveNode = color(0xffd7a0).mul(mix(float(0.01), float(0.55), smoothstep(0.35, 1.3, cityUniforms.uInteriorGlow)));
   return m;
 }
 
@@ -3872,7 +3872,7 @@ function shopMeshes(B, group, prefix, all = false, M = shopMats()) {
   const mesh = (m, mat, name, shadow = true) => {
     if (!m.pos.length) return null;
     const geo = new THREE.BufferGeometry();
-    if (m === B.see && localReflections && !XBOX) {
+    if (m === B.see && localReflections) {
       // While the pane is still in world space, before the door is hinged.
       const rise = new Float32Array(m.pos.length / 3);
       for (let i = 0; i < rise.length; i++) rise[i] = m.pos[3 * i + 1] - groundHeight(m.pos[3 * i], m.pos[3 * i + 2]);
@@ -3986,7 +3986,7 @@ function buildWalkIns(group, specs = [], covered = []) {
 
   // The people in them while they're open: the town's own (pedestrians.js), posed as the people seen in the shops
   // along the streets are (shop-interiors.js poseOf), and only while the shop's inside is built near the player;
-  // lit by the room's own light, so one draw with no shadows (an Xbox's frame has room for it)
+  // lit by the room's own light, so one draw with no shadows
   const crowd = new PersonCrowd(12, { farDistance: 22, castShadow: false, weather: LIFE, contacts: true });
   const uPeopleLight = uniform(new THREE.Color(1, 0.93, 0.84));
   for (const m of crowd.meshes) {

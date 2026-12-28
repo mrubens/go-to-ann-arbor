@@ -1,5 +1,4 @@
-// The Mac's OpenGL 4.1 core, with no window: development only. It stands where Mesa's GLon12 stands on Windows and the
-// Xbox, so the WebGL 2 binding can be proven here. Also __native.writePNG, to look at a frame.
+// Offscreen OpenGL 4.1 core on macOS. __native.writePNG saves a frame.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

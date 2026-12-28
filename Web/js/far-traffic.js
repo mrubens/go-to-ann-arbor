@@ -11,8 +11,7 @@
 // car coming or going only where it isn't drawn. None is drawn within the near traffic's radius of the player
 // (VEHICLE_RADIUS), and over the HIDE_BAND beyond it they grow from nothing, so the hand-over doesn't pop.
 //
-// The tier: full and light every arterial, light a little sparser; slow sparser still and nearer; none on a phone or
-// the Xbox.
+// Full and light include all arterials. Slow reduces density and range. Omit distant traffic on phones.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fleetGeometry } from './fleet-shapes.js';

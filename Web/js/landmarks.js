@@ -513,15 +513,13 @@ function buildLandmarks(scene, paint) {
   if (buildTheaterMarquees(group, colliders)) campus.push('the theater marquees');
   // the hundreds of small pieces they're built of, merged by material: a few dozen draws (merge-static.js)
   const reach = TIER.landmarkReach;
-  // Lamp: on the Xbox the landmarks built as one mesh across the town (campus-landmarks.js, more-landmarks.js) are cut
-  // by where they stand, so each building is culled and hidden on its own
+  // Separate buildings so the renderer can cull them individually.
   if (reach) for (const o of [...group.children]) if (/^(CampusLandmark|MoreLandmarks)/.test(o.name)) splitByCell(o, 300);
   const { before, after } = mergeStatic(group, 400, { share: !!reach });
   if (!reach) for (const o of group.children) {
     if (/^(CampusLandmark|MoreLandmarks)/.test(o.name) && o.isMesh && !o.material.transparent &&
         !o.children.length && o.geometry.attributes.position.count > 36000) o.userData.drawCell = 460;
   }
-  // Lamp: on the Xbox none drawn beyond about a kilometre (the city's culling scales a distance by `farCut`)
   if (reach) group.traverse((o) => { if (o.isMesh && !o.userData.cullDistance) o.userData.cullDistance = reach / TIER.farCut; });
   console.info(`[landmarks] the Big House, ${campus.join(', ')}; ${before} pieces drawn as ${after}`);
   // Park meshes are already batched by site and use the same frames as their seats and walls.

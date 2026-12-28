@@ -1,9 +1,9 @@
-// node Assets/Tools/check-detached-garages.mjs [full|light|phone|xbox]
+// node Assets/Tools/check-detached-garages.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?season=11-21&tier=' + (process.argv[2] || 'full');
+location.search = '?season=11-21&tier=' + checkTier();
 const { REAL_BUILDINGS } = await import('../../Web/js/building-geodata.js');
 const { detachedGarage } = await import('../../Web/js/detached-garages.js');
 const { LIFT } = await import('../../Web/js/ground-lifts.js');

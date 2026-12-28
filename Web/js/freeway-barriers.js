@@ -324,7 +324,7 @@ function buildFreewayBarriers(group) {
         quad('beam', P(a, fa, oa, ha), P(b, fb, oa, ha), P(b, fb, ob, hb), P(a, fa, ob, hb));
       }
     }
-    // posts (fewer on a phone or the Xbox), each third with a reflector facing the road
+    // posts (fewer on a phone), each third with a reflector facing the road
     const every = LEAN ? 3.8 : 1.9;
     for (let s = 1, n = 0; s < total - 1; s += every, n++) {
       let i = 0;

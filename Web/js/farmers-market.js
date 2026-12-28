@@ -1,7 +1,7 @@
 // The same date drives the calendar, collisions, tables and crowd. Keep
 // the shed roofs in more-landmarks even when this whole group is asleep.
 import * as THREE from 'three/webgpu';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { PersonCrowd, PersonRig } from './pedestrians.js';
 import { LIFE, onStreetLife } from './street-life.js';
 import { grade } from './park-model.js';
@@ -13,7 +13,7 @@ import { poseOf } from './shop-interiors.js';
 import { marketBags, marketStalls } from './market-stalls.js';
 
 const ground = (_,x,z) => grade(x,z)+.01;
-const small = TIER.name === 'phone' || XBOX;
+const small = TIER.name === 'phone';
 const hash = n => { const t = Math.sin(n*34.41+53.68)*10291.73; return t-Math.floor(t); };
 
 function person(i) {

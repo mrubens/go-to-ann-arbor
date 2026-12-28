@@ -12,7 +12,7 @@ import { drawOver, groundHeight, groundSlope } from './terrain.js';
 import { ROAD_LAYER_PULL } from './ground-lifts.js';
 import { createContactShadowMaterial } from './tsl-materials.js';
 import { detailRange } from './scene-culling.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { collectionFinish, routes, cartGeometry, bagGeometry } from './cart-model.js';
 import { curbParking } from './parked-cars.js';
 
@@ -215,7 +215,7 @@ function buildCurbCarts(group, data, addresses, busBays = []) {
   const obstacles = [];
   if (carts.length || bags.length) {
     const { mat, rect } = collectionFinish();
-    const fine = !XBOX && TIER.name !== 'phone' && TIER.name !== 'slow';
+    const fine = TIER.name !== 'phone' && TIER.name !== 'slow';
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tilt = new THREE.Quaternion();
     const p = new THREE.Vector3(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const normal = new THREE.Vector3(), color = new THREE.Color();

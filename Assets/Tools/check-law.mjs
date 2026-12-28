@@ -1,4 +1,4 @@
-// node Assets/Tools/check-law.mjs [full|phone|xbox]
+// node Assets/Tools/check-law.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
 import { visit } from './walk-campus.mjs';
 

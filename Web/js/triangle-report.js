@@ -81,7 +81,7 @@ export function reportTriangles(scene, camera, shadow = null) {
   log(`[triangles] in view: ${m(all)} in ${draws} draws, ${m(casting)} casting shadows. ${top.join('; ')}`);
   const big = [...meshes].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `${k} ${m(v)}`);
   log(`[triangles] biggest: ${big.join('; ')}`);
-  // the most draws, mesh by mesh: on the Xbox each draw costs ~70 us whatever it holds
+  // Meshes with the most draw calls.
   const most = [...meshDraws].sort((a, b) => b[1] - a[1]).slice(0, 24).map(([k, v]) => `${k} x${v}`);
   log(`[triangles] most draws: ${most.join('; ')}`);
   return { top: [...top, ...shadowTop], big, all, casting, draws };

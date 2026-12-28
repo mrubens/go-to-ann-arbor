@@ -1,8 +1,8 @@
-// node Assets/Tools/check-car-snow.mjs [full|light|phone|xbox]
+// node Assets/Tools/check-car-snow.mjs [full|light|slow|phone]
 import assert from 'node:assert/strict';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
 
-location.search = '?season=12-16&tier=' + (process.argv[2] || 'full');
+location.search = '?season=12-16&tier=' + checkTier();
 const THREE = await import('three/webgpu');
 const { TIER } = await import('../../Web/js/device-tier.js');
 const { cityUniforms } = await import('../../Web/js/tsl-materials.js');

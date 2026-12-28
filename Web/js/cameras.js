@@ -4,7 +4,7 @@ import { nearHull } from './hull-contact.js';
 import { driverView } from './cockpit-layout.js';
 import { transferView } from './door-transfer.js';
 import { coachView } from './bus-layout.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { footbridgeTop, groundHeight, riverbedHeight, stadiumGround, waterLevel, riverDepth, submergedDepth } from './terrain.js';
 import { hot, log } from '../lamp-game.js';
 import { polygonContains } from './building-collision.js';
@@ -73,10 +73,10 @@ const roadView = e => !e.fall && !e.dogRider && !e.trailer?.placed &&
   (e.type === 'cyclist' || (e.type === 'car' && (e.bodySpec || e.bike)));
 
 // The follow views' feel of speed and of a hit (CameraSystem.feel): the view widens with speed, up to this many degrees
-// (less on the Xbox, whose drawing budget a wider view strains); a hit shakes it briefly, a fast car hums it faintly
+// on the approach to top speed. A hit shakes it briefly, a fast car hums it faintly
 // and it leans a touch into a bend. The shake, hum and lean are left out for a player who asks their system for
 // reduced motion
-const SPEED_FOV = XBOX ? 5 : 10, NOS_FOV = XBOX ? 2 : 4;
+const SPEED_FOV = 10, NOS_FOV = 4;
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 const STREET_VIEWS = new Set(['diag', 'mainStreet', 'stateLiberty', 'burtonTower', 'burtonTop', 'bigHouse', 'arbRiver']);
@@ -112,7 +112,7 @@ class CameraSystem {
       window.innerWidth / window.innerHeight,
       0.35,
       TIER.far || 60000 // at 1:1 the countryside runs out ~20-40 km to the fogged horizon (reversed float depth keeps
-      // precision); on the Xbox only as far as the haze at street level hides (device-tier.js)
+      // precision).
     );
   }
 
@@ -1618,6 +1618,7 @@ class CameraSystem {
         }
         if (entity.type === 'dog') {
           entity.view(desiredPos, desiredLook, totalYaw, this.orbitPitchOffset, this.zoomMultiplier, false);
+          desiredLook.y += this.lookUp || 0;
           break;
         }
         if (transfer && !car.dogPassenger && !reducedMotion?.matches) {

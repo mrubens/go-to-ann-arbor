@@ -2,7 +2,6 @@ import { calendarTime, detroitInstant, detroitParts, gameMoment, isoDay, two } f
 import { calendarWeather } from './calendar-weather.js';
 import { sunTimes } from './lighting.js';
 import { onThisDay, seasonTips } from './ann-arbor-events.js';
-import { XBOX } from './device-tier.js';
 
 const clock = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', hour: 'numeric', minute: '2-digit' });
 const label = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Detroit', month: 'short', day: 'numeric' });
@@ -102,7 +101,7 @@ export function createCalendar(choose, visit) {
     list.replaceChildren();
     const { set } = sunTimes(detroitInstant(date, '12:00'));
     const events = onThisDay(date);
-    const tips = seasonTips(date, set).filter(tip=>!XBOX || tip.type!=='birds');
+    const tips = seasonTips(date, set);
     for (const event of [...events, ...tips.slice(0, Math.max(0, 2 - events.length))]) {
       const row = document.createElement('button');
       row.type = 'button';

@@ -1,5 +1,4 @@
-// What the portable host (host.c) needs of the machine it runs on. One .c file per platform implements it:
-// platform_posix.c (a Mac or Linux, for development), platform_win32.c (Windows and, under the GDK, an Xbox).
+// The host uses platform_posix.c for the clock, files, compression and threads.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

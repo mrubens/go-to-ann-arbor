@@ -22,7 +22,7 @@ import { B2B_ROUTE, b2bNearest, b2bPlaces, b2bMiles, placesFrom, paintedTrail } 
 const SURF = LIFT.lawn + 0.095; // over the trail ribbon under it (LAWN_Y + 0.038) and the lots and paved yards it runs over
 const DASH = 12; // the texture's length along the trail: a 3 m dash, 9 m gap
 const HALF_MILE = 804.67; // the mile markers' spacing
-// how far off it's drawn: nearer on a phone or the Xbox, whose frame is held up by each draw
+// Use a shorter draw distance on phones.
 const LEAN = TIER.name === 'phone';
 const SURFACE_REACH = LEAN ? 260 : 420, SIGN_REACH = LEAN ? 140 : 240;
 

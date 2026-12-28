@@ -1,7 +1,6 @@
 // The game's native host, portable part: QuickJS with a module loader that follows the page's import map, and the few
 // things the browser shim (../shim/env.js) builds on: files under the game's folder, a clock, gzip, UTF-8, a queue of
-// tasks. No window, graphics, audio or input here: those are bound by the platform's own file (see ../README.md),
-// so this file is the same on a Mac, on Windows and on a console.
+// tasks. No window, graphics, audio or input here: those are bound by the platform's own file (see ../README.md).
 //
 // Usage: host <the game's Web folder> <entry module> [args...]
 #include <stdio.h>
@@ -12,7 +11,6 @@
 #include "platform.h"
 
 static char g_root[4096];          // the game's folder, absolute, no trailing slash
-static const char *g_device = "{\"layout\":\"xbox\",\"controller\":\"xbox\"}";
 static JSValue *g_tasks; static int g_task_count, g_task_cap;
 static int g_exit = -1;
 
@@ -74,10 +72,10 @@ static char *module_normalize(JSContext *ctx, const char *base, const char *name
 }
 
 static JSModuleDef *module_loader(JSContext *ctx, const char *name, void *opaque) {
-    size_t len = 0; uint8_t *src = NULL; char special[512];
+    size_t len = 0; uint8_t *src = NULL;
     size_t root = strlen(g_root);
     // the two files Lamp writes beside its runtime in each copy of a game
-    if (!strncmp(name, g_root, root) && !strcmp(name + root, "/lamp-device.js")) { snprintf(special, sizeof special, "export default %s;\n", g_device); src = (uint8_t *)strdup(special); len = strlen(special); }
+    if (!strncmp(name, g_root, root) && !strcmp(name + root, "/lamp-device.js")) { src = (uint8_t *)strdup("export default {};\n"); len = strlen((char *)src); }
     else if (!strncmp(name, g_root, root) && !strcmp(name + root, "/lamp-build.js")) { src = (uint8_t *)strdup("export default \"native\";\n"); len = strlen((char *)src); }
     else src = read_whole(name, &len);
     if (!src) { JS_ThrowReferenceError(ctx, "could not load module '%s'", name); return NULL; }
@@ -259,15 +257,10 @@ static void host_main(void *opaque) {
     // (the runtime is left for the process to reclaim: freeing a city's worth of objects one by one only takes time)
 }
 
-int host_run(int argc, char **argv) {
+int main(int argc, char **argv) {
     if (argc < 3) { fprintf(stderr, "usage: %s <the game's Web folder> <entry module> [args...]\n", argv[0]); return 2; }
     if (!platform_realpath(argv[1], g_root, sizeof g_root)) { fprintf(stderr, "host: no folder at %s\n", argv[1]); return 2; }
-    for (int i = 3; i < argc; i++) if (!strcmp(argv[i], "--tier") && i + 1 < argc && strcmp(argv[i + 1], "xbox")) g_device = "{}";
     HostArgs args = { argc, argv, 0 };
     platform_run_on_big_stack(host_main, &args);       // three.js's shader node builder recurses deeply
     return args.result;
 }
-
-#ifndef HOST_NO_MAIN      // the GDK build starts at wWinMain (win/main_gdk.cpp) and calls host_run itself
-int main(int argc, char **argv) { return host_run(argc, argv); }
-#endif

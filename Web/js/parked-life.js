@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { log } from '../lamp-game.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { BODY_SPECS } from './cars.js';
 import { parkedSeat, createParkedDoors, curbDoorAngle } from './parked-door.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
@@ -16,11 +16,11 @@ import { inLot } from './parked-cars.js';
 // is either holding its car or empty (parked-cars.js `occ`), so no two cars are ever parked in one, and a car's path in
 // and out is checked against the parked cars, the buildings, posts and trees before it starts.
 //
-// Kept cheap: only within a short way of the camera, a few at a time, by the device (device-tier.js): on the Xbox and a
+// Kept cheap: only within a short way of the camera, a few at a time, by the device (device-tier.js): on a
 // phone one at a time, and seldom. The person is drawn by a crowd of its own a few people big (pedestrians.js), the
 // door that swings open by a mesh or two that are hidden the rest of the time.
 
-const SLOW = XBOX || TIER.name === 'phone';
+const SLOW = TIER.name === 'phone';
 // most at once, and seconds between a start and the next try
 const BUDGET = SLOW ? { most: 1, every: 15 } : TIER.name === 'slow' ? { most: 1, every: 10 } : TIER.name === 'light' ? { most: 2, every: 7 } : { most: 3, every: 5 };
 const NEAR = 11, FAR = SLOW ? 95 : 130; // the stalls looked at, metres from the camera

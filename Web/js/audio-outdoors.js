@@ -7,14 +7,14 @@
 //
 // It plays only while the city's sound does (on, unlocked, the page shown), through the city's mix, so muting, a
 // hidden page and a teleport's fade all reach it. Few voices: one looping bed of each kind, made when first needed;
-// at most two thunderclaps at once (one on the Xbox, a phone or a slower computer, which also keep one
+// at most two thunderclaps at once (one on a phone or a slower computer, which also keep one
 // insect chorus at a time and plain stereo panning)
 
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { setControlRate } from './audio-synthesis.js';
 import { log } from '../lamp-game.js';
 
-const SMALL = XBOX || TIER.name === 'phone' || TIER.name === 'slow';
+const SMALL = TIER.name === 'phone' || TIER.name === 'slow';
 const PANNING = SMALL ? 'equalpower' : 'HRTF';
 const RATE = 22050; // the beds' own buffers: nothing in them is above 10 kHz
 const TAU = Math.PI * 2;

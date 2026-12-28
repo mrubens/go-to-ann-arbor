@@ -1,7 +1,7 @@
 // Sightseers by the gates, and fans in the actual seats. These only
 // exist near a scheduled home game. Leave ordinary foot traffic alone.
 import * as THREE from 'three/webgpu';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 import { LIFE } from './street-life.js';
 import { grade } from './park-model.js';
 import { PersonCrowd, PersonRig, PERSON_STYLE } from './pedestrians.js';
@@ -12,7 +12,7 @@ import { moveSupporter } from './game-day-contact.js';
 import { fillBowl, fillArena } from './stadium-fans.js';
 
 const ground = (_,x,z) => grade(x,z);
-const small = TIER.name === 'phone' || XBOX;
+const small = TIER.name === 'phone';
 
 export function supporter(id) {
   const female = mixSeed(id) < .51;

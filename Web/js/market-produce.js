@@ -2,9 +2,9 @@
 // geometry, material and sign sheet. Heights are metres above the ground.
 import { metalwork } from './metalwork.js';
 import { timber } from './park-model.js';
-import { TIER, XBOX } from './device-tier.js';
+import { TIER } from './device-tier.js';
 
-const compact = TIER.name === 'phone' || XBOX;
+const compact = TIER.name === 'phone';
 const rind = { rough: 0.62, metal: 0 },
   leaf = { rough: 0.84, metal: 0 };
 const jar = { rough: 0.26, metal: 0.09 },

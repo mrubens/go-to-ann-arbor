@@ -1,5 +1,5 @@
 // Frame times of the game in headless Chrome, with V8's JIT or without it (--jitless: Ignition, the interpreter, only).
-// Usage: node measure.mjs <jit|jitless> <full|xbox> [seconds per phase] > result.json
+// Usage: node measure.mjs <jit|jitless> <full|light|slow|phone> [seconds per phase] > result.json
 // Starts its own static server and its own Chrome (muted, its own profile); never touches Lamp's dev server.
 import { spawn } from 'node:child_process';
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,12 +9,14 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const [mode = 'jit', tier = 'full', secs = '30'] = process.argv.slice(2);
 const PHASE = Number(secs) * 1000;
-const base = 47800 + (mode === 'jitless' ? 10 : 0) + (tier === 'xbox' ? 20 : 0);
+const preset = ['full', 'light', 'slow', 'phone'].indexOf(tier);
+if (preset < 0) throw new Error('Unknown quality tier ' + tier);
+const base = 47800 + (mode === 'jitless' ? 10 : 0) + preset * 20;
 const webPort = base + 1, cdpPort = base + 2;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const note = (...a) => console.error(`[${mode}/${tier}]`, ...a);
 
-const server = spawn(process.execPath, [join(HERE, 'serve.mjs'), String(webPort), tier === 'xbox' ? 'xbox' : ''], { stdio: 'ignore' });
+const server = spawn(process.execPath, [join(HERE, 'serve.mjs'), String(webPort)], { stdio: 'ignore' });
 const profile = mkdtempSync(join(process.env.MEASURE_TMP || tmpdir(), 'aa-measure-'));
 const flags = ['--headless=new', '--mute-audio', `--remote-debugging-port=${cdpPort}`, `--user-data-dir=${profile}`, '--window-size=1920,1080',
   '--no-first-run', '--no-default-browser-check', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist',
@@ -47,14 +49,13 @@ const cdp = (method, params = {}) => new Promise(r => { const id = ++seq; waitin
 const evaluate = async (expression) => (await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result?.result?.value;
 await cdp('Runtime.enable'); await cdp('Page.enable');
 await cdp('Emulation.setFocusEmulationEnabled', { enabled: true }); await cdp('Page.bringToFront');
-if (tier === 'xbox') await cdp('Emulation.setUserAgentOverride', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; Xbox; Xbox Series X) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0' });
 await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `
   window.__ft = { deltas: [], long: [], last: 0, on: false };
   (function tick(t) { const f = window.__ft; if (f.on && f.last) f.deltas.push(t - f.last); f.last = t; requestAnimationFrame(tick); })(0);
 ` });
 if (process.env.MEASURE_INJECT) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(process.env.MEASURE_INJECT, 'utf8') }); // a probe of one's own, before the game's code
 const t0 = Date.now();
-await cdp('Page.navigate', { url: `http://127.0.0.1:${webPort}/index.html${tier === 'full' ? '?tier=full' : ''}` });
+await cdp('Page.navigate', { url: `http://127.0.0.1:${webPort}/index.html?tier=${tier}` });
 
 // Loaded: the overlay gone and frames coming
 let loaded = false;

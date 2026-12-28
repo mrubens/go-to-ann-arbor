@@ -21,7 +21,7 @@ const SQ = 500;
 const CEDAR = 0, PINE = 1, SILVER = 2, PICKET = 3, CHAIN = 4, HEDGE = 5;
 const WOOD = ['#9a6a47', '#b99a6c', '#8d8982'];
 const POST_STEP = 2.4, PANEL = 3.5;
-// how near the squares are built and how far past that they're let go: a phone (or an Xbox) the nearest few blocks
+// how near the squares are built and how far past that they're let go: a phone the nearest few blocks
 const PHONE = TIER.name === 'phone';
 const REACH = PHONE ? 300 : Math.min(TIER.stream || 600, 600);
 const KEEP = REACH + (PHONE ? 120 : Math.min(TIER.keepBeyond ?? 120, 120));
