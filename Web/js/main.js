@@ -245,16 +245,16 @@ async function initApp() {
   // unknown memory. Yield for paint and input even with room to spare.
   const conserveMemory = TIER.name === 'phone' &&
     (window.LampNative?.available || !(navigator.deviceMemory >= 8));
-  async function showLoadingStage(message) {
+  async function showLoadingStage(message, { idle = true } = {}) {
     if (loadingStatus) loadingStatus.textContent = message;
     if (loadingTrack) loadingTrack.classList.add('is-indeterminate');
     if (document.hidden || warmStart) return;
-    // (on a phone, a quarter second idle first: Safari's engine collects what the stage before let go only when the page
-    // is idle that long, and without it the start's leftovers pile up to a peak the phone stops the page at: about
-    // 2.8 GB to 2.45 GB at its worst, with the road markings cut a batch at a time (terrain.js), for three seconds more)
-    // (and a second and a half before the last stage, with the city built: what the whole build let go is collected then,
-    // not left in the page as it plays, about 110 MB on average there, and no start left holding 1.9 GB)
-    if (conserveMemory) await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
+    // WebKit needs idle time to reclaim temporary city geometry between large
+    // builds. Keep the longer break after compilation to release the remaining
+    // buffers before the first frame. Setup steps still yield for label paints.
+    if (conserveMemory && idle) {
+      await new Promise(resolve => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
+    }
     // (a frame waited for only when the last label has been up a while: each wait is a frame and a timer, and a
     // label shown for less than that isn't read)
     if (performance.now() - paintedAt < 150) return;
@@ -275,7 +275,7 @@ async function initApp() {
     preloadTerrain();
     readAhead(['data/yards/index.json', 'data/curb-cuts.bin.gz', 'data/woods.bin.gz', 'data/gas-stations.json']);
   }
-  await showLoadingStage('Initializing graphics...');
+  await showLoadingStage('Initializing graphics...', { idle: false });
 
   // 1. Initialize Three.js WebGPURenderer with 32-bit float reversedDepthBuffer
   // Lamp: what a Mac draws. WebKit compiles the WebGPU path's shaders for 20-50 s before the first frame, and the
@@ -374,7 +374,7 @@ async function initApp() {
   markInit('renderer');
 
   // 2. Scene, atmosphere and lighting
-  await showLoadingStage('Creating sky and environment lighting...');
+  await showLoadingStage('Creating sky and environment lighting...', { idle: false });
   scene = live.keep('scene', () => new THREE.Scene());
   // What the run before put in the scene goes first, so the lights built here own only what they add: each part of the
   // city comes back below, and the rest is made again.
@@ -406,7 +406,7 @@ async function initApp() {
   }
 
   // Lamp: the ground's real heights, which everything below is set on (terrain.js)
-  await showLoadingStage('Reading the ground\'s heights...');
+  await showLoadingStage('Reading the ground\'s heights...', { idle: false });
   // Use the download window for work that needs neither heights nor
   // buildings. The regular constructors consume these same textures.
   async function preparePaint() {
@@ -555,7 +555,7 @@ async function initApp() {
     { inputs: [heights, grid], from: ['js/outskirts.js', 'js/town-map.js'] });
   const outskirts = outskirtsPart.made;
   markInit('outskirts');
-  await showLoadingStage('Building the Big House...');
+  await showLoadingStage('Building the Big House...', { idle: false });
   const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g, paint), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/landmark-masonry.js', 'js/league-front.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
       'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
       'js/room-walls.js', 'js/arena-sites.js', 'js/arena-interiors.js', 'js/arena-art.js', 'js/block-m.js', 'js/hockey-rink.js',
@@ -1819,7 +1819,7 @@ async function initApp() {
 
   // 5. TSL RenderPipeline with Half-Res Screen Space Reflections (SSRNode), Bloom & Filmic Toning
   //    Fade out distant and matte surfaces so SSR spends its rays on visible glossy reflections.
-  await showLoadingStage('Setting up visual effects, map and interface...');
+  await showLoadingStage('Setting up visual effects, map and interface...', { idle: false });
   let renderPipeline, scenePass, colorGrade, ssrPass = null, sceneMRT = null, aoPass = null;
   // the city drawn at RENDER_SCALE of the canvas (stage.js), brought up to it by FSR 1: edge-aware upscaling, then a
   // light sharpening
@@ -4034,7 +4034,7 @@ async function initApp() {
   // hint. Native and devices reporting less than 8 GB stay serial.
   const COMPILE_POOL = conserveMemory && !parallelPhone ? 1 : mobile ? 4 : 16;
   async function precompileShaders() {
-    await showLoadingStage('Preparing reflections and bloom...');
+    await showLoadingStage('Preparing reflections and bloom...', { idle: false });
     // Lamp calls fillWindow when play starts. Before then the canvas can still be 300x150.
     // Build the clustered light grid at the playing resolution now. Growing it on the first
     // frame would replace its bindings and invalidate every scene shader we just prepared.
