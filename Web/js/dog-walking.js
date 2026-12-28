@@ -153,17 +153,21 @@ function walkingCoat(pose, hair, family) {
   const edge = dot(normalViewGeometry, positionViewDirection).abs().oneMinus();
   const nap = normalWorldGeometry.y.mul(.4).add(.6).mul(soft).mul(fur.w.mul(.48).add(.67));
   const sheen = cityUniforms.uSkyHorizonColor.mul(edge.mul(edge).mul(.048).add(.008)).mul(nap);
+  // Lamps in a room reach the coat as they do the player's clothes
+  // (PersonCrowd). Zero on every dog outside.
+  const lamps = varying(vertexStage(pose.element(palette.add(9)).x), 'vDogRoom');
+  const room = vec3(1, .875, .738).mul(normalWorldGeometry.y.mul(.32).add(.76)).mul(lamps);
   if (hair) {
     const strand = attribute('flow', 'vec2').mul(65535/8192);
     const warp = curly ? sin(strand.yx.mul(25.13274)).mul(.037) : vec2(0);
     const grain = texture(hair, strand.add(warp));
     const value = grain.r.sub(.54).mul(.741).add(grain.b.sub(.47).mul(.192));
-    mat.emissiveNode = sheen.mul(value.mul(.68).add(1));
     mat.colorNode = fur.xyz.mul(float(1).add(value.mul(soft))).add(grain.g.mul(.021).mul(soft));
+    mat.emissiveNode = sheen.mul(value.mul(.68).add(1)).add(mat.colorNode.mul(room));
     mat.normalNode = bumpNormal(grain.b.mul(soft).mul(curly ? .000763 : .000311));
   } else {
-    mat.emissiveNode = sheen;
     mat.colorNode = fur.xyz;
+    mat.emissiveNode = sheen.add(mat.colorNode.mul(room));
   }
   return mat;
 }

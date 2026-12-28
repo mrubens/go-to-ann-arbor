@@ -106,10 +106,23 @@ export const treeTown = {
   })
 };
 
+// The pin is the trunk. Look back from the same public walk as the
+// stamp, stepping along it when it runs right beside the tree.
+export function treeArrival(x, z) {
+  const view = treeTown.entries.find(e => e.near.x === x && e.near.z === z);
+  if (!view) return null;
+  const dx = view.x - x, dz = view.z - z, d = Math.hypot(dx, dz);
+  const offset = Math.sqrt(Math.max(0, 3.6 ** 2 - d ** 2));
+  const px = view.x + (d ? dz / d : 1) * offset;
+  const pz = view.z - (d ? dx / d : 0) * offset;
+  return { x: px, z: pz, heading: Math.atan2(x - px, z - pz) };
+}
+
 // Only test the handful of nearby points. Distances are in game metres.
 // A stationary load or teleport needs fresh travel, even at the exact pin.
 const cell = (i,j)=>i*10000+j;
 const grid = x=>Math.floor(x/48);
+
 export class FieldVisits {
   constructor(book,pages) {
     this.book=book;

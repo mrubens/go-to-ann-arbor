@@ -9,7 +9,22 @@
  
  		let rangeFactor = 1;
  
-@@ -9293,6 +9295,8 @@
+@@ -8145,4 +8147,5 @@
+
+-				backend.createProgram( stageVertex );
++				// Lamp: the WebGL backend can take an already linked pair. It creates any missing stages on a miss.
++				if ( ! backend.prelinked ) backend.createProgram( stageVertex );
+-				this.info.createProgram( stageVertex );
++				this.info.createProgram( stageVertex );
+
+@@ -8157,4 +8160,4 @@
+
+-				backend.createProgram( stageFragment );
++				if ( ! backend.prelinked ) backend.createProgram( stageFragment );
+-				this.info.createProgram( stageFragment );
++				this.info.createProgram( stageFragment );
+
+@@ -9293,6 +9296,8 @@
  
  		this.renderItemsIndex = 0;
  
@@ -18,7 +33,7 @@
  		this.opaque.length = 0;
  		this.transparentDoublePass.length = 0;
  		this.transparent.length = 0;
-@@ -9380,6 +9384,16 @@
+@@ -9380,6 +9385,16 @@
  
  		if ( this.camera.reversedDepth === true ) z = - z;
  
@@ -35,7 +50,7 @@
  		const renderItem = this.getNextRenderItem( object, geometry, material, groupOrder, z, group, clippingContext );
  
  		if ( object.occlusionTest === true && this._lastOcclusionObject !== object ) {
-@@ -9417,6 +9431,59 @@
+@@ -9417,6 +9432,59 @@
  	 * @param {?number} group - {?Object} group - Only relevant for objects using multiple materials. This represents a group entry from the respective `BufferGeometry`.
  	 * @param {ClippingContext} clippingContext - The current clipping context.
  	 */
@@ -95,7 +110,7 @@
  	unshift( object, geometry, material, groupOrder, z, group, clippingContext ) {
  
  		const renderItem = this.getNextRenderItem( object, geometry, material, groupOrder, z, group, clippingContext );
-@@ -26211,6 +26278,16 @@
+@@ -26211,6 +26279,16 @@
  
  			material = overrideMaterial;
  
@@ -112,7 +127,7 @@
  		}
  
  		//
-@@ -26329,6 +26406,32 @@
+@@ -26329,6 +26407,32 @@
  
  		if ( this._pipelines.isReady( renderObject ) ) {
  
@@ -145,7 +160,7 @@
  			this.backend.draw( renderObject, this.info );
  
  			if ( refreshType !== RenderObjectRefreshType.NONE ) this._nodes.updateAfter( renderObject );
-@@ -36559,10 +36662,192 @@
+@@ -36559,10 +36663,192 @@
  	 * @param {number} instanceCount - The intance count.
  	 * @param {WebGLProgram} programGPU - The raw WebGL shader program.
  	 */
@@ -339,7 +354,7 @@
  			if ( this.hasFeature( 'WEBGL_multi_draw' ) === false ) {
  
  				const { gl } = this;
-@@ -36718,6 +37003,13 @@
+@@ -36718,6 +37004,13 @@
  
  		}
  
@@ -353,8 +368,17 @@
  		if ( renderObject.camera.isArrayCamera === true && renderObject.camera.cameras.length > 0 && renderObject.camera.isMultiViewCamera === false ) {
  
  			const cameraData = this.get( renderObject.camera );
-@@ -37050,6 +37342,11 @@
+@@ -37050,6 +37343,20 @@
  
++		const ready = this.prelinked?.take( fragmentProgram.code, vertexProgram.code );
++		if ( ready ) {
++
++			this.set( pipeline, { programGPU: ready } );
++			this._completeCompile( renderObject, pipeline );
++			return;
++
++		}
++
  		const programGPU = gl.createProgram();
  
 +		// Lamp: a stage whose shader was let go once linked (releaseShaders, below) is compiled again from its code
@@ -365,7 +389,7 @@
  		const fragmentShader = this.get( fragmentProgram ).shaderGPU;
  		const vertexShader = this.get( vertexProgram ).shaderGPU;
  
-@@ -37063,17 +37360,36 @@
+@@ -37063,17 +37370,36 @@
  			vertexShader
  		} );
  
@@ -405,7 +429,7 @@
 +
  					} else {
  
-@@ -37083,11 +37399,15 @@
+@@ -37083,11 +37409,15 @@
  
  				};
  
@@ -424,7 +448,7 @@
  
  			return;
  
-@@ -37115,6 +37435,7 @@
+@@ -37115,6 +37445,7 @@
  
  		}
  
@@ -432,7 +456,7 @@
  		gl.deleteProgram( data.programGPU );
  
  		this.delete( pipeline );
-@@ -37248,6 +37569,12 @@
+@@ -37248,6 +37579,12 @@
  			this._logProgramError( programGPU, fragmentShader, vertexShader );
  
  		}
@@ -441,11 +465,11 @@
 +		// needs and the compiled shaders go: each is taken off the program, and let go once no program still being linked
 +		// holds it (ANGLE keeps a shader's translation for as long as it lives). A later pipeline that shares a stage
 +		// compiles it again (createRenderPipeline).
-+		if ( this.releaseShaders ) this._releaseLinkShaders( pipeline, pipelineData );
++		if ( this.releaseShaders && fragmentShader ) this._releaseLinkShaders( pipeline, pipelineData );
  
  		state.useProgram( programGPU );
  
-@@ -37263,7 +37590,23 @@
+@@ -37263,7 +37600,23 @@
  			programGPU,
  			pipeline: programGPU
  		} );

@@ -15,7 +15,8 @@
 // the Xbox.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { BODY_SPECS, CAR_PARTS, buildCarProxyGeometry, carAttributes, createLoftedCarMaterial, annArborCar } from './cars.js';
+import { fleetGeometry } from './fleet-shapes.js';
+import { BODY_SPECS, CAR_PARTS, carAttributes, createLoftedCarMaterial, annArborCar } from './cars.js';
 import { cityUniforms, createCarFlareMaterial } from './tsl-materials.js';
 import { groundHeight } from './terrain.js';
 import { TIER } from './device-tier.js';
@@ -142,7 +143,7 @@ function createFarArterials(scene, network, { hideNear = 360 } = {}) {
   for (const kind of KINDS) {
     const spec = BODY_SPECS[kind];
     const n = Math.max(1, counts[kind]);
-    const proxy = buildCarProxyGeometry(spec);
+    const proxy = fleetGeometry(spec, 'proxy');
     meshes[kind] = [proxy, buildCarBoxGeometry(proxy)].map((geo, lod) => {
       carAttributes(geo, n);
       const mesh = new THREE.InstancedMesh(geo, createLoftedCarMaterial(spec), n);

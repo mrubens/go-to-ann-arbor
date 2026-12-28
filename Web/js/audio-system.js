@@ -9,7 +9,7 @@ import { stepSurface } from './audio-surfaces.js';
 import { playRailHorn, createBellVoice } from './rail-sounds.js';
 import { createRideVoice, ringBell } from './audio-ride.js';
 import { playCarHorn } from './car-horn.js';
-import { TIER, XBOX } from './device-tier.js';
+import { MOBILE, TIER, XBOX } from './device-tier.js';
 import { fieldCalls, voiceFor } from './bird-calls.js';
 import { groundHeight, submergedDepth } from './terrain.js';
 // Lamp: Burton Tower's bells, self-contained (burton-bells.js)
@@ -46,7 +46,7 @@ function motorVoice(context, resources, kind, output, player, pedals) {
 // rate resamples as it plays; the periodic waves (which belong to a context) are made when it is, and the reverb's
 // impulse, which a convolver takes only at the context's own rate, is resampled then (fitResources).
 // (24 kHz on a phone, not the Xbox: half the memory for every buffer, its sounds' top above 12 kHz given up)
-const PREPARED_RATE = TIER.name === 'phone' && !XBOX ? 24000 : 48000;
+const PREPARED_RATE = MOBILE ? 24000 : 48000;
 function prepareResources() {
   if (typeof AudioBuffer !== 'function') return null;
   try {
@@ -220,10 +220,9 @@ class CityAudioSystem {
     // fewer voices where the processor is the limit: the Xbox fewest, a phone or slower computer fewer
     const smallDevice = SMALL_DEVICE || navigator.hardwareConcurrency <= 4 || matchMedia('(pointer: coarse)').matches;
     this.limits = XBOX ? { motors: 4, sirens: 1, events: 4 } : smallDevice ? { motors: 6, sirens: 1, events: 5 } : { motors: 8, sirens: 2, events: 8 };
-    // the buffers made while the city loads, not at the first key (prepareResources)
+    // Phones wait until shader warm-up, after the peak of city construction.
     this.prepared = null;
-    // (on a phone, not the Xbox, at the first touch instead (unlock): not held through the loading's peak)
-    if (this.supported && this.enabled && !(TIER.name === 'phone' && !XBOX)) setTimeout(() => { if (!this.context && !this.disposed) this.prepared ??= prepareResources(); }, 0);
+    if (!MOBILE) setTimeout(() => this.prepareForPlay(), 0);
     this.motors = new Map();
     this.sirens = new Map();
     this.events = [];
@@ -262,6 +261,12 @@ class CityAudioSystem {
     document.addEventListener('touchend', this.onGesture, { passive: true });
     document.addEventListener('keydown', this.onGesture);
     document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  // Only generate PCM here. Creating a context and starting playback stay
+  // in unlock(), including when a player taps during the loading screen.
+  prepareForPlay() {
+    if (this.supported && this.enabled && !this.disposed && !this.context) this.prepared ??= prepareResources();
   }
 
   unlock() {
@@ -1201,6 +1206,7 @@ class CityAudioSystem {
 
   dispose() {
     this.disposed = true;
+    this.prepared = null;
     for (const system of this.collisionSystems) system.setCollisionListener?.(null);
     document.removeEventListener('pointerdown', this.onGesture);
     document.removeEventListener('pointerup', this.onGesture);

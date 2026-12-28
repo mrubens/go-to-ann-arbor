@@ -15,7 +15,7 @@ import {
   WATER_POLYGONS,
   TELEPORT_LOCATIONS
 } from './city-config.js';
-import { rankSearch, bestRoad, searchPlaces } from './map-search.js';
+import { rankSearch, bestRoad, searchPlaces, landingPin, streetTarget } from './map-search.js';
 import { YOST, CRISLER } from './arena-sites.js';
 import { rinkLength, rinkWidth, rinkCorner } from './hockey-rink.js';
 import { tailgatePlaces } from './tailgate-site.js';
@@ -1157,7 +1157,7 @@ class CityMapSystem {
           if (this.goOnFind === q) this.goTo(this.searchBest);
           return;
         }
-        this.searchBest = { x: hit.x, z: hit.z };
+        this.searchBest = { x: hit.x, z: hit.z, address: true };
         if (this.goOnFind === q) {
           this.goTo(this.searchBest);
           return;
@@ -1178,8 +1178,7 @@ class CityMapSystem {
       const { q: query, place: lmMatch, roads } = rankSearch(q, this.searchPlaceList(), ROAD_LABELS);
       if (lmMatch) this.searchBest = { x: lmMatch.x, z: lmMatch.z, key: lmMatch.key };
       else if (roads.length) {
-        const r = bestRoad(query, roads), a = r.anchors[Math.floor(r.anchors.length / 2)];
-        this.searchBest = { x: a.x, z: a.z };
+        this.searchBest = streetTarget(bestRoad(query, roads), roads, inTown);
       }
       if (roads.length) {
         this.searchPath = new Path2D();
@@ -1255,31 +1254,21 @@ class CityMapSystem {
     const btn = best.key && document.querySelector(`[data-teleport="${best.key}"]`);
     this.toggleFullMap(false);
     if (btn) btn.click();
-    else if (this.onTeleport) this.onTeleport(best.x, best.z);
+    else if (this.onTeleport) {
+      // Some entire streets and individual addresses are beyond the playable edge.
+      const point = best.address || best.street ? this.clampToTown(best) : best;
+      this.onTeleport(point.x, point.z, best);
+    }
   }
 
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
-    let wPos = this.clampToTown(this.screenToWorld(mx, my, w, h));
-    // Resolve overlapping pins by distance. Parks, hikes and sled rides
-    // share the arrival point and mode of their Teleport menu buttons.
-    const mxW = this.viewCenterX + (mx - w * .5) / this.viewZoom, mzW = this.viewCenterZ + (my - h * .5) / this.viewZoom;
-    let spot = null, best = 12 / this.viewZoom;
-    for (const l of LANDMARKS) {
-      if (!l.overview && l.art !== 'fish' && l.art !== 'hook' && l.art !== 'hike' && l.art !== 'sled' && l.art !== 'dogpark') continue;
-      const d = Math.hypot(l.x - mxW, l.z - mzW);
-      if (d < best) { best = d; spot = l; }
-    }
-    if (spot) wPos = { x: spot.x, z: spot.z };
-    const launch = (spot?.overview || spot?.art === 'hike' || spot?.art === 'sled' || spot?.art === 'dogpark') && document.querySelector(`[data-teleport="${spot.id}"]`);
-    if (launch) {
-      this.waypoint = null;
-      launch.click();
-      this.renderFullMap();
-      return;
-    }
+    const point = this.screenToWorld(mx, my, w, h);
+    const spot = landingPin(LANDMARKS, point, 12 / this.viewZoom) || this.clampToTown(point);
+    const launch = spot.key && document.querySelector(`[data-teleport="${spot.key}"]`);
     this.waypoint = null;
-    if (this.onTeleport) this.onTeleport(wPos.x, wPos.z);
+    if (launch) launch.click();
+    else this.onTeleport?.(spot.x, spot.z);
     this.renderFullMap();
   }
 

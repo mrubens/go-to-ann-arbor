@@ -58,8 +58,9 @@ import { SPECIALS, SPECIAL_HANDLING, SPECIAL_REVERSE, createSpecialEntity, stepS
 import { bryantParkLawn } from './landmarks.js';
 import { b2bTop } from './b2b-trail.js';
 import { islandTop, islandAt } from './roundabouts.js';
-import { groundHeight, groundTilt, nearestWater, riverDepth, waterColumn, submergedDepth, riverFlow, stadiumGround, waterLevel, footbridgeTop, landingRise, riverbedHeight, deckTop } from './terrain.js';
+import { groundHeight, groundTilt, nearestWater, riverDepth, waterColumn, submergedDepth, riverFlow, stadiumGround, waterLevel, footbridgeTop, landingRise, riverbedHeight, deckTop, streetDeckTop } from './terrain.js';
 import { prepareShoreStep, finishShoreStep, leaveShore } from './shore-step.js';
+import { ROOM_LIGHT } from './dog-stride.js';
 import { clearRiverContact, riverContact } from './river-soak.js';
 import { WATER_RIPPLES, waterDisturb } from './tsl-materials.js';
 import { ARGO, cascadeCurrent, cascadeDepth, cascadePutIn, cascadeWaveLift, inCascades, onWeirRocks, pondDraw } from './cascades.js';
@@ -1078,7 +1079,7 @@ class ThirdPersonControllerManager {
     return this.entities[this.activeMode];
   }
 
-  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null) {
+  teleportActiveTo(x, z, heading = Math.PI, savedAltitude = null, arrival = null) {
     // End continuous visits and runs even when a teleport only moves a few feet.
     this.visitSerial = (this.visitSerial || 0) + 1;
     this.entities.person.footing?.reset();
@@ -1117,12 +1118,13 @@ class ThirdPersonControllerManager {
     // on the deck of a parking structure, the bleachers' row or the bridge it was saved on (the height a step from
     // where it was); without one, on the ground floor
     const atY = heli || savedAltitude == null ? -Infinity : savedAltitude;
-    const destination = this.findTeleportPosition(x, z, heading, altitude, atY);
+    if (!heli && Number.isFinite(x) && Number.isFinite(z)) this.prepareArrival?.(x, z);
+    const destination = this.findTeleportPosition(x, z, heading, altitude, atY, arrival);
     if (destination) {
       if (ent.sitting) this.releaseSeat(ent);
       ent.position.x = destination.x;
       ent.position.z = destination.z;
-      ent.heading = heading;
+      ent.heading = destination.heading ?? heading;
       ent.position.y = destination.y ?? (heli ? altitude : this.getGroundHeight(destination.x, destination.z, this.activeMode, atY));
     }
     ent.speed = 0;
@@ -1198,15 +1200,15 @@ class ThirdPersonControllerManager {
 
   // Find a fully clear arrival before moving the player. Sequential collision pushes can leave a player trapped
   // between overlapping buildings, so test whole candidate footprints instead; retain the old position if none fits.
-  findTeleportPosition(x, z, heading, altitude, atY) {
+  findTeleportPosition(x, z, heading, altitude, atY, arrival = null) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
     const heli = this.activeMode === 'helicopter';
     const onPaws = this.activeMode === 'dog';
     const radius = heli ? 4.5 : onPaws || this.activeMode === 'person' ? 0.48 : 0.65;
-    const sinH = Math.sin(heading), cosH = Math.cos(heading);
+    const lookAt = (onPaws || this.activeMode === 'person') && arrival?.lookAt;
     const entity = this.getActiveEntity();
-    const shape = collisionBody(this.activeMode, radius, heading, entity.bike && entity.quiet ? .012 : .1, entity);
-    const reach = Math.max(shape.extX, shape.extZ);
+    const shapeFor = yaw => collisionBody(this.activeMode, radius, yaw, entity.bike && entity.quiet ? .012 : .1, entity);
+    const initial = shapeFor(heading);
     const margin = heli ? 6000 : 0;
     // Conservative body cylinders, including the taxi's corners, bicycle wheels and helicopter tail/rotor.
     const body = { dog: [0.48, 1.1], person: [0.48, 1.9], car: [2.4, 1.9], cyclist: [1.0, 1.9], helicopter: [6.2, 3.2], kayak: [1.9, 1.2] };
@@ -1237,8 +1239,25 @@ class ThirdPersonControllerManager {
       // Test the body and handler at the same level we will restore.
       const entrance = !heli && this.walkIns?.entranceAt?.(p.x, p.z);
       if (entrance && !onPaws && this.activeMode !== 'person') return false;
-      const level = entrance ? Math.max(atY, entrance.door.y) : atY;
+      const ramp = !heli && this.parking?.firstRamp?.(p.x, p.z);
+      let level = entrance ? Math.max(atY, entrance.door.y) : atY;
+      // Only a street search identifies which level of an overpass
+      // we want. Other roads and free taps can still use the lower road.
+      const streetY = arrival?.street && !heli ? streetDeckTop(p.x, p.z, arrival.street) : null;
+      if (streetY != null) level = streetY;
+      if (ramp) {
+        level = Math.max(level, ramp.y);
+        if (atY === -Infinity) p.heading = ramp.heading;
+      }
       const baseY = heli ? altitude : this.getGroundHeight(p.x, p.z, onPaws ? 'person' : this.activeMode, level);
+      // A street can cross open water on a bridge. Keep searches dry
+      // while leaving free taps on open water available to swimmers.
+      if ((arrival?.address || arrival?.street) && !heli &&
+          (this.pools?.at(p.x, p.z) || this.openWater(p.x, p.z, .08, streetY))) return false;
+      if (lookAt) p.heading = Math.atan2(lookAt.x - p.x, lookAt.z - p.z);
+      const shape = p.heading == null ? initial : shapeFor(p.heading);
+      const sinH = shape.sin, cosH = shape.cos;
+      const reach = Math.max(shape.extX, shape.extZ);
       // Keep other player models out of both the arrival and its default chase view. A corridor also prevents a
       // parked car between camera and character from hiding the character even when the camera itself is outside it.
       const viewTop = baseY + Math.max(body[entity.type][1], cameraUp);
@@ -1256,11 +1275,25 @@ class ThirdPersonControllerManager {
         if (buildingContact(c, p.x, baseY, p.z, shape)) return false;
       }
       p.y = baseY;
-      if (onPaws) return entity.owner.landing(p,heading);
+      if (!heli && this.traffic?.blocksArrival?.(p, p.heading ?? heading, entity, this.activeMode)) return false;
+      if (onPaws) return entity.owner.landing(p, p.heading ?? heading);
       return true;
     };
     const origin = clampPoint(x, z);
     if (clear(origin)) return origin;
+    // If traffic occupies the pin, try along the street first. Going
+    // sideways can put a car off a bridge or on the road underneath.
+    if (origin && arrival?.street && Number.isFinite(arrival.heading)) {
+      const dx = Math.sin(arrival.heading), dz = Math.cos(arrival.heading);
+      const bridge = streetDeckTop(origin.x, origin.z, arrival.street);
+      for (let step = 4; step <= 32; step += 4) {
+        for (const offset of [step, -step]) {
+          const p = clampPoint(origin.x + dx*offset, origin.z + dz*offset);
+          if (p && bridge != null && streetDeckTop(p.x, p.z, arrival.street) == null) continue;
+          if (clear(p)) return p;
+        }
+      }
+    }
     // Four-metre rings cover nearby streets and courtyards, with bounded work even for a click inside a large block.
     const cx = origin ? origin.x : Math.max(TOWN_BOUNDS.minX, Math.min(TOWN_BOUNDS.maxX, x));
     const cz = origin ? origin.z : Math.max(TOWN_BOUNDS.minZ + 30, Math.min(TOWN_BOUNDS.maxZ, z));
@@ -2634,8 +2667,11 @@ class ThirdPersonControllerManager {
 
   // The shore mask includes water underneath docks. Both riders
   // can stand on the deck even when it extends into deep water.
-  openWater(x, z, threshold) {
-    return riverDepth(x, z) > threshold && !(this.livery?.dockTop?.(x, z) > -Infinity) && !(this.docks?.dockTop?.(x, z) > -Infinity);
+  openWater(x, z, threshold, standingY) {
+    if (riverDepth(x, z) <= threshold) return false;
+    // A bridge can have a swimmer below it and a dog on its deck.
+    if (standingY != null && standingY > (waterLevel(x, z) ?? Infinity)) return false;
+    return !(this.livery?.dockTop?.(x, z) > -Infinity) && !(this.docks?.dockTop?.(x, z) > -Infinity);
   }
 
   // On foot beside what the player was in: the car's driver's side (or the other, or behind or in front of it), the
@@ -4098,10 +4134,14 @@ class ThirdPersonControllerManager {
     if (p) {
       const light = p.crowd?.roomLight;
       if (light) {
-        const { x, y, z } = p.position;
-        const indoors = this.activeMode === 'person' && this.walkIns?.roomAt?.(x, y, z);
         const night = THREE.MathUtils.smoothstep(cityUniforms.uInteriorGlow.value, .38, 1.4);
-        light.value = THREE.MathUtils.damp(light.value, indoors ? .12 + .57 * night : 0, 6, dt || 0);
+        const lit = (from, onFoot, { x, y, z }) =>
+          THREE.MathUtils.damp(from, onFoot && this.walkIns?.roomAt?.(x, y, z) ? .12 + .57 * night : 0, 6, dt || 0);
+        const dog = this.dog;
+        const walking = this.activeMode === 'person' || (this.activeMode === 'dog' && !dog?.riding);
+        light.value = lit(light.value, walking, p.position);
+        // The dog leads or follows by a leash, so crosses the doorway on its own.
+        if (dog?.rig) dog.rig.pose[ROOM_LIGHT] = lit(dog.rig.pose[ROOM_LIGHT], walking && dog.active && !dog.riding, dog.position);
       }
       const dx = focus ? p.position.x - focus.x : 0;
       const dz = focus ? p.position.z - focus.z : 0;

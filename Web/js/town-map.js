@@ -23,6 +23,7 @@ function townTexture(size) {
   tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.anisotropy = TIER.antialias ? 8 : 4;
   tex.userData.size = size;
+  tex.userData.uploadedPixels = size * size;
   tex.onUpdate = () => { if (tex.image === canvas) canvas.width = canvas.height = 1; };
   return tex;
 }

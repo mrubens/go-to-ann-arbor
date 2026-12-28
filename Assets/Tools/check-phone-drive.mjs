@@ -6,10 +6,10 @@ location.search = '?season=12-17&tier=phone';
 const THREE = await import('three/webgpu');
 const { createVertexPacker, unpackVertices, packGroundTile, readGroundTile } = await import('../../Web/js/vertex-pack.js');
 const pack = createVertexPacker();
-const { MOBILE } = await import('../../Web/js/device-tier.js');
+const { MOBILE, uploadOnce } = await import('../../Web/js/device-tier.js');
 const { measureScene } = await import('../../Web/js/memory-report.js');
-const { gpuOnly, packedBuffer, releaseUploaded } = await import('../../Web/js/gpu-only.js');
-const { detailRange, setupSceneCulling, updateSceneCulling } = await import('../../Web/js/scene-culling.js');
+const { compactVertices, gpuOnly, packedBuffer, releaseUploaded } = await import('../../Web/js/gpu-only.js');
+const { detailRange, fixedDetailRange, setupSceneCulling, updateSceneCulling } = await import('../../Web/js/scene-culling.js');
 const { buildSnowBanks } = await import('../../Web/js/snow-banks.js');
 const { createPedestrianRoutes } = await import('../../Web/js/pedestrian-routes.js');
 const { createRigDrawer } = await import('../../Web/js/trailers.js');
@@ -23,6 +23,149 @@ const { streamGround, streamFromSquares, streamNear } = await import('../../Web/
 globalThis.__menorahWatch?.unref();
 assert.ok(MOBILE);
 
+// Precompute effects only once and without touching the audio device. An
+// early tap, mute or a reload while shaders link can all win the race.
+{
+  const { CityAudioSystem } = await import('../../Web/js/audio-system.js');
+  const original = globalThis.AudioBuffer, idle = globalThis.requestIdleCallback;
+  const queued = [];
+  globalThis.requestIdleCallback = f => queued.push(f);
+  let buffers = 0;
+  globalThis.AudioBuffer = class {
+    constructor({ numberOfChannels, length, sampleRate }) {
+      buffers++;
+      Object.assign(this, { numberOfChannels, length, sampleRate, duration: length / sampleRate });
+      this.data = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+    }
+    getChannelData(i) { return this.data[i]; }
+  };
+  try {
+    const audio = Object.assign(Object.create(CityAudioSystem.prototype), { enabled:true, supported:true });
+    for (const skip of [{enabled:false}, {supported:false}, {disposed:true}, {context:{}}]) {
+      Object.assign(Object.create(audio), skip).prepareForPlay();
+    }
+    assert.equal(buffers, 0);
+    audio.prepareForPlay();
+    assert.equal(audio.prepared.impulse.sampleRate, 24000);
+    assert.ok(buffers > 2 && !audio.context);
+    const first = buffers;
+    audio.prepareForPlay();
+    assert.equal(buffers, first);
+    while (queued.length) queued.shift()();
+  } finally {
+    if (idle === undefined) delete globalThis.requestIdleCallback;
+    else globalThis.requestIdleCallback = idle;
+    if (original === undefined) delete globalThis.AudioBuffer;
+    else globalThis.AudioBuffer = original;
+  }
+}
+
+// The sign atlas is one byte per texel. Releasing its CPU copy must
+// not turn it back into RGBA in the GPU estimate.
+{
+  const map = new THREE.DataTexture(new Uint8Array(16), 4, 4, THREE.RedFormat);
+  const root = new THREE.Group();
+  const material = new THREE.MeshBasicMaterial({ map });
+  root.add(new THREE.Mesh(undefined, material), new THREE.Mesh(undefined, material));
+  const bytes = () => measureScene(root).textureMB * 1024 * 1024;
+  assert.equal(bytes(), 16);
+  assert.equal(measureScene(root).imageMB * 1048576, 16);
+  map.image.data = null;
+  assert.equal(measureScene(root).imageMB, 0);
+  map.generateMipmaps = true;
+  assert.equal(bytes(), 16 * 4 / 3);
+  map.generateMipmaps = false;
+  map.format = THREE.RGFormat;
+  assert.equal(bytes(), 32);
+  map.type = THREE.HalfFloatType;
+  assert.equal(bytes(), 64);
+  map.type = THREE.UnsignedByteType;
+  map.format = THREE.RGBAFormat;
+  assert.equal(bytes(), 64);
+}
+
+// A discarded source canvas releases its pixels and keeps its GPU
+// texture, including mipmaps. Never add those mipmaps to the CPU copy.
+{
+  const canvas = { width: 256, height: 64 };
+  const map = uploadOnce(new THREE.CanvasTexture(canvas));
+  const root = new THREE.Group();
+  root.add(new THREE.Mesh(undefined, new THREE.MeshBasicMaterial({ map })));
+  const before = measureScene(root);
+  assert.equal(before.imageMB * 1048576, 65536);
+  assert.equal(before.textureMB * 1048576, 65536 * 4 / 3);
+  map.onUpdate(map);
+  const after = measureScene(root);
+  assert.equal(after.textureMB, before.textureMB);
+  assert.equal(after.imageMB * 1048576, 4);
+  assert.equal(Math.round((before.total - after.total) * 1048576), 65532);
+}
+
+// City, parked and freeway batches share vertices but have different
+// capacities and change their paint and lights independently.
+{
+  const { fleetGeometry } = await import('../../Web/js/fleet-shapes.js');
+  const { BODY_SPECS, carAttributes } = await import('../../Web/js/cars.js');
+  const { MOTO_SPECS } = await import('../../Web/js/motorcycles.js');
+  for (const spec of [BODY_SPECS.sedan, MOTO_SPECS.scooter]) {
+    const moving = fleetGeometry(spec), parked = fleetGeometry(spec);
+    carAttributes(moving, 2, spec.moto ? null : 0);
+    carAttributes(parked, 9, spec.moto ? null : 1);
+    assert.equal(moving.attributes.position, parked.attributes.position);
+    assert.ok(moving.attributes.normal.normalized);
+    assert.equal(moving.index, parked.index);
+    const far = fleetGeometry(spec, 'proxy');
+    assert.notEqual(moving.attributes.position, far.attributes.position);
+    assert.equal(far.attributes.position, fleetGeometry(spec, 'proxy').attributes.position);
+    for (const key of ['paintColor', 'carState']) {
+      moving.attributes[key].setX(0, 1);
+      assert.equal(parked.attributes[key].getX(0), 0);
+      assert.equal(parked.attributes[key].count, 9);
+      assert.equal(fleetGeometry(spec).attributes[key], undefined);
+    }
+    if (spec.moto) {
+      assert.equal(parked.attributes.carSnow, undefined);
+    } else {
+      assert.equal(parked.attributes.carSnow.getX(0), 1);
+      assert.equal(moving.attributes.carSnow.getX(0), 0);
+      assert.notEqual(moving.attributes.position, fleetGeometry(spec, 'whole').attributes.position);
+    }
+  }
+}
+
+// December may arrive without a reload. A tree tipped over before the
+// first lit evening needs its current transform when the bulbs appear.
+{
+  const { createTreeField } = await import('../../Web/js/trees.js');
+  const { setCalendarTime } = await import('../../Web/js/game-clock.js');
+  const { refreshSeason } = await import('../../Web/js/seasons.js');
+  const sites = Array.from({ length: 12 }, (_, i) => ({ x: 14, z: 8 * i, species: 1, scale: 1 }));
+  const near = new THREE.Vector3(14, 3, 20);
+  const far = new THREE.Vector3(615, 3, 20);
+  setCalendarTime(Date.UTC(2026, 6, 4, 15));
+  refreshSeason();
+  const trees = createTreeField(null, sites);
+  const strings = () => trees.group.getObjectByName('TreeLights');
+  trees.update(near);
+  assert.equal(strings(), undefined);
+  for (const t of sites) trees.pose(t, new THREE.Matrix4().makeTranslation(5, 0, 0));
+  setCalendarTime(null); // December 17 in this test
+  refreshSeason();
+  trees.update(far);
+  assert.equal(strings(), undefined);
+  trees.update(near);
+  const m = strings();
+  assert.ok(m?.visible && m.geometry.index.array instanceof Uint16Array);
+  const x = m.geometry.boundingBox.min.x;
+  for (const t of sites) trees.pose(t, new THREE.Matrix4());
+  assert.ok(Math.abs(x - m.geometry.boundingBox.min.x - 5) < .0001);
+  trees.update(far);
+  assert.equal(m.visible, false);
+  trees.update(near);
+  assert.equal(strings(), m);
+  assert.ok(m.visible);
+}
+
 // A smaller backing store must leave every printed panel in the same
 // place, including when an atlas wraps to the next row.
 {
@@ -35,6 +178,34 @@ assert.ok(MOBILE);
     assert.equal(h, 96);
   }), [4 / 1024, 84 / 512, 312 / 1024, 96 / 512]);
   assert.equal(lettering('Small print', 384, 256).map.image.width, 384);
+}
+
+// A horizontal ray through a long irregular block only needs the edges
+// in its own row. Compare complete scans at vertices and either side of
+// row boundaries, including where more than one island shares a cell.
+{
+  const { blockAt, BLOCKS } = await import('../../Web/js/city-config.js');
+  function check(x, z) {
+    const match = BLOCKS.find(b => {
+      if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) return false;
+      if (b.rect) return true;
+      let inside = false;
+      for (let i = 0, j = b.poly.length - 1; i < b.poly.length; j = i++) {
+        const a = b.poly[i], c = b.poly[j];
+        if ((a.z > z) !== (c.z > z) && x < (c.x - a.x) * (z - a.z) / (c.z - a.z) + a.x) inside = !inside;
+      }
+      return inside;
+    });
+    assert.equal(blockAt(x, z), match ?? null, `curb at ${x}, ${z}`);
+  }
+  for (const b of BLOCKS) {
+    check(b.cx, b.cz);
+    if (b.rect || b.poly.length < 64) continue;
+    const { x, z } = b.poly[0], row = Math.round(z / 64) * 64;
+    check(x, z);
+    for (const dz of [-.001, 0, .001]) check(x, row + dz);
+  }
+  check(1e6, -1e6);
 }
 
 // The fixed city index includes the last cell at each edge. Junctions
@@ -84,7 +255,10 @@ assert.ok(MOBILE);
 {
   let seed = 137;
   const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24;
-  const samples = [new Uint8Array(130107), new Uint16Array(97001), new Uint32Array(131072)];
+  // Alternate small and large dictionaries, including their boundaries.
+  const samples = [new Uint8Array(130107), new Uint16Array(97001), new Uint32Array(131072),
+    new Uint16Array(512), new Uint16Array(513), new Uint32Array(257),
+    new Uint16Array(32769), new Uint8Array(2047), new Uint8Array(65536)];
   const literal = Uint8Array.from({ length: 8193 }, noise);
   assert.equal(pack(literal, false), null);
   samples[0].set(literal, 7);
@@ -92,10 +266,33 @@ assert.ok(MOBILE);
   for (const a of samples.slice(1)) for (let j = 0; j < a.length; j++) a[j] = j % 7 ? j * 3 : -1;
   const held = samples.map(a => pack(a, a.BYTES_PER_ELEMENT > 1));
   samples.forEach((a, i) => {
+    assert.ok(held[i], `Expected compressible sample of ${a.byteLength} bytes`);
     const view = new a.constructor(a.length + 4).subarray(2, -2);
     unpackVertices(held[i], view, a.BYTES_PER_ELEMENT > 1);
     assert.deepEqual(view, a);
   });
+}
+
+// Nearby vertices, with very different components. Compare bytes
+// across block boundaries, negative zero, denormals and NaN payloads.
+{
+  for (const width of [1, 2, 3, 4]) for (const count of [2047, 2048, 2049, 4137]) {
+    const input = new Float32Array(count * width + 3).subarray(1, -2);
+    for (let i = 0; i < count; i++) for (let j = 0; j < width; j++) {
+      input[i * width + j] = (j % 2 ? 1 : -1) * (7931.1 + j * .7 + i * .011);
+    }
+    const bits = new Uint32Array(input.buffer, input.byteOffset, input.length);
+    bits.set([0x80000000, 1, 0x7fa23344, 0xff800000, 0x7fffffff, 0xffffffff], 101);
+    const expected = bits.slice(), bytes = pack(input, false, width);
+    assert.ok(bytes && bytes.length < input.byteLength * .6);
+    assert.deepEqual(bits, expected);
+    const dst = new Float32Array(input.length + 4).fill(-2);
+    unpackVertices(bytes, dst.subarray(2, -2), false, width);
+    assert.deepEqual(new Uint32Array(dst.buffer, 8, input.length), expected);
+    assert.equal(dst[1], -2);
+    assert.equal(dst.at(-2), -2);
+  }
+  assert.equal(pack(new Float32Array(4096), false, 3), null);
 }
 
 // With storage blocked, the same ground tile must survive multiple
@@ -135,11 +332,80 @@ assert.ok(MOBILE);
   assert.ok(Number.isFinite(b.boundingSphere.radius));
 }
 
+// Coplanar bricks can share corners only when all the packed surface
+// bits match, including little changes in the fourth masonry component.
+{
+  const g = new THREE.BufferGeometry(), n = 810;
+  const pos = new Float32Array(n * 3), tint = new Uint16Array(n * 4), uv = new Uint16Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    const k = i % 3;
+    pos.set([k, 0, k % 2], i * 3);
+    tint.set([244, 0xffff, k, 65534 + (i % 2)], i * 4);
+    uv.set([594, k * 977], i * 2);
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('masonry', new THREE.BufferAttribute(tint, 4, true));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2, true));
+  const compact = compactVertices(g);
+  assert.equal(compact.attributes.position.count, 6);
+  const flat = compact.toNonIndexed();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    assert.equal(flat.attributes[name].normalized, a.normalized);
+    assert.equal(flat.attributes[name].itemSize, a.itemSize);
+    assert.deepEqual(flat.attributes[name].array, a.array);
+  }
+  g.setAttribute('unaligned', new THREE.BufferAttribute(new Uint8Array(n), 1, true));
+  assert.equal(compactVertices(g), null);
+}
+
+// Small distant tiles should reconstruct exactly, including when a mesh
+// shares its geometry. Skip tiny buffers that wouldn't repay a descriptor.
+{
+  const g = new THREE.BufferGeometry(), pos = new Float32Array(540 * 3);
+  for (let i = 0; i < 540; i++) pos.set([i % 128, 0, i % 8], 3 * i);
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const root = new THREE.Group(), left = new THREE.Mesh(g), right = new THREE.Mesh(g);
+  root.add(left, right);
+  gpuOnly(root, { compact: true, pack });
+  assert.equal(left.geometry, right.geometry);
+  assert.equal(left.geometry.attributes.position.count, 128);
+  assert.ok(packedBuffer(left.geometry.attributes.position));
+  assert.deepEqual(left.geometry.toNonIndexed().attributes.position.array, pos);
+  const little = new THREE.PlaneGeometry();
+  gpuOnly(new THREE.Mesh(little), { pack });
+  assert.ok(!packedBuffer(little.attributes.position));
+}
+
+// Separate pieces of one hill use the same normals and colours. Keep
+// them shared through byte conversion, packing and deferred upload.
+{
+  const root = new THREE.Group();
+  const a = new THREE.PlaneGeometry(100, 100, 30, 30);
+  const b = a.clone();
+  b.setAttribute('normal', a.attributes.normal);
+  const paint = new THREE.BufferAttribute(new Float32Array(a.attributes.normal.count * 3).fill(.6), 3);
+  for (const g of [a, b]) {
+    g.setAttribute('color', paint);
+    root.add(new THREE.Mesh(g));
+  }
+  gpuOnly(root, { compact: true, pack });
+  for (const name of ['normal', 'color']) {
+    const attr = a.attributes[name];
+    assert.equal(attr, b.attributes[name]);
+    assert.ok(packedBuffer(attr));
+    assert.equal(attr.itemSize, 4);
+  }
+  assert.notEqual(a.attributes.position, b.attributes.position);
+  assert.equal(b.attributes.normal.getZ(0), 1);
+  assert.equal(a.attributes.color.getY(0), .6);
+}
+
 // An unvisited mesh doesn't inflate during measurements. First access is
 // lossless, subsequent writes work normally and the upload releases it.
 {
   const root = new THREE.Group(), g = new THREE.BufferGeometry();
-  const pos = new Float32Array(12288);
+  const reservation = new Float32Array(12576).fill(42);
+  const pos = reservation.subarray(0, 12288);
   for (let i = 0; i < pos.length; i++) pos[i] = (i % 22 - 11) / 7;
   const a = new THREE.BufferAttribute(pos, 3);
   const b = new THREE.BufferAttribute(new Uint16Array(8192), 1);
@@ -155,7 +421,7 @@ assert.ok(MOBILE);
   assert.equal(m.vertexMB * 1048576, pos.byteLength * 2 + b.count * 2);
   assert.ok(m.scriptMB < m.vertexMB * .6);
   const restored = a.array;
-  assert.deepEqual(new Uint8Array(restored.buffer), new Uint8Array(pos.buffer));
+  assert.deepEqual(new Uint8Array(restored.buffer), new Uint8Array(pos.buffer, 0, pos.byteLength));
   assert.ok(!packedBuffer(a));
   assert.equal(a.array, restored);
   assert.ok(Object.getOwnPropertyDescriptor(a, 'array').writable);
@@ -168,6 +434,56 @@ assert.ok(MOBILE);
   assert.equal(a.array.length, 0);
   assert.equal(b.array, fresh);
   assert.equal(measureScene(root).vertexMB, m.vertexMB);
+}
+
+// Fixed plants and ties can use a much smaller draw buffer. Check
+// both sides of cell boundaries against a brute-force visibility pass,
+// including per-instance colors and custom attributes in both LODs.
+{
+  const root = new THREE.Group();
+  const points = [];
+  for (let x = -240; x <= 240; x += 6) for (let z = -150; z <= 150; z += 10) points.push([x, x % 4, z]);
+  const props = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), points.length);
+  props.position.set(3, 7, -4);
+  const ids = new THREE.InstancedBufferAttribute(new Uint16Array(points.length * 2), 2);
+  props.geometry.setAttribute('root', ids);
+  points.forEach((p, i) => {
+    props.setMatrixAt(i, new THREE.Matrix4().makeTranslation(...p));
+    props.setColorAt(i, new THREE.Color(i, 0, 0));
+    ids.setXY(i, i, 2 * i);
+  });
+  detailRange(props, new THREE.BoxGeometry(), 13);
+  fixedDetailRange(props, 25);
+  root.add(props);
+  setupSceneCulling(root, [root]);
+  assert.equal(root.children.length, 2);
+  const held = props.instanceMatrix.array.byteLength + props.instanceColor.array.byteLength + ids.array.byteLength;
+  const m = measureScene(root);
+  assert.equal((m.scriptMB - m.vertexMB) * 1048576, held);
+  const eye = new THREE.Vector3();
+  for (const x of [-255, -26, 25, 76, 127, 178, 229, 500, 0]) for (const z of [25, -26, 76, 170, 0]) {
+    updateSceneCulling(eye.set(x, 0, z).add(props.position));
+    const expected = [[], []];
+    points.forEach(([u, v, w], i) => {
+      const d = Math.hypot(u - x, v, w - z);
+      if (d <= 25) expected[+(d >= 13)].push(i);
+    });
+    root.children.forEach((mesh, lod) => {
+      const cap = mesh.instanceMatrix.count, got = [];
+      assert.ok(mesh.count <= cap && cap < points.length / 4);
+      assert.equal(mesh.instanceColor.count, cap);
+      assert.equal(mesh.geometry.attributes.root.count, cap);
+      assert.equal(mesh.visible, !!mesh.count);
+      for (let j = 0; j < mesh.count; j++) {
+        const i = mesh.geometry.attributes.root.getX(j);
+        assert.equal(mesh.geometry.attributes.root.getY(j), 2 * i);
+        assert.equal(mesh.instanceColor.getX(j), i);
+        assert.deepEqual(Array.from(mesh.instanceMatrix.array.subarray(j * 16 + 12, j * 16 + 15)), points[i]);
+        got.push(i);
+      }
+      assert.deepEqual(got.sort((a, b) => a - b), expected[lod]);
+    });
+  }
 }
 
 // Gameplay owns the original indices, even for moving equipment.

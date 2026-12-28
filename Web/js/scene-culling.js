@@ -1,7 +1,8 @@
-import { TIER, XBOX } from './device-tier.js';
+import { TIER, XBOX, MOBILE } from './device-tier.js';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hot } from '../lamp-game.js';
+import { bucketKey } from './ground-core.js';
 
 // Spatial culling for the island-wide static geometry. Most of the town's street furniture and building massing is
 // built as a handful of instanced meshes spanning the whole island (bounding spheres ~7 km across), which three.js can
@@ -73,9 +74,49 @@ export function detailRange(mesh, far = null, distance = Infinity) {
   if (far && mesh.castShadow) mesh.userData.shadowStandIn = far;
 }
 
+// Only for props whose centres never move. On a phone keep a buffer
+// large enough for the busiest view, even if the entire city is built.
+export function fixedDetailRange(mesh, reach = mesh.userData.cullDistance * TIER.farCut) {
+  if (!MOBILE) return;
+  if (!mesh.userData.detailRange) detailRange(mesh);
+  mesh.userData.detailRange.fixedReach = reach;
+}
+
+// A view fits inside two adjacent columns and two adjacent rows.
+// Count their contents at each shared corner, including empty cells
+// between clusters. An instance lives in just one cell.
+function detailGrid(source, reach) {
+  const cells = new Map(), counts = new Map();
+  const span = 2 * reach + 1;
+  const a = source.instanceMatrix.array;
+  let capacity = 1;
+  for (let i = 0; i < source.count; i++) {
+    const x = Math.floor(a[i * 16 + 12] / span), z = Math.floor(a[i * 16 + 14] / span);
+    const key = bucketKey(x, z);
+    if (!cells.has(key)) cells.set(key, { x, z, ids: [] });
+    cells.get(key).ids.push(i);
+  }
+  for (const { x, z, ids } of cells.values()) {
+    for (let i = x - 1; i <= x; i++) for (let j = z - 1; j <= z; j++) {
+      const corner = bucketKey(i, j);
+      const count = (counts.get(corner) || 0) + ids.length;
+      counts.set(corner, count);
+      capacity = Math.max(capacity, count);
+    }
+  }
+  return { cells, span, capacity };
+}
+
 function detailBatches(source) {
-  const { far, distance } = source.userData.detailRange;
-  const reach = source.userData.cullDistance * TIER.farCut;
+  const { far, distance, fixedReach } = source.userData.detailRange;
+  const reach = fixedReach ?? source.userData.cullDistance * TIER.farCut;
+  const grid = fixedReach && detailGrid(source, reach);
+  const capacity = grid ? grid.capacity : source.count;
+  const copyField = a => {
+    if (!grid) return a.clone();
+    const out = new THREE.InstancedBufferAttribute(a.array.slice(0, capacity * a.itemSize), a.itemSize, a.normalized);
+    return out.setUsage(a.usage);
+  };
   // Static instance data (e.g. the sampled heights at the legs
   // of a bench) must follow the matrix, even as its batch changes.
   // Preserve the authoritative buffers before compacting the near
@@ -83,8 +124,8 @@ function detailBatches(source) {
   const fields = Object.entries(source.geometry.attributes)
     .filter(([, attr]) => attr.isInstancedBufferAttribute);
   const batch = (geometry, suffix) => {
-    for (const [key, attr] of fields) geometry.setAttribute(key, attr.clone());
-    const m = new THREE.InstancedMesh(geometry, source.material, source.count);
+    for (const [key, attr] of fields) geometry.setAttribute(key, copyField(attr));
+    const m = new THREE.InstancedMesh(geometry, source.material, capacity);
     copyObjectState(m, source);
     delete m.userData.detailRange;
     delete m.userData.shadowStandIn;
@@ -95,12 +136,17 @@ function detailBatches(source) {
     m.count = 1;
     m.instanceMatrix.array.set(source.instanceMatrix.array.subarray(0, 16));
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    if (source.instanceColor) m.instanceColor = source.instanceColor.clone().setUsage(THREE.DynamicDrawUsage);
+    if (source.instanceColor) m.instanceColor = copyField(source.instanceColor).setUsage(THREE.DynamicDrawUsage);
     source.parent.add(m);
     m.updateMatrixWorld(true);
     return m;
   };
   const close = batch(source.geometry, '');
+  // show() keeps these off-scene buffers alive. Count them once on the
+  // script side, even when there are separate near and far draw buffers.
+  close.userData.detailSourceBytes = source.instanceMatrix.array.byteLength
+    + (source.instanceColor?.array.byteLength || 0)
+    + fields.reduce((n, [, a]) => n + a.array.byteLength, 0);
   const distant = far ? batch(far, 'Far') : null;
   source.removeFromParent();
   let mx = Infinity, mz = Infinity, my = Infinity, poses = -1, shades = -1;
@@ -128,10 +174,11 @@ function detailBatches(source) {
     close.count = 0;
     if (distant) distant.count = 0;
     const src = a.array;
-    for (let i = 0, j = 0; i < source.count; i++, j += 16) {
+    function copy(i) {
+      const j = i * 16;
       const dx = src[j + 12] - x, dy = src[j + 13] - y, dz = src[j + 14] - z;
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > reach * reach) continue;
+      if (d2 > reach * reach) return;
       const m = distant && d2 >= distance * distance ? distant : close;
       const dst = m.instanceMatrix.array;
       const offset = m.count * 16;
@@ -142,6 +189,15 @@ function detailBatches(source) {
         for (let k = 0; k < width; k++) out[m.count * width + k] = attr.array[i * width + k];
       }
       m.count++;
+    }
+    if (grid) {
+      const ix = Math.floor((x - reach) / grid.span), iz = Math.floor((z - reach) / grid.span);
+      for (let u = ix; u <= ix + 1; u++) for (let v = iz; v <= iz + 1; v++) {
+        const cell = grid.cells.get(bucketKey(u, v));
+        if (cell) for (const i of cell.ids) copy(i);
+      }
+    } else {
+      for (let i = 0; i < source.count; i++) copy(i);
     }
     upload(close);
     if (distant) upload(distant);

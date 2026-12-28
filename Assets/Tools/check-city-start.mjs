@@ -67,4 +67,36 @@ await assert.rejects(interrupted, /stopped/);
 pool.close();
 assert.ok(workers.every(w => w.closed));
 await assert.rejects(pool.cut(1, city, [], []), /stopped/);
+// Cold start. Three layers queue at once on the same pair. Check that
+// a failed lane can restart without dropping a layer or resending the
+// other lane's survey. Shutting down must also stop work still queued.
+const start = groundCutters();
+const queue = (slot, v) => {
+  const p = new Uint8Array([v]);
+  return start.enqueue(slot, city, p, [p.buffer]);
+};
+const before = workers.length;
+const pending = [queue(0, 1), queue(1, 2), queue(0, 3), queue(1, 4), queue(0, 5)];
+await Promise.resolve();
+assert.equal(workers.length, before + 2);
+const [left, right] = workers.slice(before);
+assert.deepEqual(left.sent.map(s => s.pieces[0]), [1]);
+right.finish();
+left.onerror(new Error('lost first worker'));
+await assert.rejects(pending[0], /lost first/);
+assert.deepEqual(await pending[1], new Uint8Array([2]));
+assert.ok(left.closed);
+assert.equal(workers.length, before + 3);
+const fresh = workers.at(-1);
+assert.deepEqual(fresh.sent.map(s => s.ground), [city]);
+assert.deepEqual(right.sent.map(s => s.ground), [city, null]);
+right.finish();
+fresh.finish();
+assert.deepEqual(await Promise.all(pending.slice(2, 4)), [new Uint8Array([3]), new Uint8Array([4])]);
+assert.deepEqual(fresh.sent.map(s => s.ground), [city, null]);
+const last = queue(0, 6);
+start.close();
+await Promise.all([pending[4], last].map(p => assert.rejects(p, /stopped/)));
+assert.equal(workers.length, before + 3);
+assert.ok(workers.every(w => w.closed));
 console.log('Startup workers reuse each survey, isolate failed batches and release all slots. Browser fallback yields between jobs.');

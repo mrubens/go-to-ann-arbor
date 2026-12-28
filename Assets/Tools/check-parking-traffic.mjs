@@ -26,6 +26,17 @@ const point = (s, off = 0) => {
   return { x, z, y: groundHeight(x, z) };
 };
 const focus = point(20);
+// Main Street and the market have arrival points on active lanes.
+const passing = { ...point(12), edge:e, ay:focus.y, speed:10, half:2.5,
+  yaw:Math.atan2(e.dx,e.dz), yawOffset:0, halfWidth:.91, halfL:2.5 };
+traffic.vehicles.push(passing);
+assert.ok(traffic.blocksArrival(point(12), 0, {}, 'person'));
+assert.ok(traffic.blocksArrival(point(18), 0, {}, 'dog'), 'moving into the landing');
+assert.ok(!traffic.blocksArrival(point(8), 0, {}, 'person'), 'already passed');
+assert.ok(!traffic.blocksArrival(point(12, 4), 0, {}, 'person'), 'beside the car');
+assert.ok(!traffic.blocksArrival({ ...point(12), y:focus.y + 5 }, 0, {}, 'person'), 'overpass');
+assert.equal(passing.speed, 10);
+traffic.vehicles.pop();
 let clock = 30;
 const step = () => traffic.update(1 / 30, (clock += 1 / 30), focus, null, 'person');
 step();

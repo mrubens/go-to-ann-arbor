@@ -10,6 +10,7 @@ import { railGrid } from './rail-grid.js';
 import { crossingHardware } from './rail-signals.js';
 import { railBed, sleepers, TIE_STEP } from './rail-bed.js';
 import { TIER } from './device-tier.js';
+import { fixedDetailRange } from './scene-culling.js';
 import { transitClock } from './game-clock.js';
 import { localTime } from './theride.js';
 import { platformTop } from './depot-site.js';
@@ -186,6 +187,13 @@ function girderSteel(crossings) {
 // bridge ways run on over the embankment's slopes, girders 40 to 60 m long over grass)
 function streetCrossings(p) {
   const n = p.x.length - 1, out = [];
+  // A railway bridge covers very little of the road map. Include
+  // every bend in its bounds before testing the individual segments.
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i <= n; i++) {
+    x0 = Math.min(x0, p.x[i]); x1 = Math.max(x1, p.x[i]);
+    z0 = Math.min(z0, p.z[i]); z1 = Math.max(z1, p.z[i]);
+  }
   const hit = (ax, az, bx, bz, cx, cz, dx, dz) => {
     const den = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
     if (Math.abs(den) < 1e-9) return null;
@@ -195,6 +203,8 @@ function streetCrossings(p) {
   for (const r of GEO.roads || []) {
     const q = r[r.length - 1];
     for (let k = 0; k + 3 < q.length; k += 2) {
+      if (Math.max(q[k], q[k + 2]) < x0 || Math.min(q[k], q[k + 2]) > x1 ||
+          Math.max(q[k + 1], q[k + 3]) < z0 || Math.min(q[k + 1], q[k + 3]) > z1) continue;
       for (let i = 0; i < n; i++) {
         const t = hit(p.x[i], p.z[i], p.x[i + 1], p.z[i + 1], q[k], q[k + 1], q[k + 2], q[k + 3]);
         if (t === null) continue;
@@ -572,6 +582,8 @@ function buildRailways(group, crossings = [], wolverine = null) {
     q.setFromAxisAngle(up, ties[i * 4 + 3]);
     tieMesh.setMatrixAt(i, m.compose(v.set(ties[i * 4], ties[i * 4 + 1], ties[i * 4 + 2]), q, one));
   }
+  // On phones keep the sleepers all the way to the streamed ground edge.
+  fixedDetailRange(tieMesh, TIER.stream);
   group.add(tieMesh);
 
   // The trains, one on each long line

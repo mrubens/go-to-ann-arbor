@@ -211,7 +211,7 @@ console.log('Stadium run-up, airborne crossing, clean landing and interrupted ju
 
 const { readFileSync } = await import('node:fs');
 const { librarySites, blockAt } = await import('../../Web/js/city-config.js');
-const { makeBoxes, treeTown, FieldVisits } = await import('../../Web/js/passport-walks.js');
+const { makeBoxes, treeTown, treeArrival, FieldVisits } = await import('../../Web/js/passport-walks.js');
 const { makeFishGuide, recordFish, importFish } = await import('../../Web/js/passport-fish.js');
 const { SPECIES, SPOTS, BAITS } = await import('../../Web/js/fishing-data.js');
 const { plates } = await import('../../Web/js/passport-art.js');
@@ -221,6 +221,14 @@ assert.equal(boxes.entries.length,20);
 for (const e of boxes.entries) assert.ok(points.some(p=>p.x===e.x && p.z===e.z),e.name+' is actually drawn');
 assert.deepEqual(makeBoxes([0,0,...libraries]).entries.map(e=>e.id),boxes.entries.map(e=>e.id));
 assert.equal(treeTown.entries.length,59);
+assert.equal(treeArrival(0, 0), null);
+for (const e of treeTown.entries) {
+  const at = treeArrival(e.near.x, e.near.z);
+  const dx = e.near.x - at.x, dz = e.near.z - at.z;
+  assert.ok(Math.hypot(dx, dz) >= 3.599, e.name);
+  assert.ok(Math.hypot(e.x - at.x, e.z - at.z) < 3.601, e.name);
+  assert.equal(at.heading, Math.atan2(dx, dz));
+}
 assert.match(treeTown.entries[0].fact,/89 feet across, 82 feet high/);
 for(const e of treeTown.entries.slice(0,6)) assert.ok(blockAt(e.near.x,e.near.z)?.parkName,e.name);
 

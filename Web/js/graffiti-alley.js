@@ -160,12 +160,18 @@ function reshapedStructure() {
   return { from: b, to: { ...b, maxZ, polygons: b.polygons.map((p, i) => (i === k ? { outer, holes: p.holes || [] } : p)) } };
 }
 
-function buildGraffitiAlley(group, colliders) {
+// Three large canvases, independent of the ground and street layout.
+// A phone can yield to the browser between murals while the survey loads.
+export function* alleyPaint() {
+  yield paintTexture(2048, 512, 41, false);
+  yield paintTexture(2048, 512, 97, false);
+  yield paintTexture(512, 1024, 13, true);
+}
+
+function buildGraffitiAlley(group, colliders, paint = alleyPaint()) {
   const reshape = reshapedStructure();
   const g = Math.min(groundHeight(487, 3), groundHeight(487, 17)) - 0.2;
-  const walls = paintMaterial(paintTexture(2048, 512, 41, false));
-  const walls2 = paintMaterial(paintTexture(2048, 512, 97, false));
-  const floorMat = paintMaterial(paintTexture(512, 1024, 13, true));
+  const [walls, walls2, floorMat] = Array.from(paint, paintMaterial);
   const H = 6.4;
   const parts = [
     // the shops' wall, facing east; the theater's, facing west

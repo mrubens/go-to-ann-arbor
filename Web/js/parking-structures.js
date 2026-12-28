@@ -415,6 +415,9 @@ function createParkingStructures(group, data) {
       addGlenSkywalk({ y: glenY, parts, blocks, colliders, buildings: REAL_BUILDINGS, painted, obbOf, lean: LEAN });
     }
     const mesh = new THREE.Mesh(mergeGeometries(parts), null);
+    // The ramp and floor queries below keep this garage's closures alive.
+    // The merged geometry owns its buffers. Drop every construction piece.
+    parts.length = body.length = 0;
     mesh.name = s.name || 'Parking structure';
     mesh.castShadow = mesh.receiveShadow = true;
     built.push(mesh);
@@ -461,7 +464,7 @@ function createParkingStructures(group, data) {
     floors += levels;
 
     // where someone stands on it
-    const rec = { poly, minX, maxX, minZ, maxZ, local, uA, uB, v0, v1, topK, deckY, rampY, levels, roofY, bank };
+    const rec = { poly, minX, maxX, minZ, maxZ, local, uA, uB, v0, v1, topK, deckY, rampY, levels, roofY, bank, heading: Math.atan2(ux, uz) };
     for (let ix = Math.floor(minX / CELL); ix <= Math.floor(maxX / CELL); ix++) {
       for (let iz = Math.floor(minZ / CELL); iz <= Math.floor(maxZ / CELL); iz++) {
         const key = ix * 100000 + iz;
@@ -512,6 +515,18 @@ function createParkingStructures(group, data) {
   inst(flat(new THREE.BoxGeometry(1.25, 0.08, 0.3)), lit, fixtures, LEAN ? 120 : 220);
   inst(flat(new THREE.BoxGeometry(0.55, 0.12, 0.32)), lit, heads, LEAN ? 200 : 420);
 
+  // The first ramp is walled in on three sides. The pavement below
+  // it is unreachable, even where there is room for a player to stand.
+  const firstRamp = (x, z) => {
+    const list = bucket.get(Math.floor(x / CELL) * 100000 + Math.floor(z / CELL));
+    if (list) for (const r of list) {
+      const [u, v] = r.local(x, z);
+      if (u >= r.uA && u <= r.uB && v >= r.v0 && v <= r.v1 && polygonContains(r.poly, x, z)) {
+        return { y: r.rampY(0, (u - r.uA) / (r.uB - r.uA)), heading: r.heading };
+      }
+    }
+    return null;
+  };
   // the highest deck or ramp under (x, z) within a step above y, or -Infinity
   const top = (x, z, y) => {
     if (!(y > -Infinity)) return -Infinity;
@@ -564,7 +579,7 @@ function createParkingStructures(group, data) {
     return !!list && list.some((r) => x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ && polygonContains(r.poly, x, z));
   };
   log(`[parking structures] ${built.length} structures, ${floors} floors, ${stalls.length} cars parked in them`);
-  return { count: built.length, colliders, footprints, stalls, launches, top, ceiling, inside, signBands };
+  return { count: built.length, colliders, footprints, stalls, launches, top, ceiling, inside, firstRamp, signBands };
 }
 
 async function buildParkingStructures(group) {

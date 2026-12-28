@@ -1,4 +1,4 @@
-// One cutter per core for consecutive batches of the same ground layer.
+// One cutter per core for consecutive batches of ground layers.
 // Batches run in order. Each worker holds the read-only mesh and river
 // (over 11 MiB), so send them once and release all workers after the cut.
 export function groundCutters() {
@@ -44,9 +44,21 @@ export function groundCutters() {
     }
   }
 
+  // The initial yards, streets and tiles can arrive at once. Keep their
+  // cuts in order per core. A failed cut should only reject its caller,
+  // and a finished worker's queue must not retain the returned mesh.
+  const tails = new Map();
+  function enqueue(i, ground, pieces, transfer) {
+    const prior = tails.get(i) || Promise.resolve();
+    const answer = prior.then(() => cut(i, ground, pieces, transfer));
+    tails.set(i, answer.then(() => {}, () => {}));
+    return answer;
+  }
+
   function close() {
     closed = true;
+    tails.clear();
     for (const i of slots.keys()) release(i);
   }
-  return { cut, close };
+  return { cut, enqueue, close };
 }

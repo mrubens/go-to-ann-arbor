@@ -1,6 +1,7 @@
 import { LOCAL_RANGE, streetFlow, streetRate } from './street-flow.js';
 import { transitClock } from './game-clock.js';
 import { TIER, XBOX } from './device-tier.js';
+import { fleetGeometry } from './fleet-shapes.js';
 import { hearHorn, answerHorn } from './car-horn.js';
 import { carCasters, carRoofHeight, SHADE_REACH } from './car-shade.js';
 import { SHADOW_PROXY_LAYER } from './scene-culling.js';
@@ -21,8 +22,6 @@ import { cityUniforms, createContactShadowMaterial, createCarFlareMaterial } fro
 import { HEADLIGHTS, createVehicleHeadlight, placeVehicleHeadlight } from './vehicle-lights.js';
 import {
   BODY_SPECS,
-  buildCarGeometry,
-  buildCarProxyGeometry,
   buildSteerableWheelGeo,
   createCarWheelMaterial,
   carAttributes,
@@ -44,7 +43,7 @@ import {
 import { groundHeight, groundTilt, deckTop, groundNear, streetDeckTop, OVERPASS_STREETS, riverDepth } from './terrain.js';
 import { bowlSurface, carSurface } from './stadium-shape.js';
 import { polygonBoxOverlaps } from './building-collision.js';
-import { MOTO_SPECS, HELMET_OF, HELMET_PAINTS, buildMotoGeometry, buildHelmetGeometry, createMotoMaterial, motoRiderPose } from './motorcycles.js';
+import { MOTO_SPECS, HELMET_OF, HELMET_PAINTS, buildHelmetGeometry, createMotoMaterial, motoRiderPose } from './motorcycles.js';
 import { PersonCrowd, PersonRig, PEDESTRIAN_DIVE_DURATION } from './pedestrians.js';
 import { speedLimitAt } from './speed-limits.js';
 import { corridorsOf } from './safety-corridors.js';
@@ -479,7 +478,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
         return new THREE.InstancedMesh(g, mat, n);
       };
       const drive = kind === 'bicycle' || kind === 'ebike' ? cycles.build(spec, n) : null;
-      bodies[kind] = { near: drive?.body ?? lodMesh(buildMotoGeometry(spec, true)), far: lodMesh(buildMotoGeometry(spec, false)), shadow: footprint(spec), drive };
+      bodies[kind] = { near: drive?.body ?? lodMesh(fleetGeometry(spec)), far: lodMesh(fleetGeometry(spec, 'proxy')), shadow: footprint(spec), drive };
       continue;
     }
     const spec = BODY_SPECS[kind];
@@ -489,8 +488,8 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       return new THREE.InstancedMesh(g, mat, n);
     };
     bodies[kind] = {
-      near: lodMesh(buildCarGeometry(spec, false)),
-      far: lodMesh(buildCarProxyGeometry(spec)),
+      near: lodMesh(fleetGeometry(spec)),
+      far: lodMesh(fleetGeometry(spec, 'proxy')),
       shadow: footprint(spec)
     };
   }
@@ -2616,6 +2615,35 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
   }
 
   const _rb = { x: 0, z: 0, yaw: 0, y: 0 }, _rbList = [_rb], rollbacksOut = [];
+  // Use the same footprints as a collision, allowing a passing car
+  // another half second to clear the landing spot. No impulse or hit
+  // notification should be needed to separate them on the first frame.
+  function blocksArrival(p, heading, entity, mode) {
+    const a = { x: p.x, z: p.z, sin: Math.sin(heading), cos: Math.cos(heading) };
+    playerSize(a, entity, mode);
+    const b = {}, hit = {};
+    function crosses(v) {
+      const forward = v.speed * .25;
+      b.x += b.sin * forward;
+      b.z += b.cos * forward;
+      b.halfL += Math.abs(forward) + .1;
+      b.halfW += .1;
+      return vehicleContact(a, b, hit);
+    }
+    for (const v of vehicles) {
+      if (!v.edge) continue;
+      const reach = v.half + (v.tail || 0) + a.halfL + a.halfW + Math.abs(v.speed) * .5 + 1;
+      if (Math.abs(v.x - p.x) > reach || Math.abs(v.z - p.z) > reach || apart(p.y, v)) continue;
+      readTrafficBody(v, b);
+      if (crosses(v)) return true;
+      if (v.tr) {
+        readTrailerBody(v, b);
+        if (crosses(v)) return true;
+      }
+    }
+    return false;
+  }
+
   function collideWithPlayer(v, player) {
     const pe = player.entity;
     if (pe.footing?.over === v) return;
@@ -4917,6 +4945,9 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
       rec.vx = rec.fx * speed + (entity.vx || 0);
       rec.vz = rec.fz * speed + (entity.vz || 0);
     }
+    playerSize(rec, entity, mode);
+  }
+  function playerSize(rec, entity, mode) {
     rec.halfW = mode === 'cyclist' ? 0.35 : (mode === 'person' || mode === 'dog') ? 0.32 : entity?.boxW ?? 0.86;
     rec.halfL = mode === 'cyclist' ? 0.85 : mode === 'person' ? 0.32 : mode === 'dog' ? 0.65 : entity?.boxL ?? 2.18;
   }
@@ -5516,7 +5547,7 @@ function createTrafficSystem(scene, sidewalks, obstacles, signalIntersections, c
     spawnCollisionSparks,
     setBoatOffListener,
     takeCar,
-    nearestCar,
+    nearestCar, blocksArrival,
     // Lamp: parked cars pulling out and traffic pulling in to park (parked-life.js)
     laneBeside,
     laneFree,
@@ -5754,8 +5785,8 @@ function createHighwayTraffic(scene, lanes, opts = {}) {
   for (const kind of KINDS) {
     const spec = BODY_SPECS[kind];
     const n = Math.max(1, counts[kind]);
-    meshes[kind] = [0, 1, 2].map((lod) => {
-      const geo = lod === 2 ? buildCarProxyGeometry(spec) : buildCarGeometry(spec, lod === 0);
+    meshes[kind] = ['whole', 'body', 'proxy'].map((level, lod) => {
+      const geo = fleetGeometry(spec, level);
       carAttributes(geo, n);
       const mesh = new THREE.InstancedMesh(geo, createLoftedCarMaterial(spec), n);
       mesh.count = 0;

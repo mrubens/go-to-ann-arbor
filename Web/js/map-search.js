@@ -3,6 +3,60 @@
 
 import { southBandemer } from './bandemer-site.js';
 
+// A pin with a viewpoint can launch its Teleport trip. Fishing signs
+// and trees have their own approach on foot. Argo's pin is in the
+// channel, so only capture a close hit on it or on a tree. Even at
+// low zoom the surrounding water and streets stay freely selectable.
+export function landingPin(landmarks, point, radius) {
+  let best = null;
+  for (const l of landmarks) {
+    const argo = l.id === 'cascades';
+    const trip = argo || l.overview || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark';
+    if (!trip && l.art !== 'fish' && l.art !== 'hook' && l.art !== 'tree') continue;
+    const d = Math.hypot(l.x - point.x, l.z - point.z);
+    if (d >= radius || ((argo || l.art === 'tree') && d > 2.5)) continue;
+    best = { x: l.x, z: l.z, key: trip ? l.id : null };
+    radius = d;
+  }
+  return best;
+}
+
+// A label can be beyond the playable edge. Aim for the closest stretch
+// of the same street in town and face along it, respecting one-way roads.
+// Keep its survey name to distinguish the two levels at an overpass.
+export function streetTarget(label, matches, inside) {
+  const middle = label.anchors[Math.floor(label.anchors.length / 2)];
+  const street = label.road.raw ?? label.road.name;
+  let target = { x: middle.x, z: middle.z, street };
+  let distance = Infinity;
+  for (const { road } of matches) {
+    if ((road.raw ?? road.name) !== street) continue;
+    for (let i = 1; i < road.pts.length; i++) {
+      const a = road.pts[i-1], b = road.pts[i];
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz);
+      if (!len) continue;
+      // Stay clear of intersections and prefer the projection of the
+      // label. Either end can still be in bounds if that point isn't.
+      const inset = Math.min(.5, 8 / len);
+      const t = ((middle.x-a.x)*dx + (middle.z-a.z)*dz) / (len*len);
+      for (const u of [Math.max(inset, Math.min(1-inset, t)), inset, 1-inset]) {
+        const x = a.x + u*dx, z = a.z + u*dz;
+        const d = Math.hypot(x-middle.x, z-middle.z);
+        if (d >= distance || !inside(x, z)) continue;
+        const ahead = 15 / len;
+        let dir = road.dir || 1;
+        if (!inside(x + dir*dx*ahead, z + dir*dz*ahead)) {
+          if (road.dir || !inside(x - dx*ahead, z - dz*ahead)) continue;
+          dir = -1;
+        }
+        target = { x, z, street, heading: Math.atan2(dx*dir, dz*dir) };
+        distance = d;
+      }
+    }
+  }
+  return target;
+}
+
 /** A text's words: lower case, letters and digits ('Michigan Stadium (The Big House)' → michigan stadium the big house) */
 const words = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 

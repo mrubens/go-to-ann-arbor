@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
-import { TIER, uploadOnce } from './device-tier.js';
+import { TIER, MOBILE, uploadOnce } from './device-tier.js';
+import { dropBuffers } from './gpu-only.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { log, save, load } from '../lamp-game.js';
 import { groundHeight, drapeGeometry, drawOver } from './terrain.js';
@@ -907,7 +908,13 @@ function createAirport(group) {
     }
     if (v.mesh) {
       v.mesh.removeFromParent();
-      for (const m of v.mesh.children) m.geometry.dispose();
+      for (const m of v.mesh.children) {
+        // A saved truck can be taken before its first draw. Remove those
+        // private buffers from the phone's upload queue as well.
+        const g = m.geometry;
+        if (MOBILE) dropBuffers([...Object.values(g.attributes), g.index]);
+        g.dispose();
+      }
       v.mesh = null;
     }
     if (v.boxes.length) {

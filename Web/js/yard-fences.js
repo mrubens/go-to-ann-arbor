@@ -255,9 +255,10 @@ async function createYardFences(scene, { x = 0, z = 0 } = {}) {
     }
     if (next !== null) build(next);
   }
-  // every square within reach at once, before the first frame
-  function prime(px, pz) {
-    for (const k of keys) if (!built.has(k) && distance(k, px, pz) < REACH) build(k);
+  // Start with all squares in reach. For a teleport only the squares
+  // touching the landing area need to be in the collision grid now.
+  function prime(px, pz, reach = REACH) {
+    for (const k of keys) if (!built.has(k) && distance(k, px, pz) < reach) build(k);
   }
   prime(x, z);
   console.info(`[yard fences] ${keys.reduce((n, k) => n + squares.get(k).n, 0)} fences and hedges in ${keys.length} squares, ${built.size} built near the start (within ${REACH} m, let go past ${KEEP} m)`);

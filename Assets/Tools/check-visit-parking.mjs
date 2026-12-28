@@ -80,7 +80,7 @@ parkedCars.visitStalls(3989, 321);
 assert.ok(downtown.every(s => s.occ === null), 'unloaded stalls retained their cars');
 assert.equal(bay.occ, null);
 assert.ok(!parkedCars.isDriven(arriving));
-parkedCars.visitStalls(-23, 228);
+parkedCars.prepareArrival(-23, 228);
 assert.equal(downtown[0].occ, null);
 assert.ok(downtown[1].occ, 'parking did not return');
 const restored = downtown[1].occ;

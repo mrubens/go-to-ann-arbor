@@ -91,7 +91,10 @@ export function uploadOnce(tex) {
   const image = tex.image, was = tex.onUpdate;
   tex.onUpdate = (t) => {
     was?.(t);
-    if (t.image === image && image?.width > 1) image.width = image.height = 1;
+    if (t.image === image && image?.width > 1) {
+      t.userData.uploadedPixels = image.width * image.height;
+      image.width = image.height = 1;
+    }
   };
   return tex;
 }

@@ -61,6 +61,7 @@ const CORE = [[-300, 700, -170, 300], [700, 1450, -250, 820], [-120, 420, 1250, 
 const inCore = (x, z) => CORE.some(([x0, x1, z0, z1]) => x > x0 && x < x1 && z > z0 && z < z1);
 import { groundHeight } from './terrain.js';
 import { polygonContains, polygonBoxOverlaps } from './building-collision.js';
+import { staticGrid } from './static-grid.js';
 import { pavedPlazaRects, parkTreeSites, sidewalkBlocks } from './city-grid.js';
 import { GRANDSTANDS } from './football-fields.js';
 // the lawns sit this far over the ground (city-grid.js): a house or church floor stands on them
@@ -380,19 +381,36 @@ async function buildCityBlocks(scene, landmarkColliders = [], addresses = null, 
   // (and one it runs into, as the parking structure down Graffiti Alley, gives the block cut back to its own face; a
   // block that's replaced is left out before it's reshaped)
   const reshaped = new Map(landmarkColliders.filter((c) => c.reshapes).map((c) => [c.reshapes.from, c.reshapes.to]));
-  // (only the few landmark colliders without keepsSurvey clear the blocks under them: tested alone, not all thousands)
-  const clearers = landmarkColliders.filter((c) => !c.keepsSurvey);
-  // (outlines the survey has that aren't buildings to draw, by a point inside each: the ramp down to the underground
-  // Library Lane garage on S Fifth Ave's east curb, which stood at the curb as a small brick building with a door)
-  const NOT_BUILDINGS = [[196.75, 107.75]];
-  const notBuilding = (b) => NOT_BUILDINGS.some(([x, z]) => x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ
-    && b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, x, z)));
-  const surveyedBuildings = REAL_BUILDINGS.concat(airportBuildings()).filter((b) => !replaced.has(b) && !notBuilding(b)
-    && !GRANDSTANDS.some(([x, z]) => b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, x, z)))).map((b) => reshaped.get(b) || b).filter((b) => !LANDMARK_RESERVE.some((h) =>
-    b.polygons.some((p) => polygonContains({ outer: p.outer, holes: [] }, h.x, h.z)))
-    && !clearers.some((c) => b.minX < c.maxX && b.maxX > c.minX && b.minZ < c.maxZ && b.maxZ > c.minZ
-      && b.polygons.some((p) => polygonBoxOverlaps(p, (c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2,
-        (c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2))));
+  // Test each surveyed building only against the hand-built landmarks
+  // in its cells. Keep the exact polygon test for courtyards and gaps.
+  const clearers = landmarkColliders.filter(c => !c.keepsSurvey);
+  const cell = 128;
+  const { bucket, start, ids } = staticGrid(cell, visit => {
+    clearers.forEach((c, i) => visit(c.minX, c.minZ, c.maxX, c.maxZ, i));
+  });
+  function cleared(b) {
+    for (let iz = Math.floor(b.minZ / cell); iz <= Math.floor(b.maxZ / cell); iz++) {
+      for (let ix = Math.floor(b.minX / cell); ix <= Math.floor(b.maxX / cell); ix++) {
+        const k = bucket(ix, iz);
+        if (k < 0) continue;
+        for (let i = start[k]; i < start[k + 1]; i++) {
+          const c = clearers[ids[i]];
+          if (b.minX >= c.maxX || b.maxX <= c.minX || b.minZ >= c.maxZ || b.maxZ <= c.minZ) continue;
+          if (b.polygons.some(p => polygonBoxOverlaps(p, (c.minX + c.maxX) / 2, (c.minZ + c.maxZ) / 2,
+            (c.maxX - c.minX) / 2, (c.maxZ - c.minZ) / 2))) return true;
+        }
+      }
+    }
+    return false;
+  }
+  // Outlines already represented by a model, including the ramp down to
+  // the Library Lane garage and the football fields' grandstands.
+  const covers = (b, x, z) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ
+    && b.polygons.some(p => polygonContains({ outer: p.outer, holes: [] }, x, z));
+  const surveyedBuildings = REAL_BUILDINGS.concat(airportBuildings())
+    .filter(b => !replaced.has(b) && !covers(b, 196.75, 107.75) && !GRANDSTANDS.some(([x, z]) => covers(b, x, z)))
+    .map(b => reshaped.get(b) || b)
+    .filter(b => !LANDMARK_RESERVE.some(h => covers(b, h.x, h.z)) && !cleared(b));
   const landmarkReserves = [...LANDMARK_RESERVE, ...landmarkColliders.map((c) =>
     ({ x0: c.minX, x1: c.maxX, z0: c.minZ, z1: c.maxZ, height: c.maxY ?? Infinity, polygon: c.polygon }))];
   const hitR = (a, x0, x1, z0, z1) => a.x0 < x1 && a.x1 > x0 && a.z0 < z1 && a.z1 > z0;

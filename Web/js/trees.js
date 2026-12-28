@@ -2244,10 +2244,11 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     const { shape, at } = l.trees[k], src = shape.attributes.position.array;
     for (let v = 0; v < src.length; v += 3) _lay.fromArray(src, v).applyMatrix4(matrix).toArray(dst, at + v);
   }
-  for (const l of lit.values()) {
+  function installLights(l) {
     let verts = 0, indices = 0;
     for (const t of l.trees) { t.at = verts * 3; verts += t.shape.attributes.position.count; indices += t.shape.index.count; }
-    const position = new Float32Array(verts * 3), bulb = new Float32Array(verts * 3), index = new Uint32Array(indices);
+    const position = new Float32Array(verts * 3), bulb = new Float32Array(verts * 3);
+    const index = verts < 65536 ? new Uint16Array(indices) : new Uint32Array(indices);
     let io = 0;
     for (const t of l.trees) {
       bulb.set(t.shape.attributes.bulb.array, t.at);
@@ -2261,22 +2262,35 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     geo.setIndex(new THREE.BufferAttribute(index, 1));
     const m = new THREE.Mesh(geo, lightStringMaterial(lightReach));
     l.mesh = m;
-    l.trees.forEach((t, k) => lay(l, k, t.matrix, position));
+    l.trees.forEach((t, k) => lay(l, k, t.now || t.matrix, position));
     geo.computeBoundingBox();
     geo.computeBoundingSphere();
     gpuOnly(m);
     m.name = 'TreeLights';
+    m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
     m.visible = false;
     if (litMeshes.length) m.userData.sharesPipelineWith = litMeshes[0];
     group.add(m);
     litMeshes.push(m);
   }
+  // On phones keep just a box for each unvisited square. The species'
+  // strings are shared. Expand them into world-space vertices only when
+  // the holiday lights could show, before testing the exact mesh bounds.
+  const lightBox = new THREE.Box3();
+  for (const l of lit.values()) {
+    if (!MOBILE) { installLights(l); continue; }
+    l.box = new THREE.Box3();
+    for (const t of l.trees) l.box.union(lightBox.copy(t.shape.boundingBox).applyMatrix4(t.matrix));
+  }
   function showLights(p) {
-    if (!litMeshes.length) return;
+    if (!lit.size) return;
     const dusk = THREE.MathUtils.smoothstep(cityUniforms.uInteriorGlow.value, 0.36, 1.23);
     const far = (150 + 210 * dusk) * Math.max(0.6, TIER.farCut);
     lightReach.value = far;
     const on = festive();
+    if (on && MOBILE) for (const l of lit.values()) {
+      if (!l.mesh && l.box.distanceToPoint(p) <= far + 1) installLights(l);
+    }
     for (const m of litMeshes) {
       const box = m.geometry.boundingBox;
       m.visible = on && box.distanceToPoint(p) < far;
@@ -2341,7 +2355,12 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
     matrix.toArray(mats, i * 16);
     // its Christmas lights go over with it
     const lights = litOf.get(i);
-    if (lights?.[0].mesh) {
+    if (lights && !lights[0].mesh) {
+      // A tree can fall in summer and still be down in December.
+      const [l, k] = lights, t = l.trees[k];
+      t.now = matrix.clone();
+      l.box.union(lightBox.copy(t.shape.boundingBox).applyMatrix4(matrix));
+    } else if (lights) {
       const [l, k] = lights, a = l.mesh.geometry.attributes.position, dst = new Float32Array(a.count * 3);
       l.trees[k].now = matrix.clone();
       l.trees.forEach((t, j) => lay(l, j, t.now || t.matrix, dst));
@@ -2540,20 +2559,26 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   // After a jump of the camera (a teleport, a tap on the map), the squares this near are planted at once, the rest of
   // those in reach a slice a frame until all are: never just the one square under the camera
   const AT_ONCE = 250;
-  function update(position) {
-    const x = position.x, z = position.z;
+  function streamAt(x, z, arriving = false) {
     const moved = Math.hypot(x - lastX, z - lastZ);
     const added = [], removed = [];
-    if (moved > 60) {
+    if (moved > 60 || arriving) {
       lastX = x; lastZ = z;
       letGo(x, z, removed);
-      if (moved > 300) {
-        if (growing && chunkDistance(growing.k, x, z) < AT_ONCE) { settle(growing.k, finish(growing.steps), added); growing = null; }
-        while (want.length && chunkDistance(want[0], x, z) < AT_ONCE) {
+      // On a short hop the new square might still be in the queue.
+      // Finish just the nearby trunks before testing a landing.
+      const reach = moved > 300 ? AT_ONCE : arriving ? 24 : 0;
+      if (reach) {
+        if (growing && chunkDistance(growing.k, x, z) < reach) { settle(growing.k, finish(growing.steps), added); growing = null; }
+        while (want.length && chunkDistance(want[0], x, z) < reach) {
           const k = want.shift();
           settle(k, plant(unpack(chunks.get(k))), added);
         }
       }
+    }
+    if (arriving) {
+      if (added.length || removed.length) onObstacles?.(added, removed);
+      return;
     }
     if (!growing && want.length) {
       const k = want.shift();
@@ -2566,6 +2591,9 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
       if (r.done) { settle(growing.k, r.value, added); growing = null; }
     }
     if (added.length || removed.length) onObstacles?.(added, removed);
+  }
+  function update(position) {
+    streamAt(position.x, position.z);
     let changed = false;
     for (const field of planted.values()) if (field.update(position)) changed = true;
     return changed;
@@ -2573,6 +2601,7 @@ function createTreeField(_scene, sites, colliders = [], { stream = 0, at = null 
   console.info(`[trees] ${stats.trees} trees in ${chunks.size} square kilometres, ${planted.size} planted near the start`);
   return { group, material, atlas, update, get meshes() { return [...planted.values()].flatMap((f) => f.instanced); }, stats,
     sites: plantedSites, info: () => null, pose: () => {},
+    prepareArrival: (x, z) => streamAt(x, z, true),
     obstacles: () => [...fieldObstacles.values()].flat(),
     set onObstacles(fn) { onObstacles = fn; } };
 }

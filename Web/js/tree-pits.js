@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { fixedDetailRange } from './scene-culling.js';
 import { surfaceGrain } from './surface-tile.js';
 
 // Measurements match the placement clearance in tree-placements.js.
@@ -149,6 +150,7 @@ export function treePits(group, sites, material, ground, detailed = true) {
         0, 0, 0, 1);
       mesh.setMatrixAt(i, m);
     });
+    fixedDetailRange(mesh, 200);
     group.add(mesh);
   }
 }

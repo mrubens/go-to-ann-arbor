@@ -1,4 +1,4 @@
-// node Assets/Tools/check-footbridges.mjs
+// node Assets/Tools/check-footbridges.mjs [phone]
 // Cross the actual bridge profiles and their joints with the street.
 // This also checks that a span overhead doesn't pull a rider up onto it.
 import assert from 'node:assert/strict';
@@ -14,6 +14,7 @@ Object.assign(Path2D.prototype, {
 document.createElement('canvas').getContext('2d').createImageData = (w, h) => ({
   data: new Uint8ClampedArray(w * h * 4)
 });
+if (process.argv.includes('phone')) location.search = '?tier=phone';
 const THREE = await import('three/webgpu');
 const { loadTerrain, groundHeight, bridgeDecks, footbridgeTop, landingRise } = await import('../../Web/js/terrain.js');
 const { buildB2BTrail } = await import('../../Web/js/b2b-trail.js');
@@ -24,10 +25,36 @@ const { createTrailRides } = await import('../../Web/js/b2b-riders.js');
 const { B2B_ROUTE } = await import('../../Web/js/b2b-route.js');
 globalThis.__menorahWatch?.unref();
 assert.ok(await loadTerrain());
+const river = new THREE.Group();
 const cm = Object.assign(Object.create(ThirdPersonControllerManager.prototype), {
-  colliders: buildRiver(new THREE.Group(), [], {}),
+  colliders: buildRiver(river, [], {}),
   isPointOnSidewalk: () => false
 });
+if (process.argv.includes('phone')) {
+  const buffers = new Set(), shapes = new Set();
+  let triangles = 0, fittings = 0, bytes = 0;
+  const m = new THREE.Matrix4();
+  river.traverse(o => {
+    if (o.name !== 'FootbridgeRailings') return;
+    const g = o.geometry;
+    triangles += g.index.count / 3 * (o.isInstancedMesh ? o.count : 1);
+    for (const a of [g.index, ...Object.values(g.attributes), o.instanceMatrix]) {
+      if (a && !buffers.has(a.array.buffer)) {
+        buffers.add(a.array.buffer);
+        bytes += a.array.byteLength;
+      }
+    }
+    if (!o.isInstancedMesh) return;
+    shapes.add(g);
+    fittings += o.count;
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      assert.ok(Math.abs(m.determinant()-1)<1e-5, 'rigid railing transform');
+    }
+  });
+  assert.ok(shapes.size === 4 && fittings > 16000 && triangles > 340000);
+  assert.ok(bytes < 5 * 1024 * 1024, 'phone railing buffers');
+}
 const { uniform } = await import('three/tsl');
 buildB2BTrail(
   new THREE.Group(),
@@ -100,6 +127,10 @@ for (const [index, d] of walks.entries()) {
         'unsupported landing ' + index + ' at ' + p.x + ',' + p.z
       );
       pads++;
+    }
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      assert.ok(Math.abs(b.y - a.y) < 0.15 * (b.s - a.s), 'steep transition at ' + d.sidewalk);
     }
     const { x, y, z } = points.at(-1);
     assert.ok(landingRise(x, z, y) > 0.18);

@@ -26,9 +26,9 @@ export function packedBuffer(a) { return packed.get(a); }
 const coldArray = {
   enumerable: true, configurable: true,
   get() {
-    const { data, Type, length, index } = packed.get(this);
+    const { data, Type, length, index, width } = packed.get(this);
     const array = new Type(length);
-    unpackVertices(data, array, index);
+    unpackVertices(data, array, index, width);
     this.array = array;
     return array;
   },
@@ -39,24 +39,33 @@ const coldArray = {
 };
 function packBuffer(a, index, pack) {
   const v = a.array, bytes = v.byteLength;
-  if (bytes < 8192 || bytes !== v.buffer.byteLength || a.usage !== StaticDrawUsage) return;
-  const data = pack(v, index);
-  if (!data) return;
-  packed.set(a, { data, Type: v.constructor, length: v.length, bytes, index });
+  // A cold property and its descriptor have their own heap cost. Only
+  // keep a small compression if it still saves at least half a KB.
+  // Some builders reserve space for extra cuts, then take a prefix
+  // (e.g. the Big House seats). Only that view is ever uploaded.
+  if (bytes < 1024 || v.byteOffset !== 0 || a.usage !== StaticDrawUsage) return;
+  const width = v instanceof Float32Array ? a.itemSize : 0;
+  const data = pack(v, index, width);
+  if (!data || bytes - data.byteLength < 512) return;
+  packed.set(a, { data, Type: v.constructor, length: v.length, bytes, index, width });
   Object.defineProperty(a, 'array', coldArray);
 }
 
 // Lamp: a geometry drawn as separate triangles (each with its own three corners, as merged boxes and extrusions are) made
 // to share the corners that are the same in every attribute, with an index: a flat-shaded box's 36 corners become 24,
 // a smooth surface's far fewer. Hashed on the attributes' bits in a table of its own (no strings), so it's quick.
-// Answers the new geometry, or null where it isn't worth it (or can't be: an index already, not all plain floats).
-export function compactVertices(g) {
+// Compare whole 32-bit words, including packed pairs of shorts (masonry,
+// UVs) and four-byte colours. Preserve their exact bits and shader types.
+export function compactVertices(g, minimum = 600) {
   if (g.index || Object.keys(g.morphAttributes || {}).length) return null;
   const names = Object.keys(g.attributes), attrs = names.map((k) => g.attributes[k]);
-  if (!attrs.length || attrs.some((a) => a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute || !(a.array instanceof Float32Array) || a.array.length !== a.count * a.itemSize)) return null;
+  if (!attrs.length || attrs.some(a => a.isInterleavedBufferAttribute || a.isInstancedBufferAttribute ||
+    !(a.array instanceof Float32Array || (a.normalized && a.array?.BYTES_PER_ELEMENT <= 2 && !a.isFloat16BufferAttribute)) ||
+    a.array.length !== a.count * a.itemSize || a.array.byteOffset % 4 || (a.itemSize * a.array.BYTES_PER_ELEMENT) % 4)) return null;
   const n = attrs[0].count;
-  if (n < 600 || attrs.some((a) => a.count !== n)) return null;
-  const words = attrs.map((a) => new Uint32Array(a.array.buffer, a.array.byteOffset, a.array.length)), sizes = attrs.map((a) => a.itemSize);
+  if (n < minimum || attrs.some((a) => a.count !== n)) return null;
+  const words = attrs.map(a => new Uint32Array(a.array.buffer, a.array.byteOffset, a.array.byteLength / 4));
+  const sizes = words.map(w => w.length / n);
   let size = 1;
   while (size < n * 2) size <<= 1;
   const table = new Int32Array(size).fill(-1), mask = size - 1, remap = new Uint32Array(n), keep = new Uint32Array(n);
@@ -78,9 +87,9 @@ export function compactVertices(g) {
   if (kept > n * 0.8) return null;
   const out = new BufferGeometry();
   attrs.forEach((a, k) => {
-    const s = sizes[k], src = a.array, dst = new Float32Array(kept * s);
+    const s = sizes[k], src = words[k], dst = new Uint32Array(kept * s);
     for (let v = 0; v < kept; v++) { const o = keep[v] * s; for (let c = 0; c < s; c++) dst[v * s + c] = src[o + c]; }
-    out.setAttribute(names[k], new BufferAttribute(dst, s, a.normalized));
+    out.setAttribute(names[k], new BufferAttribute(new a.array.constructor(dst.buffer), a.itemSize, a.normalized));
   });
   out.setIndex(new BufferAttribute(kept < 65536 ? new Uint16Array(remap) : remap, 1));
   for (const gr of g.groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
@@ -114,11 +123,21 @@ export function byteAttribute(name, a) {
   }
   return null;
 }
-function quantize(g) {
+// Sections of one model (e.g. the countryside) already share attributes.
+// Keep that sharing when converting them to bytes. Limit the cache to
+// this upload group, which is retired together.
+function quantize(g, shared) {
   for (const name of ['normal', 'color']) {
     const a = g.attributes[name];
-    const b = a && byteAttribute(name, a);
-    if (b) g.setAttribute(name, b);
+    if (!a) continue;
+    const cache = shared?.[name];
+    let b = cache?.get(a);
+    if (!b) {
+      b = byteAttribute(name, a);
+      if (!b) continue;
+      cache?.set(a, b);
+    }
+    g.setAttribute(name, b);
   }
 }
 
@@ -134,16 +153,19 @@ export function compactModel(g) {
 // bytes, quantize, there too)
 export function gpuOnly(root, { compact = false, bytes = compact, pack = null } = {}) {
   const compacted = compact ? new Map() : null, quantized = bytes ? new Set() : null;
+  const shared = bytes && pack ? { normal: new WeakMap(), color: new WeakMap() } : null;
   root.traverse((o) => {
     if (!(o.isMesh || o.isLine || o.isPoints) || o.userData.keepArrays) return;
     if (compacted && o.isMesh && !o.isInstancedMesh && o.geometry && !o.geometry.userData.keepArrays) {
-      if (!compacted.has(o.geometry)) compacted.set(o.geometry, compactVertices(o.geometry));
+      // Hundreds of small squares (such as pool floors) are worth
+      // indexing together with the large buildings on a phone.
+      if (!compacted.has(o.geometry)) compacted.set(o.geometry, compactVertices(o.geometry, 120));
       const c = compacted.get(o.geometry);
       if (c) o.geometry = c;
     }
     const g = o.geometry;
     if (!g || g.userData.keepArrays) return;
-    if (quantized && o.isMesh && !quantized.has(g)) { quantized.add(g); quantize(g); }
+    if (quantized && o.isMesh && !quantized.has(g)) { quantized.add(g); quantize(g, shared); }
     if (!g.boundingSphere) g.computeBoundingSphere();
     if (!g.boundingBox) g.computeBoundingBox();
     for (const a of [...Object.values(g.attributes), g.index]) {

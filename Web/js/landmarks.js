@@ -493,7 +493,7 @@ function buildBigHouse(group, colliders) {
   return obstacles;
 }
 
-function buildLandmarks(scene) {
+function buildLandmarks(scene, paint) {
   const group = new THREE.Group();
   group.name = 'AnnArborLandmarks';
   const colliders = [];
@@ -508,7 +508,7 @@ function buildLandmarks(scene) {
   const seats = [], walkIns = [], covered = [];
   campus.push(...buildMoreLandmarks(group, colliders, seats, walkIns, signBands, covered));
   // Graffiti Alley beside the theater, painted over every surface
-  if (buildGraffitiAlley(group, colliders)) campus.push('Graffiti Alley');
+  if (buildGraffitiAlley(group, colliders, paint)) campus.push('Graffiti Alley');
   // the State Theatre's and the Michigan Theater's marquees, in place of the sheds the survey's outlines made
   if (buildTheaterMarquees(group, colliders)) campus.push('the theater marquees');
   // the hundreds of small pieces they're built of, merged by material: a few dozen draws (merge-static.js)

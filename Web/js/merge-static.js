@@ -39,7 +39,13 @@ export function splitByCell(mesh, cell = 300) {
     const g = new THREE.BufferGeometry();
     for (const n of names) {
       const a = geo.attributes[n], k = a.itemSize * 3, arr = new a.array.constructor(tris.length * k);
-      tris.forEach((t, i) => arr.set(a.array.subarray(t * k, t * k + k), i * k));
+      // Copy each triangle without allocating a subarray per attribute per face.
+      const source = a.array;
+      let at = 0;
+      for (let i = 0; i < tris.length; i++) {
+        const start = tris[i] * k;
+        for (let j = 0; j < k; j++) arr[at++] = source[start + j];
+      }
       g.setAttribute(n, new THREE.BufferAttribute(arr, a.itemSize, a.normalized));
     }
     g.computeBoundingSphere();

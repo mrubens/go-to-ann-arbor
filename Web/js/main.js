@@ -1,8 +1,9 @@
 // Lamp's game runtime first: in Lamp's preview it sets the clock and random numbers before anything reads them.
 import { game, hot, save, load, random, log, input, onInput, label, glyph, pendingRestore, rumble, BUTTON, STICK, TRIGGER } from '../lamp-game.js';
-import { jsonAsset, readAhead, unzipped } from './city-asset.js';
+import { jsonAsset, publishedWeb, readAhead, unzipped } from './city-asset.js';
 import { sunShadowPass } from './shadow-cadence.js';
 import { firstDraws } from './first-draws.js';
+import { preparePhonePrograms } from './phone-programs.js';
 import { nextTask } from './next-task.js';
 import * as THREE from 'three/webgpu';
 import { pass, mrt, output, normalView, positionView, metalness, roughness, vec2, vec3, smoothstep } from 'three/tsl';
@@ -80,7 +81,7 @@ import { createLooseCargo } from './car-cargo.js';
 import { CityMapSystem } from './city-map.js';
 import { setupSceneCulling, updateSceneCulling, cullAlso, showShadowStandIns } from './scene-culling.js';
 import { installNodeFrameIds } from './node-frame-ids.js';
-import { loadTerrain, setPools, setOnTerrain, groundHeight, riverbedHeight, waterLevel, submergedDepth, streamGround, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter, streamedMaterials, START_REACH } from './terrain.js';
+import { preloadTerrain, loadTerrain, setPools, setOnTerrain, groundHeight, riverbedHeight, waterLevel, submergedDepth, streamGround, finishGroundStartup, updateGroundStreaming, putStreamedGround, streamNear, groundStreamCenter, streamedMaterials, START_REACH } from './terrain.js';
 import { loadYardData, allYards, squareYards } from './yards.js';
 import { LIFT } from './ground-lifts.js';
 import { buildCascades, CASCADE_START } from './cascades.js';
@@ -153,10 +154,12 @@ import { previewMonth, refreshSeason } from './seasons.js';
 import { buildRoadWork } from './road-work.js';
 import { buildPotholes } from './potholes.js';
 import { buildSpeedHumps } from './speed-humps.js';
-import { litterAt } from './trees.js';
+import { litterAt, sharedLeaves } from './trees.js';
+import { alleyPaint } from './graffiti-alley.js';
 import { buildCurbCarts, cartDay, onRoute, streetBeside } from './curb-carts.js';
 import { buildParkingMeters, createCoinSpill } from './parking-meters.js';
 import { CHAMPION_TREES } from './champion-trees.js';
+import { treeArrival } from './passport-walks.js';
 import { VideoRecorder } from './recorder.js';
 import { createGroundShade } from './ground-shade.js';
 import { createShoeContacts } from './shoe-contact.js';
@@ -203,6 +206,7 @@ const CITY_MAP = 'js/city-geodata.js';
 const BUILDING_DATA = ['js/airport-district-data.js', 'js/building-geodata.js', 'js/building-geodata.bin.gz', 'js/facade-data.js'];
 const TREE_DATA = ['js/tree-geodata.js', 'js/tree-geodata.bin.gz', 'js/tree-placements.js', 'js/campus-trees.js'];
 
+let startupPrograms;
 async function initApp() {
   // where an uncaught error came from, for the log (Lamp's loop rethrows it, so the log's own line names only the loop)
   if (!window.__stackLogged) {
@@ -218,9 +222,6 @@ async function initApp() {
   if (loadingTrack) loadingTrack.style.visibility = '';
   // the city's road closures asked for now, while the city builds, and waited for only where traffic is built
   const closuresReady = loadCityClosures().catch(() => null);
-  const rackData = live.keep('rackData', () => loadBikeRacks(), { from: ['js/bike-racks.js', 'data/bike-racks.json'] });
-  const busFeeds = live.keep('busFeeds', () => Promise.all([loadTheRide(), loadTheRide('./data/umbus.json.gz', 'umbus')]),
-    { from: ['js/theride.js', 'data/theride.json.gz', 'data/umbus.json.gz'] });
   // Only shader compilation has measurable progress; other stages use the sweeping bar.
   const setLoadingProgress = (p) => {
     if (!loadingFill) return;
@@ -246,7 +247,7 @@ async function initApp() {
   // Keep Safari's idle windows and the conservative path on Xbox,
   // native and low-memory phones. Browsers without a memory hint stay
   // conservative too. With headroom, still yield for paint and input.
-  const waitForCollection = TIER.name === 'phone' &&
+  const conserveMemory = TIER.name === 'phone' &&
     (XBOX || window.LampNative?.available || !(navigator.deviceMemory >= 8));
   async function showLoadingStage(message) {
     if (loadingStatus) loadingStatus.textContent = message;
@@ -257,7 +258,7 @@ async function initApp() {
     // 2.8 GB to 2.45 GB at its worst, with the road markings cut a batch at a time (terrain.js), for three seconds more)
     // (and a second and a half before the last stage, with the city built: what the whole build let go is collected then,
     // not left in the page as it plays, about 110 MB on average there, and no start left holding 1.9 GB)
-    if (waitForCollection) await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
+    if (conserveMemory) await new Promise((resolve) => setTimeout(resolve, message === LAST_STAGE ? 1500 : 250));
     // (a frame waited for only when the last label has been up a while: each wait is a frame and a timer, and a
     // label shown for less than that isn't read)
     if (performance.now() - paintedAt < 150) return;
@@ -272,9 +273,12 @@ async function initApp() {
     paintedAt = performance.now();
   }
 
-  // Start the three surveys with the graphics setup. Only the original
-  // load needs all these files. A live edit can reuse whole city parts.
-  if (liveRuns.n === 1) readAhead(['./data/elevation.bin.gz', './data/river.bin.gz', './data/ground.bin.gz']);
+  // Read the surveys and the grid's inputs together so the terrain can
+  // be decoded while the last bytes arrive. Live edits reuse city parts.
+  if (liveRuns.n === 1) {
+    preloadTerrain();
+    readAhead(['data/yards/index.json', 'data/curb-cuts.bin.gz', 'data/woods.bin.gz', 'data/gas-stations.json']);
+  }
   await showLoadingStage('Initializing graphics...');
 
   // 1. Initialize Three.js WebGPURenderer with 32-bit float reversedDepthBuffer
@@ -396,18 +400,36 @@ async function initApp() {
   scene.add(fallingLeaves.mesh);
   markInit('lighting');
 
+  const savedPlayer = load('player');
+  const start = (savedPlayer?.version === 2 && savedPlayer.entities?.[savedPlayer.activeMode]) || { x: -23, z: 228 };
+  const parallelPhone = mobile && publishedWeb() && !navigator.deviceMemory && renderer.backend.parallel;
+  // Scenes across the city share most of the Main Street programs,
+  // including when the player resumes a walk indoors. Any unmatched
+  // materials still compile normally, even if the list never arrives.
+  if (parallelPhone && !warmStart && liveRuns.n === 1) {
+    const path = 'data/phone-programs.json.gz';
+    readAhead([path], { optional: true });
+    startupPrograms = preparePhonePrograms(renderer.backend, jsonAsset(path));
+  }
+
   // Lamp: the ground's real heights, which everything below is set on (terrain.js)
   await showLoadingStage('Reading the ground\'s heights...');
-  const heights = await loadTerrain();
-  if (liveRuns.n === 1) readAhead(['data/yards/index.json', 'data/woods.bin.gz', 'data/curb-cuts.bin.gz', 'data/gas-stations.json']);
-  markInit('terrain');
-  // On a phone, or a Mac without much memory (device-tier.js), the ground is built only around where the player starts
-  // and filled in as they go (the frame below): where the last play left them, else the car's start on Main St
-  {
-    const saved = load('player');
-    const at = (saved?.version === 2 && saved.entities?.[saved.activeMode]) || { x: -23, z: 228 };
-    streamGround(TIER.stream, Number.isFinite(at.x) ? at.x : -23, Number.isFinite(at.z) ? at.z : 228);
+  // Use the download window for work that needs neither heights nor
+  // buildings. The regular constructors consume these same textures.
+  async function preparePaint() {
+    if (!mobile || liveRuns.n !== 1 || !publishedWeb()) return;
+    const paint = [];
+    for (const texture of alleyPaint()) {
+      paint.push(texture);
+      await nextTask();
+    }
+    sharedLeaves();
+    return paint;
   }
+  const [heights, paint] = await Promise.all([loadTerrain(), preparePaint()]);
+  markInit('terrain');
+  // Centre the streamed ground on the saved player, or the car's start on Main Street.
+  streamGround(TIER.stream, Number.isFinite(start.x) ? start.x : -23, Number.isFinite(start.z) ? start.z : 228);
   // 3. Build Ann Arbor's Geography, Landmarks, Blocks, Street Details & Traffic
   // Lamp: each part of the city is built into a group of its own, set on the ground and cut for culling there
   // (cityPart), and kept through a change that isn't its own (see the top of this file): `inputs` are what it's built
@@ -448,6 +470,11 @@ async function initApp() {
   const gasStations = await jsonAsset('data/gas-stations.json');
   const gasCanopies = canopyFootprints(gasStations, true);
   setForecourts(gasCanopies);
+  // The timetables and bike racks aren't needed until traffic. Download
+  // them while building the grid so they don't compete with the surveys.
+  const rackData = live.keep('rackData', () => loadBikeRacks(), { from: ['js/bike-racks.js', 'data/bike-racks.json'] });
+  const busFeeds = live.keep('busFeeds', () => Promise.all([loadTheRide(), loadTheRide('./data/umbus.json.gz', 'umbus')]),
+    { from: ['js/theride.js', 'data/theride.json.gz', 'data/umbus.json.gz'] });
   // Only the fixed map layers. Yard squares are still fetched around the saved start.
   if (liveRuns.n === 1) readAhead([
     'data/pools.json', 'data/outdoor-seating.json', 'data/ball-diamonds.json', 'data/bleachers.json',
@@ -515,7 +542,9 @@ async function initApp() {
   const polesPart = live.keep('utilityPoles', () => cityPart((g) => buildUtilityPoles(g, paved, cityUniforms, barriersPart.made.byRail), { cull: setupSceneCulling, still: true }),
     { inputs: [heights, barriersPart], from: ['js/utility-poles.js', 'js/rail-grid.js', 'js/wheel-support.js', 'js/timber.js', 'js/surface-tile.js'] });
   // Ann Arbor Municipal Airport south of town, with helicopters parked by the FBO to fly (airport.js)
-  const airportPart = live.keep('airport', () => cityPart((g) => createAirport(g)), { inputs: [heights], from: ['js/airport.js', 'js/airport-data.js'] });
+  // Airport motion is in transforms and instance matrices. Only its fixed
+  // geometry goes through the phone's compact buffer path.
+  const airportPart = live.keep('airport', () => cityPart((g) => createAirport(g), { still: mobile }), { inputs: [heights], from: ['js/airport.js', 'js/airport-data.js'] });
   // The Moon as seen from the city at the hour on the clock.
   const moonPart = live.keep('moon', () => cityPart((g) => createMoon(g)),
     { from: ['js/moon.js', 'js/sky-coordinates.js', 'js/lunar-orbit.js'] });
@@ -534,7 +563,7 @@ async function initApp() {
   const outskirts = outskirtsPart.made;
   markInit('outskirts');
   await showLoadingStage('Building the Big House...');
-  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/landmark-masonry.js', 'js/league-front.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
+  const landmarks = live.keep('landmarks', () => cityPart((g) => buildLandmarks(g, paint), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: [CITY_MAP, 'js/stadium-geodata.js', 'js/stadium-shape.js', 'js/stadium-seating.js', 'js/sports-posts.js', 'js/campus-landmarks.js', 'js/landmark-masonry.js', 'js/league-front.js', 'js/more-landmarks.js', 'js/nickels-arcade.js', 'js/dairy-layout.js', 'js/dairy-interior.js', 'js/dairy-surface.js', 'js/dairy-art.js', 'js/dairy-display.js', 'assets/dairy-food.jpg', 'assets/dairy-album.jpg', 'js/depot.js', 'js/depot-art.js', 'js/depot-site.js', 'js/depot-surface.js', 'js/street-reflections.js', 'js/metalwork.js', 'js/surface-tile.js', 'js/landmark-glass.js', 'js/skyline-reflections.js', 'js/merge-static.js', 'js/landmarks.js',
       'js/barton-site.js', 'js/barton-dam.js', 'js/argo-dam.js',
       'js/room-walls.js', 'js/arena-sites.js', 'js/arena-interiors.js', 'js/arena-art.js', 'js/block-m.js', 'js/hockey-rink.js',
       'js/arena-stands.js', 'js/arena-equipment.js',
@@ -674,6 +703,7 @@ async function initApp() {
     return made;
   }, { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic, humpsPart], from: [CITY_MAP, 'js/road-network.js', 'js/road-paint.js', 'js/brick-streets.js', 'js/street-plan.js', 'js/street-sites.js', 'js/reflected-paint.js', 'js/curb-parking.js'] });
   const mirrorPaint = createMirrorPaint(roadPaint.made);
+  finishGroundStartup();
   markInit('roadPaint');
   // the protected bike lanes' flex posts and curbs, the boardwalks and steps, and the BIKE ROUTE signs (bike-routes.js)
   const bikeRoutesPart = await live.keep('bikeRoutes', () => cityPart((g) => buildBikeRoutes(g, traffic.made.network), { cull: setupSceneCulling, still: true }), { inputs: [heights, traffic], from: [CITY_MAP, 'js/bike-routes.js', 'js/trail-stairs.js', 'js/hiking-trails.js', 'js/park-model.js', 'js/street-edges.js', 'js/street-plan.js', 'js/street-sites.js', 'js/gallup-docks.js', 'js/timber.js'] });
@@ -750,7 +780,7 @@ async function initApp() {
   const kayakLaunches = launchesPart.made;
   log(`[kayaks] ${kayakLaunches.count} on the banks`);
   // The Gallup Park canoe livery: its docks, racks, rental kayaks and pedal boats, and people out on its pond (gallup-livery.js)
-  const liveryPart = live.keep('gallupLivery', () => cityPart((g) => buildLivery(g)), { inputs: [heights], from: ['js/gallup-livery.js', 'js/gallup-docks.js', 'js/livery-lines.js', 'js/pedal-boat.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js'] });
+  const liveryPart = live.keep('gallupLivery', () => cityPart((g) => buildLivery(g, pack)), { inputs: [heights], from: ['js/gallup-livery.js', 'js/gallup-docks.js', 'js/livery-lines.js', 'js/pedal-boat.js', 'js/touring-kayak.js', 'js/watercraft.js', 'js/timber.js'] });
   for (const c of parkedCars.colliders) allColliders.push(c);
   // The boxes that come and go as the city streams (parked cars, trees) and the cars the player leaves, patched into
   // the player's 48 m cells in place (controllers.js nearColliders): dropping the cells rebuilt them over every collider
@@ -1281,6 +1311,13 @@ async function initApp() {
   allColliders.forEach((c, i) => { c._at = i; });
   const controllerManager = new ThirdPersonControllerManager(scene, allColliders);
   controllerManager.traffic = trafficSystem;
+  // These objects normally stream around the camera. A teleport must
+  // see the destination's solids before selecting a free position.
+  controllerManager.prepareArrival = (x, z) => {
+    parkedCars.prepareArrival(x, z);
+    treeField?.prepareArrival?.(x, z);
+    yardFences.prime(x, z, 24);
+  };
   const avatars = new AvatarProfiles(undefined, random);
   controllerManager.agilityTop = dogParks.top;
   colliderManagers.push(controllerManager);
@@ -1457,7 +1494,7 @@ async function initApp() {
   }
   try {
     // Kept with Lamp's save(), which the preview keeps to one play, so every preview starts in the same place.
-    const saved = load('player');
+    const saved = savedPlayer;
     if (saved?.version !== 2) {
       // a first play: each of them waiting at its own start, the player in the car on Main St
       for (const [mode, s] of Object.entries(SCENIC_STARTS)) {
@@ -3644,13 +3681,13 @@ async function initApp() {
 
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
-  function teleportTo(x, z, heading = Math.PI, lookUp, floor = null) {
+  function teleportTo(x, z, heading = Math.PI, lookUp, floor = null, target = null) {
     sledding.quit();
     discGolf.quit();
     arrival = null;
     endChampionFlyover();
     trafficSystem.onPlayerTeleport?.();
-    const destination = controllerManager.teleportActiveTo(x, z, heading, floor);
+    const destination = controllerManager.teleportActiveTo(x, z, heading, floor, target);
     log(`[teleport] asked ${x.toFixed(1)}, ${z.toFixed(1)} → landed ${destination.x.toFixed(1)}, ${destination.z.toFixed(1)} as ${controllerManager.activeMode}`);
     touchControls.reset();
     gamepadControls.reset();
@@ -3683,13 +3720,18 @@ async function initApp() {
         mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
       }
     },
-    onTeleport: (x, z) => {
+    onTeleport: (x, z, target) => {
       const stop = southBandemer.find(p => p.x === x && p.z === z) || tailgatePlaces(LIFE).find(p=>p.x===x && p.z===z);
       if (stop) return visit(x,z,stop.heading);
+      if (controllerManager.activeMode === 'dog' || controllerManager.activeMode === 'person') {
+        const tree = treeArrival(x, z);
+        if (tree) return teleportTo(tree.x, tree.z, tree.heading, 0, null, { lookAt: { x, z } });
+      }
       // Map search and taps give us a point in plan, often inside a
       // building. Use the same approach as its Teleport menu button.
       const entrance = walkInsPart.made.entranceAt(x, z);
       if (entrance) return visitEntrance(entrance);
+      if (target?.address || target?.street) return teleportTo(x, z, target.heading ?? Math.PI, 0, null, target);
       return toFishingSpot(x,z) || teleportTo(x,z);
     }
   });
@@ -4007,9 +4049,10 @@ async function initApp() {
 
   // Compile shaders behind the loading screen. Overlapping compileAsync() jobs keep compilation moving
   // while individual jobs yield to the browser.
-  // (one at a time on a phone: each compile in flight holds ANGLE's and Metal's working memory for its shader, and
-  // sixteen at once stacked that onto the start's peak)
-  const COMPILE_POOL = TIER.name === 'phone' ? 1 : 16;
+  // Each outstanding job holds graphics memory until the link finishes. Use
+  // four in a browser with room or parallel GPU linking and no memory
+  // hint. Native, Xbox and devices reporting less than 8 GB stay serial.
+  const COMPILE_POOL = conserveMemory && !parallelPhone ? 1 : mobile ? 4 : 16;
   async function precompileShaders() {
     await showLoadingStage('Preparing reflections and bloom...');
     // Lamp calls fillWindow when play starts. Before then the canvas can still be 300x150.
@@ -4117,11 +4160,12 @@ async function initApp() {
         setLoadingProgress(done / jobs.length);
       }
     };
-    // Serial links on a phone have no other compilation to do while
-    // waiting. Give each a chance to finish before the next display frame.
-    renderer.backend.serialWarmup = COMPILE_POOL === 1;
+    // A small pool often runs out of work before the next display frame.
+    renderer.backend.serialWarmup = TIER.name === 'phone';
     try {
-      await Promise.all(Array.from({ length: COMPILE_POOL }, worker));
+      const pending = Array.from({ length: COMPILE_POOL }, worker);
+      if (mobile) pending.push(nextTask().then(() => audioSystem.prepareForPlay()));
+      await Promise.all(pending);
     } finally {
       renderer.backend.serialWarmup = false;
       renderer.setMRT(null);
@@ -4841,6 +4885,8 @@ async function initApp() {
       // The first real draw uploads more static geometry than the shader
       // warm-up. Free those copies before streaming new blocks on a phone.
       if (mobile) freedSinceReport += releaseUploaded(renderer);
+      startupPrograms?.dispose();
+      startupPrograms = null;
       markInit('firstFrame');
       // (a mark for measuring what the page fetched before its first frame: Assets/Tools/first-frame-bytes.mjs)
       performance.mark('first-frame');
@@ -5090,6 +5136,7 @@ async function initApp() {
       dog.games.dispose();
       avatarCreator.dispose();
       opening?.draws.dispose();
+      startupPrograms?.dispose();
       controllerManager._dashboard?.mirrors.rear?.target.dispose();
       refreshSledding = null;
       stopFilling?.(); shoeContacts?.dispose(); blades?.dispose(); gardens?.dispose(); audioSystem.dispose(); golf.dispose(); discGolf.dispose(); fishing.dispose(); hookGame.dispose(); sledding.dispose(); groundShade.group.removeFromParent(); groundShade.dispose();
@@ -5100,6 +5147,8 @@ async function initApp() {
 // A start that fails (a builder's error, a file that didn't come) says so where the loading screen says what it's
 // doing, rather than leaving its bar sweeping for good; what went wrong goes to the log
 initApp().catch((e) => {
+  startupPrograms?.dispose();
+  finishGroundStartup();
   log(`[init] the city couldn't be built: ${e?.stack || e}`);
   console.error(e);
   const overlay = document.getElementById('loading-overlay');

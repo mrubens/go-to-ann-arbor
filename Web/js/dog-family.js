@@ -34,7 +34,7 @@ export class FamilyDog {
     // Spawn in the walking formation when we can. The farther landing
     // spots would make the dog turn all the way around to get in position.
     const p = h.position, at = this.heelSpot();
-    if (at && dogParkAt(at.x,at.z) === dogParkAt(p.x,p.z) && !g.cm.openWater(at.x,at.z,.19))
+    if (at && dogParkAt(at.x,at.z) === dogParkAt(p.x,p.z) && !g.cm.openWater(at.x,at.z,.19,at.y))
       g.position.copy(at);
     else g.position.copy(o.landing(p,h.heading+Math.PI) ? o.goal : p);
     g.heading = h.heading;

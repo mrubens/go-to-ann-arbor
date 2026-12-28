@@ -96,4 +96,15 @@ assert.deepEqual(a.subarray(0, 3 * first), initial.subarray(0, 3 * first));
 assert.notDeepEqual(a.subarray(3 * first, 3 * limit), initial.subarray(3 * first, 3 * limit));
 assert.deepEqual(a.subarray(3 * limit), initial.subarray(3 * limit));
 assert.ok(a.every(Number.isFinite));
+// Freeway spans bend their own mesh after the tile builder has gone.
+{
+  const c = colliders.find(c => c.barrier === 'guard' && !c.railId && c.obb.hx > 1);
+  const rails = group.children.filter(m => m.name.startsWith('FreewayBarrier-'));
+  const versions = rails.map(m => m.geometry.attributes.position.version);
+  c.breach(c.obb.sn, c.obb.cs);
+  assert.ok(c.broken && c.maxY === -Infinity);
+  const changed = rails.filter((m, i) => m.geometry.attributes.position.version > versions[i]);
+  assert.ok(changed.some(m => m.name === 'FreewayBarrier-beam'));
+  for (const m of changed) assert.ok(m.geometry.attributes.position.array.every(Number.isFinite));
+}
 console.info('Checked', spans.length, 'guardrail spans including', overhead, 'overhead lane samples.');

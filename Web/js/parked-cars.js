@@ -8,8 +8,9 @@ import { log } from '../lamp-game.js';
 import { curbCuts, curbCutTest } from './yards.js';
 import { PARKING_LOTS } from './city-config.js';
 import { GEO } from './city-geodata.js';
-import { BODY_SPECS, buildCarGeometry, buildCarProxyGeometry, buildSteerableWheelGeo, carAttributes, createLoftedCarMaterial, createCarWheelMaterial, annArborCar, kindNow } from './cars.js';
-import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles.js';
+import { fleetGeometry } from './fleet-shapes.js';
+import { BODY_SPECS, buildSteerableWheelGeo, carAttributes, createLoftedCarMaterial, createCarWheelMaterial, annArborCar, kindNow } from './cars.js';
+import { MOTO_SPECS, createMotoMaterial } from './motorcycles.js';
 import { groundHeight, groundNear, groundTilt } from './terrain.js';
 import { paulineLoop, paulineBays } from './allmendinger-site.js';
 import { arenaApproach } from './arena-sites.js';
@@ -135,7 +136,8 @@ function lotCars(out, free = null) {
           const key = stallKey(x, z);
           if (used.has(key)) continue;
           let ok = true;
-          for (const [du, dv] of [[-1.05, -2.5], [1.05, -2.5], [1.05, 2.5], [-1.05, 2.5]]) {
+          for (let corner = 0; corner < 4; corner++) {
+            const du = corner === 0 || corner === 3 ? -1.05 : 1.05, dv = corner < 2 ? -2.5 : 2.5;
             if (!inLot(rings, x + f.ax * du + f.nx * dv, z + f.az * du + f.nz * dv)) { ok = false; break; }
           }
           if (!ok || onPole(x, z, f) || arenaApproach(x, z)) continue;
@@ -472,8 +474,8 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
       return m;
     };
     return { kind, capacity, cars, left: [], moto: !!spec.moto, contact: footprint(spec),
-      near: make(spec.moto ? buildMotoGeometry(spec, true) : buildCarGeometry(spec, false), true),
-      far: make(spec.moto ? buildMotoGeometry(spec, false) : buildCarProxyGeometry(spec), false) };
+      near: make(fleetGeometry(spec), true),
+      far: make(fleetGeometry(spec, 'proxy'), false) };
   };
   const sets = Object.entries(byKind).map(([kind, cars]) => setFor(kind, cars));
   // the traffic's own wheel material (traffic.js), each wheel in its car's style (wheel design, blackout trim): the
@@ -1166,14 +1168,17 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
     }
     return out;
   }
-  // The parked cars standing within r of (x, z) (their boxes: `collider.obb`, half sizes halfW, halfL)
-  // A trip can finish before the camera streams the neighbourhood. Check the
-  // cars it will draw and only use bays that stay vacant after a reload.
+  // Load the same cars as the next camera update before testing a landing.
+  function prepareArrival(x, z) {
+    if (streamed) streamCells(x, z);
+  }
+  // Only use bays that stay vacant after a reload.
   function visitStalls(x, z) {
     if (streamed) streamCells(x, z, Math.max(STREAM_R, VISIT_R));
     return stallsNear(x, z, VISIT_R, [], true);
   }
 
+  // The parked cars standing within r of (x, z) (their boxes: `collider.obb`, half sizes halfW, halfL)
   function carsNear(x, z, r, out = []) {
     out.length = 0;
     for (const set of sets) for (const c of set.cars) {
@@ -1294,7 +1299,7 @@ function buildParkedCars(group, nearTrack = null, decks = [], keepOut = null, ri
   const shade = (noSunShadows) => { strength.value = noSunShadows ? 1 : .74; };
   const leftRide = (kind,hex) => sets.find(s => s.kind === kind)?.left.find(c => !c.gone && (hex == null || c.hex === hex)) ?? null;
   return { group, colliders, shade, leftRide, canWreck, update, step, wake, displace, shake, looseSnow, tumble, spill, dropDeco, dropBike, unsave, forget, count: spots.length, nearest, take, replay, reset, loose, history,
-    streamed, setEventParking, stallsNear, visitStalls, carsNear, drive, stop, depart, arrive, isDriven, showShell,
+    streamed, setEventParking, stallsNear, prepareArrival, visitStalls, carsNear, drive, stop, depart, arrive, isDriven, showShell,
     set onColliders(fn) { onColliders = fn; }, set onCargo(fn) { onCargo = fn; }, set onCrash(fn) { onCrash = fn; }, set near(fn) { near = fn; } };
 }
 

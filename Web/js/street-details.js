@@ -1495,7 +1495,9 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const anyNear = (cells, t, test) => {
     const ix = Math.floor(t.x / 50), iz = Math.floor(t.z / 50);
     for (let a = ix - 1; a <= ix + 1; a++) for (let b = iz - 1; b <= iz + 1; b++) {
-      for (const c of cells.get(cellKey(a, b)) || []) if (test(c)) return true;
+      const row = cells.get(cellKey(a, b));
+      if (!row) continue;
+      for (let i = 0; i < row.length; i++) if (test(row[i], t)) return true;
     }
     return false;
   };
@@ -1507,8 +1509,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   const yardTrees = yardTreeSites(draftedYard);
   if (yardTrees.length) {
     const yardCells = cellsOf(yardTrees);
-    keepWhere(treePositions, (t) => !(t.likeStreet && !t.height &&
-      anyNear(yardCells, t, (y) => (y.x - t.x) ** 2 + (y.z - t.z) ** 2 < 36)));
+    const sameTree = (y, t) => (y.x - t.x) ** 2 + (y.z - t.z) ** 2 < 36;
+    keepWhere(treePositions, (t) => !(t.likeStreet && !t.height && anyNear(yardCells, t, sameTree)));
     for (const y of yardTrees) treePositions.push(y);
   }
 
@@ -1549,9 +1551,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   }
   if (champions.length) {
     const championCells = cellsOf(champions);
-    const under = (t) => anyNear(championCells, t,
-      (c) => (c.x - t.x) ** 2 + (c.z - t.z) ** 2 < Math.max(16, (c.spread * 0.35) ** 2));
-    keepWhere(treePositions, (t) => !under(t));
+    const underCrown = (c, t) => (c.x - t.x) ** 2 + (c.z - t.z) ** 2 < Math.max(16, (c.spread * 0.35) ** 2);
+    keepWhere(treePositions, (t) => !anyNear(championCells, t, underCrown));
   }
   const keptTrees = dropCanopyFill(treePositions);
   const campus = campusTrees(sidewalkTreePositions, yardTrees, champions,

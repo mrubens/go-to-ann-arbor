@@ -26,7 +26,7 @@ import { b2bMissingBridges, b2bCrossings, onB2BBridge, onB2B } from './b2b-route
 import * as THREE from 'three/webgpu';
 import { float, texture, uniform, vec2, positionLocal, positionWorld, cameraPosition, normalize, abs, max, min } from 'three/tsl';
 import { hot, log, work } from '../lamp-game.js';
-import { publishedWeb, unzipped } from './city-asset.js';
+import { publishedWeb, readAhead, unzipped } from './city-asset.js';
 import { groundCutters } from './ground-cutters.js';
 import { STADIUM, N as STADIUM_RAYS, RIM_Y, radiiAt, bowlSurface, setWallTops } from './stadium-shape.js';
 import { GEO } from './city-geodata.js';
@@ -35,38 +35,73 @@ import { carveCascades, cascadeDepth, cascadeLevel, cascadeCrossing } from './ca
 import { baseHeight, digAt, levelAt, onDeck, streetDeckY, BUCKET, bucketKey, drapeLayer, CORE_SOURCE, coreHeight, inCore, splitsOf, CORE_FLOOR } from './ground-core.js';
 import { LIFT } from './ground-lifts.js';
 import { TIER, XBOX, MOBILE } from './device-tier.js';
-import { unpackGrid, magicOf } from './packed-data.js';
+import { unpackGrid, magicOf, unpackPhoneGround } from './packed-data.js';
 
 let grid = null; // { x0, z0, step, cols, rows, heights: Float32Array }
 
 // Lamp: kept while main.js runs again for a change (lamp-game.js, "Running the game's code again"), so the heights are
 // read once; the parts of the city built on them name what this returns as one of their inputs.
-async function loadTerrain(url = './data/elevation.bin.gz') {
+async function loadTerrain(url = ELEVATION) {
   grid = await hot(import.meta).keep('heightsAndRiver', () => readHeights(url),
     { from: [url.replace(/^\.\//, ''), 'js/baker-commons.js', 'js/barton-site.js', 'js/arena-sites.js', 'js/ross-site.js', 'js/campus-sites.js', 'js/cascades.js', 'js/rail-profile.js', 'data/river.bin.gz', 'data/ground.bin.gz', 'js/ground-core.js', 'js/device-tier.js', 'js/overpass-data.js', 'js/packed-data.js'] });
   return grid;
 }
 
+const ELEVATION = './data/elevation.bin.gz', RIVER = './data/river.bin.gz';
+const SURVEY = './data/ground.bin.gz', PHONE_SURVEY = './data/phone-ground.bin.gz';
+const usePhoneGround = () => MOBILE && publishedWeb();
+export function preloadTerrain() {
+  readAhead([ELEVATION, RIVER]);
+  if (usePhoneGround()) readAhead([PHONE_SURVEY], { optional: true });
+  else readAhead([SURVEY]);
+}
+
+// The packer takes the ground on both sides of the bridge fitting step.
+// Live builds always grade the full survey so changes show up immediately.
+export async function readSurvey(url = ELEVATION) {
+  // On the mobile web both files are already in flight. The smaller
+  // river tends to finish first. Unpack it and trace the currents while
+  // the elevation file arrives, then reuse them for the water meshes.
+  const phone = usePhoneGround();
+  const river = phone ? await readRiver(RIVER) : null;
+  if (river) flowField(river);
+  const bytes = await unzipped(url);
+  // (ELV3: the same packed, js/packed-data.js; ELV2 as build-annarbor.py writes it)
+  const magic = magicOf(bytes);
+  if (magic !== 'ELV2' && magic !== 'ELV3') throw new Error('unknown format');
+  // lo: the lowest height (under the base, down the river east of town), which they're stored up from
+  const [x0, z0, step, cols, rows, lo] = new Float32Array(bytes, 4, 6);
+  const centimetres = magic === 'ELV3' ? unpackGrid(bytes, 28, cols, rows) : new Uint16Array(bytes, 28, cols * rows);
+  const heights = new Float32Array(cols * rows);
+  for (let i = 0; i < heights.length; i++) heights[i] = centimetres[i] / 100 + lo;
+  console.log(`[terrain] ${cols} × ${rows} heights at ${step} m`);
+  const g = { x0, z0, step, cols, rows, heights };
+  digBowl(g);
+  g.river = phone ? river : await readRiver(RIVER);
+  if (phone) {
+    try {
+      readAhead([PHONE_SURVEY], { optional: true });
+      const bytes = await unzipped(PHONE_SURVEY);
+      if (bytes && g.river) {
+        const survey = unpackPhoneGround(bytes, PHONE_CUT, STADIUM_RAYS + 1);
+        Object.assign(g, survey);
+        setWallTops(g.wallTops);
+      }
+    } catch (error) {
+      console.warn('[terrain] reading the full survey instead:', error);
+    }
+  }
+  if (!g.core) await readCore(g, SURVEY);
+  if (!g.core) { gradeArenas(g); gradeRoss(g); gradeCampus(g); }
+  // the bridges' decks once the city's fine ground is in, so each meets the street it carries where it really is
+  if (g.river) buildDecks(g, g.river);
+  return g;
+}
+
 async function readHeights(url) {
   try {
-    const bytes = await unzipped(url);
-    // (ELV3: the same packed, js/packed-data.js; ELV2 as build-annarbor.py writes it)
-    const magic = magicOf(bytes);
-    if (magic !== 'ELV2' && magic !== 'ELV3') throw new Error('unknown format');
-    // lo: the lowest height (under the base, down the river east of town), which they're stored up from
-    const [x0, z0, step, cols, rows, lo] = new Float32Array(bytes, 4, 6);
-    const centimetres = magic === 'ELV3' ? unpackGrid(bytes, 28, cols, rows) : new Uint16Array(bytes, 28, cols * rows);
-    const heights = new Float32Array(cols * rows);
-    for (let i = 0; i < heights.length; i++) heights[i] = centimetres[i] / 100 + lo;
-    console.log(`[terrain] ${cols} × ${rows} heights at ${step} m`);
-    const g = { x0, z0, step, cols, rows, heights };
-    digBowl(g);
-    g.river = await readRiver(g, './data/river.bin.gz');
-    await readCore(g, './data/ground.bin.gz');
-    if (!g.core) { gradeArenas(g); gradeRoss(g); gradeCampus(g); }
-    // the bridges' decks once the city's fine ground is in, so each meets the street it carries where it really is
+    const g = await readSurvey(url);
     if (g.river) {
-      buildDecks(g, g.river);
       clampUnderDecks(g);
       console.log(`[terrain] ${g.river.bridges.length} bridges`);
       if (g.river.overpassLog) console.log(`[terrain] ${g.river.overpassLog.length} freeway overpasses: ${g.river.overpassLog.join('; ')}`);
@@ -138,7 +173,7 @@ function bartonRailCut(c) {
   return count;
 }
 
-function clampUnderDecks(g) {
+export function clampUnderDecks(g) {
   const c = g.core;
   if (!c) return;
   const { x0, z0, step, size, cm } = c, per = new Map();
@@ -165,6 +200,13 @@ function clampUnderDecks(g) {
       }
     }
   }
+  // The phone file includes the second cut. Only its actual corners
+  // have samples, so never run the error estimator over this grid.
+  if (c.fitted) {
+    c.split = c.fitted;
+    delete c.fitted;
+    return;
+  }
   if (!n) return;
   [c.split, g.coreUnder] = splitsOf(c, [CORE_TOLERANCE, UNDER_TOLERANCE], CORE_SMALLEST, SMALL_STRAY);
   console.log(`[terrain] the ground under the bridges' decks held under them at ${n} points: ${[...per].map(([k, v]) => `${k} ${v}`).join(', ')}`);
@@ -179,6 +221,7 @@ function clampUnderDecks(g) {
 // (on a phone, not the Xbox, the ground under the city (outskirts.js), only seen past the streamed ground, cut to 2 m:
 // its corners are let down by however far it then strays over the fine ground, so it still never shows through)
 const CORE_TOLERANCE = TIER.ground || 0.1, UNDER_TOLERANCE = TIER.name === 'phone' && !XBOX ? 2 : TIER.ground ? 0.8 : 0.5, CORE_SMALLEST = 4, SMALL_STRAY = 2.5;
+export const PHONE_CUT = [CORE_TOLERANCE, UNDER_TOLERANCE, CORE_SMALLEST, SMALL_STRAY];
 async function readCore(g, url) {
   try {
     const began = performance.now();
@@ -206,6 +249,7 @@ async function readCore(g, url) {
     gradeBridgeLandings(fine);
     digBowl(fine);
     g.stadiumGround = fine.stadiumGround;
+    g.wallTops = fine.wallTops;
     const r = g.river;
     if (r) {
       const c0 = Math.max(0, Math.floor((r.dx0 - x0) / step)), c1 = Math.min(size - 1, Math.ceil((r.dx0 + r.dcols * r.dstep - x0) / step));
@@ -258,7 +302,7 @@ function acrossChannel(r, x, z, step) {
 // (0 at the shore to 1 a few metres out), and the water's level on a 10 m grid, a little under its lowest bank. The
 // streets' and railways' bridges (GEO.riverBridges) carry their ground over the water on a deck from bank to bank, high
 // enough over the water to pass under; footbridges' decks are drawn on their own (bridges.js).
-async function readRiver(g, url) {
+async function readRiver(url) {
   try {
     const bytes = await unzipped(url);
     // (RIV2: the water's level packed, js/packed-data.js; RIV1 as build-annarbor.py writes it)
@@ -807,6 +851,13 @@ function sidewalkLinks(street, side, reverse, line, w, bank) {
         : a.y;
       rows.push({ x, y, z, ux, uz, half, s });
     }
+    // Coarse ground can dip just past the abutment (Fuller Rd).
+    // Span the hollow on the grade to the path, keeping the raised
+    // edge anywhere the bank itself stands higher.
+    const fall = a.y - rows[n].y;
+    if (fall > 0) {
+      for (let i = 1; i < n; i++) rows[i].y = Math.max(rows[i].y, a.y - fall * (i / n));
+    }
     out.push({ run, rows });
   }
   return out;
@@ -1302,7 +1353,7 @@ function roadsNear(S, name, half) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of S) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
   const N = RG.nodes, out = [], pad = half + 10;
-  for (const [a, b, ni, w, , , inner] of RG.links) {
+  for (const [a, b, ni, w, , , inner] of nearbyLinks(RG, x0, x1, z0, z1, pad)) {
     if (RG.names[ni] === name) continue;
     const pts = [N[a * 2], N[a * 2 + 1], ...inner, N[b * 2], N[b * 2 + 1]];
     for (let k = 0; k + 3 < pts.length; k += 2) {
@@ -1320,9 +1371,8 @@ function widthAlong(S, name) {
   const RG = GEO.roadGraph, N = RG?.nodes;
   let best = 0, x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of S) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  for (const [a, b, , w, , , inner] of RG?.links || []) {
+  for (const [a, b, , w, , , inner] of nearbyLinks(RG, x0, x1, z0, z1, 3)) {
     const ax = N[a * 2], az = N[a * 2 + 1], bx = N[b * 2], bz = N[b * 2 + 1];
-    if (!inner.length && (Math.max(ax, bx) < x0 - 3 || Math.min(ax, bx) > x1 + 3 || Math.max(az, bz) < z0 - 3 || Math.min(az, bz) > z1 + 3)) continue;
     const p = [ax, az, ...inner, bx, bz];
     for (let i = 0; i + 3 < p.length; i += 2) {
       if (Math.max(p[i], p[i + 2]) < x0 - 3 || Math.min(p[i], p[i + 2]) > x1 + 3 || Math.max(p[i + 1], p[i + 3]) < z0 - 3 || Math.min(p[i + 1], p[i + 3]) > z1 + 3) continue;
@@ -1338,19 +1388,36 @@ function widthAlong(S, name) {
   return best;
 }
 
-// A road graph link's bounds [x0, x1, z0, z1], kept (Lamp)
+// Decks query the same road graph for approach widths, neighbouring
+// lanes and gaps in the parapets. Reject whole links before constructing
+// the point lists. Include bends and preserve road order at ties.
 const LINK_BOXES = new WeakMap();
-function linkBox(RG, a, b, inner) {
-  let box = LINK_BOXES.get(inner);
+function* nearbyLinks(RG, x0, x1, z0, z1, pad) {
+  if (!RG) return;
+  let box = LINK_BOXES.get(RG);
   if (!box) {
     const N = RG.nodes;
-    box = [Math.min(N[a * 2], N[b * 2]), Math.max(N[a * 2], N[b * 2]), Math.min(N[a * 2 + 1], N[b * 2 + 1]), Math.max(N[a * 2 + 1], N[b * 2 + 1])];
-    for (let k = 0; k + 1 < inner.length; k += 2) {
-      box[0] = Math.min(box[0], inner[k]); box[1] = Math.max(box[1], inner[k]); box[2] = Math.min(box[2], inner[k + 1]); box[3] = Math.max(box[3], inner[k + 1]);
+    box = new Float64Array(RG.links.length * 4);
+    let i = 0;
+    for (const [a, b, , , , , inner] of RG.links) {
+      box[i] = Math.min(N[a * 2], N[b * 2]);
+      box[i + 1] = Math.max(N[a * 2], N[b * 2]);
+      box[i + 2] = Math.min(N[a * 2 + 1], N[b * 2 + 1]);
+      box[i + 3] = Math.max(N[a * 2 + 1], N[b * 2 + 1]);
+      for (let k = 0; k + 1 < inner.length; k += 2) {
+        box[i] = Math.min(box[i], inner[k]);
+        box[i + 1] = Math.max(box[i + 1], inner[k]);
+        box[i + 2] = Math.min(box[i + 2], inner[k + 1]);
+        box[i + 3] = Math.max(box[i + 3], inner[k + 1]);
+      }
+      i += 4;
     }
-    LINK_BOXES.set(inner, box);
+    LINK_BOXES.set(RG, box);
   }
-  return box;
+  for (let i = 0; i < box.length; i += 4) {
+    if (box[i + 1] < x0 - pad || box[i] > x1 + pad || box[i + 3] < z0 - pad || box[i + 2] > z1 + pad) continue;
+    yield RG.links[i / 4];
+  }
 }
 
 // Where another road joins a street's deck at its level (Lamp): a ramp or a side street meeting it near an end, where
@@ -1362,11 +1429,16 @@ function joinGaps(S, L, H, G, name, over, half) {
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
   for (const [x, z] of S) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
   const N = RG.nodes, gaps = [];
+  // Project many one-metre samples onto the same deck segments.
+  const segments = S.slice(0, -1).map(([ax, az], i) => {
+    const ex = S[i + 1][0] - ax, ez = S[i + 1][1] - az;
+    return { ax, az, ex, ez, l: Math.hypot(ex, ez) || 1 };
+  });
   // (x, z) on the deck's line: [index of its piece, metres along, metres to its left], or null off it
   const onLine = (x, z) => {
     let best = null, bd = Infinity;
-    for (let i = 0; i + 1 < S.length; i++) {
-      const [ax, az] = S[i], ex = S[i + 1][0] - ax, ez = S[i + 1][1] - az, l = Math.hypot(ex, ez) || 1;
+    for (let i = 0; i < segments.length; i++) {
+      const { ax, az, ex, ez, l } = segments[i];
       const u = ((x - ax) * ex + (z - az) * ez) / (l * l);
       if (u < -0.01 || u > 1.01) continue;
       const left = ((x - ax) * -ez + (z - az) * ex) / l; // (at(i, o) is (x - tz o, z + tx o): left of its way)
@@ -1374,11 +1446,9 @@ function joinGaps(S, L, H, G, name, over, half) {
     }
     return best;
   };
-  for (const [a, b, ni, w, , , inner] of RG.links) {
+  for (const [a, b, ni, w, , , inner] of nearbyLinks(RG, x0, x1, z0, z1, half)) {
     const nm = RG.names[ni];
     if (nm === name || over.includes(nm)) continue;
-    const box = linkBox(RG, a, b, inner);
-    if (box[1] < x0 - half || box[0] > x1 + half || box[3] < z0 - half || box[2] > z1 + half) continue;
     const pts = [N[a * 2], N[a * 2 + 1], ...inner, N[b * 2], N[b * 2 + 1]];
     // along the road in 1 m steps: where it passes from outside the deck to inside it, across one side
     let prev = null;
@@ -1700,7 +1770,8 @@ function digBowl(g) {
     return wallFoot[k] * (1 - u) + wallFoot[(k + 1) % NA] * u;
   };
   // the wall's curb, 0.4 m over the concourse or the apron at its foot (stadium-shape.js wallTopAt)
-  setWallTops(Array.from({ length: STADIUM_RAYS + 1 }, (_, k) => Math.max(RIM_Y, footAt((k / STADIUM_RAYS) * Math.PI * 2) - low) + 0.4));
+  g.wallTops = Array.from({ length: STADIUM_RAYS + 1 }, (_, k) => Math.max(RIM_Y, footAt((k / STADIUM_RAYS) * Math.PI * 2) - low) + 0.4);
+  setWallTops(g.wallTops);
   const reachOut = reach + APRON + g.step;
   const a0 = Math.floor((STADIUM.cx - reachOut - g.x0) / g.step), a1 = Math.ceil((STADIUM.cx + reachOut - g.x0) / g.step);
   const b0 = Math.floor((STADIUM.cz - reachOut - g.z0) / g.step), b1 = Math.ceil((STADIUM.cz + reachOut - g.z0) / g.step);
@@ -1907,8 +1978,7 @@ export function riverBanks() {
 // The water is a few hundredths of the grid, so only its cells are kept: numbered in turn, found through 64 x 64 blocks
 // of the grid (null where a block has none), each cell's distance in one short array
 const FLOW_STEP = 6, FLOW_BLOCK = 64;
-function flowField() {
-  const r = grid?.river;
+function flowField(r = grid?.river) {
   if (!r) return null;
   if (r.flow !== undefined) return r.flow;
   const cols = Math.floor((r.dcols - 1) * r.dstep / FLOW_STEP), rows = Math.floor((r.drows - 1) * r.dstep / FLOW_STEP);
@@ -2531,6 +2601,16 @@ const tileCutter = groundCutters();
 hot(import.meta).dispose(tileCutter.close);
 let cutterFailed = false;
 
+// On the mobile web a cold start used to create two workers for every
+// part, sometimes six at once. Share a pair until the road paint is down.
+// Release both before preparing the shaders. Play has its own single worker.
+let initialCutters;
+export function finishGroundStartup() {
+  initialCutters?.close();
+  initialCutters = null;
+}
+hot(import.meta).dispose(finishGroundStartup);
+
 // Cuts the layers (`jobs`: { layer, tolerance }) on several cores: each long triangle halved first (splitLong), then the
 // triangles shared out in many small pieces by how much ground they cover, round and round the workers, so the hills
 // fall to all of them. Answers each job's draped layer, in order.
@@ -2573,6 +2653,7 @@ async function cutOnCores(ground, jobs, { most = 8, streaming = false, cutters }
   const dispatch = (batch, i) => {
     const transfer = batch.flatMap((p) => p.attrs.map((a) => a.array.buffer));
     if (reuse) return tileCutter.cut(0, ground, batch, transfer);
+    if (!streaming && initialCutters) return initialCutters.enqueue(i, ground, batch, transfer);
     if (cutters) return cutters.cut(i, ground, batch, transfer);
     return work('js/drape-worker.js', { ground, pieces: batch }, transfer);
   };
@@ -2631,7 +2712,7 @@ async function drapeLayers(part, jobs) {
   // Keep the small memory-bounded batches. On the web, starting a fresh
   // set of workers for every one made each wait on another module graph.
   // Live previews still use Lamp's worker URLs so edits take effect.
-  const cutters = batches.length > 1 && typeof Worker === 'function' && publishedWeb() ? groundCutters() : null;
+  const cutters = !initialCutters && batches.length > 1 && typeof Worker === 'function' && publishedWeb() ? groundCutters() : null;
   try {
     for (const batch of batches) if (batch.length) await cutLayers(part, batch, ground, jobs, cutters);
   } finally {
@@ -2671,6 +2752,7 @@ const stream = hot(import.meta).keep('groundStream', () => ({ radius: 0, x: 0, z
 // Streams the big ground layers set on the ground from here on, around (x, z) to begin with
 function streamGround(radius, x = 0, z = 0) {
   Object.assign(stream, { radius, x, z });
+  if (radius && MOBILE && typeof Worker === 'function' && publishedWeb()) initialCutters ??= groundCutters();
 }
 export const tileKeyOf = (x, z) => Math.floor(x / STREAM_TILE) * 100000 + Math.floor(z / STREAM_TILE);
 // How far (x, z) is from a tile's square

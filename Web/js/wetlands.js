@@ -21,7 +21,7 @@ import {
 import { cityUniforms, treeWind, waterDisturb } from './tsl-materials.js';
 import { bumpNormal, gravel } from './surface-tile.js';
 import { TIER } from './device-tier.js';
-import { detailRange } from './scene-culling.js';
+import { detailRange, fixedDetailRange } from './scene-culling.js';
 import { onSeason } from './seasons.js';
 import { wetlandSites } from './wetland-sites.js';
 import { wetlandMesh, flowerTip } from './wetland-mesh.js';
@@ -176,6 +176,7 @@ export function plantWetlands(group, data) {
       kind === 'stone' ? null : wetlandMesh[kind](true),
       flower ? (sparse ? 14 : 22) : sparse ? 25 : 38
     );
+    fixedDetailRange(mesh);
     group.add(mesh);
   }
   return blossoms(sites);

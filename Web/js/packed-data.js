@@ -65,3 +65,48 @@ export function packPoints(points) {
 }
 
 export const magicOf = (bytes) => String.fromCharCode(...new Uint8Array(bytes, 0, 4));
+
+// A cut starts with the four outer corners. Each set bit adds exactly
+// one midpoint. Bridge fitting samples the first cut, driving uses the
+// second and the distant ground is a subset of the second.
+export function phoneCorners(size, split, fitted, visit) {
+  visit(0); visit(size - 1); visit(size * size - size); visit(size * size - 1);
+  for (let k = 0; k < split.length; k++) {
+    let mask = split[k] | fitted[k];
+    for (let i = k * 8; mask; i++, mask >>= 1) if (mask & 1) visit(i);
+  }
+}
+
+// GPH1 (Assets/Tools/pack-phone-ground.mjs). Restore the same centimetre
+// addresses used by the main thread and both cutters. No height sampling
+// or interpolation changes, and no survey-sized float/split scratch grids.
+export function unpackPhoneGround(bytes, cut, rays) {
+  if (magicOf(bytes) !== 'GPH1') throw new Error('Unknown phone ground');
+  const [size, count, walls] = new Uint32Array(bytes, 4, 3);
+  const n = size * size, maskBytes = Math.ceil(n / 8);
+  const start = 16 + 8 * (4 + cut.length + walls), at = start + count * 2;
+  if (walls !== rays || size < 3 || size > 4097 || ((size - 1) & (size - 2)) ||
+      count > n || at + 3 * maskBytes !== bytes.byteLength) throw new Error('Invalid phone ground dimensions');
+  const header = new Float64Array(bytes, 16, 4 + cut.length + walls);
+  const [x0, z0, step, stadiumGround] = header;
+  if (!(step > 0) || !header.every(Number.isFinite) || cut.some((v, i) => v !== header[4 + i])) {
+    throw new Error('Incompatible phone ground');
+  }
+  const wallTops = header.slice(4 + cut.length);
+  const deltas = new Uint16Array(bytes, start, count);
+  const split = new Uint8Array(bytes, at, maskBytes);
+  const fitted = new Uint8Array(bytes, at + maskBytes, maskBytes).slice();
+  const coreUnder = new Uint8Array(bytes, at + 2 * maskBytes, maskBytes).slice();
+  for (let i = 0; i < maskBytes; i++) {
+    fitted[i] ^= split[i];
+    if (coreUnder[i] & ~fitted[i]) throw new Error('Inconsistent ground cuts');
+  }
+  const cm = new Uint16Array(n);
+  let height = 0, j = 0;
+  phoneCorners(size, split, fitted, i => {
+    height = (height + deltas[j++]) & 65535;
+    cm[i] = height;
+  });
+  if (j !== count) throw new Error('Incomplete ground heights');
+  return { core: { x0, z0, step, size, cm, split, fitted }, coreUnder, stadiumGround, wallTops };
+}

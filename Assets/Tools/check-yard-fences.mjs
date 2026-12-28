@@ -179,6 +179,12 @@ assert.equal(disposed.size, meshes.length, 'every mesh disposed');
 for (const c of [sample]) assert.equal(c.knock.parts.length, 0);
 assert.equal(cm.dogContact({ ...nudge }, 0.3, 0.8, true), null);
 assert.ok([...cm._colliderCells.values()].every((l) => l.every((c) => !c.yardFence)), 'a panel left in the cells');
+// A landing at a fence must see it before the streaming update.
+yf.prime(nudge.x, nudge.z, 24);
+assert.ok(cm.dogContact({ ...nudge }, 0.3, 0.8, true));
+assert.ok(yf.built.size <= 4);
+yf.update(at.x + 9000, at.z + 9000);
+assert.equal(inPlay.size, 0);
 // back again: the same number
 for (let i = 0; i < 40; i++) yf.update(at.x, at.z);
 assert.equal(yf.built.size, near);

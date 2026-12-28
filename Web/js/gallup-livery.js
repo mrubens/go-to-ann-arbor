@@ -24,6 +24,7 @@ import { onSeason } from './seasons.js';
 import { LIFT } from './ground-lifts.js';
 import { SHADOW_PROXY_LAYER } from './scene-culling.js';
 import { TIER } from './device-tier.js';
+import { gpuOnly } from './gpu-only.js';
 import { dockHeight, dockLayout, FINGERS, LIVERY, nearLiveryDeck } from './gallup-docks.js';
 
 const NPC_PEDAL = 4, NPC_KAYAK = 3, RANGE = 260; // out on the water, kept within this of the livery
@@ -43,7 +44,7 @@ function canoeGeometry() {
   return g.rotateZ(Math.PI).translate(0, 0.36, 0); // keel up, gunwales on the bar
 }
 
-function buildLivery(group) {
+function buildLivery(group, pack = null) {
   group.name = 'GallupLivery';
   const water = nearestWater(3970, 335, 200) || { x: 3970, z: 335 };
   const level = waterLevel(water.x, water.z) ?? groundHeight(water.x, water.z);
@@ -214,6 +215,10 @@ function buildLivery(group) {
   posts.castShadow = posts.receiveShadow = true;
   group.add(posts);
   add(indexed(steel), 0x8e969a, 'LiveryRacks', 0.4, 0.7);
+
+  // Just the dock and racks. The boats, ropes and paddlers added below
+  // have their own lifetimes and moving parts.
+  if (pack) gpuOnly(group, { compact: true, pack });
 
   // the boats: kayaks and canoes on the racks, the rental kayaks and pedal boats, and the ones out on the water
   const kayak = kayakGeometry();

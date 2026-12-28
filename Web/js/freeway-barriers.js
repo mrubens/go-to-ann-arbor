@@ -410,6 +410,8 @@ function buildFreewayBarriers(group) {
     meshOf.set(key, { mesh, pos: geo.attributes.position.array });
     tris += pos.length / 9;
   }
+  // The collision callbacks only need the typed arrays in meshOf.
+  tiles.clear();
   // A piece broken through by a car going (dx, dz): no longer solid, and its beam, posts, cables or concrete laid over
   // flat the way the car pushed it, folded down about its foot onto the ground beyond
   const PARTS = { guard: ['beam', 'post', 'reflector'], cable: ['cable', 'cablePost'], concrete: ['concrete'] };

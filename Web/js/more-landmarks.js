@@ -3880,6 +3880,9 @@ function shopMeshes(B, group, prefix, all = false, M = shopMats()) {
     }
     geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(m.col, 3));
+    // Entrances keep furnishing callbacks alive. Their construction
+    // arrays can go once the glass and fittings have typed copies.
+    m.pos = m.col = null;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const out = new THREE.Mesh(geo, mat);
@@ -3903,6 +3906,7 @@ function shopMeshes(B, group, prefix, all = false, M = shopMats()) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(B.wash.pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(B.wash.col, 3));
+    B.wash.pos = B.wash.col = null;
     geo.computeBoundingSphere();
     const w = new THREE.Mesh(geo, M.wash);
     w.name = prefix + 'LampLight';
@@ -3914,6 +3918,7 @@ function shopMeshes(B, group, prefix, all = false, M = shopMats()) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(B.signs.pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(B.signs.uv, 2));
     geo.setAttribute('glow', new THREE.Float32BufferAttribute(B.signs.glow, 1));
+    B.signs.pos = B.signs.uv = B.signs.glow = null;
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const sg = new THREE.Mesh(geo, M.signs);

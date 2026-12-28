@@ -1,4 +1,4 @@
-import { Vector2 } from 'three/webgpu';
+import { RedFormat, RGFormat, UnsignedByteType, Vector2 } from 'three/webgpu';
 import { freedBytes, packedBuffer } from './gpu-only.js';
 import { groundStreamBytes } from './terrain.js';
 import { GEO } from './city-geodata.js';
@@ -42,13 +42,25 @@ function geometryBytes(geo, seen) {
   return [bytes, script];
 }
 
-function textureBytes(tex, seen) {
-  if (!tex || seen.has(tex)) return 0;
-  seen.add(tex);
+function textureBytes(tex, images) {
   const img = tex.image;
   const w = img?.width || 0, h = img?.height || 0, d = img?.depth || 1;
-  // four bytes a texel, a third more for mipmaps
-  return w * h * d * 4 * (tex.generateMipmaps !== false ? 4 / 3 : 1);
+  // Ordinary RGBA images cost four bytes per pixel. The sign atlas
+  // stores only coverage (R8), even after it drops its decoded array.
+  let stride = 4;
+  if (tex.isDataTexture && tex.type === UnsignedByteType) {
+    if (tex.format === RedFormat) stride = 1;
+    if (tex.format === RGFormat) stride = 2;
+  }
+  // Uploading a sign can shrink its canvas to one pixel or release the
+  // decoded array. The GPU keeps the full texture and its mipmaps.
+  const gpu = (tex.userData?.uploadedPixels || w * h * d) * stride * (tex.generateMipmaps !== false ? 4 / 3 : 1);
+  let decoded = 0;
+  if (img && !tex.isRenderTargetTexture && !images.has(img)) {
+    images.add(img);
+    decoded = tex.isDataTexture ? img.data?.byteLength || 0 : w * h * d * stride;
+  }
+  return [gpu, decoded];
 }
 
 function materialTextures(material, out) {
@@ -71,6 +83,7 @@ export function measureScene(scene, renderer) {
     top.traverse((o) => {
       if (o.geometry) { const [b, s] = geometryBytes(o.geometry, seen); bytes += b; scriptBytes += s; }
       if (o.isInstancedMesh) {
+        scriptBytes += o.userData.detailSourceBytes || 0;
         for (const a of [o.instanceMatrix, o.instanceColor]) {
           if (a && !seen.has(a.array)) { seen.add(a.array); bytes += a.array.byteLength; scriptBytes += a.array.byteLength; instances += a.count ?? 0; }
         }
@@ -81,21 +94,25 @@ export function measureScene(scene, renderer) {
     if (!bytes) continue;
     parts.set(name, (parts.get(name) || 0) + bytes);
   }
-  let texBytes = 0;
-  const texSeen = new Set();
-  for (const t of textures) texBytes += textureBytes(t, texSeen);
+  let texBytes = 0, imageBytes = 0;
+  const images = new Set();
+  for (const t of textures) {
+    const [gpu, decoded] = textureBytes(t, images);
+    texBytes += gpu;
+    imageBytes += decoded;
+  }
   // the frame's own targets: the drawing at its size, with depth, and the shadow maps
   const size = renderer?.getDrawingBufferSize?.(new Vector2());
   const targetBytes = size ? size.x * size.y * 4 * 4 : 0;
   const vertexMB = [...parts.values()].reduce((s, b) => s + b, 0) * MB;
   const scriptMB = scriptBytes * MB;
-  const textureMB = texBytes * MB;
+  const textureMB = texBytes * MB, imageMB = imageBytes * MB;
   const targetMB = targetBytes * MB;
   return {
     // the GPU's copy of every buffer and the script's where it still has one, the textures (on the GPU and once
     // decoded) and the targets
-    total: vertexMB + scriptMB + textureMB * 2 + targetMB,
-    vertexMB, scriptMB, textureMB, targetMB,
+    total: vertexMB + scriptMB + textureMB + imageMB + targetMB,
+    vertexMB, scriptMB, textureMB, imageMB, targetMB,
     parts: [...parts.entries()].map(([n, b]) => [n, b * MB]).sort((a, b) => b[1] - a[1])
   };
 }
@@ -110,7 +127,7 @@ export function reportMemory(scene, renderer, log, phone) {
   const tex = [];
   scene.traverse((o) => { for (const m of [o.material].flat()) if (m) for (const v of Object.values(m)) if (v?.isTexture && v.image?.width >= 1024) tex.push(`${v.name || v.image?.src?.split('/').pop() || '?'} ${v.image.width}x${v.image.height}`); });
   if (tex.length) log(`[memory] textures of 1024 px or more: ${[...new Set(tex)].join(', ')}`);
-  log(`[memory] about ${m.total.toFixed(0)} MB${verdict ? ` (${verdict})` : ''}: vertex data ${m.vertexMB.toFixed(0)} MB on the GPU and ${m.scriptMB.toFixed(0)} MB also in the script, textures ${m.textureMB.toFixed(0)} MB, frame targets ${m.targetMB.toFixed(0)} MB; by part MB: ${top}`);
+  log(`[memory] about ${m.total.toFixed(0)} MB${verdict ? ` (${verdict})` : ''}: vertex data ${m.vertexMB.toFixed(0)} MB on the GPU and ${m.scriptMB.toFixed(0)} MB also in the script, textures ${m.textureMB.toFixed(0)} MB on the GPU and ${m.imageMB.toFixed(0)} MB decoded, frame targets ${m.targetMB.toFixed(0)} MB; by part MB: ${top}`);
   return m;
 }
 
@@ -142,7 +159,7 @@ export function memoryCheckpoint(label, scene, renderer, log) {
   const info = renderer?.info?.memory || {};
   const held = m.total + flatMB + mapMB;
   if (held + heap > peak.total + peak.heap) Object.assign(peak, { total: held, heap, at: label });
-  log(`[memory] ${label}: city ${m.total.toFixed(0)} MB (vertex ${m.vertexMB.toFixed(0)} GPU + ${m.scriptMB.toFixed(0)} script, textures ${m.textureMB.toFixed(0)}), streamed ground kept flat ${flatMB.toFixed(0)} MB, map data ${mapMB.toFixed(0)} MB`
+  log(`[memory] ${label}: city ${m.total.toFixed(0)} MB (vertex ${m.vertexMB.toFixed(0)} GPU + ${m.scriptMB.toFixed(0)} script, textures ${m.textureMB.toFixed(0)} GPU + ${m.imageMB.toFixed(0)} decoded), streamed ground kept flat ${flatMB.toFixed(0)} MB, map data ${mapMB.toFixed(0)} MB`
     + `${heap ? `, script heap ${heap.toFixed(0)} MB` : ''}, renderer ${info.geometries ?? '?'} geometries ${info.textures ?? '?'} textures`
     + `; peak so far ${(peak.total + peak.heap).toFixed(0)} MB at ${peak.at}`);
   return m;

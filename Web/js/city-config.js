@@ -1,4 +1,5 @@
 import { ROUNDABOUTS } from './roundabout-data.js';
+import { staticGrid } from './static-grid.js';
 import { historicDistrictAt, neighborhoodAt } from './districts.js';
 import { GEO } from './city-geodata.js';
 import { fitRiverLot } from './river-street-lot.js';
@@ -362,31 +363,41 @@ const BLOCKS = GEO.blocks.map(([flat, rects, park, parkName, isRect, frames, law
 });
 // Spatial index of the blocks (64 m cells)
 const BLOCK_CELL = 64;
-const BLOCK_GRID = new Map();
-for (const b of BLOCKS) {
-  for (let ix = Math.floor(b.minX / BLOCK_CELL); ix <= Math.floor(b.maxX / BLOCK_CELL); ix++) {
-    for (let iz = Math.floor(b.minZ / BLOCK_CELL); iz <= Math.floor(b.maxZ / BLOCK_CELL); iz++) {
-      const k = ix * 100000 + iz;
-      if (!BLOCK_GRID.has(k)) BLOCK_GRID.set(k, []);
-      BLOCK_GRID.get(k).push(b);
+const BLOCK_GRID = staticGrid(BLOCK_CELL, visit => {
+  BLOCKS.forEach((b, i) => visit(b.minX, b.minZ, b.maxX, b.maxZ, i));
+});
+// The largest curb islands wind around whole neighborhoods. A horizontal
+// ray can only cross edges in its row. Reuse the same grid with one column
+// for those outlines, preserving the boundary rule and the order of ties.
+const BLOCK_ROWS = BLOCKS.map(({ poly, rect }) => {
+  if (rect || poly.length < 64) return null;
+  return staticGrid(BLOCK_CELL, visit => {
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const a = poly[i].z, b = poly[j].z;
+      visit(0, Math.min(a, b), 0, Math.max(a, b), i);
     }
-  }
-}
-function pointInPoly(poly, x, z) {
+  });
+});
+function pointInPoly(poly, x, z, rows) {
   let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i], b = poly[j];
+  const row = rows?.cell(0, z);
+  const start = rows ? rows.start[row] : 0, end = rows ? rows.start[row + 1] : poly.length;
+  for (let k = start; k < end; k++) {
+    const i = rows ? rows.ids[k] : k;
+    const a = poly[i], b = poly[i ? i - 1 : poly.length - 1];
     if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
   }
   return inside;
 }
 /** The block (curb island) under (x, z), or null on the roadway / in the water */
 function blockAt(x, z) {
-  const list = BLOCK_GRID.get(Math.floor(x / BLOCK_CELL) * 100000 + Math.floor(z / BLOCK_CELL));
-  if (!list) return null;
-  for (const b of list) {
+  const { cell, start, ids } = BLOCK_GRID;
+  const k = cell(x, z);
+  if (k < 0) return null;
+  for (let i = start[k]; i < start[k + 1]; i++) {
+    const id = ids[i], b = BLOCKS[id];
     if (x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ) continue;
-    if (b.rect || pointInPoly(b.poly, x, z)) return b;
+    if (b.rect || pointInPoly(b.poly, x, z, BLOCK_ROWS[id])) return b;
   }
   return null;
 }

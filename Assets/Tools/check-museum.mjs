@@ -160,6 +160,21 @@ assert(first > 0 && first < lit && lit > 0.5);
 cityUniforms.uInteriorGlow.value = 0.24;
 assert(lightAt(97, 30) < lit / 2);
 assert(lightAt(106, 30) < 0.001);
+// A dog on its lead is lit too, by where it stands, and so is its handler.
+const { dogRig, ROOM_LIGHT, DOG_ROWS } = await import('../../Web/js/dog-stride.js');
+assert(ROOM_LIGHT < DOG_ROWS * 4);
+const mode = cm.activeMode, pet = cm.dog;
+const dog = cm.dog = { rig: dogRig(1), active: true, riding: false, position: new THREE.Vector3(1147.5, F, 97) };
+cityUniforms.uInteriorGlow.value = 1.55;
+for (const m of ['dog', 'person']) {
+  cm.activeMode = m;
+  dog.position.z = 97;
+  assert(lightAt(106, 45) < 0.001 && dog.rig.pose[ROOM_LIGHT] > 0.5, 'Dog indoors, handler still outside');
+  dog.position.z = 106;
+  assert(lightAt(97, 45) > 0.5 && dog.rig.pose[ROOM_LIGHT] < 0.001, 'Handler indoors, dog still outside');
+}
+cm.activeMode = mode;
+cm.dog = pet;
 cityUniforms.uInteriorGlow.value = before;
 cm.entities.person = p;
 finish();

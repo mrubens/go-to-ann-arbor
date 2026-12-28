@@ -85,6 +85,10 @@ for (const stream of [0, 1100]) {
   if (stream) {
     field.update({ x: -4000, y: 3, z: -3800 });
     assert.equal(field.obstacles().length, 0);
+    const arriving = [];
+    field.onObstacles = added => arriving.push(...added);
+    field.prepareArrival(fixed.x, fixed.z);
+    assert.ok(arriving.some(o => o.fixed), 'trunk solid before the first frame');
     field.update(at);
     check();
   }

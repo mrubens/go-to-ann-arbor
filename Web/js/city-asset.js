@@ -13,11 +13,11 @@ export function publishedWeb() {
 // group builds. Consume each promise once, including any failure. Keep
 // decoding, the order of construction and Lamp's live reads unchanged.
 const pending = new Map();
-export function readAhead(paths) {
+export function readAhead(paths, { optional = false } = {}) {
   if (!publishedWeb()) return;
   for (const path of paths) {
     if (pending.has(path)) continue;
-    const reading = read(path);
+    const reading = read(path, optional);
     reading.catch(() => {}); // a failed read is handled by its caller, which may arrive much later
     pending.set(path, reading);
   }
@@ -84,7 +84,7 @@ async function decoded(path, decode) {
   }
 }
 
-async function read(path) {
+async function read(path, optional = false) {
   if (publishedWeb()) {
     const options = fixedMap(path) ? { cache: 'force-cache' } : undefined;
     let retry = false;
@@ -99,6 +99,9 @@ async function read(path) {
       retry = true;
       await new Promise(resolve => setTimeout(resolve, delay));
     }
+    // A smaller alternative may be absent on an older host. Only show a
+    // load error if the regular asset also fails.
+    if (optional) return null;
   }
   return lampAsset(path);
 }

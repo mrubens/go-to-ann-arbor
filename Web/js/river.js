@@ -435,15 +435,29 @@ function buildBridges(group) {
       if (!shape.boundingSphere) shape.computeBoundingSphere();
       c.copy(shape.boundingSphere.center);
       if (g.place) c.applyMatrix4(g.matrix);
-      const key = Math.floor(c.x / 250) + ',' + Math.floor(c.z / 250);
+      // Thousands of the same small posts, brackets and uprights.
+      // Keep the curved rails merged, and group the repeat parts by shape.
+      const repeat = MOBILE && list === fb.rails && g.place;
+      const key = Math.floor(c.x / 250) + ',' + Math.floor(c.z / 250) + (repeat ? ',' + shape.id : '');
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(g.place ? g : clean(g));
     }
     for (const parts of cells.values()) {
-      const geo = mergePlaced(parts);
-      if (!geo) continue;
-      if (m === stone) concreteDatum(geo, footbridgeTop, waterLevel, riverbedHeight);
-      const mesh = new THREE.Mesh(geo, m);
+      let mesh;
+      if (MOBILE && list === fb.rails && parts[0].place) {
+        // Small instance buffers have their length baked into the WebGL
+        // shader. Use the same few sizes for all the river crossings.
+        const capacity = Math.max(32, THREE.MathUtils.ceilPowerOfTwo(parts.length));
+        mesh = new THREE.InstancedMesh(parts[0].place, m, capacity);
+        mesh.count = parts.length;
+        mesh.userData.fixedCount = true;
+        for (let i = 0; i < parts.length; i++) mesh.setMatrixAt(i, parts[i].matrix);
+      } else {
+        const geo = mergePlaced(parts);
+        if (!geo) continue;
+        if (m === stone) concreteDatum(geo, footbridgeTop, waterLevel, riverbedHeight);
+        mesh = new THREE.Mesh(geo, m);
+      }
       mesh.name = name;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.userData.cullDistance = cull;
@@ -1050,14 +1064,10 @@ function footbridge(d, out, colliders) {
   };
   const circle = (o, y, r, seg = 12) => Array.from({ length: seg }, (_, k) => [o + Math.cos((k / seg) * Math.PI * 2) * r, y + Math.sin((k / seg) * Math.PI * 2) * r]);
   // a part placed in sample i's frame at (o, y, along) with the deck's slope
-  const M = new THREE.Matrix4();
-  const put = (g, i, o, y, along = 0) => {
-    const f = F[i], l = Lf[i], u = U[i], p = at(i, o, y).addScaledVector(f, along);
-    // the part's x across the deck (to the right), y up off it, z along it
-    M.makeBasis(l.clone().negate(), u, f).setPosition(p);
-    return g.applyMatrix4(M);
-  };
-  const vertical = (g, i, o, y) => { const p = at(i, o, y); return g.rotateY(Math.atan2(F[i].x, F[i].z)).translate(p.x, p.y, p.z); };
+  const frame = (i, o, y) => new THREE.Matrix4()
+    .makeBasis(Lf[i].clone().negate(), U[i], F[i]).setPosition(at(i, o, y));
+  const vertical = (i, o, y) => new THREE.Matrix4()
+    .makeRotationY(Math.atan2(F[i].x, F[i].z)).setPosition(at(i, o, y));
 
   // The toe of each landing disappears into the bank. Match the
   // exact run and slope of the surface walked in terrain.js.
@@ -1095,10 +1105,19 @@ function footbridge(d, out, colliders) {
   for (let k = 1; k < len / 2; k++) {
     const i = Math.round(((k * 2) / len) * n);
     if (i <= 0 || i >= n) continue;
-    out.beams.push(put(new THREE.BoxGeometry(hw * 2 - 0.3, 0.12, 0.1), i, 0, -0.12));
+    out.beams.push(new THREE.BoxGeometry(hw * 2 - 0.3, 0.12, 0.1).applyMatrix4(frame(i, 0, -0.12)));
   }
   // the railings
   const H = 1.07, lean = TIER.name === 'phone';
+  const r = lean ? .011 : .009;
+  const { post, cap, bracket, baluster } = out.fittings ??= {
+    post: clean(new THREE.CylinderGeometry(.045, .05, H + .25, lean ? 6 : 10).translate(0, (H + .25) / 2 - .25, 0)),
+    cap: clean(new THREE.SphereGeometry(.06, lean ? 6 : 10, lean ? 4 : 6)),
+    bracket: clean(new THREE.CylinderGeometry(.012, .012, .1, 6, 1, true).rotateZ(Math.PI / 2)),
+    // Open ends buried in the rails, with the first and last edge shared.
+    baluster: mergeVertices(clean(new THREE.CylinderGeometry(r, r, H - .17, lean ? 3 : 6, 1, true)
+      .translate(0, (H - .17) / 2 + .165, 0)))
+  };
   for (const sgn of [1, -1]) {
     const o = sgn * (hw - 0.05);
     // Build the solid edge from the same curve as the handrail.
@@ -1115,18 +1134,12 @@ function footbridge(d, out, colliders) {
     // the posts every 2 m, rounded, with a bracket out to the handrail
     for (let k = 0; k <= Math.round(len / 2); k++) {
       const i = Math.round((k / Math.round(len / 2)) * n);
-      const post = new THREE.CylinderGeometry(0.045, 0.05, H + 0.25, lean ? 6 : 10).translate(0, (H + 0.25) / 2 - 0.25, 0);
-      out.rails.push(vertical(post, i, o + sgn * 0.02, 0));
-      out.rails.push(vertical(new THREE.SphereGeometry(0.06, lean ? 6 : 10, lean ? 4 : 6), i, o + sgn * 0.02, H + 0.03));
-      out.rails.push(put(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 6, 1, true).rotateZ(Math.PI / 2), i, o - sgn * 0.05, 0.92));
+      out.rails.push({ place: post, matrix: vertical(i, o + sgn * .02, 0) });
+      out.rails.push({ place: cap, matrix: vertical(i, o + sgn * .02, H + .03) });
+      out.rails.push({ place: bracket, matrix: frame(i, o - sgn * .05, .92) });
     }
     // the balusters, every 11 cm (on a phone, short of memory, every 20 cm and three-sided: about 48 MB otherwise)
     const bstep = lean ? 0.2 : 0.11, bcount = Math.floor(len / bstep);
-    // Open ends buried in the rails. Share the first and last edge
-    // after dropping UVs instead of carrying two extra vertices per rod.
-    const r = lean ? .011 : .009;
-    const baluster = mergeVertices(clean(new THREE.CylinderGeometry(r, r, H - .17, lean ? 3 : 6, 1, true)
-      .translate(0, (H - .17) / 2 + .165, 0)));
     for (let k = 1; k < bcount; k++) {
       const s = k * bstep, i = Math.min(n - 1, Math.floor((s / len) * n)), along = s - (i / n) * len;
       const p = at(i, o, 0).addScaledVector(F[i], along);

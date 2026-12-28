@@ -8145,7 +8145,8 @@ class Pipelines extends DataMap {
 				stageVertex = new ProgrammableStage( nodeBuilderState.vertexShader, 'vertex', name );
 				this.programs.vertex.set( nodeBuilderState.vertexShader, stageVertex );
 
-				backend.createProgram( stageVertex );
+				// Lamp: the WebGL backend can take an already linked pair. It creates any missing stages on a miss.
+				if ( ! backend.prelinked ) backend.createProgram( stageVertex );
 				this.info.createProgram( stageVertex );
 
 			}
@@ -8157,7 +8158,7 @@ class Pipelines extends DataMap {
 				stageFragment = new ProgrammableStage( nodeBuilderState.fragmentShader, 'fragment', name );
 				this.programs.fragment.set( nodeBuilderState.fragmentShader, stageFragment );
 
-				backend.createProgram( stageFragment );
+				if ( ! backend.prelinked ) backend.createProgram( stageFragment );
 				this.info.createProgram( stageFragment );
 
 			}
@@ -37340,6 +37341,15 @@ class WebGLBackend extends Backend {
 
 		const { fragmentProgram, vertexProgram } = pipeline;
 
+		const ready = this.prelinked?.take( fragmentProgram.code, vertexProgram.code );
+		if ( ready ) {
+
+			this.set( pipeline, { programGPU: ready } );
+			this._completeCompile( renderObject, pipeline );
+			return;
+
+		}
+
 		const programGPU = gl.createProgram();
 
 		// Lamp: a stage whose shader was let go once linked (releaseShaders, below) is compiled again from its code
@@ -37574,7 +37584,7 @@ class WebGLBackend extends Backend {
 		// needs and the compiled shaders go: each is taken off the program, and let go once no program still being linked
 		// holds it (ANGLE keeps a shader's translation for as long as it lives). A later pipeline that shares a stage
 		// compiles it again (createRenderPipeline).
-		if ( this.releaseShaders ) this._releaseLinkShaders( pipeline, pipelineData );
+		if ( this.releaseShaders && fragmentShader ) this._releaseLinkShaders( pipeline, pipelineData );
 
 		state.useProgram( programGPU );
 
