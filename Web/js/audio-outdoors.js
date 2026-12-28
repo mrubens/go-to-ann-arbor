@@ -391,7 +391,8 @@ class OutdoorsAudio {
   }
 
   level(v, value, now, time = 0.6) {
-    if (!v || Math.abs(value - v.level) < 0.0004) return;
+    // Even very faint loops need to reach silence when their source goes away.
+    if (!v || value === v.level || (value > 0 && Math.abs(value - v.level) < 0.0004)) return;
     v.level = value;
     v.gain.gain.cancelScheduledValues(now);
     v.gain.gain.setTargetAtTime(value, now, time);
@@ -417,25 +418,39 @@ class OutdoorsAudio {
     this.reply = null;
     for (const [name, v] of Object.entries(this.voices)) {
       if (v.local) this.stopBed(name, v);
+      else {
+        // The mixer is silent now. Keep the shared buffers and loops, but
+        // don't let the last street sound again on a teleport into a room.
+        const t = this.context.currentTime;
+        v.gain.gain.cancelScheduledValues(t);
+        v.gain.gain.setValueAtTime(0, t);
+        v.level = 0;
+      }
     }
   }
 
   // One voice at the nearest audible site. Keep the decoded buffer, but
   // retire its loop and spatializer after the sound has faded out.
-  localBed(name, value, now, site, ref, filters, fallback, fade) {
+  localBed(name, value, now, site, ref, filters, fallback, fade, synth) {
     const v = this.setBed(name, value, now, () => {
       const bank = this.audio.resources?.samples;
-      const sample = bank ? bank.get(name) : null;
+      const sample = synth ?? (bank ? bank.get(name) : null);
       if (sample === undefined) return null;
       if (!sample) return fallback?.();
-      return this.bed(name, sample, filters, { place: true, ref });
+      return this.bed(name, sample, filters, { place: !!site, ref });
     }, fade);
     if (!v) return;
     v.local = true;
-    if (!site || value < .0005) {
+    if (value < .0005 || (!site && v.panner)) {
       v.quietSince ??= now;
       if (now - v.quietSince > 3) this.stopBed(name, v);
       return;
+    }
+    // A diffuse room tone follows the same fade and retirement as a
+    // local emitter, without a point source in the middle of the room.
+    if (!v.panner) {
+      v.quietSince = null;
+      return v;
     }
     const p = v.panner;
     const snap = !v.placed || v.quietSince != null || Math.hypot(site.x - p.positionX.value, site.z - p.positionZ.value) > 60;
@@ -607,7 +622,7 @@ class OutdoorsAudio {
 
     // the wind in the leaves, once it's blowing more than a breeze: a rustle swelling with the gusts
     const wind = clamp((s.wind - 3.5) / 9);
-    const lv = this.setBed('leaves', wind * (0.25 + 0.75 * clamp(s.canopy)) * 0.045 * (1 - inCar * 0.7) * (s.leafy ?? 1), now,
+    const lv = this.setBed('leaves', wind * (0.25 + 0.75 * clamp(s.canopy)) * 0.045 * (1 - inCar * 0.7) * (1 - indoors * .86) * (s.leafy ?? 1), now,
       () => this.bed('leaves', 'noise', [['highpass', 700, 0.5], ['lowpass', 3800, 0.5]], { stereo: true, rate: 0.6 }));
     if (lv && !lv.gust) {
       // the city's slow gust signal moving the rustle's level (audio-events.js gustBuffer)
@@ -627,13 +642,15 @@ class OutdoorsAudio {
       const loudest = kinds.reduce((b, k) => ((ins[k] || 0) > (ins[b] || 0) ? k : b), 'peeper');
       kinds = kinds.map((k) => (k === loudest ? k : null));
     }
-    const quiet = (1 - inCar * 0.75) * (1 - indoors * 0.85) * high * open;
+    // Insect calls sit above the rooms' street cutoff. Fade the whole
+    // chorus away just inside the door, including the last quiet chirp.
+    const quiet = indoors ? 0 : (1 - inCar * 0.75) * high * open;
     const LOUD = { peeper: 0.09, cicada: 0.043, cricket: 0.075, katydid: 0.053 };
     const BAND = { peeper: 3000, cicada: 5000, cricket: 4400, katydid: 4200 };
     for (const k of ['peeper', 'cicada', 'cricket', 'katydid']) {
       const on = kinds.includes(k) ? clamp(ins[k]) : 0;
       const v = this.setBed(k, on * LOUD[k] * quiet, now,
-        () => this.bed(k, k, [['bandpass', BAND[k], 0.6]], { stereo: true }));
+        () => this.bed(k, k, [['bandpass', BAND[k], 0.6]], { stereo: true }), indoors ? .175 : .6);
       // crickets chirp faster the warmer it is (the pitch goes a little with it)
       if (v && k === 'cricket') for (const src of v.sources) src.playbackRate.setTargetAtTime(s.chirpRate || 1, now, 1);
     }

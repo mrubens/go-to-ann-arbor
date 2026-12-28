@@ -5,6 +5,8 @@ import { picnicPlanks } from './seats.js';
 import { positionWorld, normalWorld, cameraPosition, vertexColor, mx_noise_float, smoothstep, step, mix, max, abs, floor, fract, float, vec3, color, attribute, clamp, texture, uniform } from 'three/tsl';
 import { builder, groundOf, landmarkFootprint, landmarkGlass } from './campus-landmarks.js';
 import { plazaGlass } from './landmark-glass.js';
+import { F as LEAGUE_FLOOR, ring as leagueRing } from './league-site.js';
+import { buildLeague, leaguePortals } from './league.js';
 import { leagueFront } from './league-front.js';
 import { buildGandyDancer } from './gandy-dancer.js';
 import { buildDepot } from './depot.js';
@@ -16,12 +18,19 @@ import { buildRoss } from './ross-building.js';
 import { buildAngell } from './angell-hall.js';
 import { buildLaw } from './law-library.js';
 import { buildMuseum } from './museum.js';
+import { buildUMMA } from './umma.js';
+import { limestone as MA_STONE, base as MA_BASE } from './umma-building.js';
+import { buildBurton } from './burton-tower.js';
+import { RK_LIME, RK_LIME_DARK } from './rackham-building.js';
+import { buildRackham } from './rackham.js';
+import { buildHill } from './hill-auditorium.js';
 import { buildUnion } from './union-house.js';
 import { buildLibraries } from './campus-libraries.js';
 import { CEILING, ORIGIN_X, ORIGIN_Z, FRONT, TILL, queue as dairyQueue, chairs as dairyChairs, fixtures as dairyFixtures } from './dairy-layout.js';
 import { workCounter } from './counter-staff.js';
 import { DairyService } from './dairy-service.js';
 import { CoffeeOrder } from './coffee-order.js';
+import { coffeeService } from './coffee-service.js';
 import { shopVisits } from './shop-visits.js';
 import { furnishDairy } from './dairy-interior.js';
 import { prepareDairyArt } from './dairy-art.js';
@@ -45,8 +54,7 @@ import { log } from '../lamp-game.js';
 //   projecting stone bay and brick tower facing Ingalls Mall.
 // - Rackham Building (1938): Art Deco limestone on a granite base, bronze windows deep between fluted piers with
 //   Deco spandrels and carved frieze panels, the bronze-doored south entrance and the green copper hipped roof.
-// - Museum of Art: Alumni Memorial Hall (1910), limestone with window surrounds, a balustrade and its Ionic colonnade
-//   on State Street, and the 2009 Frankel Wing behind it, stone panels and glass, cantilevered over S University.
+// - U-M Museum of Art: Alumni Memorial Hall and the north Frankel Wing share a walkable gallery (umma.js).
 // - Hatcher Graduate Library: the 1920 front on the Diag in buff brick with five tall arched windows in a stone
 //   centre, and the taller stacks behind.
 // - Crisler Center (1967): the round arena, concrete walls with a blue and maize band under its low domed roof.
@@ -211,9 +219,9 @@ function michiganLeague(B, T) {
   const s = surveyAt(891, 37);
   if (!s) return null;
   const K = ktTools(B, T);
-  const r = s.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
+  const r = leagueRing, g = LEAGUE_FLOOR - .45, Y = (y) => g + y;
   const EAVE = 13.4, IN = 3, RIDGE = 19.2, SLOPE = (RIDGE - EAVE) / IN;
-  B.prism(r, g - 2, Y(1.2), LIME_DARK);
+  B.prism(r, g - 2, LEAGUE_FLOOR - .05, LIME_DARK);
   // The tower projects out toward the fountain on the west. The
   // longer west wall overlooks the trees north of the cross-walk.
   const es = edgesOf(r);
@@ -223,8 +231,9 @@ function michiganLeague(B, T) {
   // the third; a dormer over every other bay, on the slate roof
   es.forEach((e, ei) => {
     if (e === fe) return;
-    K.face(e, 0, e.L, Y(1.2), Y(EAVE), 0.01, BRICK_LEAGUE);
-    T.ebox(e, -0.05, e.L + 0.05, Y(1.1), Y(1.35), 0, 0.15, LIME);
+    const entry = leaguePortals(B, T, e, BRICK_LEAGUE, LIME);
+    K.face(e, 0, e.L, Y(entry ? 4.86 : .37), Y(EAVE), 0.01, BRICK_LEAGUE);
+    if (!entry) T.ebox(e, -0.05, e.L + 0.05, Y(1.1), Y(1.35), 0, 0.15, LIME);
     T.ebox(e, -0.05, e.L + 0.05, Y(4.8), Y(5.1), 0, 0.15, LIME);
     if (e.L > 3.2) {
       const [x, y, z] = K.P(e, e.L / 2, Y(4.95), .15);
@@ -238,9 +247,11 @@ function michiganLeague(B, T) {
     const n = Math.floor((e.L - 0.8) / 3.2), off = (e.L - n * 3.2) / 2 + 1.6;
     for (let k = 0; k < n; k++) {
       const u = off + k * 3.2;
-      T.earch(e, u, Y(2.0), Y(4.4), 1.5, 0.03, GLASS);
-      T.ebox(e, u - 0.18, u + 0.18, Y(4.2), Y(4.75), 0, 0.12, LIME);
-      T.ebox(e, u - 0.9, u + 0.9, Y(1.85), Y(2.0), 0, 0.14, LIME);
+      if (!entry) {
+        T.earch(e, u, Y(2.0), Y(4.4), 1.5, 0.03, GLASS);
+        T.ebox(e, u - 0.18, u + 0.18, Y(4.2), Y(4.75), 0, 0.12, LIME);
+        T.ebox(e, u - 0.9, u + 0.9, Y(1.85), Y(2.0), 0, 0.14, LIME);
+      }
       const pair = (k + ei) % 3 === 1;
       for (const du of pair ? [-0.45, 0.45] : [0]) {
         const w = pair ? 0.7 : 1.3;
@@ -280,287 +291,9 @@ function michiganLeague(B, T) {
     brick: BRICK_LEAGUE, lime: LIME, shade: LIME_DARK, glass: GLASS
   });
   const maxY = Y(RIDGE + .15);
-  return { s, maxY: Math.max(maxY, front.roof), colliders: [landmarkFootprint(r, maxY), ...front.walls] };
+  const walls = buildLeague(B, T, { seatAt, inShop, solidBox, masonry: { brick: BRICK_LEAGUE, lime: LIME, edge: LIME_DARK } }, s.ring, maxY);
+  return { s, maxY: Math.max(maxY, front.roof), colliders: [...walls, ...front.walls] };
 }
-
-// The Rackham Building (1938, William Kapp of Smith, Hinchman & Grylls): Art Deco in Indiana limestone on a pink-grey
-// granite base under a green copper hipped roof. Two tall storeys of windows stacked in bays between shallow fluted
-// stone piers, so each window sits deep in its reveal: bronze frames and mullions, a bronze spandrel panel with a
-// stepped Deco pattern between the floors, and over each bay a carved stone panel in the frieze (a stepped chevron),
-// under a stepped cornice. The south front on E Washington (the recess between its end pavilions): three tall bronze
-// doors with grilles over them in a stepped stone surround, wide granite steps, bronze lanterns. The curved north wall
-// round the lecture hall is blind but for its piers and carved panels.
-const RK_LIME = [0.86, 0.83, 0.75];
-const RK_LIME_DARK = [0.74, 0.71, 0.64];
-const RK_GRANITE = [0.5, 0.4, 0.38];
-const RK_BRONZE = [0.26, 0.19, 0.11];
-const RK_BRONZE_LIGHT = [0.42, 0.32, 0.18];
-const RK_COPPER = [0.36, 0.56, 0.48];
-const RK_COPPER_DARK = [0.29, 0.47, 0.4];
-function rackham(B, T) {
-  const s = surveyAt(834, -132);
-  if (!s) return null;
-  const K = ktTools(B, T);
-  const r = s.ring, g = groundOf(r) - 0.3, Y = (y) => g + y;
-  const BASE = 1.6, TOP = 17, PITCH = 4.4;
-  B.prism(r, g - 2, Y(BASE), RK_GRANITE);
-  B.prism(r, Y(TOP) - 0.05, Y(TOP), [0.3, 0.3, 0.31]);
-  const front = edgeFacing(r, 0, 1), isFront = (e) => Math.abs(e.ax - front.ax) < 0.01 && Math.abs(e.az - front.az) < 0.01;
-  // a carved panel: a stepped chevron in relief on a sunk field
-  const relief = (e, u, y0, y1, w) => {
-    K.face(e, u - w / 2, u + w / 2, y0, y1, 0.36, RK_LIME_DARK);
-    for (let k = 0; k < 4; k++) {
-      const hw = (w / 2) * (1 - k * 0.22), y = y0 + 0.12 + k * ((y1 - y0 - 0.24) / 4);
-      T.ebox(e, u - hw + 0.1, u + hw - 0.1, y, y + (y1 - y0) / 8, 0.36, 0.42, RK_LIME);
-    }
-    T.ebox(e, u - 0.06, u + 0.06, y0 + 0.1, y1 - 0.1, 0.36, 0.44, RK_LIME);
-  };
-  // a fluted pier from y0 to y1
-  const pier = (e, u, y0, y1, w = 0.9) => {
-    T.ebox(e, u - w / 2, u + w / 2, y0, y1, 0, 0.35, RK_LIME);
-    for (const f of [-0.22, 0, 0.22]) K.face(e, u + f * w - 0.03, u + f * w + 0.03, y0 + 0.4, y1 - 0.3, 0.351, RK_LIME_DARK);
-  };
-  for (const e of edgesOf(r)) {
-    K.face(e, 0, e.L, Y(BASE), Y(TOP), 0.01, RK_LIME);
-    // the granite base's top course and the stepped cornice
-    T.ebox(e, -0.1, e.L + 0.1, Y(BASE - 0.25), Y(BASE), 0, 0.45, RK_GRANITE);
-    T.ebox(e, -0.1, e.L + 0.1, Y(TOP - 1.9), Y(TOP - 1.6), 0, 0.42, RK_LIME_DARK);
-    T.ebox(e, -0.15, e.L + 0.15, Y(TOP - 0.6), Y(TOP - 0.3), 0, 0.5, RK_LIME);
-    T.ebox(e, -0.25, e.L + 0.25, Y(TOP - 0.3), Y(TOP + 0.3), 0, 0.65, RK_LIME_DARK);
-    if (e.L < 3) continue;
-    const blind = e.nz < -0.4 && e.L < 12; // the curved hall's segments
-    const n = Math.max(1, Math.round(e.L / PITCH)), w = e.L / n;
-    for (let k = 0; k <= n; k++) pier(e, k * w, Y(BASE), Y(TOP - 1.9), k === 0 || k === n ? 1.2 : 0.9);
-    for (let k = 0; k < n; k++) {
-      const u = (k + 0.5) * w, ww = Math.min(2.4, w - 1.5);
-      relief(e, u, Y(TOP - 1.55), Y(TOP - 0.65), Math.min(2.6, w - 1.1));
-      if (blind || ww < 0.8) { relief(e, u, Y(6), Y(10), Math.min(2, w - 1.3)); continue; }
-      if (isFront(e) && Math.abs(u - e.L / 2) < 9.5) continue;
-      // the two windows, the bronze spandrel between, the frames and mullions
-      for (const [y0, y1] of [[2.6, 8.2], [9.9, 14.9]]) {
-        K.face(e, u - ww / 2, u + ww / 2, Y(y0), Y(y1), 0.02, GLASS, B.glass);
-        for (const yy of [y0, y1 - 0.1]) T.ebox(e, u - ww / 2, u + ww / 2, Y(yy), Y(yy + 0.1), 0.02, 0.1, RK_BRONZE);
-        for (const du of [-ww / 2, -ww / 6, ww / 6, ww / 2 - 0.08]) T.ebox(e, u + du, u + du + 0.08, Y(y0), Y(y1), 0.02, 0.1, RK_BRONZE);
-        T.ebox(e, u - ww / 2, u + ww / 2, Y(y0 + (y1 - y0) * 0.7), Y(y0 + (y1 - y0) * 0.7 + 0.08), 0.02, 0.1, RK_BRONZE);
-      }
-      K.face(e, u - ww / 2, u + ww / 2, Y(8.3), Y(9.8), 0.04, RK_BRONZE);
-      for (let j = 0; j < 3; j++) T.ebox(e, u - ww / 2 + 0.2 + j * 0.2, u + ww / 2 - 0.2 - j * 0.2, Y(8.5 + j * 0.4), Y(8.6 + j * 0.4), 0.04, 0.08, RK_BRONZE_LIGHT);
-      // a stone sill under the lower window
-      T.ebox(e, u - ww / 2 - 0.1, u + ww / 2 + 0.1, Y(2.45), Y(2.6), 0, 0.3, RK_LIME_DARK);
-    }
-  }
-  // the copper roof: hipped in from the cornice, its standing seams, the ridge's flat
-  const top = T.slope(insetRing(r, -0.2), Y(TOP + 0.3), 5, Y(24.5), RK_COPPER);
-  const eaves = insetRing(r, -0.2), inner = insetRing(r, 4.8), m = eaves.length / 2;
-  for (let i = 0; i < m; i++) {
-    const j = (i + 1) % m, L = Math.hypot(eaves[j * 2] - eaves[i * 2], eaves[j * 2 + 1] - eaves[i * 2 + 1]);
-    for (let t = 0.6 / L; t < 1; t += 1.2 / L) {
-      const ax = eaves[i * 2] + (eaves[j * 2] - eaves[i * 2]) * t, az = eaves[i * 2 + 1] + (eaves[j * 2 + 1] - eaves[i * 2 + 1]) * t;
-      const bx = inner[i * 2] + (inner[j * 2] - inner[i * 2]) * t, bz = inner[i * 2 + 1] + (inner[j * 2 + 1] - inner[i * 2 + 1]) * t;
-      K.beam([ax, Y(TOP + 0.35), az], [bx, Y(24.45), bz], 0.06, RK_COPPER_DARK);
-    }
-  }
-  B.prism(top, Y(24.5), Y(24.8), RK_COPPER_DARK);
-  // the south front: a stepped stone surround round three tall bronze doors, grilles over them, steps and lanterns
-  const e = front, c = e.L / 2;
-  T.ebox(e, c - 9.5, c + 9.5, Y(BASE), Y(TOP - 1.9), 0, 0.5, RK_LIME);
-  T.ebox(e, c - 8.5, c + 8.5, Y(BASE), Y(TOP - 1.2), 0.5, 0.9, RK_LIME);
-  T.ebox(e, c - 7.6, c + 7.6, Y(TOP - 1.2), Y(TOP + 0.6), 0, 0.95, RK_LIME_DARK);
-  for (const du of [-4.6, 0, 4.6]) {
-    // the door's reveal (stone jambs), the bronze door leaves with their panels, the grille over them
-    T.ebox(e, c + du - 2.05, c + du - 1.75, Y(0.6), Y(14.4), 0.5, 1.25, RK_LIME_DARK);
-    T.ebox(e, c + du + 1.75, c + du + 2.05, Y(0.6), Y(14.4), 0.5, 1.25, RK_LIME_DARK);
-    K.face(e, c + du - 1.75, c + du + 1.75, Y(0.6), Y(6.4), 0.92, RK_BRONZE);
-    for (let y = 1.1; y < 6.2; y += 1.25) T.ebox(e, c + du - 1.6, c + du + 1.6, Y(y), Y(y + 0.08), 0.92, 0.97, RK_BRONZE_LIGHT);
-    T.ebox(e, c + du - 0.04, c + du + 0.04, Y(0.6), Y(6.4), 0.92, 0.98, RK_BRONZE_LIGHT);
-    T.ebox(e, c + du - 1.75, c + du + 1.75, Y(6.4), Y(7.1), 0.92, 1.0, RK_BRONZE);
-    K.face(e, c + du - 1.75, c + du + 1.75, Y(7.1), Y(14.2), 0.92, GLASS, B.glass);
-    for (let u = -1.5; u <= 1.51; u += 0.5) T.ebox(e, c + du + u - 0.04, c + du + u + 0.04, Y(7.1), Y(14.2), 0.93, 1.0, RK_BRONZE);
-    for (const y of [9.5, 11.9]) T.ebox(e, c + du - 1.75, c + du + 1.75, Y(y), Y(y + 0.1), 0.93, 1.0, RK_BRONZE);
-    relief(e, c + du, Y(14.5), Y(15.5), 3.2);
-  }
-  // the granite steps across the front, and a lantern at each end of them
-  for (let k = 0; k < 4; k++) T.ebox(e, c - 11, c + 11, g - 1, Y(0.15 * (4 - k)), 0.9, 1.6 + k * 0.45, RK_GRANITE);
-  for (const du of [-12, 12]) {
-    T.ebox(e, c + du - 0.5, c + du + 0.5, g - 0.5, Y(1.2), 1.4, 2.4, RK_GRANITE);
-    K.beam(K.P(e, c + du, Y(1.2), 1.9), K.P(e, c + du, Y(4.2), 1.9), 0.18, RK_BRONZE);
-    T.ebox(e, c + du - 0.3, c + du + 0.3, Y(4.2), Y(5.0), 1.6, 2.2, [0.95, 0.85, 0.6], B.glass);
-    T.ebox(e, c + du - 0.36, c + du + 0.36, Y(5.0), Y(5.15), 1.54, 2.26, RK_BRONZE);
-  }
-  return { s, maxY: Y(24.8) };
-}
-
-// The University of Michigan Museum of Art: Alumni Memorial Hall (1910, Donaldson & Meier), Beaux-Arts limestone, its
-// Ionic colonnade between two end pavilions on State Street, and the Maxine and Stuart Frankel and Frankel Family Wing
-// (2009, Allied Works) behind it to the south and east, toward S University. Laid out by hand inside the survey's one
-// outline of both (found by a point inside it):
-// - the hall: a banded base, windows in moulded stone surrounds (the ground floor's under cornice hoods, the upper
-//   ones with keystones), the entablature with its dentils, and a balustrade round the roof over it; the colonnade's
-//   columns with bases and volute capitals on a porch up a flight of steps; skylights on the flat roof;
-// - the wing: pale limestone panels in a grid of joints, a full-height glass front along S University with the upper
-//   floors cantilevered out over the walk as a stone box with a long window, its rounded glass corner to the east,
-//   ribbons of windows elsewhere, a thin metal coping.
-const MA_LIME = [0.86, 0.83, 0.76];
-const MA_LIME_DARK = [0.74, 0.71, 0.64];
-const MA_PANEL = [0.83, 0.82, 0.78];
-const MA_JOINT = [0.66, 0.65, 0.62];
-const MA_MULLION = [0.22, 0.23, 0.24];
-const MA_ROOF = [0.42, 0.42, 0.43];
-function museumOfArt(B, T) {
-  const s = surveyAt(705, 450);
-  if (!s) return null;
-  const K = ktTools(B, T);
-  const g = groundOf(s.ring) - 0.3, Y = (y) => g + y;
-  // Alumni Memorial Hall: the north pavilion, the middle block behind the colonnade, the south pavilion
-  const hall = [
-    [678, 417.5, 713, 417.2, 713, 433.3, 678.5, 433.5],
-    [696.5, 433.3, 713, 433.3, 713, 455, 696.5, 455],
-    [681.5, 455, 713, 455, 713, 471, 677.6, 471, 677.5, 464, 681.6, 464]
-  ];
-  // the Frankel Wing: along S University with its rounded corner, and the strip on the north-east
-  const wing = [
-    [677.6, 471, 713, 471, 713, 456.5, 719.5, 456.5, 719.5, 466, 724, 467, 726, 469, 726.5, 472, 726, 476, 724, 477.5, 719, 478.5,
-      719, 489.5, 684.5, 489.5, 684.5, 481, 678, 481.5],
-    [713, 417.2, 738.5, 417, 739, 430.5, 713, 431]
-  ];
-  // a point a metre in front of a wall: is it inside another part of the museum?
-  const parts = [...hall, ...wing];
-  const polys = parts.map((p) => ({ ring: p, poly: { outer: ringPts(p), holes: [] } }));
-  const inside = (x, z, own) => polys.some(({ ring, poly }) => ring !== own && polygonContains(poly, x, z));
-  const H = 13.6, ATTIC = 15.2;
-  // a window in a moulded stone surround
-  const surround = (e, u, y0, y1, w, hood) => {
-    K.face(e, u - w / 2, u + w / 2, Y(y0), Y(y1), 0.02, GLASS, B.glass);
-    T.ebox(e, u - w / 2 - 0.25, u - w / 2, Y(y0 - 0.1), Y(y1 + 0.1), 0, 0.1, MA_LIME_DARK);
-    T.ebox(e, u + w / 2, u + w / 2 + 0.25, Y(y0 - 0.1), Y(y1 + 0.1), 0, 0.1, MA_LIME_DARK);
-    T.ebox(e, u - w / 2 - 0.25, u + w / 2 + 0.25, Y(y1), Y(y1 + 0.3), 0, 0.1, MA_LIME_DARK);
-    T.ebox(e, u - w / 2 - 0.35, u + w / 2 + 0.35, Y(y0 - 0.3), Y(y0 - 0.1), 0, 0.2, MA_LIME_DARK);
-    K.face(e, u - 0.04, u + 0.04, Y(y0), Y(y1), 0.05, MA_MULLION);
-    K.face(e, u - w / 2, u + w / 2, Y(y0 + (y1 - y0) * 0.62), Y(y0 + (y1 - y0) * 0.62 + 0.07), 0.05, MA_MULLION);
-    if (hood) {
-      T.ebox(e, u - w / 2 - 0.5, u + w / 2 + 0.5, Y(y1 + 0.35), Y(y1 + 0.6), 0, 0.4, MA_LIME);
-      for (const du of [-w / 2 - 0.4, w / 2 + 0.25]) T.ebox(e, u + du, u + du + 0.15, Y(y1 - 0.2), Y(y1 + 0.35), 0, 0.3, MA_LIME_DARK);
-    } else {
-      T.ebox(e, u - 0.25, u + 0.25, Y(y1 - 0.1), Y(y1 + 0.45), 0, 0.18, MA_LIME);
-    }
-  };
-  for (const ring of hall) {
-    B.prism(ring, g - 2, Y(1.4), MA_LIME_DARK);
-    B.prism(ring, Y(H) - 0.05, Y(H), MA_ROOF);
-    for (const e of edgesOf(ring)) {
-      const front = (u) => !inside(e.ax + e.tx * u + e.nx * 0.8, e.az + e.tz * u + e.nz * 0.8, ring);
-      if (!front(e.L / 2)) continue;
-      K.face(e, 0, e.L, Y(1.4), Y(H), 0.01, MA_LIME);
-      // the base's bands, the floor band, the entablature: architrave, frieze, dentils and the cornice
-      for (let y = 0.45; y < 1.4; y += 0.45) K.face(e, 0, e.L, Y(y), Y(y + 0.05), 0.012, MA_JOINT);
-      T.ebox(e, -0.05, e.L + 0.05, Y(1.3), Y(1.55), 0, 0.2, MA_LIME_DARK);
-      T.ebox(e, -0.05, e.L + 0.05, Y(6.3), Y(6.6), 0, 0.15, MA_LIME_DARK);
-      T.ebox(e, -0.1, e.L + 0.1, Y(11.9), Y(12.4), 0, 0.2, MA_LIME_DARK);
-      for (let u = 0.2; u < e.L - 0.1; u += 0.5) T.ebox(e, u - 0.1, u + 0.1, Y(12.95), Y(13.15), 0, 0.3, MA_LIME_DARK);
-      T.ebox(e, -0.4, e.L + 0.4, Y(13.15), Y(13.6), 0, 0.65, MA_LIME);
-      // the balustrade: a plinth, balusters, a rail, pedestals at the ends
-      T.ebox(e, 0, e.L, Y(H), Y(H + 0.3), -0.1, 0.25, MA_LIME_DARK);
-      for (let u = 0.6; u < e.L - 0.5; u += 0.42) T.ebox(e, u - 0.08, u + 0.08, Y(H + 0.3), Y(ATTIC - 0.2), 0.02, 0.18, MA_LIME);
-      T.ebox(e, -0.1, e.L + 0.1, Y(ATTIC - 0.2), Y(ATTIC), -0.12, 0.28, MA_LIME_DARK);
-      for (const u of [0.2, e.L - 0.2]) T.ebox(e, u - 0.4, u + 0.4, Y(H), Y(ATTIC + 0.15), -0.1, 0.3, MA_LIME);
-      if (e.L < 4) continue;
-      // the windows in their surrounds
-      const n = Math.max(1, Math.floor(e.L / 4.2)), w = e.L / n;
-      for (let k = 0; k < n; k++) {
-        const u = (k + 0.5) * w;
-        if (!front(u)) continue;
-        surround(e, u, 2.4, 5.3, 1.7, true);
-        surround(e, u, 7.4, 11.0, 1.7, false);
-      }
-    }
-  }
-  // the colonnade in the recess facing State St: a porch up the steps, six Ionic columns, the entablature over them
-  const recess = edgesOf(hall[1]).find((e) => e.nx < -0.8);
-  if (recess) {
-    const e = recess, c = e.L / 2, span = e.L - 3;
-    T.ebox(e, -1.5, e.L + 1.5, g - 1, Y(1.4), 0, 4.6, MA_LIME_DARK);
-    for (let k = 0; k < 4; k++) T.ebox(e, c - span / 2 - 1, c + span / 2 + 1, g - 1, Y(1.4 - 0.35 * (k + 1)), 4.6, 5.0 + k * 0.42, MA_LIME_DARK);
-    for (let k = 0; k < 6; k++) {
-      const u = c - span / 2 + (k * span) / 5;
-      T.ebox(e, u - 0.65, u + 0.65, Y(1.4), Y(1.75), 2.35, 3.65, MA_LIME_DARK);
-      T.ebox(e, u - 0.55, u + 0.55, Y(1.75), Y(2.0), 2.45, 3.55, MA_LIME);
-      T.ecolumn(e, u, Y(2.0), Y(10.9), 0.48, 3, MA_LIME);
-      // the capital: an echinus, the volutes either side, the abacus
-      T.ebox(e, u - 0.55, u + 0.55, Y(10.9), Y(11.25), 2.45, 3.55, MA_LIME_DARK);
-      for (const sg of [-1, 1]) T.ebox(e, u + sg * 0.62 - 0.14, u + sg * 0.62 + 0.14, Y(10.75), Y(11.25), 2.4, 3.6, MA_LIME);
-      T.ebox(e, u - 0.7, u + 0.7, Y(11.25), Y(11.45), 2.3, 3.7, MA_LIME);
-    }
-    T.ebox(e, -0.5, e.L + 0.5, Y(11.45), Y(12.95), 0, 3.85, MA_LIME);
-    for (let u = 0; u < e.L; u += 0.5) T.ebox(e, u - 0.1, u + 0.1, Y(12.95), Y(13.15), 3.6, 4.0, MA_LIME_DARK);
-    T.ebox(e, -0.5, e.L + 0.5, Y(13.15), Y(13.6), 0, 4.3, MA_LIME);
-    T.ebox(e, -0.5, e.L + 0.5, Y(H), Y(ATTIC + 0.4), 3.2, 3.9, MA_LIME);
-    // the three doors behind the columns
-    for (const du of [-4, 0, 4]) {
-      K.face(e, c + du - 1.1, c + du + 1.1, Y(1.4), Y(5.4), 0.03, [0.24, 0.18, 0.11]);
-      K.face(e, c + du - 1.1, c + du + 1.1, Y(5.6), Y(7.2), 0.03, GLASS, B.glass);
-      T.ebox(e, c + du - 1.4, c + du + 1.4, Y(5.4), Y(5.6), 0, 0.25, MA_LIME_DARK);
-    }
-  }
-  // skylights over the galleries
-  for (const [x0, x1, z0, z1] of [[684, 708, 421, 430], [684, 708, 459, 468], [700, 710, 437, 452]]) {
-    B.box(x0, x1, Y(H), Y(H + 0.6), z0, z1, MA_LIME_DARK);
-    B.hip(x0 + 0.2, x1 - 0.2, z0 + 0.2, z1 - 0.2, Y(H + 0.6), Y(H + 2.0), [0.55, 0.6, 0.62]);
-    for (let x = x0 + 1.5; x < x1 - 1; x += 1.5) K.beam([x, Y(H + 0.62), z0 + 0.2], [x, Y(H + 2.0), (z0 + z1) / 2], 0.06, MA_MULLION);
-  }
-
-  // the Frankel Wing
-  const FH = 15.2;
-  for (const ring of wing) {
-    B.prism(ring, g - 2, Y(0.3), MA_LIME_DARK);
-    B.prism(ring, Y(FH) - 0.05, Y(FH), MA_ROOF);
-    for (const e of edgesOf(ring)) {
-      const free = (u) => !inside(e.ax + e.tx * u + e.nx * 0.8, e.az + e.tz * u + e.nz * 0.8, ring);
-      if (!free(e.L / 2)) continue;
-      T.ebox(e, -0.05, e.L + 0.05, Y(FH), Y(FH + 0.25), -0.1, 0.12, [0.55, 0.56, 0.57]);
-      const south = e.nz > 0.8 && e.L > 20, curved = e.L < 5.5;
-      if (curved) {
-        // the rounded corner: glass all the way up between slim fins
-        K.face(e, 0, e.L, Y(0.3), Y(FH), 0.01, GLASS, B.glass);
-        T.ebox(e, 0, 0.08, Y(0.3), Y(FH), 0, 0.3, MA_MULLION);
-        for (const y of [4.8, 9.8]) T.ebox(e, 0, e.L, Y(y), Y(y + 0.25), 0, 0.2, MA_PANEL);
-        continue;
-      }
-      if (south) {
-        // the glass front at the foot, the cantilevered stone box over it with its long window
-        K.face(e, 0.5, e.L - 0.5, Y(0.3), Y(5.0), 0.01, GLASS, B.glass);
-        for (let u = 0.5; u <= e.L - 0.49; u += 1.6) T.ebox(e, u - 0.05, u + 0.05, Y(0.3), Y(5.0), 0, 0.12, MA_MULLION);
-        T.ebox(e, 0.5, e.L - 0.5, Y(2.9), Y(3.0), 0, 0.12, MA_MULLION);
-        const out = 3.2;
-        T.ebox(e, 2, e.L - 6, Y(5.0), Y(FH - 0.2), 0, out, MA_PANEL);
-        // The café is on the museum's south wing. Carry its name on
-        // the cantilever, clear of the door and all the glass fins.
-        if (e.az > 485) {
-          const [x, y, z] = K.P(e, e.L * .5 - 2, Y(5.77), out + .012);
-          B.signBands.push({ tenant: 'UMMA Cafe', x, y, z, nx: e.nx, nz: e.nz, height: .75, width: 6, light: true });
-        }
-        for (let y = 6.5; y < FH - 0.5; y += 1.5) K.face(e, 2, e.L - 6, Y(y), Y(y + 0.04), out + 0.01, MA_JOINT);
-        for (let u = 2 + 3; u < e.L - 6; u += 3) K.face(e, u, u + 0.04, Y(5.0), Y(FH - 0.2), out + 0.01, MA_JOINT);
-        K.face(e, 4, e.L - 8, Y(8.6), Y(11.0), out + 0.02, GLASS, B.glass);
-        for (let u = 4; u <= e.L - 7.99; u += 2) T.ebox(e, u - 0.05, u + 0.05, Y(8.6), Y(11.0), out, out + 0.1, MA_MULLION);
-        K.face(e, 0, e.L, Y(5.0), Y(FH), 0.01, MA_PANEL);
-        continue;
-      }
-      // elsewhere: stone panels in their grid, ribbons of windows on the upper floors
-      K.face(e, 0, e.L, Y(0.3), Y(FH), 0.01, MA_PANEL);
-      for (let y = 1.8; y < FH; y += 1.5) K.face(e, 0, e.L, Y(y), Y(y + 0.04), 0.015, MA_JOINT);
-      for (let u = 3; u < e.L; u += 3) K.face(e, u, u + 0.04, Y(0.3), Y(FH), 0.015, MA_JOINT);
-      if (e.L > 6) {
-        for (const [y0, y1] of [[1.0, 3.8], [6.2, 8.4], [10.6, 12.8]]) {
-          if (y0 < 2 && e.nz < 0.5) continue; // the street doors and windows only toward S University
-          K.face(e, 1.2, e.L - 1.2, Y(y0), Y(y1), 0.03, GLASS, B.glass);
-          for (let u = 1.2; u <= e.L - 1.19; u += 1.8) T.ebox(e, u - 0.04, u + 0.04, Y(y0), Y(y1), 0.02, 0.1, MA_MULLION);
-        }
-      }
-    }
-  }
-  return { s, maxY: Y(ATTIC + 0.4) };
-}
-const ringPts = (r) => { const out = []; for (let i = 0; i < r.length; i += 2) out.push({ x: r[i], z: r[i + 1] }); return out; };
 
 // The 1920 front keeps its hand-built fans and piers. The five
 // bays now look into the reading room and open into the lobby.
@@ -3434,9 +3167,15 @@ function argusLiberty(B, T) {
     B.box(-312.8, -311.65, TOPY, TOPY + 0.42, 73.43, 73.95, [0.58, 0.6, 0.63], R);
     B.box(-312.81, -311.64, TOPY, TOPY + 0.08, 73.42, 73.96, [0.12, 0.12, 0.13], R);
     B.box(-312.85, -311.6, TOPY + 0.42, TOPY + 0.45, 73.39, 73.99, [0.55, 0.57, 0.6], R);
+    // The cup rests on the drip tray while the barista pulls the lever.
+    B.box(-312.81, -311.64, TOPY, TOPY + 0.03, 73.94, 74.08, [0.38, 0.40, 0.43], R);
+    for (const x of [-312.5, -311.95]) {
+      rod(B, R, [x - .19, TOPY + .39, 73.94], [x - .26, TOPY + .32, 74.03], .017, AR_BLACK, 7);
+      rod(B, R, [x, TOPY + .2, 74.02], [x, TOPY + .2, 73.94], .035, [.37,.38,.4], 7);
+    }
     B.box(-312.5, -312, TOPY + 0.45, TOPY + 0.6, 73.53, 73.87, [0.85, 0.7, 0.45], R);
     if (hi) {
-      for (const x of [-312.5, -311.95]) { L(x, TOPY + 0.2, 73.99, [[0, 0], [0.04, 0], [0.04, 0.08], [0, 0.08]], [0.6, 0.62, 0.64], 10); rod(B, R, [x, TOPY + 0.18, 74.01], [x, TOPY + 0.16, 74.17], 0.012, AR_BLACK, 6); }
+      for (const x of [-312.5, -311.95]) { L(x, TOPY + 0.2, 74.02, [[0, 0], [0.04, 0], [0.04, 0.08], [0, 0.08]], [0.6, 0.62, 0.64], 10); rod(B, R, [x, TOPY + 0.18, 74.01], [x, TOPY + 0.16, 74.17], 0.012, AR_BLACK, 6); }
       for (let j = 0; j < 8; j++) L(-312.42 + (j >> 1) * 0.11, TOPY + 0.6, 73.6 + (j % 2) * 0.2, [[0, 0], [0.025, 0], [0.025, 0.07], [0.012, 0.09], [0, 0.09]], [0.95, 0.75, 0.15], 8);
       for (let j = 0; j < 5; j++) L(-311.9 + (j >> 1) * 0.08, TOPY + 0.45, 73.6 + (j % 2) * 0.12, [[0, 0], [0.03, 0], [0.04, 0.07], [0, 0.07]], [0.45, 0.28, 0.18], 8);
     }
@@ -3757,10 +3496,12 @@ function argusPackard(B, T) {
 
 const MODELS = [
   ['Michigan League', michiganLeague],
-  ['Rackham Building', rackham],
-  ['Museum of Art', museumOfArt],
+  ['Rackham Building', (B, T) => buildRackham(B, T, { surveyAt, seatAt, inShop, solidBox })],
+  ['Museum of Art', (B, T, group) => buildUMMA(B, T, group, { surveyAt, seatAt, inShop })],
   ['Museum of Natural History', (B, T, group) => buildMuseum(B, group, { surveyAt, landmarkFootprint, seatAt, inShop })],
   ['Law Quad and Cook Legal Research Building', (B, T, group) => buildLaw(B, group, { surveyAt, seatAt, inShop })],
+  ['Burton Tower stairs', B => buildBurton(B, { surveyAt })],
+  ['Hill Auditorium interior', B => buildHill(B, { seatAt, solidBox, inShop })],
   ['Michigan Union Courtyard', (B, T, group) => buildUnion(B, group, { seatAt, inShop })],
   ['Angell Hall & Observatory', (B, T, group) => buildAngell(B, group, { surveyAt, seatAt, inShop })],
   ['Hatcher and Shapiro Libraries', (B, T, group) => buildLibraries(B, T, group, { surveyAt, seatAt, inShop, hatcherFront })],
@@ -3987,7 +3728,11 @@ function buildWalkIns(group, specs = [], covered = []) {
   // The people in them while they're open: the town's own (pedestrians.js), posed as the people seen in the shops
   // along the streets are (shop-interiors.js poseOf), and only while the shop's inside is built near the player;
   // lit by the room's own light, so one draw with no shadows
-  const crowd = new PersonCrowd(12, { farDistance: 22, castShadow: false, weather: LIFE, contacts: true });
+  // All the people in a large hall can land in the same detail
+  // level. Two open buildings can also share this batch. Reserving a
+  // pose per guest keeps cups and colliders from outliving the drawing.
+  const capacity = specs.reduce((n, sp) => n + (sp.people?.length || 0), 0);
+  const crowd = new PersonCrowd(Math.max(1, capacity), { farDistance: 22, castShadow: false, weather: LIFE, contacts: true });
   const uPeopleLight = uniform(new THREE.Color(1, 0.93, 0.84));
   for (const m of crowd.meshes) {
     m.material.lights = false;
@@ -4032,7 +3777,7 @@ function buildWalkIns(group, specs = [], covered = []) {
     street = walks;
     access = cm;
   }
-  function pose(dt, x, y, z, onFoot) {
+  function pose(dt, x, y, z, onFoot, companion) {
     clock += dt;
     crowd.begin();
     for (const s of shops) {
@@ -4041,6 +3786,10 @@ function buildWalkIns(group, specs = [], covered = []) {
       if (!open) s.visits?.close();
       for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken && (!s.sp.present || s.sp.present(sp, LIFE));
       if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
+      if (s.order) {
+        if (s.order.bar.barista.here) s.brewer ??= coffeeService(group,s.order);
+        else s.brewer?.clear();
+      }
       if (!open) continue;
       const folk = peopleOf(s);
       if (street && s.sp.fittings) {
@@ -4054,8 +3803,14 @@ function buildWalkIns(group, specs = [], covered = []) {
           crowd.add(p.rig, Math.hypot(p.position.x - x, p.position.z - z));
           continue;
         }
+        if (sp.stroll) {
+          sp.stroll(p, dt, x, y, z, companion);
+          crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z));
+          continue;
+        }
         if (sp.roam) {
-          if (s.visits) s.visits.serve(p,dt,clock);
+          if (s.brewer) s.brewer.serve(p,null,dt,clock);
+          else if (s.visits) s.visits.serve(p,dt,clock);
           else if (s === dairy) counter.serve(p, dt, clock);
           else workCounter(p, dt, clock);
           crowd.add(p.rig, Math.hypot(p.rig.x - x, p.rig.z - z), OUTFIT.COUNTER);
@@ -4112,7 +3867,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // Look ahead along the approach only. Walking past on the sidewalk
   // or teleporting to a different building shouldn't trigger a door.
   let lastX = Infinity, lastZ = Infinity;
-  function update(dt, x, y, z, onFoot, onOpen, companion) {
+  function update(dt, x, y, z, onFoot, onOpen, companion, prepareInterior) {
     const vx = onFoot && dt > 0 ? (x - lastX) / dt : 0;
     const vz = onFoot && dt > 0 ? (z - lastZ) / dt : 0;
     const speed = Math.hypot(vx, vz);
@@ -4124,15 +3879,32 @@ function buildWalkIns(group, specs = [], covered = []) {
         s.approached = true;
         s.sp.approach();
       }
-      if (!s.near && d < s.reach) {
-        s.near = built((B, T, g) => s.sp.furnish(B, T, true, g), 'WalkInNear' + s.sp.key);
-        group.add(s.near);
-        s.far.visible = false;
-      } else if (s.near && d > s.reach + NEAR_OUT - NEAR_IN) {
-        drop(s.near);
-        s.near = null;
+      const active = s.near || s.preparing;
+      const margin = active ? NEAR_OUT - NEAR_IN : 0;
+      const nearby = s.sp.nearby?.(x, y, z, onFoot, margin) ?? (active ? d <= s.reach + margin : d < s.reach);
+      if (!active && nearby) {
+        const interior = built((B, T, g) => s.sp.furnish(B, T, true, g), 'WalkInNear' + s.sp.key);
+        const show = () => {
+          s.near = interior;
+          group.add(interior);
+          s.far.visible = false;
+        };
+        if (prepareInterior && s.sp.canPrecompile?.(x, y, z)) {
+          // Keep the closed facade visible while the GPU links the
+          // room's programs. An obsolete compile must never reopen it.
+          s.preparing = interior;
+          prepareInterior(interior).then(() => {
+            if (s.preparing !== interior) return drop(interior);
+            s.preparing = null;
+            show();
+          });
+        } else show();
+      } else if (active && !nearby) {
+        if (s.near) drop(s.near);
+        s.near = s.preparing = null;
         s.far.visible = true;
       }
+      if (s.near) s.sp.animate?.(dt, x, y, z);
       for (const dr of s.doors) {
         const dx = x - dr.x, dz = z - dr.z;
         // Leave time for the trailing dog or handler to clear the doorway too.
@@ -4150,7 +3922,7 @@ function buildWalkIns(group, specs = [], covered = []) {
         dr.pivot.updateMatrixWorld(true);
       }
     }
-    pose(Math.max(.0001,dt), x, y, z, onFoot);
+    pose(Math.max(.0001,dt), x, y, z, onFoot, companion);
   }
   // The floor or step under (x, z) the player on foot stands on, coming from height y: the highest of a shop's decks
   // (its floor, the steps up to its doors) no more than a step above them, or -Infinity (controllers.js
@@ -4173,6 +3945,8 @@ function buildWalkIns(group, specs = [], covered = []) {
     }
     for (const s of shops) {
       if (Math.abs(x - s.cx) > s.reach || Math.abs(z - s.cz) > s.reach) continue;
+      // The curved risers of Hill's balconies follow a shared section.
+      if (s.sp.floorAt) best = Math.max(best, s.sp.floorAt(x, z, y));
       for (const d of s.sp.decks) if (d.top > best && d.top <= y + 0.62 && inRing(d.ring, x, z)) best = d.top;
     }
     return best;
@@ -4195,12 +3969,14 @@ function buildWalkIns(group, specs = [], covered = []) {
     if (!hit) { held = 1; return false; }
     const rooms = hit.shop.sp.rooms;
     const fittings = hit.shop.sp.tallFittings;
+    hit.shop.sp.frameCamera?.(cam, at);
     // Connected rooms can overlap in plan. Follow the level occupied
     // by each point on the sightline, not a bookcase six metres above.
     const levels = hit.room.bounds != null;
     const atLevel = (x, y, z) => rooms.find(({ bounds: b, floor, ceil }) =>
       x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1 && y > floor + .07 && y < ceil);
     const inside = (x, y, z, m) => {
+      if (hit.shop.sp.blocked?.(x, y, z, m)) return false;
       if (fittings) for (const f of fittings) {
         if (y < f.minY || y > f.maxY + m) continue;
         if (x > f.x0 - m && x < f.x1 + m && z > f.z0 - m && z < f.z1 + m) return false;
@@ -4271,6 +4047,9 @@ function buildWalkIns(group, specs = [], covered = []) {
       ({ key, name, arrive, door: doors[door], cx, cz }));
     entries.push(...doorsHere);
     const levels = doorsHere.filter(e => e.door).sort((a, b) => a.door.y - b.door.y);
+    // A sloped hall can start below all of the doors. A tap on it
+    // or its closed wings still belongs at the main entrance.
+    if (sp.arrivalRing && doorsHere[0]?.door) groundRooms.push({ ring: sp.arrivalRing, entrance: doorsHere[0] });
     for (const { ring, floor } of sp.rooms) {
       const entrance = levels.find(e => Math.abs(e.door.y - floor) < .05);
       if (entrance) groundRooms.push({ ring, entrance });
@@ -4288,7 +4067,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // Bring the chase camera in over the shoulder on the walk up to an
   // entrance. While the open doorway is between the eye and the player
   // it can follow them through, provided the line fits between the jambs.
-  function followDoor(cam, at) {
+  function followDoor(cam, at, dogAim = null) {
     const dx = cam.x - at.x, dz = cam.z - at.z, len = Math.hypot(dx, dz);
     if (len < .1) return false;
     let k = 0, open = false;
@@ -4318,7 +4097,13 @@ function buildWalkIns(group, specs = [], covered = []) {
     const arm = Math.min(len, 1.06) * k + len * (1 - k);
     cam.x = at.x + dx * arm / len;
     cam.z = at.z + dz * arm / len;
-    cam.y += (at.y + 2.01 - cam.y) * k;
+    cam.y += (at.y + (dogAim ? 1.1 : 2.01) - cam.y) * k;
+    // The dog looks well ahead on the sidewalk. Bring the aim in with
+    // the arm so the dog stays visible as the eye clears the door.
+    if (dogAim) {
+      dogAim.x = at.x + (dogAim.x - at.x) * arm / len;
+      dogAim.z = at.z + (dogAim.z - at.z) * arm / len;
+    }
     if (!open || arm >= 1.51) return false;
     held = 1; // the shoulder view cleared the jamb, release the old wall limit
     return true;
@@ -4330,12 +4115,17 @@ function buildWalkIns(group, specs = [], covered = []) {
   const studyHalls = shops.filter(s => s.sp.studyHall);
   const counter = dairy && new DairyService(group, dairy);
   const coffee = argus && new CoffeeOrder(group, argus);
+  const orders = [coffee, counter].filter(Boolean);
+  for (const s of shops) if (s.sp.coffeeBar) {
+    s.order = new CoffeeOrder(group, s);
+    orders.push(s.order);
+  }
   return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, entranceAt, footprints, arcade, dairy, argus, studyHalls,
     // A purchase stays with the player after leaving the shop.
     get counter() {
-      if (coffee?.waiting || coffee?.carrying || coffee?.focus) return coffee;
-      if (counter?.waiting || counter?.carrying || counter?.focus) return counter;
-      return argus?.near ? coffee : counter;
+      for (const o of orders) if (o.waiting || o.carrying || o.focus) return o;
+      for (const o of orders) if (o.shop.near) return o;
+      return counter;
     },
     contacts: crowd.contacts, level: true, count: shops.length };
 }
@@ -4343,7 +4133,7 @@ function buildWalkIns(group, specs = [], covered = []) {
 function buildMoreLandmarks(group, colliders, seats = [], walkIns = [], signBands = [], covered = []) {
   const palette = masonryPalette(
     [BRICK_LEAGUE, BRICK_BUFF, BRICK_RED, BRICK_BROWN, ...Object.values(KT_BRICK), LIB_BRICK, ...HURON_BRICK, AO_BRICK, NA_BRICK],
-    [LIME, LIME_DARK, RK_LIME, RK_LIME_DARK, MA_LIME, MA_LIME_DARK, KT_STONE, LIB_PRECAST, AO_TRIM, PK_STONE]
+    [LIME, LIME_DARK, RK_LIME, RK_LIME_DARK, MA_STONE, MA_BASE, KT_STONE, LIB_PRECAST, AO_TRIM, PK_STONE]
   );
   const B = shopBuilder(palette), T = tools(B), built = [];
   B.seats = seats;

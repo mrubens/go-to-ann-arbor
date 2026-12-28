@@ -176,7 +176,11 @@ export class SpatialEmitter {
         smooth(this.panner.orientationZ, Math.cos(source.heading), now);
       }
     }
-    if (snap || now >= this.nextObstruction) {
+    // A threshold can change sides well before the next wall probe.
+    const shop = this.acoustics.shop;
+    if (snap || now >= this.nextObstruction || shop !== this.shop) {
+      this.shop = shop;
+      this.outside = !!shop && this.acoustics.outside(source, this.height);
       this.obstruction = this.acoustics.obstruction(source, listener, this.height);
       this.nextObstruction = now + 0.28 + (Math.abs(source.seed || 0) % 1) * 0.12;
     }
@@ -187,12 +191,13 @@ export class SpatialEmitter {
     // A crossing chirp or a pigeon ten metres away also has to
     // travel through the bus windows. The stop bell is inside.
     const enclosed = this.acoustics.space === 'bus' && !source.cabin;
-    const street = traffic || enclosed ? this.acoustics.room?.street ?? 1 : 1;
+    const street = traffic || enclosed || this.outside ? this.acoustics.room?.street ?? 1 : 1;
     smooth(this.input.gain, level * attenuation * street * (source.gain ?? 1) * fade * fade * (3 - 2 * fade), now, 0.035, immediate);
     smooth(this.direct.gain, 1 - this.obstruction * 0.78, now, 0.12, immediate);
     const airCutoff = 1800 + 14000 * Math.exp(-distance / 70) * (1 - .55 * behind);
     const cutoff = enclosed ? Math.min(airCutoff, this.acoustics.room.trafficHz) : airCutoff;
-    smooth(this.filter.frequency, cutoff * Math.pow(0.065, this.obstruction), now, 0.12, immediate);
+    const filtered = cutoff * Math.pow(0.065, this.obstruction);
+    smooth(this.filter.frequency, this.outside ? Math.min(filtered, this.acoustics.room.trafficHz) : filtered, now, 0.12, immediate);
     return distance;
   }
 
@@ -235,7 +240,7 @@ class CityAudioSystem {
     this.driverHorn = null;
     this.collisionPairs = new WeakMap();
     this.collisionSequence = 0;
-    this.petSource = { id: '', x: 0, y: 0, z: 0, seed: 0 };
+    this.petSource = { player: true, id: '', x: 0, y: 0, z: 0, seed: 0 };
     this.petOptions = { intensity: 1, size: 1, priority: true };
     this.collisionSystems = [simulation.controllerManager, simulation.trafficSystem];
     this.onCollision = (impact) => this.crash(impact);
@@ -714,6 +719,18 @@ class CityAudioSystem {
     this.emit('buschime', at, { intensity, priority: true });
   }
 
+  carDoor(at, action) {
+    if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
+    const shut = action === 'shut';
+    const clip = this.resources.samples?.take('carDoor', action);
+    if (!clip) {
+      if (shut) this.cue('door', at, .9);
+      return;
+    }
+    this.emit('local', { id: 'carDoor', x: at.x, y: at.y + .3, z: at.z, seed: ++this.collisionSequence },
+      { clip, intensity: shut ? .4 : .27, rate: .97 + Math.random() * .06, priority: shut });
+  }
+
   cue(kind, at, intensity = 1) {
     if (!this.ready || !this.enabled || this.context?.state !== 'running' || document.hidden) return;
     // Several birds can lift off on the same frame. Play the call
@@ -1142,6 +1159,7 @@ class CityAudioSystem {
             sole.y = foot ? source.rightY : source.leftY;
             sole.z = foot ? source.rightZ : source.leftZ;
             sole.seed = source.seed;
+            sole.player = source.player;
             if (source.player && submergedDepth(sole) > .02) {
               this.emit('splash', sole, { intensity: .08 + .05 * clamp(source.speed / 4, 0, 1),
                 seed: source.seed + state.stepSequence++ });

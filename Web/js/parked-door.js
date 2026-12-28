@@ -150,6 +150,7 @@ export function createParkedDoors(group, parked) {
       p.x = move.frame.position.x;
       p.z = move.frame.position.z;
       p.yaw = move.heading;
+      return move.opened;
     }
     return { step, close };
   };

@@ -1,0 +1,85 @@
+/* Keep the search field in reach while paging through the city. */
+#teleport-popover {
+  min-width: 0;
+  width: min(306px, calc(100vw - 16px));
+  overflow: hidden;
+  flex-direction: column;
+}
+#teleport-popover:popover-open {
+  display: flex;
+}
+#tp-browse,
+#tp-results {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  touch-action: pan-y;
+}
+.tp-filtered {
+  display: none;
+}
+.tp-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin: 3px 3px 5px;
+  padding: 0 11px;
+  gap: 9px;
+  border-radius: 9px;
+  color: var(--text-2);
+  background: var(--hover);
+  box-shadow: inset 0 0 0 1px var(--divider);
+}
+.tp-search:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(255, 203, 5, 0.65);
+  color: var(--taxi);
+}
+#tp-find {
+  min-width: 0;
+  width: 100%;
+  height: 38px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  color-scheme: dark;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+}
+#tp-find::placeholder {
+  color: var(--text-2);
+}
+#tp-find::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+body.touch-enabled #tp-find {
+  font-size: 16px;
+  height: 44px;
+}
+#tp-results .tp-btn[aria-selected='true'] {
+  position: relative;
+  background: rgba(255, 203, 5, 0.12);
+  color: var(--taxi);
+  padding-right: 34px;
+}
+#tp-results .pop-sub {
+  color: var(--text-2);
+}
+body:not(.touch-enabled) #tp-results .tp-btn[aria-selected='true']::after {
+  content: '↵';
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  font-size: 16px;
+}
+@media (max-height: 300px) {
+  body.touch-enabled #tp-find {
+    height: 36px;
+  }
+  .tp-search {
+    margin: 0 0 3px;
+  }
+}

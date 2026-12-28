@@ -120,5 +120,22 @@ function add(t, extra) {
   if (park) HIKING_PATHS.push(t);
   TRAILS.push(t);
 }
-for (const t of GEO.trails) add(bartonTrail(burnsWalk(allmendingerWalk(t))), false);
+// The survey has a grade-level path across Rackham's entrance landing.
+// Route through walkers along the foot of the new staircase. Keep the
+// shared vertices with both links to Washington for walkers turning in.
+function campusWalk(t) {
+  // The short jog out of Marks Garden is paved all the way through
+  // the southeast gate. End the link to the gallery at the lowest
+  // step so passers-by do not walk beneath the landing.
+  if (t[0] === 1 && t[2] === 911.9 && t[3] === 36.2 && t[4] === 912.9)
+    return [0, 1.8, ...t.slice(2)];
+  if (t[2] === 892.7 && t[3] === 36.8 && t[4] === 897.5)
+    return [0, 1.8, 896.02,36.26, 897.5,36.7];
+  if (t[2] === 815.2 && t[3] === -94.7 && t[4] === 815.1)
+    return [0, 1.8, 815.2,-94.7, 820.4,-94.65, 826.9,-93.2];
+  if (t[2] === 821.7 && t[3] === -106.5 && t[4] === 838.8)
+    return [0, 1.8, 826.9,-93.2, 841.3,-93.25, 848.2,-94.58, 851.4,-94.67, 851.5,-89.4];
+  return t;
+}
+for (const t of GEO.trails) add(campusWalk(bartonTrail(burnsWalk(allmendingerWalk(t)))), false);
 for (const t of links) add(t, true);

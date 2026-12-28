@@ -459,6 +459,14 @@ function poseOf(person, t) {
         const turn = nowAndThen(t, 14, 1.2, ph);
         L[0] = 0.11; L[1] = h + 0.3; L[2] = 0.3; R[0] = -0.11 + turn * 0.12; R[1] = h + 0.3 + turn * 0.05; R[2] = 0.3;
         P.shoulder[2] = -0.12; P.head[0] = look * 0.15; P.head[1] = 0.38;
+        if (sp.book) {
+          // Lean into a book laid open on the desk. Keep the wrists
+          // above the page, with just the right hand following a line.
+          P.hip[1] += .048; P.shoulder[1] += .015; P.shoulder[2] = .117 + sway * .4;
+          L[2] = R[2] = sp.book.edge - .04;
+          L[1] = sp.book.y + .026; R[1] = L[1] + .034 * turn;
+          P.head[1] += .11;
+        }
       } else if (sp.table) {
         // hands on the table; now and then the fork, or the glass, comes up
         const eat = nowAndThen(t, 6 + ph * 5, 1.7, ph * 3), talk = nowAndThen(t, 9, 2.5, ph * 5 + 0.4);
@@ -514,6 +522,7 @@ function poseOf(person, t) {
   const onFloor = sp.pose !== 'bar';
   P.footOffsets = onFloor ? flat : null;
   if (onFloor) P.foot[1] = .08 * (person.rig?.s ?? 1) - .01;
+  if (sp.pose === 'sit') sp.seat?.fitPose?.(P, person.rig?.s ?? 1);
   return P;
 }
 

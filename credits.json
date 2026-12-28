@@ -278,6 +278,24 @@
       "url": "https://svs.gsfc.nasa.gov/4720/"
     },
     {
+      "author": "Artists and collection records in Web/assets/umma/sources.json, via Wikimedia Commons and U-M",
+      "license": "LicenseRef-Public-Domain",
+      "name": "Art for the University of Michigan Museum of Art galleries",
+      "url": "https://umma.umich.edu/art/the-collection/"
+    },
+    {
+      "author": "Jasper Francis Cropsey, via Bentley Historical Library and Wikimedia Commons",
+      "license": "LicenseRef-Public-Domain",
+      "name": "University of Michigan, 1855",
+      "url": "https://commons.wikimedia.org/wiki/File:JasperCropseyUniversityOfMichigan.jpg"
+    },
+    {
+      "author": "Katsushika Hokusai and James McNeill Whistler, via The Metropolitan Museum of Art",
+      "license": "CC0-1.0",
+      "name": "Open Access impressions of The Great Wave and Nocturne",
+      "url": "https://www.metmuseum.org/hubs/open-access"
+    },
+    {
       "author": "Olaf Frohn (d3-celestial), from the Yale Bright Star Catalogue",
       "license": "BSD-3-Clause",
       "licenseFile": "Web/LICENSE-d3-celestial",

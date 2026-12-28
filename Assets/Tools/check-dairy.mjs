@@ -42,6 +42,26 @@ const approaching = behind();
 assert(walkIns.followDoor(approaching, onThreshold));
 assert(Math.abs(Math.hypot(approaching.x - door.x, approaching.z - door.z) - 1.06) < .01);
 assert(approaching.y > floor + 1.95 && approaching.y < floor + 2.15);
+// Follow the dog through from either side, with the long sidewalk
+// look-ahead still in effect. Check the projected dog, not just the eye.
+for (const sign of [-1, 1]) {
+  const cam = new THREE.PerspectiveCamera(56, 2.17, .055, 100);
+  const axis = new THREE.Vector3(door.nx * sign, 0, door.nz * sign);
+  for (let d = 4; d > -4; d -= .04) {
+    const paw = onThreshold.clone().addScaledVector(axis, d);
+    const eye = paw.clone().addScaledVector(axis, 4.8);
+    const aim = paw.clone().addScaledVector(axis, -1.9);
+    eye.y += 1.56;
+    aim.y += .48;
+    const open = walkIns.followDoor(eye, paw, aim);
+    if (Math.abs(d) < .35) assert(open, 'Dog camera hit open door');
+    cam.position.copy(eye);
+    cam.lookAt(aim);
+    cam.updateMatrixWorld();
+    const back = paw.clone().setY(floor + .43).project(cam);
+    assert(Math.abs(back.y) < .78 && Math.abs(back.x) < .01, 'Dog lost at threshold');
+  }
+}
 const beside = onThreshold.clone();
 beside.x += door.nz; beside.z -= door.nx;
 assert(!walkIns.followDoor(behind(), beside), 'Camera took a shortcut through the wall');

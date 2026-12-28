@@ -138,19 +138,51 @@ chair.box.knock.down = true;
 tick();
 assert.equal(levels.patio, 0);
 
+// A September afternoon. The listener crosses a door well before the
+// next neighborhood lookup. The same chorus returns on stepping out.
+lightingSystem.activePresetId = 'now';
+setCalendarTime(Date.parse('2026-09-16T18:15Z'));
+tick();
+const chorus = levels.cricket;
+assert.ok(chorus > .001);
+audioSystem.acoustics = { shop: {} };
+context.currentTime += .12;
+update(.12, context.currentTime, { position: p });
+assert.equal(state.indoors, true);
+assert.equal(levels.cricket, 0);
+audioSystem.acoustics.shop = null;
+context.currentTime += .12;
+update(.12, context.currentTime, { position: p });
+assert.equal(levels.cricket, chorus);
+delete audioSystem.acoustics;
+setCalendarTime(null);
+lightingSystem.activePresetId = 'midday';
+
 // A location change while muted cannot rely on the suspended clock to
 // fade the river or finish a bark response from the last neighborhood.
 const stopped = [];
+const param = {
+  value: .00029,
+  cancelScheduledValues(t) { assert.equal(t, context.currentTime); },
+  setValueAtTime(value) { this.value = value; },
+  setTargetAtTime(value, t, duration) { this.target = value; assert(duration > 0); }
+};
+const wind = { level: param.value, gain: { gain: param } };
+sound.level(wind, 0, context.currentTime);
+assert.equal(param.target, 0, 'fade even when the last step to silence is below the normal deadband');
+sound.level(wind, .05, context.currentTime);
 sound.voices = {
   river: { local: true, sources: [{ stop: () => stopped.push('source') }],
     nodes: [{ disconnect: () => stopped.push('node') }] },
-  wind: { local: false }
+  wind
 };
 sound.reply = { x: p.x, z: p.z };
 sound.leave();
 sound.leave();
 assert.deepEqual(stopped, ['source', 'node']);
 assert.deepEqual(Object.keys(sound.voices), ['wind']);
+assert.equal(wind.level, 0);
+assert.equal(param.value, 0);
 assert.equal(sound.reply, null);
 
 // Walk the crest. The sound stays on the tailwater and crosses

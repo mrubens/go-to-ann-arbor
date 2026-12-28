@@ -9,6 +9,7 @@ import { createContactShadowMaterial } from './tsl-materials.js';
 import { MOTO_SPECS, buildMotoGeometry, createMotoMaterial } from './motorcycles.js';
 import { staticGrid } from './static-grid.js';
 import { ROADS, blockAt } from './city-config.js';
+import { inAnyYard, yardBounds } from './lawn-patches.js';
 import { TIER } from './device-tier.js';
 
 // Lamp: the rental e-scooters standing around Ann Arbor, where they really are: the operator's public GBFS feed
@@ -31,7 +32,7 @@ const NEAR = 40, FAR = 120;
 // tree lawn or a little further out on its sidewalk, turned any which way, where a curb island's edge really is (the
 // street's own edge out of any block, the spot and a step further out in one that isn't a median or a park)
 const STEP = 45, CHANCE = 0.07;
-function strew() {
+function strew(outdoors) {
   const out = [];
   const h = (x, z, k) => { const v = Math.sin(x * 12.9898 + z * 78.233 + k * 37.719) * 43758.5453; return v - Math.floor(v); };
   const kerb = (x, z) => { const b = blockAt(x, z); return b && !b.median && !(b.park > 0.6) ? b : null; };
@@ -54,8 +55,9 @@ function strew() {
       carry = ((carry - len) % STEP + STEP) % STEP;
     }
   }
-  log(`[scooters] ${out.length} left about town on tree lawns and sidewalks`);
-  return out;
+  const parked = out.filter(outdoors);
+  log(`[scooters] ${parked.length} left about town on tree lawns and sidewalks`);
+  return parked;
 }
 
 // The feed's spots are a phone's GPS, often a few metres out in the street: one that lands in a roadway is moved to the
@@ -97,7 +99,7 @@ function onSidewalk(x, z) {
   return { x, z };
 }
 
-function createScooters(group, paved) {
+function createScooters(group, paved, footprints = []) {
   group.name = 'Scooters';
   const spec = { ...MOTO_SPECS.escooter, kickstand: true };
   const mat = createMotoMaterial(0x24272b, { parked: true });
@@ -123,7 +125,16 @@ function createScooters(group, paved) {
 
   let spots = []; // { x, z, yaw, g, lean }: the feed's, then the strewn ones
   let feed = [];
-  const strewn = strew();
+  // GPS drift can put a rental under a gallery floor. Test the deck
+  // and both tyres at placement time, before drawing or offering a ride.
+  // Use street-level rooms only, leaving paths under skybridges open.
+  const rooms = footprints.map(ring => yardBounds([ring]));
+  const reach = spec.wb / 2 + spec.rf;
+  function outdoors({ x, z, yaw }) {
+    const dx = Math.sin(yaw) * reach, dz = Math.cos(yaw) * reach;
+    return !inAnyYard(rooms, x, z) && !inAnyYard(rooms, x - dx, z - dz) && !inAnyYard(rooms, x + dx, z + dz);
+  }
+  const strewn = strew(outdoors);
   let wait = 0, busy = false, logged = false, regather = 0, triedSample = false;
   const hash = (x, z) => { const v = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return v - Math.floor(v); };
 
@@ -138,7 +149,7 @@ function createScooters(group, paved) {
       if (kept.has(key)) return kept.get(key);
       const { x, z } = onSidewalk(w.x, w.z);
       return { key, x, z, yaw: hash(x, z) * Math.PI * 2, g: groundHeight(x, z), lean: -0.12 };
-    }).filter((s) => !ridden.has(s.key));
+    }).filter((s) => !ridden.has(s.key) && (s.fly || s.down || outdoors(s)));
     spots = feed.concat(strewn);
     regather = 0;
     if (!logged) { logged = true; log(`[scooters] ${from}: ${spots.length} standing around town`); }

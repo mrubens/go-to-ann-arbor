@@ -12,9 +12,11 @@ const calls = [], requests = new Set(), voices = {}, listener = { x: 0, y: 2, z:
 const param = value => ({value, setTargetAtTime(v) { this.value = v; }});
 const sound = { playing: true, context: {}, voices,
   localBed(name, volume, now, at, ref, filters) {
-    assert(LOOPS[name], name);
+    assert(LOOPS[name] || name === 'study', name);
     if (!volume) { delete voices[name]; return; }
-    assert(Number.isFinite(at.y) && volume > 0 && volume <= 1 && ref > 0);
+    if (name === 'roomTone') assert.equal(at, null);
+    else assert(Number.isFinite(at.y) && ref > 0);
+    assert(volume > 0 && volume <= 1);
     const v = (voices[name] ??= { sources: [{playbackRate:param(1)}], filters: [[{frequency:param(filters[0][1])}]] });
     Object.assign(v, { volume, at });
     return v;
@@ -206,25 +208,52 @@ steam = {x:-311.95, y:1.19, z:74.02};
 assert.deepEqual(tick(),[], 'Machine audible outside');
 
 go(882, 763);
-const hall = { near: true, openNow: true, sp: { studyHall: { x: 882, y: 1.3, z: 763 } } };
+const hall = { near: true, openNow: true, sp: { key: 'Ross', studyHall: { x: 882, y: 1.3, z: 763 } } };
 city.cm.walkIns = { studyHalls: [hall], roomAt: () => ({ shop: hall }) };
 audio.acoustics.space = 'shop';
 tick();
-assert(voices.gallery, 'Students silent during study hours');
+assert(!voices.gallery, 'The arcade crowd is audible in a reading room');
+assert(voices.study, 'Students silent during study hours');
+const hush = voices.study.volume;
+assert(hush > 0 && hush < .01, 'Reading room as loud as the arcade');
+assert(voices.study.filters[0][0].frequency.value < 1900);
+tick(13);
+assert(voices.study.volume > hush && voices.study.volume < .03);
+tick(5);
+assert.equal(voices.study.volume, hush);
 hall.openNow = false;
 tick();
-assert(!voices.gallery, 'Voices after the students left');
+assert(!voices.study, 'Voices after the students left');
+assert(voices.roomTone, 'Room went dead after hours');
 hall.openNow = true;
+for (const key of ['UMMA', 'Museum', 'Rackham', 'Law', 'Hatcher', 'Hill']) {
+  hall.sp.key = key;
+  tick(14);
+  assert(voices.roomTone.volume > 0 && voices.roomTone.volume < .03);
+  assert(!voices.study && !voices.gallery, key + ' has a conversation loop');
+}
+hall.sp.instrument = { name: 'piano', seat: { x: 882, y: 1.3, z: 778 } };
+tick();
+assert(!requests.has('piano'), 'Downloaded the piano in the audience');
+hall.sp.instrument.seat.z = 766;
+city.cm.walkIns.roomAt = () => ({ shop: {} });
+tick();
+assert(!voices.roomTone, 'Room tone leaked into a neighboring shop');
+assert(!requests.has('piano'));
+city.cm.walkIns.roomAt = () => ({ shop: hall });
+tick();
+assert(voices.roomTone);
+assert(requests.has('piano'), 'Piano unavailable on stage');
 audio.acoustics.space = null;
 tick();
-assert(!voices.gallery, 'Study hall audible outside');
+assert(!voices.study && !voices.roomTone, 'Study hall audible outside');
 
 go(counter.x,counter.z);
 audio.acoustics.space = 'arcade';
 city.cm.walkIns = {arcade:{doors:[counter]}};
 life.hour = 14;
 tick();
-assert(voices.gallery);
+assert(voices.gallery && voices.gallery.volume > 4*hush);
 assert.equal(tick(8)[0].name,'shopdoor');
 life.hour = 23;
 tick();

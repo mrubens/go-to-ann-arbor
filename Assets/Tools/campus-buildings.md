@@ -148,3 +148,132 @@ Surveys 22851 and 22854 share a shell. Keep the passage under the bridge
 clear when changing the stairs. Run `check-museum.mjs` for the doors,
 walks in both directions, balcony, seats, people and detail budget.
 The museum stays open all night in the game. Visitors arrive during the day.
+
+## Hill Auditorium
+
+Enter from North University, follow the centre aisle to the steps at
+either end of the stage or turn at the front doors for the mezzanine
+stairs. The return flights lead to the balcony. Use the U-M drawings
+of the [hall](https://smtd.umich.edu/wp-content/uploads/2022/06/HillAuditorium.18x24.pdf)
+and [lobbies](https://smtd.umich.edu/wp-content/uploads/2022/06/HillLobbies.pdf),
+the [UMS seating plan](https://ums.org/wp-content/uploads/2016/01/ums-hill-auditorium-seatmap.pdf)
+and the [restoration photos](https://albertkahn.com/portfolio/hill-auditorium-university-of-michigan)
+for the arc of the balconies, gilded ribs, organ case and light canopy.
+The game keeps fewer rows to leave room to move between the seats.
+
+Keep the two full-height stairwells ahead of the lobby in the room
+list. They overlap in plan and the camera uses the first match at the
+player's feet. Check the approach to both upper landings in both directions.
+
+The entrance plaza gives the game time to build the hall over several
+frames and compile its materials while the doors are closed. A saved
+game inside goes straight to the furnished room. Run `node Assets/Tools/check-hill.mjs`
+for the doors, routes, camera, seating and build lifecycle. Turn back
+halfway across the plaza and return to check a cancelled visit in game.
+
+## University of Michigan Museum of Art
+
+Start with the [UMMA visitor guide](https://umma.umich.edu/wp-content/uploads/2024/01/UMMA-Gallery-Map-and-Visitor-Guide.pdf).
+On the plan, State Street is along the bottom. The stone portico is south of the new wing.
+Compare the city footprint (22472) and the roof heights over the glass stair, the atrium
+and the skylight. The game keeps both wings open even during the [Alumni Memorial Hall closure](https://umma.umich.edu/wp-content/uploads/2026/04/AMH-Closure-gallery-map-260126-1-1.pdf).
+The two main levels in [umma-site.js](../../Web/js/umma-site.js) absorb the mezzanine.
+Walk in from State Street, turn left to the café or right up four steps to the apse.
+The two longer staircases make a continuous loop. Check the edge of each landing from below
+and from above. The last tread can already be under the balcony at chest height.
+
+The exhibition is a selection for the game. The [image credits](../../Web/assets/umma/sources.json)
+link to the physical works and the public domain reproductions. The gallery includes a small
+history of Ann Arbor, with the [1907 Rummell campus print](https://apps.lib.umich.edu/online-exhibits/exhibits/show/creating-a-campus/item/7901?exhibit=214&page=2744&return=3024)
+and a [postcard of Alumni Memorial Hall](https://commons.wikimedia.org/wiki/File:Alumni_Memorial_Hall,_U_of_M_(NBY_5858).jpg).
+The two draped figures are interpretations of [Flora](https://umma.umich.edu/objects/flora-1931-17/)
+and [Nydia](https://umma.umich.edu/objects/nydia-the-blind-flower-girl-of-pompeii-1862-1/).
+The Korean case has original profiles and patterns based on the shapes and materials of
+the [maebyeong](https://umma.umich.edu/objects/maebyeong-wine-storage-jar-with-design-cranes-butterflies-stylized-clouds-1972-2-80/),
+[dragon jar](https://umma.umich.edu/objects/jar-with-abstract-dragon-design-1961-2-88/) and
+[peony bottle](https://umma.umich.edu/objects/blue-and-white-vase-with-large-floral-designs-1962-1-93/).
+The three enlarged models share their proportions and decoration with the rotating close-ups.
+
+Edit the hangs in `umma-art.js` and check the visitors in `umma-visitors.js` whenever a painting
+moves. Rebuild the two wall sheets and `umma-sheet.js` with `node Assets/Tools/pack-umma.mjs`
+after changing the source WebPs. It needs cwebp and dwebp. On approach the game requests
+one sheet. Opening a print adds just that work's full image. The room drops its geometry
+when you leave. Run `node Assets/Tools/check-umma.mjs` and repeat with `phone`, `light`
+and `slow` to exercise entries, stairs, sightlines, moving visitors, both café pickups,
+camera clearance and returning during a pending compile.
+
+## Burton Memorial Tower
+
+Use the [music school's tour](https://smtd.umich.edu/facilities/burton-memorial-tower/charles-baird-carillon/)
+for the elevator to 8, the 39 steps, the bell chamber and the instrument.
+The [renovation proposal](https://umaec.umich.edu/Regents/byMonth/2000/Feb00/burton.pdf)
+describes the east entrance. Check the setbacks against survey block 22441 and the
+2016 elevations. [TowerBells](https://www.towerbells.org/data/MIANNAU1.HTM)
+gives the compass of the manual and the missing semitone. The room layout, bell
+positions and the proportions of the playing cabin are interpretations for the game.
+
+The street, stairs and roof all use the datum in `burton-site.js`. The upper flight
+opens into the deck beneath the bells. Keep its room ahead of the deck in the room
+list so the camera can cross the opening. The back of the Hill stage house is only
+a few centimetres from the tower at the southwest corner. Recheck both rooms when
+moving that wall. The clock and bell frame stay visible from campus between visits.
+Approaching the tower swaps in one detailed mesh. The keyboard moves just the
+struck batons, with a separate touch target projected from each resting position.
+
+Run `node Assets/Tools/check-burton.mjs` on all four tiers. Also walk up and down
+in dog mode. Check the view on the turn, the railing at the last step and the
+handler's feet. At the keyboard, change octaves, mute the city, play a key and
+exit. Walking, F and the camera should resume without a stuck key. Check the south
+dial through the Angell telescope and return to the lobby through the other door.
+
+## Rackham
+
+The [graduate school's building guide](https://rackham.umich.edu/downloads/rackham-building.pdf)
+shows the stepped roof, bronze doors, painted lobby beams, paired staircases,
+study hall and auditorium. Compare the silhouettes over Washington to the
+local 3DEP survey. The [seating chart](https://smtd.umich.edu/wp-content/uploads/2022/06/RA-seatchart.pdf)
+sets the number of seats in each of the eight sections. The stage steps,
+upper landing, aisle clearances and study tables are laid out for walking,
+including with a dog. Offices and other upper floors stay closed in the game.
+
+Use the forecourt as the arrival for the whole survey footprint. The main floor
+of the auditorium falls towards the stage, and the entrance sits well above the
+path. Keep through traffic in front of the steps. The lobby, both stairs and the
+hall share one atlas. Only the hall dims when the slide projector runs. It uses
+the same measurements as the champion tree stamps. The drawings and the show
+itself were made for the game.
+
+Run `node Assets/Tools/check-rackham.mjs` with full, light, slow and phone.
+Walk through the middle doors, start the slides under the projector and sit at
+both ends of the front row. Check that the columns leave the whole slide
+visible in chase view and that standing restores the walking lens. Climb the
+short stairs to the lectern to stop the show. Check the windows upstairs,
+then leave and return. The empty hall should have its lights on again.
+
+## Michigan League
+
+The [first floor plan](https://lsa.umich.edu/content/dam/germanic-assets/german-images/League%20Map%20Annotated.pdf)
+and [event map](https://lsa.umich.edu/content/dam/germanic-assets/german-day-2026/German%20Day_2026%20Activity%20Map-MichiganLeague.pdf)
+put the information desk near the Mall entrance and the theatre at the Washington end of
+the corridor. Use the [building photographs](https://conferences.umich.edu/buildings/michigan-league/),
+[ballroom](https://conferences.umich.edu/weddings/venues/ballroom/) and
+[garden](https://conferences.umich.edu/weddings/venues/courtyard-garden/) as visual references.
+The game simplifies the stairs, furniture, paths and room sizes. The theatre lobby is open.
+The auditorium, offices and hotel rooms stay closed. The menu, hours, patterns in the tiles
+and glass, and paintings of the campus are made for the game.
+
+In `league-site.js`, x starts on the west facade and increases towards Fletcher, z runs
+south and floor heights are relative to the west entry. Adjust the seats, planes and wall
+openings there so the camera and the physical barriers follow. Compare the door clearance
+to the approaches from Washington, North University, the garden and Ingalls Mall.
+Keep the garden arch clear as well as the benches and diagonal on the outside.
+The inside loads as you approach, with one mesh for both floors, and a second draw
+for the flames when it's cold. The coffee bar turns with the room. Its serving line is
+also used for the reach to the machine and the stop at the counter.
+
+Run `node Assets/Tools/check-league.mjs` with full, light, slow and phone. Check both
+ends of the counter, coffee in hand, and the view over the garden. Follow a guest
+from the desk to the hearth and another from the landing to the ballroom. Check the light
+and sound of the fire on a cold day, a warm day and after hours. The serving routine
+and guest paths share code with other buildings. Run `check-argus-coffee.mjs` and
+`check-umma.mjs` before merging changes to them.

@@ -227,6 +227,7 @@ class CameraSystem {
     if (this.jumpCam && this.activePresetId !== preset.id) this.jumpCam = null;
     this.coneView = null;
     this.activePresetId = preset.id;
+    this.seatReturn = null;
     this.setFov(preset.fov);
     if (snapImmediately) {
       this.initialized = false;
@@ -705,6 +706,20 @@ class CameraSystem {
     return true;
   }
 
+  // A view across the auditorium can be farther from a side seat
+  // than the walking camera allows. Blend *after* the normal camera
+  // solves the wall clearance so we don't jump to its distance limit.
+  leaveSeatView(dt) {
+    const tr = this.seatReturn;
+    tr.t += dt;
+    const k = THREE.MathUtils.smoothstep(tr.t, 0, tr.duration);
+    this.camera.position.lerp(tr.start, 1 - k);
+    this.camera.position.y += 2 * k * (1 - k);
+    this.camera.quaternion.slerp(tr.rotation, 1 - k);
+    this.setFov(tr.from + k * (tr.to - tr.from));
+    if (k === 1) this.seatReturn = null;
+  }
+
   // Lamp: on a playground swing (controllers.js boardSwing) or sat down anywhere (sitDown: a bench, a cafe chair, a
   // picnic table, the bleachers), from the chase view, the camera eases well back and up behind them, a wide
   // view out over what they face, and looks slowly about it, side to side and a little up and down, as someone taking
@@ -716,7 +731,17 @@ class CameraSystem {
     let sc = this.swingCam;
     const what = sw ? sw.seat : sit ? sit.seat : null;
     if (!what || !followView) {
-      if (sc) { this.swingCam = null; this.followEntity = null; this.setCameraPreset(this.activePresetId); }
+      if (sc) {
+        const fov = this.baseFov;
+        this.swingCam = null;
+        this.followEntity = null;
+        this.setCameraPreset(this.activePresetId);
+        if (sc.zoomed && followView && person && !reducedMotion?.matches) {
+          const start = this.camera.position.clone();
+          this.seatReturn = { start, rotation: this.camera.quaternion.clone(), from: fov,
+            to: this.baseFov, t: 0, duration: Math.min(1.46, .65 + start.distanceTo(entity.position) * .05) };
+        }
+      }
       return false;
     }
     // where they are and the way they face
@@ -728,18 +753,46 @@ class CameraSystem {
       ox = what.x; oz = what.z; fx = Math.sin(what.yaw); fz = Math.cos(what.yaw);
     }
     if (!sc || sc.what !== what) {
+      this.seatReturn = null;
       sc = this.swingCam = { what, t: 0 };
       this.setFov(what.covered ? 61 : 55);
     }
     sc.t += dt;
     if (sit && what.tableView) {
-      const { x, z, tx, tz } = what.tableView;
+      const focus = what.tableView.focus;
+      const { x, z, tx, ty, tz } = focus || what.tableView;
+      if (focus) {
+        // Find the screen first. Close in only once the turn has
+        // settled, and open the lens again on standing up.
+        const t = reducedMotion?.matches ? 1 : THREE.MathUtils.smoothstep(sc.t, .38, 1.61);
+        const fov = 55 + t * (focus.fov - 55);
+        if (fov !== this.baseFov) this.setFov(fov);
+        sc.zoomed = true;
+      }
       const k = 1 - Math.exp(-dt * 3.5);
       this._desiredPos.set(x, what.baseY + 1.62, z);
-      this._desiredLook.set(tx, what.baseY + 1.06, tz);
-      this.currentPos.lerp(this._desiredPos, k);
-      this.currentLookAt.lerp(this._desiredLook, k);
+      this._desiredLook.set(tx, ty ?? what.baseY + 1.06, tz);
+      if (focus) {
+        sc.start ??= this.camera.position.clone();
+        const duration = Math.min(1.6, .78 + sc.start.distanceTo(this._desiredPos) * .05);
+        const t = reducedMotion?.matches ? 1 : THREE.MathUtils.smoothstep(sc.t, 0, duration);
+        this.currentPos.lerpVectors(sc.start, this._desiredPos, t);
+        this.currentPos.y += 1.8*t*(1-t);
+      } else this.currentPos.lerp(this._desiredPos, k);
+      if (!focus) this.currentLookAt.lerp(this._desiredLook, k);
       cm.walkIns.keepIndoors(this.currentPos, this.currentLookAt, what, dt);
+      if (focus) {
+        // A point on a distant stage can be an order of magnitude
+        // farther than the walking target. Ease the bearing instead.
+        const dir = this.camera.getWorldDirection(this.currentLookAt);
+        const aim = this._desiredLook.sub(this.currentPos).normalize();
+        const theta = Math.atan2(dir.x, dir.z);
+        const turn = k * angleDiff(Math.atan2(aim.x, aim.z), theta);
+        const yaw = theta + THREE.MathUtils.clamp(turn, -dt*3.2, dt*3.2);
+        const y = dir.y + (aim.y - dir.y) * k;
+        const r = Math.sqrt(Math.max(0, 1-y*y));
+        dir.set(r*Math.sin(yaw), y, r*Math.cos(yaw)).multiplyScalar(3.5).add(this.currentPos);
+      }
       this.camera.position.copy(this.currentPos);
       this.camera.lookAt(this.currentLookAt);
       return true;
@@ -1079,6 +1132,9 @@ class CameraSystem {
     if (entity.type === 'dog') {
       this.currentLookAt.x += (entity.position.x-this.currentLookAt.x)*(1-k);
       this.currentLookAt.z += (entity.position.z-this.currentLookAt.z)*(1-k);
+      // A sign or tower can fill the shot on arrival. As a parked
+      // car shortens the arm, ease the gaze back down to the dog.
+      if (this.lookUp > 0) this.currentLookAt.y -= this.lookUp * (1 - THREE.MathUtils.smoothstep(k, .3, .88));
     }
     // In a narrow alley the dog can be right against the window. Leave
     // room above its back while orbiting, even with almost no arm left.
@@ -1401,12 +1457,19 @@ class CameraSystem {
       const h = p.rig.headTransform(this._swimEye, this._swimQ).y - pos.y;
       const room = cm.walkIns.roomAt(pos.x, pos.y, pos.z);
       const eye = new THREE.Vector3();
-      for (const side of counter.hand ? [-1, 1] : [1, -1]) {
+      // The register and grinders dictate which side the handoff is
+      // seen from. Stay there for an immediate sip, even if the leash
+      // put the cup in the other hand. Otherwise favor the cup.
+      const preferred = counter.focus > .55 && counter.counterView
+        ? Math.sign(counter.counterView.across) : counter.hand ? -1 : 1;
+      for (const side of [preferred, -preferred]) {
         const angle = p.heading + side*profile;
         eye.set(pos.x + Math.sin(angle)*1.12*scale, pos.y+h, pos.z + Math.cos(angle)*1.12*scale);
         if (room) {
           if (cm.walkIns.roomAt(eye.x, eye.y, eye.z)?.shop !== room.shop ||
               cm.walkIns.peopleContact?.(eye) || room.shop.sp.tallFittings?.some(f =>
+                // The next floor overhead can cover the whole café.
+                !(eye.y < f.minY - .10 || eye.y > f.maxY + .10) &&
                 eye.x > f.x0-.1 && eye.x < f.x1+.1 && eye.z > f.z0-.1 && eye.z < f.z1+.1)) continue;
         } else if (cm.solidAt?.(eye.x, eye.y, eye.z)) continue;
         shot = this.coneView = { side, h, yaw: p.heading, origin: pos.clone(), travel: 0, speed: .94, hold: 0, offset: 0 };
@@ -2023,7 +2086,13 @@ class CameraSystem {
       // too small for the street's framing, rather than snapping in and out against its walls and counters; the
       // shop's own rooms keep it in below (keepIndoors), so the buildings' test isn't wanted there
       const walkIns = entity.type === 'person' || entity.type === 'dog' ? this.controllerManager.walkIns : null;
-      const room = walkIns?.roomAt(entity.position.x, entity.position.y, entity.position.z)?.room;
+      // The dog's paws change levels in a single frame. Keep the
+      // clearance tests on the same eased height as the chase view,
+      // or the cap on the lens drops a full riser on each step down.
+      const dogEye = entity.type === 'dog' ?
+        (this._stairEye ??= new THREE.Vector3()).copy(entity.position).setY(this.followBaseY) : null;
+      const walker = dogEye && entity.indoorSteps ? dogEye : entity.position;
+      const room = walkIns?.roomAt(walker.x, walker.y, walker.z)?.room;
       const inShop = !!room;
       const ease = 1 - Math.exp(-dt * 3);
       this.indoorK = THREE.MathUtils.lerp(this.indoorK, inShop ? 1 : 0, ease);
@@ -2033,25 +2102,31 @@ class CameraSystem {
       this.hallK = walking && onFoot ? THREE.MathUtils.lerp(this.hallK, high, ease) : 0;
       this.hallPitch = THREE.MathUtils.lerp(this.hallPitch ?? this.orbitPitchOffset, this.orbitPitchOffset, k);
       if (this.indoorK > 0.001) {
-        const ex = entity.position.x, ez = entity.position.z, head = entity.position.y + 1.5;
+        const ex = walker.x, ez = walker.z, head = walker.y + 1.5;
         const dx = this.currentPos.x - ex, dz = this.currentPos.z - ez, len = Math.hypot(dx, dz);
         const want = len + Math.min(0, 2.9 + .8 * this.hallK - len) * this.indoorK;
         const s = len > 1e-4 ? want / len : 1;
         const y = this.currentPos.y;
         this.currentPos.set(ex + dx * s, y + Math.min(0, head + .55 - y) * this.indoorK, ez + dz * s);
         this.currentLookAt.y += Math.min(0, head - this.currentLookAt.y) * this.indoorK;
-        // Look over the balcony rail. Pitch from the eye, so zooming
-        // and drawing in near walls never reverse a vertical drag.
-        if (this.hallK > .001) {
-          const eye = this.currentPos, aim = this.currentLookAt;
-          eye.y += Math.max(0, head + .06 - eye.y) * this.hallK;
-          const reach = Math.hypot(aim.x - eye.x, aim.z - eye.z);
-          aim.y += (eye.y + Math.tan(.05 - this.hallPitch) * reach - aim.y) * this.hallK;
-        }
       }
-      // not into a building behind the player (their back to a wall, a car backed up to a storefront): drawn in along
-      // the line from them until it's clear, at once, and eased back out once there's room again
-      const crossing = walkIns?.followDoor?.(this.currentPos, entity.position);
+      // Compare against the player's chosen distance. Zooming in on a
+      // suspended exhibit must still let them look all the way up.
+      const beforeDoor = this.hallK > .001 ? Math.hypot(this.currentPos.x - walker.x, this.currentPos.z - walker.z) : 0;
+      // The outdoor steps start moving the eye before the indoor stairs do.
+      const crossing = walkIns?.followDoor?.(this.currentPos, dogEye || walker, dogEye && this.currentLookAt);
+      if (this.hallK > .001) {
+        // Let the camera clear the doorway and pull back before looking
+        // up at a tall gallery. Tilting up too soon loses the player.
+        const eye = this.currentPos, aim = this.currentLookAt;
+        const arm = Math.hypot(eye.x - walker.x, eye.z - walker.z);
+        const close = Math.max(service, THREE.MathUtils.smoothstep(this.coneView?.travel || 0, 0, .79));
+        const hall = this.hallK * (1 - close) * (beforeDoor > .1 ? THREE.MathUtils.smoothstep(arm / beforeDoor, .4, .94) : 1);
+        // Pitch from the eye, so zooming never reverses a vertical drag.
+        eye.y += Math.max(0, walker.y + 1.56 - eye.y) * hall;
+        const reach = Math.hypot(aim.x - eye.x, aim.z - eye.z);
+        aim.y += (eye.y + Math.tan(.05 - this.hallPitch) * reach - aim.y) * hall;
+      }
       if (inShop || crossing) {
         this.wallPull = 1;
         this.shopLift = 1;
@@ -2077,7 +2152,7 @@ class CameraSystem {
         }
       }
       // inside a shop walked into (more-landmarks.js buildWalkIns): kept in its rooms and under its ceiling
-      if (!crossing) walkIns?.keepIndoors(this.currentPos, this.currentLookAt, entity.position, dt);
+      if (!crossing) walkIns?.keepIndoors(this.currentPos, this.currentLookAt, walker, dt);
       // Follow a sinking vehicle through the waterline instead of
       // snapping down by a whole camera height when the roof goes under.
       const depth = entity.type === 'kayak' || entity.type === 'helicopter' ? 0 : submergedDepth(entity.position);
@@ -2109,6 +2184,7 @@ class CameraSystem {
     this.camera.position.copy(this.currentPos);
     this.camera.lookAt(this.currentLookAt);
     this.feel(entity, dt, elapsed);
+    if (this.seatReturn) this.leaveSeatView(dt);
     // A sniff can point the lens deep into a crown. Only clear the
     // path to the player, leaving the squirrel's tree intact.
     if (this.activePresetId === 'chase') {

@@ -42,7 +42,7 @@ function scene(...colliders) {
 }
 function step(cs, dt, x = 0, z = 5, height = 1.28) {
   eye.set(p.x + x, p.y + height, p.z + z);
-  look.set(p.x - x * 0.3, p.y + 0.53, p.z - z * 0.3);
+  look.set(p.x - x * 0.3, p.y + 0.53 + (cs.lookUp || 0), p.z - z * 0.3);
   cs.pullClear(dog, dt);
   cs.streetClearance(dog, dt, cs.dogLens?.nearby);
   cs.playgroundClearance(p, dt);
@@ -265,6 +265,20 @@ for (const hz of [15, 24, 30, 60, 120]) {
     };
     step(cs, dt);
     assert.equal(eye.y, 0.89, 'keep the tunnel framing');
+  }
+  {
+    // A shop sign above the dog on arrival. A tight wall behind
+    // the camera mustn't push the entire dog below the screen.
+    for (const close of [true, false]) {
+      const { cs } = scene(...(close ? [rect(0, 1.3, 0.2)] : []));
+      cs.lookUp = 1.24;
+      for (let n = 0; n < hz; n++) step(cs, dt);
+      cs.camera.position.copy(eye);
+      cs.camera.lookAt(look);
+      cs.camera.updateMatrixWorld();
+      assert.ok(Math.abs(v(0, 0.45, 0).project(cs.camera).y) < 0.8);
+      assert.ok(close ? look.y < 0.6 : look.y > 1.7);
+    }
   }
   {
     const { cs } = scene(wall);

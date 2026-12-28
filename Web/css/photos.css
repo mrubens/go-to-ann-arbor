@@ -1,0 +1,307 @@
+/* A second control in clean view. Keep the expanded toolbar at its
+   original width on smaller displays. The camera menu works at any size. */
+@media (max-width: 1260px) {
+  body:not(.hud-minimized) #btn-photo {
+    display: none;
+  }
+}
+body.touch-enabled:not(.hud-minimized) #btn-photo {
+  display: none;
+}
+body.touch-enabled.hud-minimized .toolbar {
+  width: auto;
+}
+#field-glass .field-photo {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: calc(max(16px, env(safe-area-inset-right)) + 58px);
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #111b;
+  border: 1px solid #fff4;
+  color: white;
+}
+#field-glass .field-photo .icon {
+  width: 23px;
+  height: 23px;
+}
+
+#photo-review {
+  --edge-photo: clamp(12px, 2.4vmin, 28px);
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: max(env(safe-area-inset-top), var(--edge-photo)) max(env(safe-area-inset-right), var(--edge-photo))
+    max(env(safe-area-inset-bottom), var(--edge-photo)) max(env(safe-area-inset-left), var(--edge-photo));
+  border: 0;
+  background: #101317;
+  color: #f7f7f5;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+html.mac-window #photo-review {
+  padding-top: 53px;
+}
+#photo-review::backdrop {
+  background: #101317;
+}
+#photo-review[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: var(--edge-photo);
+}
+#photo-review :is(header, footer) {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 10px;
+  align-items: center;
+}
+#photo-review button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px;
+  font-weight: 620;
+  border-radius: 11px;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+#photo-review button[hidden] {
+  display: none;
+}
+#photo-review button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+#photo-review svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.85;
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#photo-review .photo-exit,
+#photo-review .photo-share {
+  padding: 0;
+  justify-self: start;
+  background: #ffffff0d;
+}
+#photo-review .photo-actions {
+  justify-self: end;
+  display: flex;
+  gap: 10px;
+}
+#photo-review .photo-kind {
+  display: flex;
+  border-radius: 13px;
+  padding: 3px;
+  background: #ffffff0e;
+}
+#photo-review .photo-kind button {
+  height: 38px;
+  min-width: 100px;
+  color: #b4bbc3;
+}
+#photo-review .photo-kind [aria-pressed='true'] {
+  background: #3a4047;
+  color: white;
+  box-shadow: 0 1px 4px #080b1159;
+}
+#photo-review .photo-save {
+  background: var(--taxi);
+  color: var(--taxi-ink);
+  font-weight: 680;
+}
+#photo-review .photo-stage {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  position: relative;
+  touch-action: none;
+}
+#photo-review canvas {
+  display: block;
+  width: auto;
+  height: auto;
+  max-height: 100%;
+  max-width: 100%;
+  box-shadow:
+    0 6px 25px #06070a70,
+    0 0 0 1px #ffffff10;
+}
+#photo-review canvas.movable {
+  cursor: grab;
+}
+#photo-review canvas.movable:active {
+  cursor: grabbing;
+}
+#photo-review .photo-status:not(:empty) {
+  position: absolute;
+  bottom: 8%;
+  max-width: 96%;
+  color: white;
+  pointer-events: none;
+  font-weight: 600;
+  text-align: center;
+  background: #080d12df;
+  border-radius: 14px;
+  padding: 9px 15px;
+}
+#photo-review .photo-sizes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  grid-column: 2;
+}
+#photo-review .photo-sizes button {
+  color: #a7b1ba;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+#photo-review .photo-sizes [aria-pressed='true'] {
+  background: #ffffff0d;
+  color: var(--taxi);
+}
+#photo-review .photo-dim {
+  justify-self: end;
+  color: #acb2b9;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  #photo-review button:enabled:hover {
+    background: #ffffff1c;
+    color: white;
+  }
+  #photo-review button.photo-save:enabled:hover {
+    background: #ffdb4d;
+    color: var(--taxi-ink);
+  }
+}
+@media (max-width: 600px) {
+  #photo-review header {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  #photo-review .photo-kind button {
+    min-width: 0;
+    padding: 0 12px;
+  }
+  #photo-review .photo-actions {
+    gap: 6px;
+  }
+  #photo-review .photo-dim,
+  #photo-review .photo-save svg {
+    display: none;
+  }
+  #photo-review .photo-sizes {
+    gap: 2px;
+  }
+}
+@media (max-width: 375px) {
+  #photo-review {
+    font-size: 13px;
+  }
+  #photo-review .photo-kind button,
+  #photo-review .photo-save {
+    padding: 0 8px;
+  }
+}
+@media (max-height: 480px) {
+  #photo-review {
+    --edge-photo: 6px;
+    font-size: 13px;
+  }
+  #photo-review header {
+    gap: 6px;
+  }
+  #photo-review .photo-kind button {
+    min-width: 72px;
+  }
+  #photo-review .photo-sizes button {
+    height: 40px;
+  }
+}
+#photo-review .photo-edit {
+  justify-self: start;
+  background: #ffffff0d;
+  padding: 0 12px;
+}
+#photo-review .photo-edit svg {
+  width: 18px;
+  height: 18px;
+}
+#photo-review footer.editing > :not(.photo-title) {
+  display: none;
+}
+#photo-review .photo-title:not([hidden]) {
+  grid-column: 1/-1;
+  display: flex;
+  width: min(100%, 510px);
+  justify-self: center;
+  gap: 8px;
+}
+#photo-review .photo-title input {
+  user-select: text;
+  -webkit-user-select: text;
+  border-radius: 10px;
+  color: white;
+  font: inherit;
+  font-size: 16px;
+  min-width: 0;
+  flex: 1;
+  padding: 0 10px;
+  background: #ffffff0f;
+  border: 1px solid #ffffff25;
+}
+#photo-review .photo-title input::placeholder {
+  color: #acb2b9;
+}
+#photo-review .photo-title button {
+  color: var(--taxi);
+  background: #ffffff0d;
+}
+@media (max-width: 600px) {
+  #photo-review .photo-edit {
+    padding: 0;
+  }
+  #photo-review .photo-edit span {
+    display: none;
+  }
+  #photo-review footer {
+    grid-template-columns: auto 1fr auto;
+    gap: 6px;
+  }
+  #photo-review .photo-sizes {
+    justify-self: center;
+  }
+  #photo-review .photo-sizes button {
+    padding: 0 10px;
+  }
+}
+@media (max-width: 345px) {
+  #photo-review .photo-kind button,
+  #photo-review .photo-save {
+    padding: 0 6px;
+  }
+  #photo-review .photo-sizes button {
+    padding: 0 7px;
+  }
+}

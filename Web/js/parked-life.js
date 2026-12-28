@@ -84,7 +84,7 @@ function overlap(a, b) {
   return true;
 }
 
-function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player = null, onHit = null, onShut = null }) {
+function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player = null, onHit = null, onOpen = null, onShut = null }) {
   if (!parked?.streamed || !traffic?.laneBeside) return { update() {}, reset() {}, stats: () => ({}) };
   const jobs = [];
   let wait = 4 + Math.random() * 4, lastKind = 'arrive';
@@ -516,14 +516,16 @@ function createParkedLife(group, { parked, traffic, blockedAt, playerAt, player 
     }
     const t = Math.min(1, j.t / 1.83);
     const distance = Math.hypot(c.x - cx, c.z - cz);
-    j.door.step(p, entering ? 1 - t : t, distance);
-    if (!j.latched && t >= (entering ? .916 : .961)) {
-      j.latched = true;
-      if (onShut && distance < 30) {
-        const latch = toWorld(c, c.halfW, parkedSeat(c.kind).door.back);
-        latch.y = c.g + c.y + .49;
-        onShut(latch);
-      }
+    const swung = j.door.step(p, entering ? 1 - t : t, distance);
+    const opening = swung && !j.unlatched;
+    const closing = !j.latched && t >= (entering ? .916 : .961);
+    if (opening) j.unlatched = true;
+    if (closing) j.latched = true;
+    if ((opening || closing) && distance < 30) {
+      const latch = toWorld(c, c.halfW, parkedSeat(c.kind).door.back);
+      latch.y = c.g + c.y + .49;
+      if (opening) onOpen?.(latch);
+      if (closing) onShut?.(latch);
     }
     if (t < 1) return false;
     j.door.close();

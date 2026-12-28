@@ -91,14 +91,14 @@ export function metalwork() {
     skin([x, y], hex, f);
     if (caps) { cap(x, hex, f, true); cap(y, hex, f); }
   }
-  function geometry() {
+  function geometry({ normals = true } = {}) {
     const g = new THREE.BufferGeometry();
     g.setIndex(index);
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
     g.setAttribute('finish', new THREE.Uint8BufferAttribute(code, 4, true));
     g.setAttribute('uv', new THREE.Uint16BufferAttribute(uv, 2, true));
-    g.computeVertexNormals();
+    if (normals) g.computeVertexNormals();
     return g;
   }
   return { face, triangle, box, skin, cap, rod, geometry, get count() { return pos.length / 3; } };

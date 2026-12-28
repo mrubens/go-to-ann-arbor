@@ -1,8 +1,9 @@
-// node Assets/Tools/check-city-sounds.mjs
+// node Assets/Tools/check-city-sounds.mjs [--release]
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './offline-scene.mjs';
-const { CitySamples, LOOPS, PACKS } = await import('../../Web/js/audio-samples.js');
+const { CitySamples, TAKES, LOOPS, PACKS } = await import('../../Web/js/audio-samples.js');
+const { CityAcoustics } = await import('../../Web/js/audio-acoustics.js');
 const { CityAudioSystem, SpatialEmitter } = await import('../../Web/js/audio-system.js');
 const { stepSurface, createParkSurface } = await import('../../Web/js/audio-surfaces.js');
 const { parkDirt, parkPaving } = await import('../../Web/js/lawn-blades.js');
@@ -45,6 +46,40 @@ globalThis.__menorahWatch?.unref();
     assert(gain.ramp.time > 0 && gain.ramp.time <= .06);
     assert.equal(gain.snap, .8);
   }
+  {
+    // The room is a volume, including the floor where footsteps sound.
+    // A gallery spanning two rooms shouldn't muffle a dog in the next bay.
+    const museum = {}, shop = {};
+    const acoustics = new CityAcoustics({
+      nearColliders: () => [],
+      walkIns: { roomAt(x,y,z) {
+        if (y >= 0 && y < 6 && z > 0) return { shop: x < 15 ? museum : shop, room: x < 4 ? 1 : 2 };
+        return null;
+      } }
+    });
+    let t = 0;
+    const source = new SpatialEmitter(context, node(), node(), acoustics, 50);
+    const hear = (at, origin, fresh = false) => {
+      t += .1;
+      acoustics.update(at, t);
+      source.update(origin, at, t, 150, fresh, fresh);
+      return [source.input.gain, source.filter.frequency].map(p => fresh ? p.snap : p.ramp.value);
+    };
+    const porch = {x:2,y:1,z:-1}, hall = {x:2,y:1,z:1}, bird = {x:2,y:8,z:3};
+    assert.equal(hear(porch, bird, true)[0], 1);
+    // Walk through a door before the outdoor obstruction cache expires.
+    const [behindGlass, high] = hear(hall, bird);
+    assert(behindGlass > .05 && behindGlass < .25 && high <= 1600, 'clear street noise through a ceiling');
+    assert.equal(hear(porch, bird)[0], 1);
+    assert.equal(hear(hall, {x:4,y:0,z:4}, true)[0], 1);
+    assert(hear(hall, {x:5,y:.5,z:4}, true)[1] > 12000);
+    assert.equal(hear(hall, {x:16,y:1,z:1}, true)[0], behindGlass);
+    assert.equal(hear(hall, {...porch, player:true}, true)[0], 1, 'footfall on the threshold');
+    assert.equal(hear(hall, {...porch, roomMixed:true}, true)[0], 1, 'pre-mixed local effect');
+    assert.equal(hear(hall, {...porch, kind:'car', player:false}, true)[0], behindGlass);
+    assert.equal(hear(hall, porch, true)[0], behindGlass, 'street source just across a threshold');
+  }
+
   // The player's motor gets a continuous stereo ramp independent of
   // spatial panner updates. Look over either shoulder, then behind us.
   context.createStereoPanner = () => ({ ...node(), pan: param() });
@@ -132,6 +167,44 @@ const ctx = {
     return buffer;
   }
 };
+// A header check alone passes even when only the first few kilobytes
+// were saved. For a release, compare the working files with the commit
+// and decode each through the game's own crop and take splitter.
+if (process.argv.includes('--release')) {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const root = new URL('../../', import.meta.url);
+  const names = [...Object.keys(TAKES), ...Object.keys(LOOPS), ...Object.keys(PACKS)];
+  const player = new CitySamples({
+    ...ctx,
+    decodeAudioData(path) {
+      const bytes = file(path);
+      const asset = 'Web/' + path;
+      const saved = execFileSync('git', ['show', 'HEAD:' + asset], { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+      assert(bytes.equals(saved), asset + ' differs from the version saved in HEAD');
+      const pcm = execFileSync('ffmpeg', [
+        '-nostdin', '-v', 'error', '-xerror', '-i', fileURLToPath(new URL(asset, root)),
+        '-ac', '1', '-ar', '48000', '-f', 'f32le', '-'
+      ], { maxBuffer: 16 * 1024 * 1024 });
+      const wave = this.createBuffer(1, pcm.length / 4, 48000);
+      wave.getChannelData(0).set(new Float32Array(pcm.buffer, pcm.byteOffset, pcm.length / 4));
+      return wave;
+    }
+  }, path => path);
+  let count = 0;
+  for (const name of names) {
+    const recording = await player.load(name);
+    const clips = LOOPS[name] ? [recording] : Object.values(recording).flat();
+    for (const [i, clip] of clips.entries()) {
+      const data = clip.getChannelData(0);
+      assert(data.some(x => Math.abs(x) > .005), name + ' silent take ' + i);
+      assert(data.every(x => Math.abs(x) < 1), name + ' invalid or clipped take ' + i);
+      count++;
+    }
+  }
+  console.log(names.length + ' sound files match HEAD and ' + count + ' takes decoded successfully.');
+}
+
 let reads = 0;
 const bank = new CitySamples(ctx, path => { reads++; return file(path); });
 async function check(name, count) {
@@ -189,6 +262,34 @@ const relay = await compressed.load('relay');
 assert(relay.tick[0].getChannelData(0).every(n => n === 1));
 assert(relay.tock[0].getChannelData(0).every(n => n === .5));
 await assert.rejects(compressed.load('rail'), /Incomplete/);
+
+// The shared recording must stay intact. Mark the laugh and both guards
+// so we can tell if an edit reads the ends, or clicks across the wrap.
+for (const rate of [24000, 44100, 48000]) {
+  const n = Math.round(LOOPS.gallery * rate);
+  const master = ctx.createBuffer(1, n + 201, rate);
+  const data = master.getChannelData(0);
+  data.fill(-1);
+  data.fill(.25, 100 + rate / 5, 100 + 5.6 * rate);
+  let count = 0;
+  const rooms = new CitySamples({ ...ctx, decodeAudioData: () => master }, path => {
+    count++;
+    assert.equal(path, 'assets/sounds/gallery.mp3');
+    return file(path);
+  });
+  assert.equal(rooms.get('study'), undefined);
+  assert.equal(rooms.get('gallery'), undefined);
+  await new Promise(setImmediate);
+  const study = rooms.get('study'), arcade = rooms.get('gallery');
+  assert.equal(rooms.get('study'), study);
+  assert.equal(count, 1);
+  assert.equal(arcade.length, n);
+  assert.equal(arcade.getChannelData(0)[rate * 6], -1);
+  const quiet = study.getChannelData(0);
+  assert(quiet.every(x => x >= .25 && x < .36));
+  assert.equal(quiet[0], quiet.at(-1));
+  assert(quiet[Math.round(.32 * rate)] > .35);
+}
 
 // No repeated network requests or late effects after a failed read.
 let failures = 0;

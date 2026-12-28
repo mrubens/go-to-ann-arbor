@@ -4,6 +4,7 @@ import { GEO } from './city-geodata.js';
 import { TIER } from './device-tier.js';
 import { shopBays } from './shop-types.js';
 import { signSites } from './shop-mounts.js';
+import { storefronts } from './storefront-search.js';
 import { signStyle, letterShop } from './shop-lettering.js';
 
 const CELL_W = 384, CELL_H = 60, COLS = 10, ROWS = 128; // an atlas up to 3840 x 7680: 1,280 signs
@@ -270,7 +271,8 @@ function buildShopSigns(group, glow, bands = []) {
   group.add(back.mesh(backMat), face.mesh(faceMat));
   group.userData.terrain = 'set';
   console.info(`[shop signs] ${sites.length} storefront signs, ${onAwnings} lettered on their awning's valance`);
-  return { count: sites.length, attachHomes: homeLetters(homes, faceMat, fine) };
+  const fronts = storefronts(sites);
+  return { count: sites.length, fronts, attachHomes: homeLetters(homes, faceMat, fine) };
 }
 
 export { buildShopSigns };

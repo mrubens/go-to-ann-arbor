@@ -2,7 +2,7 @@ import { asset } from './city-asset.js';
 
 // One local mono file per activity. Each WAV has equally spaced takes.
 // Split on the decoded sample grid so a 44.1 kHz device gets the same cuts.
-const TAKES = {
+export const TAKES = {
   steps: { pavement: 6, grass: 5, snow: 5, dirt: 5, boards: 5, chips: 3 },
   paddle: { paddle: 4 },
   yard: { yard: 3 },
@@ -17,7 +17,7 @@ export const LOOPS = {
   playground: 10.03,
   leafblower: 6.14, snowblower: 5.45,
   rainRoof: 9.64, slush: 4.92, blade: 4.16,
-  pant: 6.17, gallery: 7.54, cooler: 5.6,
+  pant: 6.17, gallery: 7.54, roomTone: 18.6, cooler: 5.6,
   stands: 5.4, picnic: 10.2, market: 12, rail: 5.38
 };
 
@@ -37,6 +37,8 @@ export const PACKS = {
   shopbell: [1.52, { shopbell: 1 }],
   scoop: [.93, { scoop: 3 }],
   espresso: [3, { espresso: 1 }],
+  carDoor: [.72, { open: 2, shut: 2 }],
+  piano: [6.6, { piano: 5 }],
   shopdoor: [1.48, { shopdoor: 2 }],
   collar: [.44, { collar: 3 }],
   leash: [.39, { leash: 2 }],
@@ -46,6 +48,22 @@ export const PACKS = {
   stall: [1.28, { paper: 2, crate: 3 }],
   bogie: [.65, { bogie: 3 }]
 };
+
+// The arcade recording ends with a very distinct laugh. Only use the
+// distant conversation in its middle for the study rooms. Blend the tail
+// into the opening so the edit loops cleanly even on a resampled device.
+function conversation(ctx, gallery) {
+  const rate = gallery.sampleRate, start = Math.round(.26 * rate);
+  const length = Math.round(4.67 * rate), fade = Math.round(.64 * rate);
+  const loop = ctx.createBuffer(1, length, rate);
+  const src = gallery.getChannelData(0), out = loop.getChannelData(0);
+  out.set(src.subarray(start, start + length));
+  for (let i = 0; i < fade; i++) {
+    const f = i / fade;
+    out[i] = Math.sqrt(f) * out[i] + Math.sqrt(1 - f) * src[start + length + i];
+  }
+  return loop;
+}
 
 export class CitySamples {
   constructor(context, read = asset) {
@@ -59,6 +77,13 @@ export class CitySamples {
   // retry every tick or play a missed event when the request finishes.
   get(name) {
     if (!this.files.has(name)) {
+      if (name === 'study') {
+        const gallery = this.get('gallery');
+        if (!gallery) return gallery;
+        const loop = conversation(this.context, gallery);
+        this.files.set(name, loop);
+        return loop;
+      }
       this.files.set(name, undefined);
       this.load(name).then(buffer => this.files.set(name, buffer), error => {
         this.files.set(name, null);

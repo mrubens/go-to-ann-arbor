@@ -3,14 +3,13 @@
 // Proportions estimated from campusinfo.umich.edu/article/accommodations
 // and annarbor.org/listing/university-of-michigan-michigan-league/1343/.
 // The lower triple-light oriel and the piers step forward in separate planes.
-import { groundHeight } from './terrain.js';
-import { LIFT } from './ground-lifts.js';
+import { F, WEST } from './league-site.js';
 
 export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
-  const c = e.L * 0.5,
-    cx = e.ax + e.tx * c,
-    cz = e.az + e.tz * c;
-  const g = groundHeight(cx, cz) + LIFT.slab;
+  const c = e.L / 2,
+    g = F - 0.45,
+    cx = e.ax + c * e.tx,
+    cz = e.az + c * e.tz;
   const p = (u, y, d) => [cx + u * e.tx + d * e.nx, g + y, cz + u * e.tz + d * e.nz];
   const box = (a, b, y, h, d, t, col) => T.ebox(e, c + a, c + b, g + y, g + h, d, t, col);
   const paint = (a, b, y, h, d, col, m = B.stone) => B.quad(m, p(a, y, d), p(a, h, d), p(b, h, d), p(b, y, d), col);
@@ -36,14 +35,24 @@ export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
   const margin = e.L / 2;
   // The parapet is higher than the ridge. Keep the cap within its
   // outline and let the roof run into the brick behind the tower.
-  box(-margin, margin, -1, 20.05, -5, 0.065, brick);
-  walls.push(solid(-margin, margin, -1, 20.22, -5, 0.1));
+  // The tower's upper masonry bridges the entry. Leave the reveal open
+  // through both wall layers, including the projecting limestone surround.
+  const halfDoor = WEST.width / 2;
+  function pierced(half, far, top, depth, col) {
+    box(-half, half, 2.81, top, far, depth, col);
+    for (const s of [-1, 1]) {
+      const a = s < 0 ? -half : halfDoor,
+        b = s < 0 ? -halfDoor : half;
+      box(a, b, -1, 2.81, far, depth, col);
+    }
+  }
+  pierced(margin, -0.22, 20.05, 0.065, brick);
+  walls.push(solid(-margin, margin, 5.2, 20.22, -5, 0.1));
   for (const s of [-1, 1]) {
     const u = (s * (margin + 3)) / 2,
       half = (margin - 3) / 2;
     box(u - half, u + half, 13.95, 20.76, -4.85, 0.18, brick);
-    for (const y of [14.38, 17.41, 19.83, 20.67])
-      box(u - half - 0.025, u + half + 0.025, y, y + 0.12, -4.87, 0.225, shade);
+    for (const y of [14.38, 17.41, 19.83, 20.67]) box(u - half - 0.025, u + half + 0.025, y, y + 0.12, -4.87, 0.225, shade);
     box(u - half, u + half, -0.5, 4.03, 0.066, 0.17, lime);
     box(u - half, u + half, 4.03, 4.2, 0.065, 0.24, shade);
     // Hanging limestone finials on the high flanks, with deep shadows
@@ -87,9 +96,8 @@ export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
   for (const u of [-2.45, -0.9, 0, 0.9, 2.45]) panes(u, 13.08, 1.11, 0.715, 0.075, 2, 2, false);
 
   const half = 4.03;
-  box(-half, half, -0.5, 13.09, 0.09, 0.49, lime);
+  pierced(half, 0.061, 13.09, 0.49, lime);
   box(-half - 0.11, half + 0.11, 13.04, 13.17, 0.12, 0.6, shade);
-  walls.push(solid(-half, half, -0.5, 13.17, 0, 0.55));
   for (const u of [-3.76, -2.15, 2.15, 3.76]) {
     box(u - 0.115, u + 0.115, -0.36, 13.04, 0.49, 0.6, lime);
     box(u - 0.165, u + 0.165, 12.63, 13.08, 0.59, 0.685, shade);
@@ -113,34 +121,23 @@ export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
         for (const j of [-1, 0, 1]) {
           const x = u + i * 0.322,
             h = y + j * 0.3;
-          const corners = [
-            p(x - 0.153, h, 0.545),
-            p(x, h + 0.138, 0.545),
-            p(x + 0.153, h, 0.545),
-            p(x, h - 0.138, 0.545)
-          ];
+          const corners = [p(x - 0.153, h, 0.545), p(x, h + 0.138, 0.545), p(x + 0.153, h, 0.545), p(x, h - 0.138, 0.545)];
           for (let k = 0; k < 4; k++) B.tri(B.stone, corners[k], corners[(k + 1) % 4], p(x, h, 0.614), lime);
         }
     }
 
-  // Three doors in a segmental arch. Build the actual fanlight,
-  // reveals and concentric rings on the same curve. The bronze
-  // bars terminate at the curve rather than crossing the stone.
+  // Double doors with narrow sidelights and a segmental fanlight.
   const sill = 0.45,
     spring = 3.27,
     r = 1.68,
     arc = (t) => spring + 0.69 * (1 - t * t);
-  paint(-r, r, sill, 2.88, 0.515, bronze);
-  for (const u of [-1.092, 0, 1.092]) {
-    box(u - 0.517, u + 0.517, sill, 2.8, 0.515, 0.567, wood);
-    for (const j of [-0.456, 0.456]) box(u + j - 0.042, u + j + 0.042, sill, 2.79, 0.568, 0.609, bronze);
-    paint(u - 0.394, u + 0.394, 0.61, 1.58, 0.573, bronze);
-    paint(u - 0.342, u + 0.342, 0.672, 1.525, 0.583, wood);
-    box(u - 0.4, u + 0.4, sill, sill + 0.113, 0.569, 0.604, brass);
-    panes(u, 1.72, 0.95, 0.713, 0.565, 3, 3, false);
-    box(u + 0.25, u + 0.36, 1.22, 1.72, 0.583, 0.622, brass);
-    box(u + 0.283, u + 0.327, 1.298, 1.637, 0.621, 0.703, brass);
-    box(u + 0.289, u + 0.32, 1.357, 1.58, 0.703, 0.725, bronze);
+  for (const s of [-1, 1]) {
+    const u = (s * (r + halfDoor)) / 2;
+    box(u - 0.276, u + 0.276, sill, 2.8, 0.495, 0.566, wood);
+    panes(u, 1.46, 1.21, 0.37, 0.565, 2, 4, false);
+    box(u - 0.21, u + 0.21, 0.63, 1.31, 0.565, 0.602, bronze);
+    box(u - 0.17, u + 0.17, 0.68, 1.26, 0.602, 0.61, wood);
+    box(u - 0.255, u + 0.255, 0.5, 0.59, 0.565, 0.599, brass);
   }
   const band = (a, b, f0, f1, w0, w1, h, col) => {
     const q = (t, w, d) => p(t * (r + w), arc(t) + w + h, d);
@@ -149,14 +146,7 @@ export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
   for (let i = 0; i < 24; i++) {
     const a = i / 12 - 1,
       b = (i + 1) / 12 - 1;
-    B.quad(
-      B.glass,
-      p(a * r, 2.85, 0.531),
-      p(a * r, arc(a), 0.531),
-      p(b * r, arc(b), 0.531),
-      p(b * r, 2.85, 0.531),
-      glass
-    );
+    B.quad(B.glass, p(a * r, 2.85, 0.531), p(a * r, arc(a), 0.531), p(b * r, arc(b), 0.531), p(b * r, 2.85, 0.531), glass);
     band(a, b, 0.549, 0.549, 0, 0.058, -0.31, bronze);
     for (const [lo, hi, d, t, col] of [
       [0, 0.075, 0.57, 0.57, bronze],
@@ -187,33 +177,5 @@ export function leagueFront(B, T, e, collider, { brick, lime, shade, glass }) {
   // The raised outlines take the same clearance as the piers.
   for (const s of [-1, 1]) walls.push(solid(s * 1.694, s * 2.32, sill, 5.4, 0.49, 0.724));
 
-  // Three broad treads share their extents with the porch system, so
-  // people and dogs can actually climb them to the doors.
-  const top = 1.62,
-    riser = sill / 3,
-    tread = 0.4,
-    w = 2.4;
-  for (let i = 0; i < 3; i++) {
-    box(-w, w, -0.31, sill - i * riser, i ? top + (i - 1) * tread : 0.48, top + i * tread, i === 0 ? shade : lime);
-  }
-  const step = (lo, hi, max, walk) => {
-    const [x, , z] = p(0, 0, (lo + hi) * 0.5);
-    const geo = solid(-w, w, -0.31, max, lo, hi);
-    const obb = { cx: x, cz: z, hx: w, hz: (hi - lo) / 2, cs: e.tx, sn: -e.tz };
-    walls.push({ ...geo, obb, walk });
-  };
-  step(0.48, top, sill, { flat: g + sill, stair: true });
-  const [ox, , oz] = p(0, 0, top);
-  step(top, top + 2 * tread, sill - riser, {
-    y0: g + sill,
-    ox,
-    oz,
-    ux: e.nx,
-    uz: e.nz,
-    n: 2,
-    tread,
-    riser,
-    stair: true
-  });
   return { walls, roof: g + 20.95 };
 }

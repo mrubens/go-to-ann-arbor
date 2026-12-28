@@ -51,12 +51,15 @@ const rooms = {
   // In a window seat the engine is behind the floor. Keep its low
   // rumble, with less tyre hiss and very little room echo.
   bus:    { wet:.09, tap:.035, street:.30, cutoff:2100, trafficHz:1050 },
-  shop:   { wet:.21, tap:0,   street:.14, cutoff:2100 }
+  // The main hall has the lobby between it and the road. Keep a
+  // stronger return from the stage and vault than at the front doors.
+  auditorium: { wet:.56, tap:.16, street:.047, cutoff:4250, trafficHz:680 },
+  shop:   { wet:.21, tap:0,   street:.14, cutoff:2100, trafficHz:1250 }
 };
 
-export function listeningSpace(cm, {x, y, z}) {
+export function listeningSpace(cm, {x, y, z}, inside = cm.walkIns?.roomAt(x, y, z)) {
   if (cm.viewInside && cm.entities?.person?.onBus) return 'bus';
-  if (cm.walkIns?.roomAt(x, y, z)) return 'shop';
+  if (inside) return 'shop';
   const f = cm.walkIns?.arcade;
   if (f && y > f.floor - .4 && y < f.ceil) {
     const dx = x - f.ax, dz = z - f.az;
@@ -83,8 +86,11 @@ class CityAcoustics {
   }
 
   update(listener, now) {
-    this.space = listeningSpace(this.controllers, listener);
-    this.room = rooms[this.space];
+    const { x, y, z } = listener;
+    const inside = this.controllers.walkIns?.roomAt(x, y, z) ?? null;
+    this.space = listeningSpace(this.controllers, listener, inside);
+    this.shop = this.space === 'shop' ? inside.shop : null;
+    this.room = (this.shop && rooms[inside.room?.acoustics]) || rooms[this.space];
     if (now < this.nextRefresh && Math.hypot(listener.x - this.x, listener.y - this.y, listener.z - this.z) < 20) return;
     this.x = listener.x; this.y = listener.y; this.z = listener.z;
     this.nextRefresh = now + 0.5;
@@ -108,6 +114,14 @@ class CityAcoustics {
       covered += 1 - Math.exp(-depth * 0.1);
     }
     this.enclosure = covered / 8;
+  }
+
+  // The broad rays deliberately ignore thin walls, roofs and boxes
+  // containing the listener. Test the two ends against the actual
+  // walk-in instead. Connecting rooms share the same building.
+  outside(source, height) {
+    return this.shop && !source.player && !source.roomMixed &&
+      this.controllers.walkIns.roomAt(source.x, source.y + height, source.z)?.shop !== this.shop;
   }
 
   obstruction(source, listener, height = 0) {

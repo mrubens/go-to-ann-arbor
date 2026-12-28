@@ -1,5 +1,10 @@
 import Foundation
 import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
+#if os(iOS)
+import Photos
+#endif
 #if os(macOS)
 import AppKit
 #else
@@ -39,6 +44,23 @@ enum Native {
             }
             if mdot && data.count > 8 << 20 { throw LampNative.Failure("too big") }
             return data.base64EncodedString()
+        }
+        /// A single JPEG from the in-game camera. The page can't supply a path or filename.
+        LampNative.on("savePhoto") { args in
+            guard let text = args["data"] as? String, let data = GamePhoto.jpeg(text)
+            else { throw LampNative.Failure("invalid photo") }
+            #if os(macOS)
+            let base = try FileManager.default.url(for: .picturesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            try GamePhoto.write(data, under: base)
+            return "Saved to Pictures › Go To Ann Arbor"
+            #else
+            guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized
+            else { return "Allow saving to Photos in Settings or use Share" }
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            return "Saved to Photos"
+            #endif
         }
         /// Recording mode: a video of the drive, sent from the page a second at a time and written into
         /// Movies/Go To Ann Arbor (the iPhone's or iPad's Files, in the app's folder), then shown in Finder on the Mac
@@ -106,6 +128,33 @@ enum Native {
             Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824
         }
     }
+}
+
+enum GamePhoto {
+    static func jpeg(_ text: String) -> Data? {
+        guard text.utf8.count <= 24 << 20, let data = Data(base64Encoded: text),
+              data.starts(with: [0xff, 0xd8]), data.suffix(2) == Data([0xff, 0xd9]),
+              let image = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetType(image) as String? == UTType.jpeg.identifier,
+              CGImageSourceGetStatus(image) == .statusComplete,
+              let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, (1...12_288).contains(width),
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, (1...12_288).contains(height),
+              width * height <= 36_000_000 else { return nil }
+        return data
+    }
+
+    #if os(macOS)
+    static func write(_ data: Data, under base: URL) throws {
+        let folder = base.appendingPathComponent("Go To Ann Arbor", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let name = "Ann Arbor \(stamp.string(from: Date())) \(UUID().uuidString.prefix(6)).jpg"
+        try data.write(to: folder.appendingPathComponent(name), options: .withoutOverwriting)
+    }
+    #endif
 }
 
 /// The video being written while the page records

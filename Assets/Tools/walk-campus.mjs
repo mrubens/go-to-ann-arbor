@@ -21,7 +21,7 @@ const { PersonRig } = await import('../../Web/js/pedestrians.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
 
-export function visit(key, triangleLimit) {
+export function visit(key, triangleLimit, { deferred = false } = {}) {
   const colliders = [],
     seats = [],
     specs = [],
@@ -31,12 +31,19 @@ export function visit(key, triangleLimit) {
   buildMoreLandmarks(group, colliders, seats, specs, [], covered);
   const sp = specs.find((s) => s.key === key);
   assert(sp, 'Building missing ' + key);
+  const walk = buildWalkIns(group, specs, covered);
+  if (deferred) {
+    assert(!group.getObjectByName(sp.name), 'Furnished at startup ' + key);
+    const { x, y, z } = walk.entrances().find(e => e.key === key).door;
+    walk.update(.05, x, y, z, true);
+  }
   const hall = group.getObjectByName(sp.name);
-  for (const k of ['position', 'normal', 'color', 'uv', 'finish'])
+  assert(hall?.geometry, 'Missing interior ' + key);
+  const attributes = deferred ? ['position', 'color', 'uv'] : ['position', 'normal', 'color', 'uv', 'finish'];
+  for (const k of attributes)
     assert(hall.geometry.getAttribute(k).array.every(Number.isFinite), 'Invalid ' + k);
   const triangles = hall.geometry.index.count / 3;
   assert(triangles > 0 && triangles <= triangleLimit, key + ' interior geometry budget ' + triangles);
-  const walk = buildWalkIns(group, specs, covered);
   const point = (x, y, z) => new THREE.Vector3(x, y, z);
   const p = {
     type: 'person',
@@ -180,12 +187,16 @@ export function visit(key, triangleLimit) {
       const life = { hour: when === 'midday' ? 12 : 0 };
       const expected = sp.open(life) ? sp.people.filter((q) => !sp.present || sp.present(q, life)) : [];
       assert.deepEqual(busy, expected);
-      for (const q of busy) assert(walk.peopleContact(point(q.x, q.y, q.z)));
+      for (const q of busy) {
+        // A server walks away from the centre of the counter.
+        const at = q.roam ? walk.roomAt(q.x, q.y, q.z).shop.folk.find((p) => p.spot === q).rig : q;
+        assert(walk.peopleContact(point(at.x, q.y, at.z)));
+      }
       checkSeats();
     }
     tick(0, 0, 0);
     assert(!walk.roomAt(e.x - e.nx, e.y, e.z - e.nz).shop.near);
     console.log(sp.name, TIER.name, triangles, 'triangles. Entrances, walking, camera, seats, visitors and return passed.');
   }
-  return { sp, cm, walk, colliders, point, room, clear, height, tick, entrances, trace, stride, checkSeats, finish };
+  return { sp, cm, walk, group, colliders, seats, point, room, clear, height, tick, entrances, trace, stride, checkSeats, finish };
 }

@@ -502,6 +502,7 @@ LANDMARKS.push({ id: 'amtrak', name: 'Ann Arbor Amtrak Station', short: 'Amtrak'
 // Theater (both by their real places: the city survey's depot, and the alley's gap between the buildings)
 LANDMARKS.push({ id: 'gandy', name: 'The Gandy Dancer', short: 'Gandy Dancer', x: 549, z: -845, district: districtLabel(districtAt(549, -845)) });
 LANDMARKS.push({ id: 'graffiti', name: 'Graffiti Alley', short: 'Graffiti Alley', x: 487, z: 12, district: districtLabel(districtAt(487, 12)) });
+LANDMARKS.push({ id: 'rock', name: 'The Rock', short: 'The Rock', art: 'sculpture', x: 1638, z: 783, district: 'George Washington Park' });
 // Huron High School on Fuller Rd (by the city survey's outline: OpenStreetMap's point for it sits off the building)
 LANDMARKS.push({ id: 'huron', name: 'Huron High School', short: 'Huron High', x: 3746, z: -205, district: districtLabel(districtAt(3746, -205)) });
 // Places modelled on their own that the map and Teleport didn't name: Nickels Arcade's passage (more-landmarks.js),
@@ -619,7 +620,7 @@ const TELEPORT_LOCATIONS = {
   mainst: { x: -19.2, z: 112, heading: Math.PI }, // Main St between William and Liberty, looking north up Main
   diag: view(846, 284, 838, 380, 0), // the Diag, looking north up the walk to the block M and the Graduate Library
   stadium: view(-175, 1450, -29, 1529, 3), // Michigan Stadium from the west
-  burton: view(845, -20, 797.3, 22.6, 4), // across Ingalls Mall, clear of the summer canopy
+  burton: view(813.9, 23.55, 797.9, 23.55, 2), // east entrance on Ingalls Mall
   theater: view(541, 40, 523, 20, 2.5), // the Michigan Theater's marquee from across Liberty
   kerrytown: view(192, -584, 175, -556, 1), // Kerrytown's brick market halls
   gallup: view(3989, 321, 3955, 313, 0), // Gallup Park's canoe livery, on the bank by its docks and pedal boats (gallup-livery.js)
@@ -630,7 +631,7 @@ const TELEPORT_LOCATIONS = {
   shapiro: view(927.5, 399.5, 927.5, 415, 1),
   ross: view(848, 756, 877, 756, 1), // Tappan entrance to the Davidson Winter Garden
   union: view(648, 470, 597, 494, 3), // the Michigan Union's front on State St
-  umma: view(640, 425, 690, 450, 1), // UMMA's glass wing
+  umma: view(686, 445, 696.5, 445, 0), // UMMA plaza, level approach from State
   library: view(171, 169, 205, 160, 1.5), // the downtown library's Fifth Ave entrance
   crisler: view(142.5, 1706, 142.5, 1623, 0.5), // south floor tunnel
   amtrak: view(418, -870, 429, -903, 1), // the Amtrak station's glass front
@@ -641,9 +642,10 @@ const TELEPORT_LOCATIONS = {
   b2b: { ...view(3900, 511.5, 3900 - 0.96, 511.5 - 0.29, 0), bike: true },
   b2bargo: { ...view(360, -1854.8, 360 - 0.86, -1854.8 + 0.5, 0), bike: true },
   gandy: view(532, -814, 540, -838, 2.15), // the Gandy Dancer's stone depot
+  rock: { ...view(1636, 786.15, 1638, 783), foot: true }, // the painted face at Hill & Washtenaw
   graffiti: view(486.8, 20, 487.2, 3, 1), // down Graffiti Alley from Liberty
-  league: view(846.8, 38.7, 867, 40.5, 1.5), // the Michigan League
-  rackham: view(846, -70, 834, -130, 1.5), // Rackham's south entrance
+  league: view(857.5, 39.3, 867.25, 40.5, 1.5), // Michigan League from Ingalls Mall
+  rackham: view(833.5, -92.5, 833.5, -106, 2), // Rackham's south entrance
   yost: view(604.25, 1259, 604.25, 1320, 1.5), // north ice gate, west of the goal
   market: view(206, -500, 155, -478, 0.5), // the Farmers Market sheds
   towerplaza: view(553, 210, 496, 182, 6.5), // Tower Plaza, looking up

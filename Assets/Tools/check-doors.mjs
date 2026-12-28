@@ -107,8 +107,9 @@ function checkMotion(cm, hinge, move) {
 }
 
 function cycle(cm, p, car, hz, reverse) {
-  let latches = 0;
-  cm.onDoorShut = () => latches++;
+  const sounds = [];
+  cm.onDoorOpen = at => sounds.push(['open', at]);
+  cm.onDoorShut = at => sounds.push(['shut', at]);
   let move = beginTransfer(cm, car, p, true);
   for (let n = 0; move && n < hz * 3; n++) {
     if (reverse && n === Math.floor((.39 + move.cross / .87) * hz)) {
@@ -119,7 +120,9 @@ function cycle(cm, p, car, hz, reverse) {
     if (move) poseTransfer(move, car, p);
   }
   assert.equal(move, null);
-  assert.equal(latches, 1, 'One sound when the door closes');
+  assert.deepEqual(sounds.map(([action]) => action), ['open', 'shut']);
+  assert.equal(sounds[0][1], sounds[1][1], 'Both sounds at the same latch');
+  assert(Number.isFinite(sounds[0][1].y));
   assert.ok(car.cockpit.panels.shell.visible);
 }
 

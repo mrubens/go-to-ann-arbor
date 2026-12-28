@@ -42,9 +42,14 @@ assert.equal(HIKING_PATHS.filter(t => t[0] === 3 && t[2] < -1400 && t[3] > 400 &
 for (const [x, z] of [[-952, 2123], [-1076, -2787.3], [1235.2, -4267.5], [2024, 264.6]]) {
   assert.ok(walks.clearance(x, z) < 0, 'city survey connection ' + x + ', ' + z);
 }
-// The Allmendinger paths and the Wells walk at Burns must keep their original
-// junction and be replaced once, without also drawing the original path.
+// Match each replaced path exactly once and leave all other paved
+// survey paths untouched. At Rackham both halves share a new junction
+// beside Washington instead of meeting inside the entrance hall.
+// At the League the path ends at the bottom of the garden steps.
 const revised = new Map([
+  ['892.7,36.8,897.5,36.7', [0, 1.8, 897.5, 36.7, 896.02, 36.26]],
+  ['815.2,-94.7,821.7,-106.5', [0, 1.8, 826.9, -93.2]],
+  ['821.7,-106.5,838.8,-106.8', [0, 1.8, 851.5, -89.4, 826.9, -93.2]],
   ['-617.5,1315.4,-624,1317.2', [0, 1.54, -623.17, 1319.56]],
   ['-572.8,1324.2,-560.1,1336.2', [0, 1.54, -558.27, 1334.78]],
   ['-705.3,1258.7,-601.7,1316.3', [2, 2, -602, 1316.14]],
@@ -60,13 +65,13 @@ for (const t of GEO.trails) {
     assert.ok(shared.has(t), key);
     continue;
   }
-  const fromJunction = TRAILS.filter(p => p[2] === t[2] && p[3] === t[3]);
-  const [surface, width, x, z] = spec;
+  const [surface, width, x, z, startX = t[2], startZ = t[3]] = spec;
   assert.ok(!shared.has(t), key);
-  assert.equal(fromJunction.filter(p => p[0] === surface && p[1] === width &&
-    p.at(-2) === x && p.at(-1) === z).length, 1, key);
-  if (x !== t.at(-2) || z !== t.at(-1))
-    assert.ok(!fromJunction.some(p => p.at(-2) === t.at(-2) && p.at(-1) === t.at(-1)), key);
+  assert.equal(TRAILS.filter(p => p[2] === startX && p[3] === startZ &&
+    p[0] === surface && p[1] === width && p.at(-2) === x && p.at(-1) === z).length, 1, key);
+  if (startX !== t[2] || startZ !== t[3] || x !== t.at(-2) || z !== t.at(-1))
+    assert.ok(!TRAILS.some(p => p[2] === t[2] && p[3] === t[3] &&
+      p.at(-2) === t.at(-2) && p.at(-1) === t.at(-1)), key);
   revised.delete(key);
 }
 assert.equal(revised.size, 0);

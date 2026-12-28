@@ -7,21 +7,21 @@ import { southBandemer } from './bandemer-site.js';
 // Teleport menu. Keep walk-in doors, courtyards and playing surfaces
 // directly selectable, and don't pull nearby street taps off the road.
 const exteriorViews = new Set([
-  'burton', 'hill', 'league', 'umma', 'rackham', 'kerrytown',
+  'kerrytown',
   'library', 'towerplaza', 'gandy', 'huron', 'atomic'
 ]);
 
-// Fishing signs and trees have their own approach on foot. Argo's pin
-// is in the channel, so only capture a close hit on it or on a tree.
+// Fishing signs and trees have their own approach on foot. Use a tight
+// radius at the Cascades, The Rock and trees to keep the edges free.
 export function landingPin(landmarks, point, radius) {
   let best = null;
   for (const l of landmarks) {
-    const argo = l.id === 'cascades';
+    const small = l.id === 'cascades' || l.id === 'rock';
     const exterior = exteriorViews.has(l.id);
-    const trip = argo || exterior || l.overview || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark';
+    const trip = small || exterior || l.overview || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark';
     if (!trip && l.art !== 'fish' && l.art !== 'hook' && l.art !== 'tree') continue;
     const d = Math.hypot(l.x - point.x, l.z - point.z);
-    if (d >= radius || (exterior && d > 6) || ((argo || l.art === 'tree') && d > 2.5)) continue;
+    if (d >= radius || (exterior && d > 6) || ((small || l.art === 'tree') && d > 2.5)) continue;
     best = { x: l.x, z: l.z, key: trip ? l.id : null };
     radius = d;
   }
@@ -146,33 +146,48 @@ function matchRoads(q, labels) {
  * as well as the best place ('maple' is Maple Rd, 'huron' Huron St over Huron High, but 'buhr' Buhr Park, 'west park
  * ball' West Park Ball Field); otherwise the best place, else the streets. Returns { place?, roads, roadRank }
  */
-function rankSearch(text, places, labels) {
+function rankSearch(text, places, labels, shop = null) {
   const q = parseQuery(text);
   const hit = bestPlace(q, places);
   const { roads, rank: roadRank } = matchRoads(q, labels);
   let place = hit?.place || null;
   if (hit && hit.rank > 0 && roadRank <= 2 && roadRank <= hit.rank) place = null;
+  // Signed shops fill gaps. An exact sign can beat a partial name,
+  // but keep exact streets and destinations with their own doors.
+  if (shop && ((!place && !roads.length) || (shop.rank === 0 && roadRank > 0 && hit?.rank !== 0))) {
+    const { front } = shop;
+    place = { x: front.x, z: front.z, names: [front.name], storefront: front };
+  }
   return { q, place, roads, roadRank };
 }
 
 /**
  * The places to search: the map's landmarks (their names and short names) and the Teleport menu's places (`menu`:
- * { key, name } from its buttons, where `locations` has each one's arrival). A menu place that is a landmark adds its
+ * { key, name, names?, entrance? } with a building entrance or a trip in locations). A menu place that is a landmark adds its
  * menu name to it; each keeps the menu key it arrives by
  */
 function searchPlaces(landmarks, menu = [], locations = {}) {
   // (a sledding hill is shown by its park's name, but found as "… sledding", so a plain park search keeps its entrance)
   const places = landmarks.map((l) => ({ names: l.art === 'sled' ? [l.name + ' sledding'] : [l.name, l.short], x: l.x, z: l.z, tree: l.art === 'tree', art: l.art, key: locations[l.id] ? l.id : null }));
   const byKey = new Map(places.map((p, i) => [landmarks[i].id, p]));
-  for (const { key, name } of menu) {
-    const loc = locations[key];
+  for (const { key, name, names = [], entrance } of menu) {
+    const loc = entrance ? { x: entrance.cx, z: entrance.cz } : locations[key];
     if (!loc || !name) continue;
     const p = byKey.get(key);
     // The sled menu repeats park names. Leave a plain park search at its regular entrance.
-    if (p) { if (p.art !== 'sled' && !p.names.includes(name)) p.names.push(name); continue; }
-    const added = { names: [name], x: loc.x, z: loc.z, key };
+    if (p) {
+      if (p.art !== 'sled' && !p.names.includes(name)) p.names.push(name);
+      if (entrance) p.key = key;
+      p.names.push(...names);
+      continue;
+    }
+    const added = { names: [name, ...names], x: loc.x, z: loc.z, key };
     byKey.set(key, added);
     places.push(added);
+  }
+  for (const p of places) {
+    if (p.art === 'fish') p.names.push('Fishing ' + p.names[0], 'Fish ' + p.names[0]);
+    if (p.art === 'hook') p.names.push('Blank Slate Creamery', 'Blank Slate Hook Game');
   }
   byKey.get('fisher')?.names.push('Michigan baseball', 'Wilpon baseball');
   byKey.get('hutchins')?.names.push('Alumni Field', 'Michigan softball', 'Wilpon softball');

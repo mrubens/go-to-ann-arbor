@@ -1,0 +1,306 @@
+{
+  "about": "Source images for the virtual exhibition in Go To Ann Arbor. Selections and scale are specific to the game. Two prints use other impressions of works held by UMMA. Five views of Ann Arbor include a campus painting and print from the University of Michigan Bentley Historical Library. Each work is in the public domain. The room texture combines these images.",
+  "works": {
+    "wave": {
+      "artist": "Katsushika Hokusai",
+      "title": "36 Views of Mt. Fuji: The Great Wave off Kanagawa",
+      "date": "circa 1829-1833",
+      "record": "https://umma.umich.edu/objects/36-views-of-mt-fuji-the-great-wave-off-kanagawa-1948-1-149/",
+      "accession": "1948/1.149",
+      "impression": "The Metropolitan Museum of Art, JP1847",
+      "met": "https://www.metmuseum.org/art/collection/search/45434",
+      "source": "https://www.metmuseum.org/art/collection/search/45434",
+      "license": "CC0-1.0"
+    },
+    "lady": {
+      "artist": "Anna Rosina Matthieu; Georg David Matthieu",
+      "title": "Portrait of a Lady",
+      "date": "1754",
+      "record": "https://umma.umich.edu/objects/portrait-of-a-lady-1951-2-8/",
+      "accession": "1951/2.8",
+      "source": "https://commons.wikimedia.org/wiki/File:Anna_Rosina_Matthieu_-_Portrait_of_a_Lady_1754.jpg",
+      "license": "Public domain"
+    },
+    "mandala": {
+      "artist": "Japan",
+      "title": "Taima Temple Mandala: Amida Welcomes Chûjôhime to the Western Paradise",
+      "date": "16th century",
+      "record": "https://umma.umich.edu/objects/taima-temple-mandala-amida-welcomes-chujohime-to-the-western-paradise-2002-1-169/",
+      "accession": "2002/1.169",
+      "source": "https://commons.wikimedia.org/wiki/File:Artist_Unknown,_Japan_-_Taima_Temple_Mandala-_Amida_Welcomes_Ch%C3%BBj%C3%B4hime_to_the_Western_Paradise_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "guardroom": {
+      "artist": "David Teniers the Younger",
+      "title": "Interior of a Guardroom",
+      "date": "1635-1645",
+      "record": "https://umma.umich.edu/objects/interior-of-a-guardroom-1965-1-185/",
+      "accession": "1965/1.185",
+      "source": "https://commons.wikimedia.org/wiki/File:David_Teniers_II_-_Interior_of_a_guardroom.jpg",
+      "license": "Public domain"
+    },
+    "lincoln": {
+      "artist": "Eastman Johnson",
+      "title": "Boyhood of Lincoln",
+      "date": "1868",
+      "record": "https://umma.umich.edu/objects/boyhood-of-lincoln-1895-90/",
+      "accession": "1895.90",
+      "source": "https://commons.wikimedia.org/wiki/File:Eastman_Johnson_-_Boyhood_of_Lincoln_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "portrait": {
+      "artist": "Frederick Sandys",
+      "title": "Portrait of a Lady, probably Anne Simms Reeve (née Browne) of Brancaster Hall, Norfolk",
+      "date": "1860",
+      "record": "https://umma.umich.edu/objects/portrait-of-a-lady-probably-anne-simms-reeve-nee-browne-of-brancaster-hall-norfolk-1987-1-158/",
+      "accession": "1987/1.158",
+      "source": "https://commons.wikimedia.org/wiki/File:Frederick_Sandys_-_Portrait_of_a_Lady,_probably_Anne_Simms_Reeve_of_Brancaster_Hall,_Norfolk_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "patmos": {
+      "artist": "Joos van Cleve; Lucas Gassel",
+      "title": "St. John the Evangelist on Patmos",
+      "date": "circa 1525",
+      "record": "https://umma.umich.edu/objects/st-john-the-evangelist-on-patmos-1958-2-77/",
+      "accession": "1958/2.77",
+      "source": "https://commons.wikimedia.org/wiki/File:Joos_van_Cleve_and_Lucas_Gassel_-_St._John_the_Evangelist_on_Patmos_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "moon": {
+      "artist": "Joseph Mallord William Turner",
+      "title": "Moon over Lausanne",
+      "date": "1836",
+      "record": "https://umma.umich.edu/objects/moon-over-lausanne-1991-2-72/",
+      "accession": "1991/2.72",
+      "source": "https://commons.wikimedia.org/wiki/File:Joseph_Mallord_William_Turner_-_Moon_over_Lausanne_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "market": {
+      "artist": "Józef Brandt",
+      "title": "Polish Market",
+      "date": "second half 19th to early 20th century",
+      "record": "https://umma.umich.edu/objects/polish-market-1987-2-10/",
+      "accession": "1987/2.10",
+      "source": "https://commons.wikimedia.org/wiki/File:J%C3%B3zef_Brandt_-_Polish_Market.jpg",
+      "license": "Public domain"
+    },
+    "procession": {
+      "artist": "Kitagawa Utamaro",
+      "title": "Courtesan in procession",
+      "date": "circa 1793-1795",
+      "record": "https://umma.umich.edu/objects/courtesan-in-procession-1962-1-104/",
+      "accession": "1962/1.104",
+      "source": "https://commons.wikimedia.org/wiki/File:Kitagawa_Utamaro_-_Courtesan_in_Procession_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "gallery": {
+      "artist": "Pier Celestino Gilardi",
+      "title": "A Visit to the Gallery",
+      "date": "1877",
+      "record": "https://umma.umich.edu/objects/a-visit-to-the-gallery-1895-94/",
+      "accession": "1895.94",
+      "source": "https://commons.wikimedia.org/wiki/File:Pier_Celestino_Gilardi_A_Visit_to_the_Gallery.jpg",
+      "license": "Public domain"
+    },
+    "knitting": {
+      "artist": "Camille Pissarro",
+      "title": "Young Girl Knitting (Jeune fille tricotant)",
+      "date": "1876",
+      "record": "https://umma.umich.edu/objects/young-girl-knitting-jeune-fille-tricotant-1983-2-250/",
+      "accession": "1983/2.250",
+      "source": "https://commons.wikimedia.org/wiki/File:Pissarro_-_Young_Girl_Knitting_(Jeune_fille_tricotant),_1876.jpg",
+      "license": "Public domain"
+    },
+    "spencer": {
+      "artist": "Joshua Reynolds",
+      "title": "Lord Charles Spencer (1740-1820), Second son of the Third Duke of Marlborough",
+      "date": "1759",
+      "record": "https://umma.umich.edu/objects/lord-charles-spencer-1740-1820-second-son-of-the-third-duke-of-marlborough-2001-2-128/",
+      "accession": "2001/2.128",
+      "source": "https://commons.wikimedia.org/wiki/File:Joshua_Reynolds_-_Lord_Charles_Spencer_(1740-1820),_Second_son_of_the_Third_Duke_of_Marlborough_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "nativity": {
+      "artist": "Sano di Pietro",
+      "title": "The Nativity of the Virgin",
+      "date": "1448-1452",
+      "record": "https://umma.umich.edu/objects/the-nativity-of-the-virgin-1977-2-1/",
+      "accession": "1977/2.1",
+      "source": "https://commons.wikimedia.org/wiki/File:Sano_Di_Pietro_-_The_Nativity_of_the_Virgin_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "winter": {
+      "artist": "Sesshū Tōyō",
+      "title": "Winter Landscape (pair with Summer Landscape, 1970/2.150)",
+      "date": "late 15th century - early 16th century",
+      "record": "https://umma.umich.edu/objects/winter-landscape-pair-with-summer-landscape-1970-2-150-1970-2-151/",
+      "accession": "1970/2.151",
+      "source": "https://commons.wikimedia.org/wiki/File:Sessh%C3%BB_T%C3%B4y%C3%B4_-_Winter_Landscape_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "sun": {
+      "artist": "Gustave Le Gray",
+      "title": "Solar Effect in the Clouds–Ocean",
+      "date": "1856-1857",
+      "record": "https://umma.umich.edu/objects/solar-effect-in-the-clouds-ocean-2008-2-1/",
+      "accession": "2008/2.1",
+      "source": "https://commons.wikimedia.org/wiki/File:Gustave_Le_Gray_-_Solar_Effect_in_the_Clouds--Ocean_(Effet_de_soleil_dans_les_nuages--ocean)_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "blossoms": {
+      "artist": "Hosoda Eishi",
+      "title": "Beauty under Cherry Blossoms",
+      "date": "1810",
+      "record": "https://umma.umich.edu/objects/beauty-under-cherry-blossoms-1977-1-180/",
+      "accession": "1977/1.180",
+      "source": "https://commons.wikimedia.org/wiki/File:Hosoda_Eishi_-_Beauty_under_Cherry_Blossoms_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "annie": {
+      "artist": "James Abbott McNeill Whistler",
+      "title": "Annie Haden",
+      "date": "1860",
+      "record": "https://umma.umich.edu/objects/annie-haden-1954-1-344/",
+      "accession": "1954/1.344",
+      "source": "https://commons.wikimedia.org/wiki/File:James_McNeill_Whistler_-_Annie_Haden_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "rain": {
+      "artist": "James Abbott McNeill Whistler",
+      "title": "Sea and Rain",
+      "date": "1865",
+      "record": "https://umma.umich.edu/objects/sea-and-rain-1955-1-89/",
+      "accession": "1955/1.89",
+      "source": "https://commons.wikimedia.org/wiki/File:James_McNeill_Whistler_-_Sea_and_Rain_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "thames": {
+      "artist": "James Abbott McNeill Whistler",
+      "title": "The Thames",
+      "date": "1896",
+      "record": "https://umma.umich.edu/objects/the-thames-1954-1-463/",
+      "accession": "1954/1.463",
+      "source": "https://commons.wikimedia.org/wiki/File:James_McNeill_Whistler_-_The_Thames_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "nocturne": {
+      "artist": "James Abbott McNeill Whistler",
+      "title": "Nocturne",
+      "date": "1878",
+      "record": "https://umma.umich.edu/objects/nocturne-1954-1-413/",
+      "accession": "1954/1.413",
+      "impression": "The Metropolitan Museum of Art, 17.3.159",
+      "met": "https://www.metmuseum.org/art/collection/search/337702",
+      "source": "https://commons.wikimedia.org/wiki/File:James_McNeill_Whistler,_Nocturne,_1878,_lithotint_with_scraping_on_a_prepared_half-tint_ground_printed_on_blue-grey_paper.jpg",
+      "license": "CC0-1.0"
+    },
+    "campus": {
+      "artist": "Jasper Francis Cropsey",
+      "title": "University of Michigan",
+      "date": "1855",
+      "record": "https://bentley.umich.edu/about/collections-magazine/fall-2019/cropsey-up-close/",
+      "source": "https://commons.wikimedia.org/wiki/File:JasperCropseyUniversityOfMichigan.jpg",
+      "license": "Public domain"
+    },
+    "studies": {
+      "artist": "Jean-Baptiste-Camille Corot",
+      "title": "Landscape Studies, Italy",
+      "date": "circa 1826-1828",
+      "record": "https://umma.umich.edu/objects/landscape-studies-italy-1959-1-162/",
+      "accession": "1959/1.162",
+      "source": "https://commons.wikimedia.org/wiki/File:Jean-Baptiste-Camille_Corot_-_Landscape_Studies,_Italy_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "villa": {
+      "artist": "Jean-François Janinet",
+      "title": "La Villa Madama",
+      "date": "1778",
+      "record": "https://umma.umich.edu/objects/la-villa-madama-1973-1-737/",
+      "accession": "1973/1.737",
+      "source": "https://commons.wikimedia.org/wiki/File:Jean-Fran%C3%A7ois_Janinet_-_La_Villa_Madama_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "shepherdess": {
+      "artist": "Jean-François Millet",
+      "title": "The Shepherdess",
+      "date": "circa 1857",
+      "record": "https://umma.umich.edu/objects/the-shepherdess-1955-1-106/",
+      "accession": "1955/1.106",
+      "source": "https://commons.wikimedia.org/wiki/File:Jean-Fran%C3%A7ois_Millet_-_The_Shepherdess_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "peacocks": {
+      "artist": "Louis Comfort Tiffany",
+      "title": "Peacock Mosaic, from the entrance hall of the Henry O. Havemeyer house, New York",
+      "date": "1890-1891",
+      "record": "https://umma.umich.edu/objects/peacock-mosaic-from-the-entrance-hall-of-the-henry-o-havemeyer-house-new-york-1986-146-9/",
+      "accession": "1986.146.9",
+      "source": "https://commons.wikimedia.org/wiki/File:Louis_Comfort_Tiffany_-_Peacock_Mosaic_from_entrance_hall_of_the_Henry_O._Havemeyer_house,_New_York_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "shahnama": {
+      "artist": "Iran",
+      "title": "Illuminated Chapter Heading from the Shahnama of Firdausi (The “Kervorkian Shahnama”) (Second heading)",
+      "date": "circa 1460",
+      "record": "https://umma.umich.edu/objects/illuminated-chapter-heading-from-the-shahnama-of-firdausi-the-kervorkian-shahnama-second-heading-1963-1-39d/",
+      "accession": "1963/1.39D",
+      "source": "https://commons.wikimedia.org/wiki/File:Shiraz_and_Timurid_Schools_-_Illuminated_Chapter_Heading_from_the_Ann_Arbor_Shahnama_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "brush": {
+      "artist": "Shitao (Shih-t'ao)",
+      "title": "Ode on a Wanli-era Imperial Brush",
+      "date": "1705",
+      "record": "https://umma.umich.edu/objects/ode-on-a-wanli-era-imperial-brush-1965-2-75/",
+      "accession": "1965/2.75",
+      "source": "https://commons.wikimedia.org/wiki/File:Shitao_(Shih-t%27ao)_-_Poem_Concerning_a_Wanli_Era_Imperial_Brush_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "poem": {
+      "artist": "Ishikawa Toyonobu",
+      "title": "Hanging a Poem on a Cherry Tree",
+      "date": "circa 1746-1749",
+      "record": "https://umma.umich.edu/objects/hanging-a-poem-on-a-cherry-tree-1955-1-130/",
+      "accession": "1955/1.130",
+      "source": "https://commons.wikimedia.org/wiki/File:Ishikawa_Toyonobu_-_Hanging_a_Poem_on_a_Cherry_Tree_-_Google_Art_Project.jpg",
+      "license": "Public domain"
+    },
+    "panorama": {
+      "artist": "U.S. Photo Co.",
+      "title": "Panorama, Ann Arbor, Mich.",
+      "date": "1907",
+      "record": "https://www.loc.gov/item/2013647095/",
+      "collection": "Library of Congress",
+      "accession": "2013647095",
+      "source": "https://commons.wikimedia.org/wiki/File:Panorama,_Ann_Arbor,_Mich._LCCN2013647095.jpg",
+      "license": "Public domain"
+    },
+    "alumni": {
+      "artist": "Detroit Publishing Company",
+      "title": "Alumni Memorial Hall, U of M",
+      "date": "Early 20th century",
+      "record": "https://collections.carli.illinois.edu/cdm/singleitem/collection/nby_teich/id/5858",
+      "collection": "Newberry Library",
+      "accession": "DPC12866",
+      "source": "https://commons.wikimedia.org/wiki/File:Alumni_Memorial_Hall,_U_of_M_(NBY_5858).jpg",
+      "license": "Public domain"
+    },
+    "view": {
+      "artist": "John Barber and Henry Howe",
+      "title": "University of Michigan",
+      "date": "1865",
+      "record": "https://commons.wikimedia.org/wiki/File:University_of_Michigan.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:University_of_Michigan.jpg",
+      "license": "Public domain"
+    },
+    "rummell": {
+      "artist": "Richard Rummell",
+      "title": "University of Michigan, Ann Arbor",
+      "date": "c. 1907",
+      "record": "https://apps.lib.umich.edu/online-exhibits/exhibits/show/creating-a-campus/item/7901?exhibit=214&page=2744&return=3024",
+      "collection": "Bentley Historical Library",
+      "source": "https://commons.wikimedia.org/wiki/File:Richard_Rummel_lithograph_of_the_University_of_Michigan_Campus_in_1907.jpg",
+      "license": "Public domain"
+    }
+  }
+}

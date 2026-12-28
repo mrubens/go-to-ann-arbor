@@ -13,6 +13,7 @@ import { burnsBin, burnsFixture, burnsHoops, burnsBeds } from './burns-site.js';
 import { bartonBench } from './barton-site.js';
 import { campusFixture, museumPost } from './campus-sites.js';
 import { gallupFixture } from './gallup-site.js';
+import { leagueBeds, leaguePlants } from './league-garden.js';
 import { allmendingerGardens, rainBeds } from './allmendinger-gardens.js';
 import { bandemerBin, bandemerEdges } from './bandemer-site.js';
 import { doyle, doyleEdges, onFairway } from './disc-golf-courses.js';
@@ -1616,6 +1617,8 @@ async function buildStreetDetails(scene, colliders = [], streetFurniture = null,
   // objects, are let go now; a live change to this module there plants the parks' trees again only on a reload)
   if (TIER.name === 'phone' && TIER.stream && parkTreeSites) parkTreeSites.length = 0;
   allmendingerGardens(group, treeField);
+  group.add(createShrubs(treeField, leaguePlants()));
+  rainBeds(group, 'Michigan League', leagueBeds);
   rainBeds(group,'Burns Park',burnsBeds);
   rainBeds(group,'Buhr Park',buhrBeds,null,true);
   // the drafted houses' shrubs and hedges, in the trees' own leaves

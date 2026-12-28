@@ -12,7 +12,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { hot, log, random, sound } from '../lamp-game.js';
-import { drawOver, groundHeight } from './terrain.js';
+import { groundHeight } from './terrain.js';
 import { blockAt, TOWN_BOUNDS } from './city-config.js';
 import { TIER } from './device-tier.js';
 
@@ -32,6 +32,7 @@ const SPAN = 1.45;          // each post from the middle of the porch
 const CORNER_U = 2.13, CORNER_S = -1.81; // the plain post: the porch's outer corner on the player's end, out of their way
 const LINE_U = 1.85;        // the posts and the ring's swing, out from the wall
 const DEPTH = 2.25, HALF = 1.95, CEIL = 2.64; // the porch roof
+const PAD = { width: DEPTH + .1, half: HALF + .05, rise: .02, depth: .14 };
 const HOOK_Y = 1.42;
 const HOOK_OUT = 0.066;     // the hook's tip, out from the post's face
 // Blank Slate's south wall (building 16949's footprint), east corner to west, and how far in from its west corner
@@ -177,6 +178,18 @@ export class HookGame {
     return out;
   }
 
+  // The porch is level. The parking lot slopes under it. Both the
+  // body and the individual soles need the same finished surface.
+  porchTop(x, z) {
+    const frame = this.frame;
+    if (!frame) return -Infinity;
+    const dx = x - frame.o.x, dz = z - frame.o.z;
+    if (Math.abs(dx) > 3 || Math.abs(dz) > 3) return -Infinity;
+    const u = frame.n.x * dx + frame.n.z * dz;
+    const s = frame.f.x * dx + frame.f.z * dz;
+    return u >= 0 && u <= PAD.width && Math.abs(s) <= PAD.half ? frame.y + PAD.rise : -Infinity;
+  }
+
   build() {
     const g = this.group = new THREE.Group();
     g.name = 'HookGame';
@@ -212,10 +225,11 @@ export class HookGame {
       postGeometry(POST_B + 0.04, 0.09, 0.008).translate(CORNER_U, H - 0.09, CORNER_S),
       new THREE.TorusGeometry(POST_B * 0.6, 0.012, 8, 4).rotateX(Math.PI / 2).rotateY(Math.PI / 4).translate(CORNER_U, 0.17, CORNER_S)];
     add(merge(plain), trim);
-    // a concrete pad under the porch, 2 cm proud of the lot, so its paint doesn't run under the posts
+    // A solid step above the lot and its paint. Drawing it artificially
+    // closer to the camera hides shoes and the base of the corner post.
     const pad = new THREE.MeshStandardNodeMaterial({ color: 0xb4b1a8, roughness: 0.9 });
-    drawOver(pad, 0.035); // (the lot's stall paint is drawn 2 cm toward the eye: this is over it)
-    add(new THREE.BoxGeometry(DEPTH + 0.1, 0.06, HALF * 2 + 0.1).translate((DEPTH + 0.1) / 2, -0.01, 0), pad, false);
+    add(new THREE.BoxGeometry(PAD.width, PAD.depth, PAD.half * 2)
+      .translate(PAD.width / 2, PAD.rise - PAD.depth / 2, 0), pad, false);
     this.mats.push(pad);
     // the porch ceiling: tongue-and-groove beadboard run along the wall, a ledger board on the wall, a fascia with a
     // half-round gutter on the front, rake boards at the ends, and a dark standing-seam metal roof over it

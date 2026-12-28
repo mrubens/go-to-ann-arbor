@@ -5,6 +5,31 @@
 // the collider it belongs to, whose `knock.down` (knockdowns.js) says it's been knocked over and can't be sat on.
 const CELL = 8;
 
+// Flat seats with a deep cushion. Support the thighs above its top,
+// letting short legs hang instead of forcing both feet down through it.
+// perch() places the pelvis 6 cm above hip and the ankles 1 cm above foot.
+const level = [0, 0];
+export function auditoriumPose(p, s) {
+  const h = this.y - this.baseY;
+  p.hip[1] = h + 0.118 * s - 0.06;
+  p.shoulder[1] += p.hip[1] - h + 0.52 * (s - 1);
+  p.foot[0] = 0.13 * s;
+  p.foot[1] = Math.max(0.08 * s, h - 0.375 * s) - 0.01;
+  p.foot[2] = 0.03 + 0.422 * s;
+  p.footOffsets = level;
+  if (p.hands) {
+    for (const hand of p.hands) {
+      hand[0] *= s;
+      hand[1] = h + 0.165 * s;
+      hand[2] = 0.25 * s;
+    }
+  } else {
+    p.hand[0] = 0.16 * s;
+    p.hand[1] = h + 0.165 * s;
+    p.hand[2] = 0.05 + 0.25 * s;
+  }
+}
+
 // The seating index holds the original positions. A loose bench can
 // regain its collision box at a new location without regaining these seats.
 export function seatInPlace(seat) {

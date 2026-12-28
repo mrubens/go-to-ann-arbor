@@ -56,6 +56,7 @@ export function beginTransfer(cm, car, p, out, previous) {
   const move = {
     cockpit: cp, door, angle, swing: openDoor(cp, door), out, t: out ? 0 : 1,
     latch, walk, cross, span: 1 + walk + cross, opened: false,
+    onOpen: () => cm.onDoorOpen?.(latch),
     feet: p.position.clone(), heading: p.heading, ...transferPose()
   };
   move.feet.y = cm.personFloor(p.position.x, p.position.z, true);
@@ -70,7 +71,7 @@ export function advanceTransfer(cm, move, dt) {
   move.t += dt * (move.out ? pace : -pace);
   const phase = move.t * move.span - move.cross;
   if (move.opened && (move.out ? phase >= .961 : phase <= .084)) {
-    cm.onDoorShut?.(car.position);
+    cm.onDoorShut?.(move.latch);
     move.opened = false;
   }
   if (move.t >= 1 && move.out || move.t <= 0 && !move.out || car.cockpit !== move.cockpit ||
@@ -105,7 +106,10 @@ export function poseTransfer(move, car, person) {
   const seatX = seat.x * (1 - 2 * shuffle);
   const step = (a, b) => smoothstep(t, a, b);
   const swing = move.angle * step(.055, .338) * (1 - step(.766, .99));
-  if (swing > .11) move.opened = true;
+  if (swing > .11 && !move.opened) {
+    move.opened = true;
+    move.onOpen?.();
+  }
   move.swing(swing);
   const c = car.chassisPivot;
   c.updateWorldMatrix(true, false);

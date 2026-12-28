@@ -6,6 +6,9 @@ const MAX_RADIUS = 44;
 
 // Each action button shows a picture only; its words stay as the button's spoken name.
 const TOUCH_ICONS = {
+  'Start slides': 'i-project', 'Stop slides': 'i-project-off',
+  'View art': 'i-art', 'Play carillon': 'i-bell', 'Play piano': 'i-piano',
+  'Elevator to floor 8': 'i-lift-up', 'Elevator to lobby': 'i-lift-down',
   'Play golf': 'i-golf', 'Play disc golf': 'i-disc', 'End round': 'i-get-out', 'Practice putting': 'i-disc', 'End practice': 'i-get-out',
   Sled: 'i-sled', 'Sled again': 'i-sled', 'Get off sled': 'i-get-out', 'Back to top': 'i-reset',
   Jump: 'i-jump', Hop: 'i-jump', Wheelie: 'i-wheelie', Handbrake: 'i-handbrake', 'Emergency brake': 'i-handbrake', Ascend: 'i-ascend', Descend: 'i-descend',
@@ -15,6 +18,7 @@ const TOUCH_ICONS = {
   'Ride on tube': 'i-kayak', 'Ride in pedal boat': 'i-kayak', 'Ride in motorboat': 'i-kayak',
   'Ride in plane': 'i-heli', 'Ride in helicopter': 'i-heli',
   'Cancel order': 'i-close', 'Eat cone': 'i-eat-cone',
+  'Paint The Rock': 'i-brush',
   'Order coffee': 'i-order-coffee', 'Sip coffee': 'i-sip-coffee',
   'Sniff hydrant': 'i-sniff', 'Sniff tree': 'i-sniff', 'Sniff lamppost': 'i-sniff',
   'Return to human': 'i-walk', 'Get in': 'i-get-in', 'Get out': 'i-get-out', 'Jump out': 'i-jump-out',

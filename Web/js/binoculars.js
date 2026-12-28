@@ -28,6 +28,9 @@ const glass=`
     <button type="button" class="scope-name" title="Center telescope" aria-live="polite"></button>
     <button type="button" class="scope-next" aria-label="Next target">›</button>
   </div>
+  <button type="button" data-shutter class="field-photo" aria-haspopup="dialog" aria-label="Take a photo" title="Take a photo [J]">
+    <svg class="icon" aria-hidden="true"><use href="#i-shutter"/></svg>
+  </button>
   <button type="button" class="field-close" aria-label="Lower binoculars">
     <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
   </button>`;
@@ -96,7 +99,7 @@ export class Binoculars {
     };
     root.onlostpointercapture=()=>{ this.drag=null; };
     window.addEventListener('keydown',e=>{
-      if (!this.active) return;
+      if (!this.active || this.cm.keysSuspended || e.code==='KeyJ') return;
       if (e.metaKey || e.ctrlKey || e.altKey) { this.stop(); return; }
       if (viewingKeys.has(e.code)) {
         if (e.isTrusted) {
@@ -283,17 +286,23 @@ export class Binoculars {
     cs.currentLookAt.lerp(this.aim,f.weight);
   }
 
+  // A modal can open with keys or a touch still down. Don't resume
+  // panning after it closes if the release went to the dialog.
+  releaseAim() {
+    this.keys.clear();
+    this.taps.clear();
+    if (this.padX || this.padY) this.cs.waitForLookRelease=true;
+    if (this.drag && this.root.hasPointerCapture(this.drag.id)) this.root.releasePointerCapture(this.drag.id);
+    this.drag=null;
+  }
+
   stop(keepProgress=false) {
     this.padDown=null;
     if (keepProgress) this.focus.pause();
     else this.focus.reset();
     if (!this.active) return;
     const {cs}=this;
-    this.keys.clear();
-    this.taps.clear();
-    if (this.padX || this.padY) cs.waitForLookRelease=true;
-    if (this.drag && this.root.hasPointerCapture(this.drag.id)) this.root.releasePointerCapture(this.drag.id);
-    this.drag=null;
+    this.releaseAim();
     if (this.scope) {
       this.scope=null;
       this.root.classList.remove('telescope');

@@ -21,7 +21,7 @@ const cupScale = .9, gripOffset = .013;
 export const cupBase = .069 * cupScale - gripOffset;
 const rim = .071 * cupScale + gripOffset, lipEdge = .039 * cupScale;
 
-export function paperCup(fine) {
+export function paperCup(fine, serving = false) {
   const pieces = [];
   const N = fine ? 24 : 9;
   const color = new THREE.Color();
@@ -43,13 +43,19 @@ export function paperCup(fine) {
     part(new THREE.CylinderGeometry(0.0317, 0.0317, 0.004, N), 0xcfc1b0, -0.067);
     part(new THREE.CylinderGeometry(0.043, 0.046, 0.007, N), 0xdfd5bf, 0.056);
   }
+  // A takeaway order has its lid set on after brewing. Leave a dark
+  // surface inside the lip while the lid travels in the other hand.
+  if (serving) part(new THREE.CircleGeometry(.0405,N).rotateX(-Math.PI/2), 0x69381e, .0595);
+  const lid = pieces.length;
   part(new THREE.CylinderGeometry(0.0465, 0.0465, 0.009, N), 0x211e1b, 0.0615);
   part(new THREE.CylinderGeometry(0.039, 0.043, 0.008, N), 0x37322f, 0.07);
   if (fine) {
     part(new THREE.TorusGeometry(0.035, 0.0025, 4, N).rotateX(Math.PI / 2), 0x423f3c, 0.074);
     part(new THREE.BoxGeometry(0.015, 0.002, 0.005).translate(0, 0, -0.032), 0x0b0b0a, 0.075);
   }
-  return mergeGeometries(pieces).scale(cupScale,cupScale,cupScale).translate(0,gripOffset,0);
+  const g = mergeGeometries(pieces).scale(cupScale,cupScale,cupScale).translate(0,gripOffset,0);
+  if (serving) g.userData.lid = pieces.slice(0,lid).reduce((n,p) => n+p.index.count,0);
+  return g;
 }
 
 // There can be thousands of window bays, shared across the whole town.

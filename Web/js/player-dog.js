@@ -49,7 +49,7 @@ export class PlayerDog {
     this.trail = new ScentTrail(cm);
     footing(cm,this);
     this.ground = (x,z,y = this.position.y) => {
-      const floor = cm._personStanding?.size ? cm.personFloor(x,z,true) : cm.getGroundHeight(x,z,'person',y,true);
+      const floor = cm._personStanding?.size ? cm.personFloor(x,z,true,y) : cm.getGroundHeight(x,z,'person',y,true);
       return this.footing.support ? Math.max(floor,this.footing.surface(x,z)) : floor;
     };
     this.owner = new DogOwner(this);
@@ -186,6 +186,7 @@ export class PlayerDog {
     if (!keepOwner) this.cm._personStanding?.clear();
     this.people.reset();
     this.onSteps = 0;
+    this.indoorSteps = false;
     const p = this.position, human = this.owner.human;
     if (this.passenger.exiting) this.passenger.stop();
     this.park = dogParkAt(p.x,p.z);
@@ -546,12 +547,18 @@ export class PlayerDog {
     }
     const follower = this.following;
     const stairs = this.cm.bikeRoutes?.steps;
-    if (stairs) {
-      const lead = follower ? this.owner.human : this, {x,z} = lead.position;
+    const flight = this.cm.walkIns?.stairAt;
+    if (stairs || flight) {
+      const lead = follower ? this.owner.human : this, {x,y,z} = lead.position;
+      const tail = follower ? this.position : this.owner.position;
       const sx = Math.sin(lead.heading), sz = Math.cos(lead.heading);
       // Close up before the first step. Stay in line until the
       // trailing member of the pair clears the last one.
-      const near = stairs.at(x,z) || stairs.at(x+sx*1.2,z+sz*1.2) || stairs.at(x-sx*1.8,z-sz*1.8);
+      // A landing can turn back on itself. Check both ends of the
+      // leash at their own heights before spreading out again.
+      const inside = flight && (flight(x,z,y) || flight(x+sx*1.2,z+sz*1.2,y) || flight(tail.x,tail.z,tail.y));
+      const near = inside || (stairs && (stairs.at(x,z) || stairs.at(x+sx*1.2,z+sz*1.2) || stairs.at(x-sx*1.8,z-sz*1.8)));
+      if (near || this.onSteps <= .001) this.indoorSteps = !!inside;
       this.onSteps = smooth(this.onSteps, near ? 1 : 0, 5, dt);
     }
     if (!follower && !this.footing.riding) this.nose.update(dt);
@@ -645,7 +652,9 @@ export class PlayerDog {
     if (!this.active) return;
     // The passenger stays visible from the driver's seat. Once thrown,
     // the first-person lens is inside the dog's head and goggles.
-    const hand = this.riding || this.passenger.exiting ? null : this.owner.grip();
+    // Keep the dog in view, but don't draw a lead up to an invisible
+    // hand when the walker steps out of the frame to look or paint.
+    const hand = this.riding || this.passenger.exiting || (this.following && this.cm.observing) ? null : this.owner.grip();
     const ride = this.companion;
     // Looking back over a shoulder on two wheels, the dog carrier
     // wraps around the eye just like the rider's jacket. Both return
@@ -695,11 +704,14 @@ export class PlayerDog {
     const along = Math.cos(pitch)*dist, side = this.shoulder*(line*(1.75-.76*this.onSteps)*(1-focus)+.92*focus) + lift*.47*(1-line);
     const x = p.x - sx*along + sz*side, z = p.z - sz*along - sx*side;
     const y = this.swim ? .66 : .646 + 1.44*aboard + .292*size + .66*chase + .49*focus;
-    out.set(x, Math.max(this.ground(x,z)+.29, p.y + y*zoom + dist*Math.sin(pitch) + 1.94*lift), z);
+    // Before the indoor camera pulls in, its arm may land over an
+    // entirely different flight. Follow the paws until clear of it.
+    const floor = this.indoorSteps ? p.y : this.ground(x,z);
+    out.set(x, Math.max(floor+.29, p.y + y*zoom + dist*Math.sin(pitch) + 1.94*lift), z);
     // On a descent the ground behind the dog can be nearly two
     // metres higher. Look over the rail and the trailing handler.
     if (this.onSteps > .001) {
-      const high = this.ground(x,z) + 1.97;
+      const high = floor + 1.97;
       out.y += this.onSteps * Math.max(0,high-out.y);
     }
     const a = site?.agility;

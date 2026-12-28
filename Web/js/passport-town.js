@@ -26,11 +26,11 @@ const downtown=walk('town','Around town',[
 
 const campus=walk('campus','Central Campus',[
   ['union','Michigan Union','union','From the corner of State and South University look west for a brick tower.',[603,494]],
-  ['umma','UMMA','gallery','Cross State to the museum with the tall glass wing.',[668,445]],
+  ['umma','UMMA','gallery','Step inside the glass wing and look for campus in 1855.',[668,445]],
   ['diag','The Diag','diag','Follow the brick paths to the place where they meet in front of Hatcher.',[844,305]],
-  ['hill','Hill Auditorium','columns','Look for a row of columns by Thayer and East Washington.',[766,31]],
+  ['hill','Hill Auditorium','columns','Walk through the five arches on North University and look for the organ pipes.',[769,56]],
   ['burton','Burton Tower','clock','Find the big clock above the square between Hill and the League.',[813,22]],
-  ['rackham','Rackham','rackham','Head north across Washington and stop at the broad steps.',[835,-99]]
+  ['rackham','Rackham','rackham','Climb the broad steps across Washington. Look up over the stage.',[835,-99]]
 ],'Approach on foot, paws or a bike. The view from across the street counts.');
 
 const trails=walk('paths','Trailheads',[

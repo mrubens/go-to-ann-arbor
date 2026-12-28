@@ -2595,14 +2595,15 @@ async function writeSaved(part, keys, made) {
 }
 
 // The streaming queue runs one batch at a time. Keep a single worker
-// with a copy of the ground between those batches on a phone.
+// with the ground between the six-tile batches. Lamp's live desktop
+// preview still resolves its own worker URL after each edit.
 const tileCutter = groundCutters();
 hot(import.meta).dispose(tileCutter.close);
 let cutterFailed = false;
 
-// On the mobile web a cold start used to create two workers for every
-// part, sometimes six at once. Share a pair until the road paint is down.
-// Release both before preparing the shaders. Play has its own single worker.
+// Startup cuts the streets, yards, parks and lane paint from the same
+// survey. Share the workers (and their copies of the ground) across parts
+// up to the last road marking. Release them before compiling shaders.
 let initialCutters;
 export function finishGroundStartup() {
   initialCutters?.close();
@@ -2643,9 +2644,12 @@ async function cutOnCores(ground, jobs, { most = 8, streaming = false, cutters }
       }
     }
   });
-  // Keep the split points and result order identical to the parallel cut.
-  const reuse = streaming && TIER.name === 'phone' && !cutterFailed && typeof Worker === 'function';
-  const batches = Array.from({ length: reuse ? 1 : Math.min(cores, pieces.length) }, () => []);
+  // Limit copies of the ground to four at startup (two on a phone) and
+  // one during play. Keep the original split points above so a different
+  // worker count leaves the saved geometry and triangle order unchanged.
+  const reuse = streaming && (MOBILE || publishedWeb()) && !cutterFailed && typeof Worker === 'function';
+  const slots = initialCutters && !streaming ? Math.min(4, cores) : cores;
+  const batches = Array.from({ length: reuse ? 1 : Math.min(slots, pieces.length) }, () => []);
   pieces.forEach((p, i) => batches[i % batches.length].push(p));
   // A worker that fails (it couldn't start, or ran out of memory) has its share cut here instead, from fresh copies of
   // the pieces (their own arrays went to the worker), so the start goes on rather than stopping or waiting for it
@@ -2751,7 +2755,7 @@ const stream = hot(import.meta).keep('groundStream', () => ({ radius: 0, x: 0, z
 // Streams the big ground layers set on the ground from here on, around (x, z) to begin with
 function streamGround(radius, x = 0, z = 0) {
   Object.assign(stream, { radius, x, z });
-  if (radius && MOBILE && typeof Worker === 'function' && publishedWeb()) initialCutters ??= groundCutters();
+  if (radius && typeof Worker === 'function' && publishedWeb()) initialCutters ??= groundCutters();
 }
 export const tileKeyOf = (x, z) => Math.floor(x / STREAM_TILE) * 100000 + Math.floor(z / STREAM_TILE);
 // How far (x, z) is from a tile's square

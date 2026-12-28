@@ -7,6 +7,7 @@ import { dogSounds } from './audio-dogs.js';
 import { ORIGIN_X, ORIGIN_Z, FRONT } from './dairy-layout.js';
 import { STADIUM } from './stadium-geodata.js';
 
+const quietHalls = new Set(['UMMA', 'Museum', 'Rackham', 'Law', 'Hatcher', 'Hill']);
 const unit = x => Math.max(0, Math.min(1, x));
 const between = (a, b) => a + Math.random() * (b - a);
 
@@ -45,6 +46,7 @@ export class TownSounds {
     this.pet = null;
     this.yard = null;
     this.playUntil = 0;
+    this.murmurUntil = 0;
     this.dribble = null;
     this.outside = 1;
   }
@@ -88,17 +90,19 @@ export class TownSounds {
         !(this.distance(at) < range)) return false;
     const clip = a.resources.samples.take(name, kind);
     if (!clip) return false;
-    return a.emit('local', { id: name, x: at.x, y: at.y, z: at.z },
+    // Outdoor activities already include this.outside. Keep a latch
+    // on the threshold as audible from inside as from the pavement.
+    return a.emit('local', { roomMixed: true, id: name, x: at.x, y: at.y, z: at.z },
       { clip, intensity, rate, reach: [ref, range],
         priority: name === 'leash' || name === 'shopbell' || name === 'espresso' });
   }
 
   // One moving source per activity, even in a row of dozens of tents.
   // The panner handles distance. Feather its outer edge before retiring.
-  loop(name, at, level, ref, range, cutoff = 6500, rate = 1, fade = .26) {
-    const volume = level * unit((range - this.distance(at)) / (.32 * range));
+  loop(name, at, level, ref, range, cutoff = 6500, rate = 1, fade = .26, synth) {
+    const volume = at ? level * unit((range - this.distance(at)) / (.32 * range)) : level;
     if (!(volume > .0005)) return;
-    const v = this.beds.localBed(name, volume, this.now, at, ref, [['lowpass', cutoff, .7]], null, fade);
+    const v = this.beds.localBed(name, volume, this.now, at, ref, [['lowpass', cutoff, .7]], null, fade, synth);
     if (!v) return;
     this.active.set(name, this.now);
     if (Math.abs(v.sources[0].playbackRate.value - rate) > .002)
@@ -117,9 +121,28 @@ export class TownSounds {
     if (shops?.studyHalls) for (const hall of shops.studyHalls) {
       if (!hall.near) continue;
       this.samples.get('shopdoor');
-      if (hall.openNow && this.audio.acoustics?.space === 'shop' &&
-          shops.roomAt(this.p.x, this.p.y, this.p.z)?.shop === hall)
-        this.loop('gallery', Array.isArray(hall.sp.studyHall) ? this.nearest(hall.sp.studyHall, Infinity) : hall.sp.studyHall, .109, 12, 39, 3150, .964, .45);
+      const cafe = hall.sp.coffeeBar;
+      if (cafe && hall.openNow && Math.hypot(this.p.x-cafe.x,this.p.z-cafe.rail)<14) {
+        this.samples.get('espresso');
+        const steam = hall.brewer?.takeSteam();
+        if (steam && this.audio.acoustics?.space === 'shop') this.shot('espresso', steam, .27, 3.2, 11, 'espresso', 1);
+      }
+      if (this.audio.acoustics?.space === 'shop' &&
+          shops.roomAt(this.p.x, this.p.y, this.p.z)?.shop === hall) {
+        this.loop('roomTone', null, .021, 1, 1, 6200, 1, .43);
+        // Decode the keyboard as you approach the stage. Other visits
+        // to the building and views from outside need no piano samples.
+        const instrument = hall.sp.instrument;
+        if (instrument?.name === 'piano' && this.distance(instrument.seat) < 8) this.samples.get('piano');
+        if (!hall.openNow || quietHalls.has(hall.sp.key)) continue;
+        // Let a conversation occasionally rise above the room tone.
+        if (this.time('murmur', 16, 32, 6, 13)) this.murmurUntil = this.now + between(1.8, 3.4);
+        const level = this.now < this.murmurUntil ? .026 : .004;
+        const hearth = hall.sp.hearth;
+        if (hearth?.lit) this.loop('hearth', hearth, .113, 2.5, 10.2, 4750, .94, .39, 'fire');
+        const sites = hall.sp.studyHall;
+        this.loop('study', Array.isArray(sites) ? this.nearest(sites, Infinity) : sites, level, 10, 35, 1650, .964, .7);
+      }
     }
     if (argus && Math.hypot(this.p.x-argus.cx, this.p.z-argus.cz) < 32) {
       this.samples.get('shopdoor');

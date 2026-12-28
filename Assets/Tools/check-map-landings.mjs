@@ -7,7 +7,7 @@ const tier = checkTier();
 location.search = '?season=12-15&tier=' + tier;
 const THREE = await import('three/webgpu');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
-const { LANDMARKS, ROADS, TELEPORT_LOCATIONS, inTown } = await import('../../Web/js/city-config.js');
+const { LANDMARKS, ROADS, TELEPORT_LOCATIONS, inTown, nearestRoads } = await import('../../Web/js/city-config.js');
 const { landingPin, streetTarget } = await import('../../Web/js/map-search.js');
 const { loadTerrain, groundHeight, streetDeckTop } = await import('../../Web/js/terrain.js');
 const { buildParkingStructures } = await import('../../Web/js/parking-structures.js');
@@ -28,18 +28,26 @@ if (fish) assert.equal(landingPin(LANDMARKS, fish, 6).key, null);
 // Solid landmarks need the same viewpoint as a search. Don't change a
 // tap into an arena, a passage or a building with a working entrance.
 const html = readFileSync(new URL('../../Web/index.html', import.meta.url), 'utf8');
-for (const id of ['rackham', 'hill', 'burton', 'league', 'umma', 'towerplaza', 'gandy', 'kerrytown', 'library', 'atomic', 'huron']) {
+for (const id of ['towerplaza', 'gandy', 'kerrytown', 'library', 'atomic', 'huron']) {
   const pin = LANDMARKS.find(l => l.id === id);
   assert.ok(TELEPORT_LOCATIONS[id] && html.includes(`data-teleport="${id}"`), id + ' has a Teleport button');
   assert.equal(landingPin(LANDMARKS, pin, 6)?.key, id);
   assert.equal(landingPin([pin], {x:pin.x+5, z:pin.z}, 12)?.key, id);
   assert.equal(landingPin([pin], {x:pin.x+7, z:pin.z}, 120), null);
 }
-for (const id of ['law', 'union', 'angell', 'nickels', 'amtrak', 'yost', 'crisler', 'stadium', 'diag']) {
+for (const id of ['law', 'union', 'hill', 'umma', 'burton', 'rackham', 'league', 'angell', 'nickels', 'amtrak', 'yost', 'crisler', 'stadium', 'diag']) {
   const pin = LANDMARKS.find(l => l.id === id);
   assert.ok(pin, id);
   assert.equal(landingPin(LANDMARKS, pin, 6), null, id);
 }
+const league = TELEPORT_LOCATIONS.league;
+assert.ok(league.x > 855 && league.x < 861 && Math.sin(league.heading) > .98, 'face the League across the mall');
+const rackham = TELEPORT_LOCATIONS.rackham;
+assert.ok(rackham.z > -96 && rackham.z < -90 && Math.cos(rackham.heading) < -.98, 'face Rackham from the foot of the steps');
+const tower = TELEPORT_LOCATIONS.burton;
+assert.ok(tower.x > 806 && tower.z === 23.55 && Math.sin(tower.heading) < -.95, 'face Burton from Ingalls Mall');
+const museum = TELEPORT_LOCATIONS.umma;
+assert.ok(museum.x < 696 && museum.z === 445 && Math.sin(museum.heading) > .95, 'face UMMA on the plaza');
 const hill = TELEPORT_LOCATIONS.hill;
 assert.ok(hill.z > 90 && Math.cos(hill.heading) < -.9, 'face Hill from North University');
 
@@ -151,6 +159,17 @@ for (const outline of pools) {
   }
 }
 cm.pools = null;
+
+// A few signs are directly on the travel lane, or on the edge
+// of a parking strip. Face the shop from outside the traffic lanes.
+for (const [x,z,nx,nz] of [[4325,3884,1,0], [-2457.94,-580.43,-.339265,.940691],
+                            [1066.83,507.08,.022721,.999742]]) {
+  const p = land(x+2.8*nx,z+2.8*nz,-Infinity,{storefront:true,lookAt:{x,z,nx,nz}});
+  assert.ok(p && (p.x-x)*nx+(p.z-z)*nz > 0);
+  assert.ok(Math.hypot(p.x-x,p.z-z)<20.5);
+  assert.ok(nearestRoads(p.x,p.z,22).every(r=>r.dist>=r.road.w/2-.2));
+  assert.equal(p.heading, Math.atan2(x-p.x,z-p.z));
+}
 
 // The first clear spot can be off to one side of the public walk.
 const lookAt = { x:0, z:7 };

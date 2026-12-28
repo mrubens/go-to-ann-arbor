@@ -97,6 +97,7 @@ class GamepadControls {
     this._padFocus = el;
     el.classList.add('pad-focus');
     el.focus({ preventScroll: true, focusVisible: true });
+    if (el.closest('.popover')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   leaveMenu() {
@@ -132,6 +133,9 @@ class GamepadControls {
       if (!this.enabled) { this.leaveMenu(); return; }
       // a list it opened (Teleport, Reset) takes the focus, at its first entry
       const opened = openList();
+      // Closing a native popover may put the focus back on its opener.
+      // Selecting a trip should hand the stick straight back to the player.
+      if (list?.id === 'teleport-popover' && !opened) { this.leaveMenu(); return; }
       const entry = opened && opened !== list ? pressables(opened)[0] : null;
       if (entry) this.focusItem(entry);
       // and a press that took the focus out of the toolbar (a place teleported to) is the end of it
@@ -285,7 +289,7 @@ class GamepadControls {
         return;
       }
       const zoom = buttonValue(pad, 7) - buttonValue(pad, 6) + Number(pressed[12]) - Number(pressed[13]);
-      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, mark, clear, search: menu,
+      this.callbacks.onMapInput?.({ move: stick(pad, 0), pan: stick(pad, 2), zoom, go, holding: held(0), mark, clear, search: menu,
         page: cycleMode, dx: radio, dy: Number(menuEdges[13]) - Number(menuEdges[12]) }, dt);
       return;
     }

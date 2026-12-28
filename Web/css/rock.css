@@ -1,0 +1,269 @@
+body.painting-rock :is(.hud, .notice, #touch-controls, #hud-fps) {
+  visibility: hidden;
+}
+#rock-studio {
+  --gap: clamp(12px, 2.5vmin, 28px);
+  --key: 44px;
+  --top: max(var(--gap), env(safe-area-inset-top));
+  --bottom: max(var(--gap), env(safe-area-inset-bottom));
+  --left: max(var(--gap), env(safe-area-inset-left));
+  --right: max(var(--gap), env(safe-area-inset-right));
+  --tray: rgba(17, 24, 35, 0.92);
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  color: white;
+  font: 600 14px/1.3 var(--font-sans);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+html.mac-window #rock-studio {
+  --top: 52px;
+}
+#rock-studio::backdrop {
+  background: transparent;
+}
+#rock-studio .rk-field {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  cursor: grab;
+}
+#rock-studio .rk-field:active {
+  cursor: grabbing;
+}
+#rock-studio .rk-field.over-rock {
+  cursor: none;
+}
+#rock-studio .rk-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  aspect-ratio: 1;
+  border: 1.5px solid #fff;
+  outline: 1px solid #131313ad;
+  border-radius: 100%;
+  background: var(--rk-ink);
+  box-shadow: 0 1px 6px #0006;
+  opacity: 0.86;
+}
+#rock-studio button {
+  display: grid;
+  place-items: center;
+  font: inherit;
+  line-height: 1;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+  border: none;
+  border-radius: 10px;
+  width: var(--key);
+  height: var(--key);
+  padding: 0;
+  touch-action: none;
+}
+#rock-studio button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
+}
+#rock-studio button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+#rock-studio button:enabled:active {
+  transform: scale(0.96);
+}
+#rock-studio svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+#rock-studio :is(header, footer, .rk-tools, .rk-strip, .rk-inks, .rk-width, .rk-extras) {
+  display: flex;
+  align-items: center;
+}
+#rock-studio :is(header, footer) {
+  position: absolute;
+  left: var(--left);
+  right: var(--right);
+  pointer-events: none;
+}
+#rock-studio :is(.rk-tools, .rk-turn, .rk-strip) {
+  background: var(--tray);
+  border: 1px solid #fff3;
+  box-shadow: 0 2px 14px #0004;
+  border-radius: 16px;
+  padding: 5px;
+  pointer-events: auto;
+}
+#rock-studio header {
+  top: var(--top);
+  justify-content: space-between;
+}
+#rock-studio .rk-name {
+  font-size: clamp(20px, 3vw, 30px);
+  font-weight: 740;
+  line-height: 1.2;
+  text-shadow:
+    0 1px 5px #000b,
+    0 1px 16px #0009;
+}
+#rock-studio .rk-name span {
+  display: block;
+  margin-top: 3px;
+  font-size: 14px;
+  font-weight: 560;
+}
+#rock-studio [data-action='done'] {
+  width: auto;
+  padding: 0 18px;
+  background: #ffca0e;
+  color: #12151d;
+  font-weight: 720;
+  margin-left: 5px;
+}
+#rock-studio .rk-turn {
+  position: absolute;
+  top: calc(50% - var(--key) / 2);
+  border-radius: 50%;
+}
+#rock-studio .rk-left {
+  left: var(--left);
+}
+#rock-studio .rk-right {
+  right: var(--right);
+}
+#rock-studio footer {
+  bottom: var(--bottom);
+  flex-direction: column;
+}
+#rock-studio .rk-message:not(:empty) {
+  margin-bottom: 10px;
+  padding: 7px 14px;
+  background: var(--tray);
+  border-radius: 11px;
+}
+#rock-studio .rk-help {
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  font-weight: 600;
+  margin-top: 9px;
+  white-space: pre-wrap;
+  text-shadow:
+    0 1px 4px #000,
+    0 2px 10px #000b;
+}
+#rock-studio .rk-strip i {
+  display: block;
+  aspect-ratio: 1;
+  width: calc(var(--key) * 0.68);
+  border-radius: 50%;
+  background: white;
+}
+#rock-studio .rk-inks i {
+  border: 1px solid #fff3;
+}
+#rock-studio .rk-inks button[aria-pressed='true'] i {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+#rock-studio .rk-width button[aria-pressed='true'] {
+  background: #fff3;
+}
+#rock-studio .rk-inks:after,
+#rock-studio .rk-width:after {
+  content: '';
+  background: #fff3;
+  width: 1px;
+  height: 28px;
+  margin: 0 8px;
+}
+#rock-studio button.rk-fill {
+  display: flex;
+  gap: 7px;
+  width: auto;
+  padding: 0 12px;
+}
+@media (hover: hover) {
+  #rock-studio :is(.rk-tools, .rk-extras) button:enabled:hover {
+    background-color: #fff2;
+  }
+  #rock-studio .rk-turn:hover {
+    background: #263142;
+  }
+  #rock-studio .rk-tools [data-action='done']:hover {
+    background: #ffda49;
+  }
+}
+@media (max-width: 710px) {
+  #rock-studio {
+    --key: clamp(34px, 10.65vw, 44px);
+  }
+  #rock-studio .rk-strip {
+    flex-direction: column;
+  }
+  #rock-studio .rk-inks:after {
+    display: none;
+  }
+  #rock-studio .rk-help {
+    font-size: 12px;
+    max-width: 290px;
+  }
+}
+@media (orientation: portrait) and (max-width: 710px) {
+  #rock-studio .rk-turn {
+    top: calc(var(--top) + var(--key) + 26px);
+  }
+}
+@media (max-width: 390px) {
+  #rock-studio .rk-name span {
+    font-size: 11px;
+  }
+  #rock-studio [data-action='done'] {
+    padding: 0 11px;
+  }
+}
+@media (max-height: 520px) {
+  #rock-studio {
+    --gap: 7px;
+    --key: 40px;
+  }
+  #rock-studio .rk-name span,
+  #rock-studio .rk-help {
+    display: none;
+  }
+  #rock-studio .rk-strip {
+    flex-direction: row;
+    padding: 3px;
+  }
+  #rock-studio .rk-inks:after {
+    display: block;
+  }
+}
+@media (max-height: 520px) and (max-width: 710px) {
+  #rock-studio {
+    --key: clamp(30px, 5.6vw, 39px);
+  }
+  #rock-studio button.rk-fill {
+    font-size: 0;
+    gap: 0;
+    padding: 0 6px;
+  }
+}

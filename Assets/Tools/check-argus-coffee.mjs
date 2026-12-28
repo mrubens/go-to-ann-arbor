@@ -52,19 +52,19 @@ function scene(hz, scale, lane, leash, female = false) {
     if (shop.openNow) bar.serve(staff,null,dt,clock);
     else bar.clear();
   }
-  return {dt,p,cm,shop,bar,staff,order,frame,action:()=>order.action(p,null,cm)};
+  return {dt,p,cm,shop,bar,group,staff,order,frame,action:()=>order.action(p,null,cm)};
 }
 
 for (const hz of [15,30,60,120]) for (const scale of [.76,.92,1,1.08])
 for (const female of [true,false]) for (const leash of [1,-1]) {
   const lane = (leash === 1) === female ? west : east;
-  const {p,cm,shop,bar,staff,order,frame,action,dt} = scene(hz,scale,lane,leash,female);
+  const {p,cm,shop,bar,group,staff,order,frame,action,dt} = scene(hz,scale,lane,leash,female);
   assert.equal(order.action(p),'Order coffee');
   assert(!order.waiting);
   assert.equal(action(),'Order coffee');
   assert.equal(order.hand,leash === 1 ? 1 : 0);
   const prev = vec();
-  let steam = 0, first, contact = Infinity;
+  let steam = 0, first, contact = Infinity, flow = 0, raised = false, pressed = false;
   for (let i=0; i<12*hz && order.t < 2.6; i++) {
     frame();
     const at = bar.takeSteam();
@@ -77,6 +77,26 @@ for (const female of [true,false]) for (const leash of [1,-1]) {
     }
     if (order.cup.visible) {
       drink.setFromMatrixPosition(order.cup.matrixWorld);
+      const lid = group.getObjectByName('Coffee lid');
+      const stream = group.getObjectByName('Espresso');
+      if (stream.visible) {
+        const center = vec().setFromMatrixPosition(stream.matrixWorld);
+        assert(lid.visible && order.cup.geometry.drawRange.count < order.cup.geometry.index.count);
+        assert(Math.hypot(drink.x-center.x,drink.z-center.z)<.002);
+        assert(Math.abs(drink.y-floor-1.0691)<.001);
+        assert(staff.rig.handAt(1,hand).distanceTo(drink)<.005);
+        flow += dt;
+      }
+      if (lid.visible && flow>1 && lid.position.y>floor+1.03) {
+        const center = vec().setFromMatrixPosition(lid.matrixWorld);
+        center.y += .08;
+        assert(staff.rig.handAt(0,hand).distanceTo(center)<.023);
+        raised = true;
+      }
+      if (!lid.visible && raised) {
+        assert.equal(order.cup.geometry.drawRange.count, Infinity);
+        pressed = true;
+      }
       if (first != null) stats.speed = Math.max(stats.speed,prev.distanceTo(drink)/dt);
       first ??= i;
       prev.copy(drink);
@@ -86,6 +106,7 @@ for (const female of [true,false]) for (const leash of [1,-1]) {
     } else assert.equal(first,undefined,'Cup vanished midway through a handoff');
   }
   assert.equal(steam,1);
+  assert(flow>1.95 && flow<2.11 && pressed, 'Pull the shot, lift the lid and press it on');
   assert(order.carrying && !order.waiting);
   assert.equal(order.consumeLabel,'Sip coffee');
   stats.pickup = Math.max(stats.pickup,contact);
@@ -136,7 +157,7 @@ assert(stats.bend<45);
 assert(stats.drop>.08);
 
 {
-  const {cm,p,order,bar,shop,frame,action} = scene(60,1,west,0);
+  const {cm,p,order,bar,group,shop,frame,action} = scene(60,1,west,0);
   shop.openNow = false;
   assert(!action());
   shop.openNow = true;
@@ -156,10 +177,14 @@ assert(stats.drop>.08);
   assert(!order.cup.visible);
   assert(action());
   frame();
-  assert(!order.cup.visible && !order.t, 'New order inherited the previous drink');
+  assert(!order.t && !group.getObjectByName('Espresso').visible, 'New order inherited the previous pour');
+  assert(group.getObjectByName('Coffee lid').visible);
+  drink.setFromMatrixPosition(order.cup.matrixWorld);
+  assert(drink.distanceTo(vec().set(-312.5,floor+1.0691,74.02))<.001,'Cup should start on the tray');
   cm.visitSerial++;
   frame();
   assert(!order.waiting && !order.carrying && !order.focus);
+  assert(!order.cup.visible && !group.getObjectByName('Coffee lid').visible);
   assert(action());
   for (let i=0;i<600 && order.waiting;i++) frame();
   assert(order.carrying);

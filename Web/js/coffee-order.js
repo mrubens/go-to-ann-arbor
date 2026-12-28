@@ -1,6 +1,6 @@
-// Take a drink at the Argus coffee bar. While the barista is working
+// The same bar serves Argus, UMMA and the Michigan League. While the barista works
 // the cup belongs to the shop. Once picked up it follows the player,
-// even when the interior is unloaded out on Liberty.
+// even after the interior has unloaded.
 import * as THREE from 'three/webgpu';
 import { PERSON_BONES } from './pedestrians.js';
 import { cupBase, handsBusy, liftCup, paperCup } from './takeaway.js';
@@ -11,12 +11,21 @@ const forward = new THREE.Vector3(), level = new THREE.Quaternion();
 const right = new THREE.Vector3(1,0,0), up = new THREE.Vector3(0,1,0);
 const hand = new THREE.Vector3(), size = new THREE.Vector3();
 const lastSip = 5;
-const rail = 73.3;
 const freeHand = p => p.rig.leash === 1 ? 1 : 0;
 
 // These two gaps in the equipment leave the cup clear of the register,
 // the espresso machine and both grinders.
-export const west = -313.01, east = -310.48;
+const liberty = coffeeBar(-312.2, 73.3);
+export const { west, east } = liberty;
+export function coffeeBar(x, rail, barista, yaw = 0) {
+  // The League is tilted two degrees off the street grid. Use the
+  // same line for the cup, staff and player. At the far end even
+  // that small tilt puts an axis-aligned stop behind the collider.
+  const cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const along = (u, depth = 0) => x + cs*u + sn*depth;
+  const lineZ = (at, depth = 0) => rail + (depth - (at-x)*sn)/cs;
+  return { x, rail, barista, yaw, cs, along, lineZ, west:along(-.81,.14), east:along(1.72,.14) };
+}
 // Look in from the end of the counter so the espresso machine doesn't
 // hide the barista's hands. Keep the camera inside the west wall.
 const westView = { across:-.88, back:.37, height:2.15, aim:.52 };
@@ -28,7 +37,7 @@ export function takeCup(rig, hand, offer, t) {
 }
 
 export function coffeeCup(group,name) {
-  const mesh = new THREE.Mesh(paperCup(true), new THREE.MeshStandardNodeMaterial({ vertexColors:true, roughness:.81 }));
+  const mesh = new THREE.Mesh(paperCup(true, true), new THREE.MeshStandardNodeMaterial({ vertexColors:true, roughness:.81 }));
   mesh.name = name;
   mesh.matrixAutoUpdate = mesh.visible = false;
   mesh.castShadow = mesh.receiveShadow = true;
@@ -41,6 +50,7 @@ export class CoffeeOrder {
   constructor(group,shop) {
     this.group = group;
     this.shop = shop;
+    this.bar = shop.sp.coffeeBar ?? liberty;
     this.offer = new THREE.Vector3();
     this.focus = this.sips = this.serial = 0;
     this.end();
@@ -56,9 +66,11 @@ export class CoffeeOrder {
 
   canOrder(p) {
     const { x,y,z } = p.position;
-    return this.shop.near && this.shop.visits && this.shop.openNow &&
-      x > -314.08 && x < -310.12 && z > rail-1.47 && z < rail &&
-      Math.abs(y-this.shop.sp.rooms[0].floor)<.17 && Math.cos(p.heading)>.47 &&
+    const { x:machine, lineZ, yaw } = this.bar;
+    const rail = lineZ(x);
+    return this.shop.near && this.shop.openNow && (this.bar.barista?.here || this.shop.visits) &&
+      x > machine-1.88 && x < machine+2.08 && z > rail-1.47 && z < rail &&
+      Math.abs(y-this.shop.sp.rooms[0].floor)<.17 && Math.cos(p.heading-yaw)>.47 &&
       !p.sitting && !p.jumping && !p.jumpPrep && !handsBusy(p);
   }
 
@@ -72,9 +84,10 @@ export class CoffeeOrder {
       this.visit = cm.visitSerial;
       this.serial++;
       this.hand = freeHand(p);
-      const x = p.position.x < (west+east)/2 ? west : east;
-      this.counterView = x === west ? westView : eastView;
-      this.offer.set(x,this.shop.sp.rooms[0].floor+.99+cupBase,rail+.14);
+      const { west:left, east:right, lineZ } = this.bar;
+      const x = p.position.x < (left+right)/2 ? left : right;
+      this.counterView = x === left ? westView : eastView;
+      this.offer.set(x,this.shop.sp.rooms[0].floor+.99+cupBase,lineZ(x,.14));
       this.center = x + (this.hand ? .17 : -.17);
       this.waiting = true;
       this.sips = this.age = this.t = 0;
@@ -88,13 +101,15 @@ export class CoffeeOrder {
       this.end();
       return speed;
     }
-    const angle = Math.atan2(Math.sin(p.heading),Math.cos(p.heading));
+    const turn = p.heading-this.bar.yaw;
+    const angle = Math.atan2(Math.sin(turn),Math.cos(turn));
     p.heading -= clamp(angle,-dt*3.3,dt*3.3);
     // Give a customer already at the bar room to turn and walk past.
     // Pressing against their back would block their first sideways step.
-    const guest = this.shop.visits.guests?.find(g => g.spot.here && g.spot.visit==='coffee' &&
+    const rail = this.bar.lineZ(this.center);
+    const guest = this.shop.visits?.guests?.find(g => g.spot.here && g.spot.visit==='coffee' &&
       Math.abs(g.position.x-this.center)<.79 && g.position.z>rail-.86);
-    const stop = guest ? guest.position.z-.81 : rail-radius;
+    const stop = guest ? guest.position.z-.81 : this.bar.lineZ(this.center,-radius);
     const dx = this.center-p.position.x, dz = stop-p.position.z;
     this.direction = Math.atan2(dx,dz);
     return Math.abs(angle)<.27 ? Math.min(1.12,Math.hypot(dx,dz)*5) : 0;
@@ -133,8 +148,8 @@ export class CoffeeOrder {
     this.clock += dt;
     this.scale = p.rig.s;
     if (this.waiting) {
-      this.ready = Math.abs(p.position.x-this.center)<.07 && p.position.z>rail-.54 &&
-        Math.abs(p.speed)<.16 && Math.cos(p.heading)>.99;
+      this.ready = Math.abs(p.position.x-this.center)<.07 && p.position.z>this.bar.lineZ(this.center,-.54) &&
+        Math.abs(p.speed)<.16 && Math.cos(p.heading-this.bar.yaw)>.99;
       return;
     }
     this.t += dt;

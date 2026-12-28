@@ -178,3 +178,45 @@ class BurtonBells {
 }
 
 export { BELL_REACH, BELL_TOWER, setBellTower, playBells, BurtonBells, QUARTERS, CHANGES };
+
+// In the playing cabin, a single manual strike uses the same metal
+// as the outside clock. Each voice rings out independently. A fast
+// sweep across the handles releases old tails without hard cuts.
+export function manualBells(audio) {
+  const voices = new Set();
+  function release(voice, tau) {
+    const { source, gain } = voice;
+    const t = source.context.currentTime;
+    gain.gain.setTargetAtTime(0, t, tau);
+    source.stop(t + tau * 8);
+    voices.delete(voice);
+  }
+  return {
+    strike(pitch, force = 1) {
+      if (!audio.enabled || !audio.ready || document.hidden) return;
+      if (audio.context?.state !== 'running') audio.unlock();
+      const ctx = audio.context;
+      if (!ctx || !audio.mix || ctx.state === 'closed') return;
+      const buffers = bellMakings(ctx);
+      const bass = pitch < 9;
+      const sample = bass ? buffers.bourdon : buffers.quarter;
+      const rate = BOURDON * 2 ** (pitch / 12) / (bass ? BOURDON : QUARTER_NOTES[0]);
+      if (voices.size >= 10) release(voices.values().next().value, .019);
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = finish(sample);
+      source.playbackRate.value = rate;
+      const level = .42 * force * 2 ** (-pitch / 46);
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(level, ctx.currentTime + .002);
+      const voice = { source, gain };
+      source.connect(gain).connect(audio.mix);
+      source.onended = () => { voices.delete(voice); source.disconnect(); gain.disconnect(); };
+      voices.add(voice);
+      source.start();
+    },
+    stop(tau = .18) {
+      for (const voice of voices) release(voice, tau);
+    }
+  };
+}

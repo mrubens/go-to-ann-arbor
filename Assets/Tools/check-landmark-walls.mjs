@@ -7,17 +7,16 @@ globalThis.Path2D = class extends Path2D {
   arc() {}
 };
 const { Vector3, Group } = await import('three/webgpu');
-const { entryStair, entryTop, setDraftedEntries } = await import('../../Web/js/houses.js');
-const { LIFT } = await import('../../Web/js/ground-lifts.js');
-const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
-const { buildMoreLandmarks } = await import('../../Web/js/more-landmarks.js');
+const { loadTerrain } = await import('../../Web/js/terrain.js');
+const { buildMoreLandmarks, buildWalkIns } = await import('../../Web/js/more-landmarks.js');
 const { landmarkFootprint } = await import('../../Web/js/campus-landmarks.js');
 const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
 globalThis.__menorahWatch?.unref();
 await loadTerrain();
 
-const all = [];
-buildMoreLandmarks(new Group(), all);
+const all = [], specs = [], group = new Group();
+buildMoreLandmarks(group, all, [], specs);
+const rooms = buildWalkIns(group, specs);
 const v = (...p) => new Vector3(...p);
 const cm = Object.assign(Object.create(ThirdPersonControllerManager.prototype), {
   colliders: all,
@@ -29,31 +28,33 @@ const cm = Object.assign(Object.create(ThirdPersonControllerManager.prototype), 
 assert.equal(cm.solidAt(872.78242, 43.39542, 3.57947), false);
 assert.equal(cm.solidAt(873.61, 43.39542, 3.57947), true);
 // The doors and risers at the end of the actual crosswalk face west.
-const g = groundHeight(867.25, 40.5) + LIFT.slab;
-const stair = all.filter((c) => c.walk && Math.abs(c.minX - 865) < 2 && Math.abs(c.minZ - 38) < 2);
-assert.equal(stair.length, 2);
-setDraftedEntries(stair);
+// The six steps now belong to the interior, which has an opening
+// between the jambs. Test the landing, both edges and the foot of
+// every tread against the same world coordinates as the approach.
+const g = 41.69;
 const d = Math.hypot(14, 0.5);
 const front = (run, y, along = 0) =>
   v(867.25 - (14 * run + 0.5 * along) / d, g + y, 40.5 + (0.5 * run - 14 * along) / d);
 for (const a of [-2.2, 0, 2.2]) {
-  for (const [run, height] of [
-    [0.91, 0.45],
-    [1.62, 0.45],
-    [1.63, 0.3],
-    [2.02, 0.3],
-    [2.03, 0.15],
-    [2.41, 0.15]
-  ]) {
+  for (const run of [0.91, 1.62, 2.06]) {
     const { x, z } = front(run, 0, a);
-    assert.ok(Math.abs(entryTop(x, z, g) - (g + height)) < 1e-5, [a, run]);
-    assert.ok(entryStair(x, z, g));
+    assert.equal(rooms.top(x, z, g), g);
   }
-  const { x, z } = front(2.51, 0, a);
-  assert.equal(entryTop(x, z, g), -Infinity);
+  for (let i = 0; i < 5; i++) {
+    for (const near of [2.08, 2.42]) {
+      const run = near + i * .36;
+      const { x, y, z } = front(run, -(i + 1) * .16, a);
+      assert.ok(Math.abs(rooms.top(x, z, y) - y) < 1e-5, [a, run]);
+      assert.ok(rooms.stairAt(x, z, y));
+    }
+  }
+  const { x, z } = front(3.89, 0, a);
+  assert.equal(rooms.top(x, z, g), -Infinity);
 }
-const p = front(1.24, 1.04),
-  eye = front(0.31, 1.66);
+const opening = front(0.31, 1.66);
+assert.ok(!cm.solidAt(opening.x, opening.y, opening.z), 'Open Mall doorway');
+const p = front(1.24, 1.04, 1.59),
+  eye = front(0.31, 1.66, 1.59);
 assert.ok(cm.solidAt(eye.x, eye.y, eye.z), 'Michigan League entrance');
 assert.ok(!cm.solidAt(p.x, p.y, p.z), 'walkway must remain open');
 const pull = cm.dogSight(p, eye);

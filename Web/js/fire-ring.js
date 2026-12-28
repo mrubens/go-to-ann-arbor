@@ -55,7 +55,7 @@ function chair(f,wood) {
 
 // Thin overlapping tongues at different depths. Distort their edges
 // with noise carried upward in the plume. A few sparks break away.
-function flames(root,max) {
+export function flames(root,max) {
   const data = new Uint8Array(64*64);
   let seed=8113;
   for (let i=0;i<data.length;i++) data[i]=(seed=Math.imul(seed,1664525)+1013904223)>>>24;
@@ -115,7 +115,9 @@ function flames(root,max) {
   mesh.name='Embers and flame';
   mesh.frustumCulled=false;
   root.add(mesh);
+  geo.addEventListener('dispose',()=>{ noise.dispose(); m.dispose(); });
   return {
+    mesh,
     breeze(w) { wind.value.copy(w.dir).multiplyScalar(w.speed*.087); },
     set(sites) {
       let i=0;

@@ -19,7 +19,12 @@ export function leaveCar(t) {
 
 export function drivingSounds(t) {
   const cm = t.city.cm;
-  const car = cm?.activeMode === 'car' && cm.entities.car;
+  const nearby = cm?.entities?.car;
+  const car = cm?.activeMode === 'car' && nearby;
+  // Warm the latch as we approach. A missed opening must never be
+  // played late, after the driver is already seated.
+  if (nearby && !nearby.train && !nearby.bike && (car || (nearby.position && t.distance(nearby.position) < 9)))
+    t.samples.get('carDoor');
   if (!car || car.train || car.bike) {
     if (t.driver) leaveCar(t);
     return;

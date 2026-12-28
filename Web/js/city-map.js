@@ -15,6 +15,7 @@ import {
   WATER_POLYGONS,
   TELEPORT_LOCATIONS
 } from './city-config.js';
+import { findStorefronts } from './storefront-search.js';
 import { rankSearch, bestRoad, searchPlaces, landingPin, streetTarget } from './map-search.js';
 import { YOST, CRISLER } from './arena-sites.js';
 import { rinkLength, rinkWidth, rinkCorner } from './hockey-rink.js';
@@ -883,13 +884,15 @@ class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
   release() { systems.delete(this); }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], onTeleport, onToggle }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], destinations = [], storefronts = [], onTeleport, onToggle }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
     this.trafficSystem = trafficSystem;
     this.allBlocks = allBlocks;
     this.onTeleport = onTeleport;
+    this.destinations = destinations;
+    this.storefronts = storefronts;
     this.onToggle = onToggle;
 
     this.miniCanvas = document.getElementById('minimap-canvas');
@@ -1147,7 +1150,9 @@ class CityMapSystem {
     this.searchPath = null;
     this.searchBest = null;
     // a house number and a street: fly to that house and route there, once the addresses are in
-    if (/^\d+\s+\S/.test(q)) {
+    // A digit can also start a signed name, e.g. 7-Eleven or 42 Degrees.
+    const shop = q && this.findShops(q)[0];
+    if (/^\d+\s+\S/.test(q) && shop?.rank !== 0) {
       loadAddressBook().then((book) => {
         if (String(this.elSearchInput?.value || '').trim().toLowerCase() !== q) return; // typed on since
         const hit = findAddress(book, q);
@@ -1174,8 +1179,8 @@ class CityMapSystem {
     if (q.length > 0) {
       // the best place (a landmark or the Teleport menu's) or the streets, by map-search.js: all the words in turn,
       // the last a word's start; streets win over all but an exact name when one matches as well
-      const { q: query, place: lmMatch, roads } = rankSearch(q, this.searchPlaceList(), ROAD_LABELS);
-      if (lmMatch) this.searchBest = { x: lmMatch.x, z: lmMatch.z, key: lmMatch.key };
+      const { q: query, place: lmMatch, roads } = rankSearch(q, this.searchPlaceList(), ROAD_LABELS, shop);
+      if (lmMatch) this.searchBest = { x: lmMatch.x, z: lmMatch.z, key: lmMatch.key, name: lmMatch.names[0], storefront: lmMatch.storefront };
       else if (roads.length) {
         this.searchBest = streetTarget(bestRoad(query, roads), roads, inTown);
       }
@@ -1215,6 +1220,10 @@ class CityMapSystem {
     this.renderFullMap();
   }
 
+  findShops(query) {
+    return findStorefronts(query, this.storefronts, this.controllerManager.getActiveEntity().position);
+  }
+
   refreshPlaces() {
     this.placeList = null;
     this.miniCache = this.fullStaticView = null;
@@ -1226,8 +1235,7 @@ class CityMapSystem {
   // The places the search knows: the landmarks and the Teleport menu's places (its buttons' names)
   searchPlaceList() {
     if (!this.placeList) {
-      const menu = [...document.querySelectorAll('[data-teleport]')].map((b) => ({ key: b.getAttribute('data-teleport'), name: b.querySelector('.pop-name')?.textContent?.trim() }));
-      this.placeList = searchPlaces(LANDMARKS, menu, TELEPORT_LOCATIONS);
+      this.placeList = searchPlaces(LANDMARKS, this.destinations, TELEPORT_LOCATIONS);
       // Lamp: the Border to Border Trail by its other names (its Teleport place, at Gallup Park, on the bike)
       const b2b = this.placeList.find((p) => p.key === 'b2b');
       if (b2b) b2b.names.push('B2B', 'B2B Trail', 'Border-to-Border Trail', 'Huron River Trail', 'Bike Trail');
@@ -1242,7 +1250,7 @@ class CityMapSystem {
     if (!q) return;
     this.goOnFind = q;
     this.search(q);
-    if (!/^\d+\s+\S/.test(q)) this.goTo(this.searchBest);
+    if (this.searchBest?.storefront || !/^\d+\s+\S/.test(q)) this.goTo(this.searchBest);
   }
 
   // Goes to a search's match: a Teleport menu place as its button does (its viewpoint, on foot where it says),
@@ -1250,7 +1258,7 @@ class CityMapSystem {
   goTo(best) {
     this.goOnFind = null;
     if (!best) return;
-    const btn = best.key && document.querySelector(`[data-teleport="${best.key}"]`);
+    const btn = best.key && this.destinations.find(d => d.key === best.key)?.button;
     this.toggleFullMap(false);
     if (btn) btn.click();
     else if (this.onTeleport) {
@@ -1263,11 +1271,14 @@ class CityMapSystem {
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
     const point = this.screenToWorld(mx, my, w, h);
-    const spot = landingPin(LANDMARKS, point, 12 / this.viewZoom) || this.clampToTown(point);
-    const launch = spot.key && document.querySelector(`[data-teleport="${spot.key}"]`);
+    const found = this.searchBest;
+    const onTrip = (found?.storefront || (found?.key && this.destinations.some(d => d.key === found.key && d.entrance)))
+      && Math.hypot(found.x - point.x, found.z - point.z) < Math.min(6, 9 / this.viewZoom);
+    const spot = onTrip ? found : landingPin(LANDMARKS, point, 12 / this.viewZoom) || this.clampToTown(point);
+    const launch = spot.key && this.destinations.find(d => d.key === spot.key)?.button;
     this.waypoint = null;
     if (launch) launch.click();
-    else this.onTeleport?.(spot.x, spot.z);
+    else this.onTeleport?.(spot.x, spot.z, spot);
     this.renderFullMap();
   }
 
@@ -2218,18 +2229,28 @@ class CityMapSystem {
     // the big landmarks first, then the murals and sculptures, whose names show only once zoomed in
     // (the champion trees' badges show at every zoom, their names only zoomed in)
     const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'hook' || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark'))];
+    // Reserve the matched name first. A few doors (Argus and the
+    // Dairy) are not permanent map pins. Show them while searching.
+    const hit = this.searchBest;
+    const ik = iconScale(s);
+    if (hit?.name) {
+      const index = ordered.findIndex(p => p.x === hit.x && p.z === hit.z);
+      ordered.unshift(index < 0 ? { x: hit.x, z: hit.z, short: hit.name } : ordered.splice(index, 1)[0]);
+    }
     for (const lm of ordered) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
       if (Math.abs(lx) > w * 0.48 || Math.abs(ly) > h * 0.48) continue;
       const labelW = this.textWidth(ctx, lm.short) + 6;
-      const pad = lm.art === 'sled' || lm.art === 'hike' || lm.art === 'dogpark' ? 10 : 6;
+      const matched = hit?.name && hit.x === lm.x && hit.z === lm.z;
+      const outdoor = lm.art === 'sled' || lm.art === 'hike' || lm.art === 'dogpark';
+      const pad = matched ? Math.ceil(10 * ik) + 3 : outdoor ? 10 : 6;
       const box = [lx + pad, ly - 8, lx + pad + 2 + labelW, ly + 7];
       // Name the outdoor activities as the player zooms in.
-      const showLabel = (s >= 0.6 || !lm.art || lm.art === 'golf' || ((lm.art === 'hike' || lm.art === 'sled' || lm.art === 'dogpark') && s >= DOTS_UNDER)) && !overlaps(placed, box);
+      const showLabel = (matched || s >= 0.6 || !lm.art || lm.art === 'golf' || (outdoor && s >= DOTS_UNDER)) && !overlaps(placed, box);
       placed.push([lx - pad, ly - pad, lx + pad, ly + pad]);
       if (showLabel) placed.push(box);
-      pins.push({ lm, lx, ly, showLabel });
+      pins.push({ lm, lx, ly, showLabel, matched, tx: lx + (matched || outdoor ? pad + 2 : 3 + 6 * ik) });
     }
 
     // 4. Borough, waterway & neighbourhood watermark titles (wherever they fit), letter-spaced like a printed atlas
@@ -2335,9 +2356,15 @@ class CityMapSystem {
 
     ctx.font = `700 11px ${FONT}`;
     ctx.textAlign = 'left';
-    const ik = iconScale(s);
-    for (const { lm, lx, ly, showLabel } of pins) {
+    for (const { lm, lx, ly, showLabel, matched, tx } of pins) {
       const r = (lm.art ? 0.7 : 1) * ik;
+      if (matched) {
+        ctx.beginPath();
+        ctx.arc(lx, ly, 10 * ik, 0, Math.PI * 2);
+        ctx.strokeStyle = MAP.search;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
       else if (lm.art === 'hook') drawHookSign(ctx, lx, ly, 7 * ik); // the same
@@ -2357,7 +2384,6 @@ class CityMapSystem {
         ctx.fill();
       }
       if (showLabel) {
-        const tx = lx + (lm.art === 'hike' || lm.art === 'sled' || lm.art === 'dogpark' ? 12 : 3 + 6 * ik);
         ctx.lineWidth = 3;
         ctx.strokeStyle = MAP.halo;
         ctx.strokeText(lm.short, tx, ly + 4);

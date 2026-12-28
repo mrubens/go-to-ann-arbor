@@ -425,6 +425,10 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
     const listening = sound.playing;
     const jumped = (listening && !env.listening) || Math.hypot(p.x - env.x, p.z - env.z) > 60;
     env.listening = listening;
+    // The listener already tests the walk-in volume ten times a second.
+    // Follow it through a doorway without waiting for the next road lookup.
+    const ears = listening && audioSystem.haveListener && audioSystem.acoustics;
+    if (ears) state.indoors = !!ears.shop;
     if (jumped || elapsed - env.envAt > 0.5) {
       env.envAt = elapsed;
       const ground = groundHeight(p.x, p.z) || 0;
@@ -440,8 +444,7 @@ function createOutdoors({ scene, lightingSystem, audioSystem, controllerManager,
         state.freeway = road;
       }
       state.inCar = controllerManager?.activeMode === 'car';
-      // inside a shop walked into (more-landmarks.js): the rain heard through its walls and windows
-      state.indoors = Boolean(controllerManager?.walkIns?.roomAt(p.x, p.y, p.z));
+      if (!ears) state.indoors = Boolean(controllerManager?.walkIns?.roomAt(p.x, p.y, p.z));
       state.patio = listening && state.altitude < 30 ? patioNear(p.x, p.z) : null;
       // the nearest weir or spillway, by how loud it would be here; louder with the river's flow (cfs ~ 500 scale^2.5)
       const cfs = 500 * (controllerManager?.riverScale || 1) ** 2.5;

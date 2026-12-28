@@ -86,6 +86,9 @@
   <link rel="stylesheet" href="./css/calendar.css" />
   <link rel="stylesheet" href="./css/passport.css" />
   <link rel="stylesheet" href="./css/binoculars.css" />
+  <link rel="stylesheet" href="./css/photos.css" />
+  <link rel="stylesheet" href="./css/rock.css" />
+  <link rel="stylesheet" href="./css/destinations.css" />
   <script src="lamp.js" defer></script>
   <!-- Page modules resolve the names in the ./ scope. Lamp rewrites live edits
        to absolute URLs using imports, so map those URLs to the same fork too.
@@ -182,11 +185,14 @@
       <symbol id="i-handbrake" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.4"/><path d="M10 15.3V8.7h2.4a2 2 0 0 1 0 4H10"/><path d="M4.4 6.2a9.6 9.6 0 0 0 0 11.6M19.6 6.2a9.6 9.6 0 0 1 0 11.6"/></symbol>
       <symbol id="i-ascend" viewBox="0 0 24 24"><path d="M6 12.5 12 6.5l6 6M6 18.5l6-6 6 6"/></symbol>
       <symbol id="i-descend" viewBox="0 0 24 24"><path d="M6 5.5l6 6 6-6M6 11.5l6 6 6-6"/></symbol>
+      <symbol id="i-lift-up" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M12 16V7.5M8 11.5l4-4 4 4"/></symbol>
+      <symbol id="i-lift-down" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M12 8v8.5M8 12.5l4 4 4-4"/></symbol>
       <symbol id="i-get-in" viewBox="0 0 24 24"><path d="M14 3.5h4.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M3.5 12h11M10.5 8l4 4-4 4"/></symbol>
       <symbol id="i-order-coffee" viewBox="0 0 24 24"><path d="M3 7h13M4 7l1-3h9l1 3m-1 0-1.5 14h-6L5 7m.5 5h8M6 16h7M20 3v6m-3-3h6"/></symbol>
       <symbol id="i-sip-coffee" viewBox="0 0 24 24"><path d="M5 10h14M6 10l1-2h10l1 2m-1 0-1.5 12h-7L7 10m1 4h8m-7 4h6M10 5c1-1.5-1-2 0-3m4 3c1-1.5-1-2 0-3"/></symbol>
       <symbol id="i-order-cone" viewBox="0 0 24 24"><path d="M4.5 11a5.5 5.5 0 1 1 10 0M4 11h11L9.5 22zM6 15h7M19.5 3v5m-2.5-2.5h5"/></symbol>
       <symbol id="i-eat-cone" viewBox="0 0 24 24"><path d="M6.5 11A6 6 0 0 1 13 2.5C12.4 5 14 6.4 16 6a2.6 2.6 0 0 0 2 3l-.5 2M6.5 11h11L12 22zM8.5 15h7"/></symbol>
+      <symbol id="i-piano" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 6v8m5-8v8m5-8v8" stroke-width="3"/><path d="M7 14v5m5-5v5m5-5v5"/></symbol>
       <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 4V2M6 10a6 6 0 0 1 12 0c0 4 1 5 2 7H4c1-2 2-3 2-7ZM10 20a2.3 2.3 0 0 0 4 0"/></symbol>
       <symbol id="i-get-out" viewBox="0 0 24 24"><path d="M10 3.5H5.5A1.5 1.5 0 0 0 4 5v14a1.5 1.5 0 0 0 1.5 1.5H10"/><path d="M9.5 12h11M16.5 8l4 4-4 4"/></symbol>
       <symbol id="i-jump-out" viewBox="0 0 24 24"><path d="M3.5 9.5h8a2 2 0 0 1 2 2v5.5"/><path d="M4.5 13.5h3.5"/><circle cx="18.2" cy="4.5" r="1.8"/><path d="M17.6 7.6l-1.2 4.6M16.4 12.2l-2.6 2.6M16.4 12.2l2.8 2M17.4 9.2l2.8-1M17.4 9.2l-2.6-1.6M3 20.5c1.5-1 3-1 4.5 0s3 1 4.5 0 3-1 4.5 0 3 1 4.5 0"/></symbol>
@@ -202,6 +208,9 @@
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.6A7.8 7.8 0 0 1 9.4 4.5a7.8 7.8 0 1 0 10.1 10.1z"/></symbol>
       <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21.2s-6.6-5.7-6.6-11.2a6.6 6.6 0 0 1 13.2 0c0 5.5-6.6 11.2-6.6 11.2z"/><circle cx="12" cy="10" r="2.4"/></symbol>
       <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 4.5 3.5 6.6v13l5.5-2.1 6 2.1 5.5-2.1v-13L15 6.6 9 4.5zM9 4.5v13M15 6.6v13"/></symbol>
+      <symbol id="i-project" viewBox="0 0 24 24"><path d="M2 3h20M4 3v14h16V3M12 17v5m-4 0h8M10 7v6l5-3Z"/></symbol>
+      <symbol id="i-project-off" viewBox="0 0 24 24"><path d="M2 3h20M4 3v14h16V3M12 17v5m-4 0h8M9 7v6h6V7Z"/></symbol>
+      <symbol id="i-art" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="17" rx="1.7"/><path d="m2 16 4.8-4.8L10 14.4l5.5-6 6.5 7.2"/><circle cx="8.2" cy="8.1" r="1.5"/></symbol>
       <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
       <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3.5 3.5l17 17M10.6 5.6c.5-.1.9-.1 1.4-.1 6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.4 3.2M6.6 6.6A15.6 15.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3.1-.4 4.4-1.1M9.9 9.9a2.8 2.8 0 0 0 4.2 4.2"/></symbol>
       <symbol id="i-sound" viewBox="0 0 24 24"><path d="m11 4-5 4H3v8h3l5 4V4ZM15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></symbol>
@@ -211,6 +220,8 @@
       <symbol id="i-radio" viewBox="0 0 24 24"><path d="M4 9h16v11H4zM6 9l12-5"/><circle cx="9" cy="14.5" r="2.5"/><path d="M14 13h4M14 16h4"/></symbol>
       <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="M14.5 6.5 9 12l5.5 5.5"/></symbol>
       <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 6.5 5.5 5.5-5.5 5.5"/></symbol>
+      <symbol id="i-brush" viewBox="0 0 24 24"><path d="M9 14C11 10 19 1 21.5 2.5S16 13 12 16M4 17a4.4 4.4 0 1 1 5 5H2c2-1.5 2-3.5 2-5Z"/></symbol>
+      <symbol id="i-shutter" viewBox="0 0 24 24"><path d="M3.8 7h3.1l1.8-2.8h6.6L17.1 7h3.1a1.8 1.8 0 0 1 1.8 1.8v9.4a1.8 1.8 0 0 1-1.8 1.8H3.8A1.8 1.8 0 0 1 2 18.2V8.8A1.8 1.8 0 0 1 3.8 7Z"/><circle cx="12" cy="13" r="4.1"/></symbol>
       <symbol id="i-camera" viewBox="0 0 24 24"><rect x="2.8" y="6.5" width="12.4" height="11" rx="2.4"/><path d="m15.2 10.4 6-3.4v10l-6-3.4"/></symbol>
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></symbol>
       <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
@@ -413,6 +424,9 @@
         <svg class="icon" aria-hidden="true"><use href="#i-map"/></svg><span class="tool-label">Map</span><kbd data-key="KeyM" data-pad="MENU">M</kbd>
       </button>
       <span class="toolbar-divider" aria-hidden="true"></span>
+      <button id="btn-photo" data-shutter class="tool-btn icon-only" type="button" title="Take a photo [J]" aria-haspopup="dialog" aria-label="Take a photo" aria-keyshortcuts="J">
+        <svg class="icon" aria-hidden="true"><use href="#i-shutter"/></svg>
+      </button>
       <button id="btn-record" class="tool-btn icon-only" type="button" title="Record a video" aria-label="Record a video" aria-pressed="false">
         <svg class="icon" aria-hidden="true"><use href="#i-record"/></svg><span class="rec-time" hidden></span>
       </button>
@@ -527,6 +541,75 @@
     </div>
   </dialog>
 
+  <dialog id="carillon" aria-labelledby="carillon-name">
+    <header>
+      <div><span>Burton Tower</span><h2 id="carillon-name">Charles Baird Carillon</h2></div>
+      <button type="button" class="bells-sound" aria-label="Mute sound"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg></button>
+      <button type="button" class="bells-exit" autofocus aria-label="Leave the carillon" title="Leave the carillon (Esc)">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="batons" role="group" aria-label="Ring a bell"></div>
+    <footer>
+      <button type="button" class="lower" aria-label="Lower bells" title="Lower bells (←)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+      </button>
+      <div class="register" aria-live="polite"></div>
+      <button type="button" class="higher" aria-label="Higher bells" title="Higher bells (→)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+      </button>
+    </footer>
+  </dialog>
+
+  <dialog id="piano" aria-labelledby="piano-title">
+    <header>
+      <h2 id="piano-title"><svg class="icon" aria-hidden="true"><use href="#i-piano"/></svg>Grand piano</h2>
+      <button type="button" class="piano-sound" aria-label="Mute sound" title="Sound (N)"><svg class="icon" aria-hidden="true"><use href="#i-sound"/></svg></button>
+      <button type="button" class="piano-exit" autofocus aria-label="Leave the piano" title="Leave the piano (Esc)">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </header>
+    <div class="piano-keys" role="group" aria-label="Piano keys"></div>
+    <footer>
+      <div class="range">
+        <button type="button" class="lower" aria-label="Lower octave" title="Lower octave (←)">
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+        </button>
+        <span aria-live="polite"></span>
+        <button type="button" class="higher" aria-label="Higher octave" title="Higher octave (→)">
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+        </button>
+      </div>
+      <button type="button" class="pedal" aria-pressed="false" aria-keyshortcuts="Space" title="Hold Space or tap to sustain">Sustain <kbd data-key="Space" data-pad="Y">Space</kbd></button>
+      <button type="button" class="soft" aria-pressed="false" aria-keyshortcuts="Shift" title="Hold Shift or tap to play softly">Soft <kbd data-key="ShiftLeft" data-pad="DOWN">Shift</kbd></button>
+    </footer>
+  </dialog>
+
+  <dialog id="art-viewer" aria-labelledby="art-title" aria-describedby="art-credit art-note">
+    <div class="art-stage"><div class="art-image"></div></div>
+    <footer>
+      <button type="button" class="art-back" autofocus aria-label="Back to gallery" title="Back to gallery (Esc)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>Gallery
+      </button>
+      <div class="art-caption">
+        <h2 id="art-title"></h2>
+        <p id="art-credit" class="art-credit"></p>
+        <p id="art-note" class="art-note"></p>
+      </div>
+      <div class="art-tools" role="group" aria-label="Zoom">
+        <button type="button" class="art-smaller" aria-label="Zoom out" title="Zoom out (−)">
+          <svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg>
+        </button>
+        <button type="button" class="art-fit" aria-label="Fit to screen" title="Fit to screen (0)">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg>
+        </button>
+        <button type="button" class="art-larger" aria-label="Zoom in" title="Zoom in (+)">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+        </button>
+      </div>
+    </footer>
+  </dialog>
+
   <!-- Reset: everything back where a first play starts -->
   <div id="reset-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Reset game">
     <div class="pop-title">Start over?</div>
@@ -567,6 +650,12 @@
     <div class="cal-credit">Weather adapted from <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></div>
   </section>
   <div id="teleport-popover" class="popover" popover data-side="below" data-anchor="hud-toolbar" aria-label="Teleport the active player">
+    <label class="tp-search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="tp-find" type="search" placeholder="Place or activity" aria-label="Find a place or activity" role="combobox" aria-autocomplete="list" aria-controls="tp-results" aria-expanded="false" enterkeyhint="go" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="96">
+    </label>
+    <div id="tp-results" role="listbox" aria-label="Matching destinations" hidden></div>
+    <div id="tp-browse">
     <div class="pop-title">Downtown</div>
     <button id="tp-mainst" class="pop-item tp-btn" data-teleport="mainst" type="button"><span class="pop-name">Main Street</span><span class="pop-sub">Downtown · Liberty St</span></button>
     <button id="tp-graffiti" class="pop-item tp-btn" data-teleport="graffiti" type="button"><span class="pop-name">Graffiti Alley</span><span class="pop-sub">E Liberty St · Downtown</span></button>
@@ -578,8 +667,8 @@
     <button id="tp-market" class="pop-item tp-btn" data-teleport="market" type="button"><span class="pop-name">Farmers Market</span><span class="pop-sub">Detroit St · Kerrytown</span></button>
     <div class="pop-title">Central Campus</div>
     <button id="tp-diag" class="pop-item tp-btn" data-teleport="diag" type="button"><span class="pop-name">The Diag</span><span class="pop-sub">Central Campus</span></button>
-    <button id="tp-burton" class="pop-item tp-btn" data-teleport="burton" type="button"><span class="pop-name">Burton Memorial Tower</span><span class="pop-sub">N University Ave · Central Campus</span></button>
-    <button id="tp-hill" class="pop-item tp-btn" data-teleport="hill" type="button"><span class="pop-name">Hill Auditorium</span><span class="pop-sub">N University Ave · Central Campus</span></button>
+    <button id="tp-burton" class="pop-item tp-btn" data-hangout="Burton" type="button"><span class="pop-name">Burton Memorial Tower</span><span class="pop-sub">Carillon · Lookout over campus</span></button>
+    <button id="tp-hill" class="pop-item tp-btn" data-hangout="Hill" type="button"><span class="pop-name">Hill Auditorium</span><span class="pop-sub">Grand piano · Mezzanine · Balcony</span></button>
     <button id="tp-angell" class="pop-item tp-btn" data-hangout="Angell" type="button"><span class="pop-name">Angell Hall</span><span class="pop-sub">State Street · Rooftop observatory</span></button>
     <button id="tp-law" class="pop-item tp-btn" data-hangout="Law" type="button"><span class="pop-name">Law Library</span><span class="pop-sub">Law Quad · Reading room</span></button>
     <button id="tp-hatcher" class="pop-item tp-btn" data-hangout="Hatcher" type="button"><span class="pop-name">Hatcher Graduate Library</span><span class="pop-sub">The Diag · Reading room &amp; bridge to Shapiro</span></button>
@@ -587,9 +676,9 @@
     <button id="tp-museum" class="pop-item tp-btn" data-hangout="Museum" type="button"><span class="pop-name">Museum of Natural History</span><span class="pop-sub">Mastodons · Whale skeletons</span></button>
     <button id="tp-ross" class="pop-item tp-btn" data-hangout="Ross" type="button"><span class="pop-name">Ross School of Business</span><span class="pop-sub">Tappan Ave · Davidson Winter Garden</span></button>
     <button id="tp-union" class="pop-item tp-btn" data-hangout="Union" type="button"><span class="pop-name">Michigan Union</span><span class="pop-sub">State St · Glass courtyard</span></button>
-    <button id="tp-league" class="pop-item tp-btn" data-teleport="league" type="button"><span class="pop-name">Michigan League</span><span class="pop-sub">N University Ave · Central Campus</span></button>
-    <button id="tp-rackham" class="pop-item tp-btn" data-teleport="rackham" type="button"><span class="pop-name">Rackham Building</span><span class="pop-sub">E Washington St · Central Campus</span></button>
-    <button id="tp-umma" class="pop-item tp-btn" data-teleport="umma" type="button"><span class="pop-name">Museum of Art</span><span class="pop-sub">S State St · UMMA</span></button>
+    <button id="tp-league" class="pop-item tp-btn" data-hangout="League" type="button"><span class="pop-name">Michigan League</span><span class="pop-sub">Courtyard Garden · Ballroom</span></button>
+    <button id="tp-rackham" class="pop-item tp-btn" data-hangout="Rackham" type="button"><span class="pop-name">Rackham Building</span><span class="pop-sub">Auditorium · Reading Room</span></button>
+    <button id="tp-umma" class="pop-item tp-btn" data-hangout="UMMA" type="button"><span class="pop-name">Museum of Art</span><span class="pop-sub">UMMA · Galleries &amp; café</span></button>
     <div class="pop-title">Athletic Campus</div>
     <button id="tp-stadium" class="pop-item tp-btn" data-teleport="stadium" type="button"><span class="pop-name">Michigan Stadium</span><span class="pop-sub">S Main St · The Big House</span></button>
     <button id="tp-crisler" class="pop-item tp-btn" data-teleport="crisler" type="button"><span class="pop-name">Crisler Center</span><span class="pop-sub">E Stadium Blvd · Athletic Campus</span></button>
@@ -602,6 +691,7 @@
     <button id="tp-cascades" class="pop-item tp-btn" data-teleport="cascades" type="button"><span class="pop-name">Argo Cascades</span><span class="pop-sub">Huron River · Argo Dam</span></button>
     <button id="tp-b2b" class="pop-item tp-btn" data-teleport="b2b" type="button"><span class="pop-name">Border to Border Trail</span><span class="pop-sub">By bike · Gallup Park</span></button>
     <button id="tp-b2bargo" class="pop-item tp-btn" data-teleport="b2bargo" type="button"><span class="pop-name">B2B Trail at Argo</span><span class="pop-sub">By bike · Argo Pond</span></button>
+    <button id="tp-rock" class="pop-item tp-btn" data-teleport="rock" type="button"><span class="pop-name">The Rock</span><span class="pop-sub">Hill &amp; Washtenaw</span></button>
     <button id="tp-skatepark" class="pop-item tp-btn" data-teleport="skatepark" type="button"><span class="pop-name">Skatepark</span><span class="pop-sub">Veterans Memorial Park</span></button>
     <button id="tp-westparkdiamond" class="pop-item tp-btn" data-teleport="westparkdiamond" type="button"><span class="pop-name">West Park Ball Field</span><span class="pop-sub">Seventh St</span></button>
     <button id="tp-bandshell" class="pop-item tp-btn" data-teleport="bandshell" type="button"><span class="pop-name">West Park Band Shell</span><span class="pop-sub">West Park · Old West Side</span></button>
@@ -656,6 +746,7 @@
     <div class="pop-title">Hangouts</div>
     <button id="tp-in-dairy" class="pop-item tp-btn" data-hangout="Dairy" type="button"><span class="pop-name">Washtenaw Dairy</span><span class="pop-sub">S Ashley St · Ice cream &amp; donuts</span></button>
     <button id="tp-in-liberty" class="pop-item tp-btn" data-hangout="Liberty" type="button"><span class="pop-name">Argus Farm Stop</span><span class="pop-sub">W Liberty St · Market &amp; café</span></button>
+    </div>
   </div>
 
   <!-- Bottom-Left: Live GPS Radar Minimap -->
@@ -837,6 +928,7 @@
 
   <!-- All Cameras: 2 Follow Cameras + 7 Ann Arbor Vantage Cameras + Auto-Director Drone -->
   <div id="camera-popover" class="popover" popover data-side="above" data-anchor="hud-cluster" data-align="hud-cluster" aria-label="Multiple Camera Angles">
+    <button class="pop-item" type="button" data-shutter aria-haspopup="dialog"><span class="pop-name">Take a photo</span><kbd data-key="KeyJ">J</kbd></button>
     <div class="pop-title">Follow</div>
     <button id="cam-chase" class="pop-item cam-btn active" data-camera="chase" type="button"><span class="pop-name">3rd-Person Chase</span><kbd data-key="Digit6">6</kbd></button>
     <button id="cam-pov" class="pop-item cam-btn" data-camera="pov" type="button"><span class="pop-name">First-Person / Cockpit</span><kbd data-key="Digit8">8</kbd></button>

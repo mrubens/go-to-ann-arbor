@@ -6,7 +6,7 @@ import { log } from '../lamp-game.js';
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1,mp4a', 'video/mp4',
   'video/webm;codecs=vp9,opus', 'video/webm'];
 
-function base64(blob) {
+export function base64(blob) {
   return new Promise((done, fail) => {
     const r = new FileReader();
     r.onload = () => done(String(r.result).slice(String(r.result).lastIndexOf(',') + 1));

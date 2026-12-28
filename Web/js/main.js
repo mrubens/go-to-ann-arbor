@@ -16,7 +16,8 @@ import { wetStreetReflection } from './wet-reflections.js';
 import { ClusteredLighting } from 'three/addons/lighting/ClusteredLighting.js';
 import { CarRadio } from './radio.js';
 import { instrumentCluster } from './gearbox.js';
-import { getLocationLabel, isTypingInField, blockAt, ROADS, LANDMARKS, TELEPORT_LOCATIONS, setSledHills, footArrivalMode } from './city-config.js';
+import { getLocationLabel, nearestRoads, isTypingInField, blockAt, ROADS, LANDMARKS, TELEPORT_LOCATIONS, setSledHills, footArrivalMode } from './city-config.js';
+import { activities, filterTeleport, readDestinations } from './destinations.js';
 import { buildKayakLaunches } from './kayak-launches.js';
 import { buildLivery } from './gallup-livery.js';
 import { buildCityGrid, restoreCityGrid } from './city-grid.js';
@@ -97,11 +98,17 @@ import { createSeats, picnicPlanks } from './seats.js';
 import { CityAudioSystem } from './audio-system.js';
 import { TownSounds } from './audio-town.js';
 import { createDriverHorn } from './car-horn.js';
+import { PaintedRock } from './rock.js';
+import { openRockStudio } from './rock-studio.js';
 import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
 import { calendarTime, setCalendarTime, transitClock, worldNow } from './game-clock.js';
 import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
+import { artworkFor, createArtViewer } from './art-viewer.js';
 import { Binoculars } from './binoculars.js';
+import { liftAt } from './burton-site.js';
+import { projectorAt } from './rackham-slides.js';
+import { createInstruments, keyboardAt } from './instruments.js';
 import { angellAction } from './angell-site.js';
 import { telescope } from './angell-telescope.js';
 import { southDial } from './campus-landmarks.js';
@@ -158,6 +165,7 @@ import { buildParkingMeters, createCoinSpill } from './parking-meters.js';
 import { CHAMPION_TREES } from './champion-trees.js';
 import { treeArrival } from './passport-walks.js';
 import { VideoRecorder } from './recorder.js';
+import { captureFrame, reviewPhoto } from './photos.js';
 import { createGroundShade } from './ground-shade.js';
 import { createShoeContacts } from './shoe-contact.js';
 import { marketAprons, nearMarketShed } from './market-site.js';
@@ -205,6 +213,7 @@ const TREE_DATA = ['js/tree-geodata.js', 'js/tree-geodata.bin.gz', 'js/tree-plac
 
 let startupPrograms;
 async function initApp() {
+  let artViewer, instruments;
   // where an uncaught error came from, for the log (Lamp's loop rethrows it, so the log's own line names only the loop)
   if (!window.__stackLogged) {
     window.__stackLogged = true;
@@ -500,9 +509,6 @@ async function initApp() {
   const riverPeoplePart = live.keep('riverPeople', () => cityPart((g) => buildRiverPeople(g)), { inputs: [heights, grid], from: ['js/river-people.js', 'js/touring-kayak.js', 'js/river-tube.js', 'js/watercraft.js'] });
   // the real aircraft overhead (planes.js)
   const planesPart = live.keep('planes', () => cityPart((g) => createPlanes(g)), { from: ['js/planes.js', 'js/live-feeds.js'] });
-  // the rental scooters where they really stand (scooters.js)
-  const scootersPart = live.keep('scooters', () => cityPart((g) => createScooters(g, paved)), { inputs: [heights],
-    from: ['js/scooters.js', 'js/wheel-support.js', 'js/axle-contact.js', 'js/motorcycles.js', 'js/live-feeds.js', 'data/scooters-sample.json'] });
   // the town's outdoor swimming pools, to swim in, and to sink a car in (pools.js); their water is the river's kind
   const poolsPart = await live.keep('pools', () => cityPart((g) => buildPools(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/pools.js', 'js/buhr-site.js', 'data/pools.json'] });
   setPools(poolsPart.made);
@@ -562,8 +568,15 @@ async function initApp() {
       'js/arena-stands.js', 'js/arena-equipment.js',
       'js/museum.js', 'js/museum-fossils.js', 'js/museum-gallery.js', 'js/museum-wings.js',
       'js/law-library.js', 'js/law-stone.js', 'js/law-gate.js', 'js/law-art.js', 'js/law-reading.js',
+      'js/instruments.js', 'js/piano.js', 'js/piano-keys.js', 'js/piano-sound.js', 'js/hill-piano.js',
+      'js/hill-site.js', 'js/hill-auditorium.js', 'js/hill-hall.js', 'js/hill-art.js',
+      'js/league.js', 'js/league-site.js', 'js/league-rooms.js', 'js/league-garden.js', 'js/league-art.js', 'js/league-light.js',
+      'js/indoor-walk.js', 'js/fire-ring.js',
+      'js/rackham.js', 'js/rackham-site.js', 'js/rackham-building.js', 'js/rackham-rooms.js', 'js/rackham-art.js', 'js/rackham-slides.js',
+      'js/umma.js', 'js/umma-site.js', 'js/umma-building.js', 'js/umma-rooms.js', 'js/umma-surfaces.js', 'js/umma-art.js', 'js/umma-sheet.js', 'js/umma-marble.js', 'js/umma-cafe.js', 'js/umma-visitors.js', 'js/umma-ceramics.js', 'js/umma-glaze.js', 'js/umma-turntable.js', 'js/art-viewer.js',
       'js/union-site.js', 'js/union-house.js', 'js/union-court.js',
       'js/angell-hall.js', 'js/angell-roof.js', 'js/angell-site.js',
+      'js/burton-shell.js', 'js/burton-site.js', 'js/burton-tower.js', 'js/burton-rooms.js', 'js/burton-cage.js', 'js/burton-lettering.js', 'js/burton-keys.js', 'js/carillon.js',
       'js/campus-sites.js', 'js/campus-rooms.js', 'js/campus-wings.js', 'js/campus-study.js', 'js/campus-libraries.js', 'js/library-rooms.js',
       'js/ross-site.js', 'js/ross-building.js', 'js/ross-exterior.js', 'js/ross-art.js', 'js/winter-garden.js', 'js/ross-study.js',
       'js/bandemer-park.js', 'js/bandemer-jumps.js', 'js/bandemer-rowing.js', 'js/bandemer-site.js',
@@ -724,7 +737,7 @@ async function initApp() {
   // Signs over the real shops, restaurants and cafes (shop-signs.js, from OpenStreetMap)
   const signsPart = live.keep('shopSigns', () => cityPart((g) => buildShopSigns(g, cityUniforms.uInteriorGlow,
     [...landmarks.made.signBands, ...cityBlocks.signBands, ...parkingPart.made.signBands]), { cull: setupSceneCulling, still: true }),
-    { inputs: [heights, blocks, landmarks, parkingPart], from: ['js/shop-signs.js', 'js/shop-mounts.js', 'js/shop-lettering.js', 'js/shop-types.js', 'data/shop-types.json'] });
+    { inputs: [heights, blocks, landmarks, parkingPart], from: ['js/shop-signs.js', 'js/shop-mounts.js', 'js/storefront-search.js', 'js/shop-lettering.js', 'js/shop-types.js', 'data/shop-types.json'] });
   await showLoadingStage('Laying the railroads...');
   // The tracks and the trains on them, stood on the ground where they're built (railways.js)
   // where streets cross the tracks at grade, with gates (build-rail-crossings.py, OpenStreetMap)
@@ -1113,6 +1126,9 @@ async function initApp() {
   const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js',
     'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/coffee-order.js', 'js/argus-market.js', 'js/market-bag.js',
     'js/dairy-dog.js', 'js/dairy-checkout.js', 'js/seat-departure.js', 'js/takeaway.js'] });
+  // the rental scooters where they really stand (scooters.js)
+  const scootersPart = live.keep('scooters', () => cityPart((g) => createScooters(g, paved, walkInsPart.made.footprints)), { inputs: [heights, walkInsPart],
+    from: ['js/scooters.js', 'js/lawn-patches.js', 'js/wheel-support.js', 'js/axle-contact.js', 'js/motorcycles.js', 'js/live-feeds.js', 'data/scooters-sample.json'] });
   const parts = [rigsPart, specialsPart, shopRoomsPart, walkInsPart, grid, bandShellPart, restroomsPart, draftedPart, cascadesPart, riverPeoplePart, animalsPart, outskirtsPart, landmarks, blocks, details, traffic, highway, arterial, farCityPart, roadPaint, controlsPart, pedSignalsPart, midblockPart, signsPart, railPart, parkedPart, snowBanksPart, launchesPart, liveryPart, roadWorkPart, potholesPart, humpsPart, cartsPart, metersPart, planesPart, scootersPart, racksPart, poolsPart, seatingPart, diamondsPart, footballPart, bleachersPart, roundaboutsPart, barriersPart, docksPart, skatePart, mtbPart, b2bPart, bikeRoutesPart, parkingPart, airportPart, moonPart, starsPart, helipadsPart, brickPart, polesPart];
   pack = null; // the static city is complete, release its packing workspace
   for (const part of parts) {
@@ -1353,7 +1369,8 @@ async function initApp() {
     blockedAt: (x, z) => controllerManager.solidAt(x, groundHeight(x, z) + 1, z) || controllerManager.nearColliders(x, z, 0.3).some((k) => !k.parked && !k.knock && !k.onHit
       && k.maxX - k.minX < 2 && k.maxZ - k.minZ < 2 && (k.maxY ?? 9) - (k.minY ?? 0) > 0.6 && x > k.minX - 0.1 && x < k.maxX + 0.1 && z > k.minZ - 0.1 && z < k.maxZ + 0.1),
     playerAt: () => controllerManager.getActiveEntity()?.position, player: trafficSystem.playerBody, onHit: trafficSystem.walkerHit,
-    onShut: at => audioSystem.cue('door', at, .9) });
+    onOpen: at => audioSystem.carDoor(at, 'open'),
+    onShut: at => audioSystem.carDoor(at, 'shut') });
   controllerManager.livery = liveryPart.made;
   controllerManager.riverPeople = riverPeoplePart.made;
   controllerManager.docks = docksPart.made;
@@ -1604,7 +1621,10 @@ async function initApp() {
   // Hook Game, the ring on a string on Blank Slate Creamery's porch: from beside its post on foot, Play Hook Game (hook-game.js)
   const hookGame = new HookGame({ scene, cm: controllerManager, cameraSystem, notice: (t, secs) => showNotice(t, secs),
     soundOn: () => audioSystem.enabled, onChange: () => { getInWords = getInNow(); renderControlHints(controllerManager.activeMode); touchControls.setGetOutWords(getInWords || 'Get in'); } });
+  controllerManager.creameryPorch = hookGame;
   addColliders(hookGame.colliders);
+  const paintedRock = new PaintedRock(scene);
+  addColliders(paintedRock.colliders);
   const sledding = new Sledding({ scene, cm: controllerManager, cameraSystem, skids: skidEffects,
     onChange() {
       getInWords = getInNow();
@@ -1964,6 +1984,17 @@ async function initApp() {
   const elEffort = document.getElementById('hud-effort');
   const elRpm = document.getElementById('hud-rpm');
   const elLocation = document.getElementById('hud-location');
+  const toolbar = document.getElementById('hud-toolbar');
+  // Leave the street signs beside the controls when there's room. A long
+  // address, custom date, or extra buttons may need the next line down.
+  const fitLocation = typeof ResizeObserver === 'function' && toolbar && elLocation && new ResizeObserver(() => {
+    const bar = toolbar.getBoundingClientRect();
+    const crowded = elLocation.getBoundingClientRect().right + 12 > bar.left;
+    elLocation.parentElement.style.top = crowded ? Math.ceil(bar.bottom + 10) + 'px' : '';
+  });
+  if (fitLocation) {
+    for (const el of [toolbar, elLocation, document.body]) fitLocation.observe(el);
+  }
   const elControlsHint = document.getElementById('hud-controls-hint');
   const gamepadControls = new GamepadControls(controllerManager, cameraSystem, {
     onCycleMode: (step) => {
@@ -1973,10 +2004,12 @@ async function initApp() {
     },
     onCycleCamera: cycleCamera,
     onGetInOut: getInOrOut,
-    onToggleMap: () => mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
-    onCloseMap: () => passport.view.root.open ? passport.view.back() : mapSystem.toggleFullMap(false),
+    onToggleMap: () => instruments.active ? instruments.close() : artViewer.active ? artViewer.close() : mapSystem.toggleFullMap(!mapSystem.isFullMapOpen),
+    onCloseMap: () => instruments.active ? instruments.close() : artViewer.active ? artViewer.close() : passport.view.root.open ? passport.view.back() : mapSystem.toggleFullMap(false),
     onMapInput: (input, dt) => {
-      if (!passport.view.gamepad(input)) mapSystem.gamepad(input, dt);
+      if (instruments.active) instruments.gamepad(input, dt);
+      else if (artViewer.active) artViewer.gamepad(input, dt);
+      else if (!passport.view.gamepad(input)) mapSystem.gamepad(input, dt);
     },
     onRadio: (dir) => carRadio.tune(dir),
     // B, as B on the keyboard (not over the map): the horn, or the bicycle's bell
@@ -2204,9 +2237,27 @@ async function initApp() {
     renderControlHints(mode);
     touchControls.setGetOutWords(paws ? getIn : mode === 'person' ? getIn || 'Get in' : jumping ? 'Jump out' : 'Get out');
   }
+  function nearbyArt() {
+    const cm = controllerManager;
+    const actor = cm.activeMode === 'dog' ? dog : cm.entities.person;
+    return artworkFor(actor, cm.walkIns, cameraSystem.camera);
+  }
+
+  function towerLift() {
+    const cm = controllerManager;
+    if (cm.activeMode === 'dog' && !dog.passenger.exiting || cm.activeMode === 'person' && !cm.entities.person.fallen) {
+      return liftAt(cm.getActiveEntity().position);
+    }
+  }
+
   function getInNow() {
     const cm = controllerManager, p = cm.entities.person;
-    if (cm.activeMode === 'dog') return dog.interaction;
+    if (cm.activeMode === 'dog') {
+      if (dog.passenger.exiting) return dog.interaction;
+      const keys = keyboardAt(cm.getActiveEntity().position, cm.walkIns);
+      if (keys) return 'Play ' + keys.name;
+      return projectorAt(cm.getActiveEntity().position,cm.walkIns)?.label || towerLift()?.label || (nearbyArt() ? 'View art' : dog.interaction);
+    }
     if (cm.activeMode !== 'person' || p.fallen || p.chute) return '';
     if (p.onBus) return p.busPassenger.stopped ? 'Get off' : p.busPassenger.call ? 'Stop requested' : 'Request stop';
     if (sledding.active) return 'Get off sled';
@@ -2219,11 +2270,19 @@ async function initApp() {
       const m = p.sitting.motion;
       return m?.leaving ? 'Sit' : m && m.t < m.walk ? 'Cancel' : 'Stand up';
     }
+    const lift = towerLift();
+    if (lift) return lift.label;
+    const keys = keyboardAt(p.position, cm.walkIns);
+    if (keys) return 'Play ' + keys.name;
+    const slides = projectorAt(p.position,cm.walkIns);
+    if (slides) return slides.label;
+    if (nearbyArt()) return 'View art';
     const play = dog.playCue;
     if (play) return play;
     if (sledding.launchAt(p.position)) return sledding.hill ? 'Sled again' : 'Sled';
     const disc = discTeeAt(p.position.x,p.position.z);
     if (disc) return disc.practice ? 'Practice putting' : 'Play disc golf';
+    if (paintedRock.near(p.position)) return 'Paint The Rock';
     if (teeToPlay(p) >= 0) return 'Play golf';
     if (spotToFish(p) >= 0) return 'Fish';
     if (hookGameNear(p)) return 'Play Hook Game';
@@ -2319,6 +2378,7 @@ async function initApp() {
       if (hint.basic) item.classList.add('dog-basics');
       if (hint===orbit) item.classList.add('optional-hint');
       if (hint.observe) item.classList.add('observe-hint');
+      if (hint.getIn) item.classList.add('local-action');
       for (const what of pad ? hint.pad : hint.keys) {
         if (pad) {
           const badge = glyph(what, on);
@@ -2344,7 +2404,7 @@ async function initApp() {
   // the key hints stay on one row: hidden where that row would reach the place signs and map or the speed panel
   function fitHints() {
     if (!elControlsHint) return;
-    elControlsHint.classList.remove('hints-off','dog-compact','field-compact');
+    elControlsHint.classList.remove('hints-off','dog-compact','field-compact','action-only');
     let r = elControlsHint.getBoundingClientRect();
     if (!r.width) return;
     const hits = (sel) => {
@@ -2360,6 +2420,12 @@ async function initApp() {
     }
     if (crowded() && elControlsHint.querySelector('.observe-hint')) {
       elControlsHint.classList.add('field-compact');
+      r = elControlsHint.getBoundingClientRect();
+    }
+    // The walk and turn reminders can go first. Preserve the one
+    // changing prompt that tells players what they can do here.
+    if (crowded() && elControlsHint.querySelector('.local-action')) {
+      elControlsHint.classList.add('action-only');
       r = elControlsHint.getBoundingClientRect();
     }
     elControlsHint.classList.toggle('hints-off', crowded());
@@ -2385,6 +2451,7 @@ async function initApp() {
   }
 
   function selectMode(mode, exit = null) {
+    instruments?.close(); artViewer?.close();
     if (sledding.active) sledding.quit(mode === 'person');
     // (a landmark's flyover doesn't follow the player into another vehicle)
     endChampionFlyover();
@@ -2402,7 +2469,8 @@ async function initApp() {
   // makes on its own: thrown off a bike, knocked off by a car (controllers.js setMode)
   let selectingMode = false;
   controllerManager.onExitBlocked = () => showNotice('No room to get out. Move the car a little.');
-  controllerManager.onDoorShut = at => audioSystem.cue('door', at, 0.9);
+  controllerManager.onDoorOpen = at => audioSystem.carDoor(at, 'open');
+  controllerManager.onDoorShut = at => audioSystem.carDoor(at, 'shut');
   controllerManager.onModeChange = (mode) => {
     // Both the door and the mode switch come through here, once per entry.
     const car = controllerManager.entities.car;
@@ -2860,6 +2928,8 @@ async function initApp() {
   }
 
   function getInOrOut() {
+    if (instruments.active) { instruments.close(); return; }
+    if (artViewer.active) { artViewer.close(); return; }
     if (mapSystem.isFullMapOpen) return;
     const cm = controllerManager;
     const was = cm.activeMode;
@@ -2871,12 +2941,32 @@ async function initApp() {
     if (was === 'person' && golf.active) { golf.quit(); return; }
     if (was === 'person' && fishing.active) { fishing.quit(); return; }
     if (was === 'person' && hookGame.active) { hookGame.quit(); return; }
-    if (was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus) {
+    const free = was === 'person' && !p.sitting && !p.swing && !p.fallen && !p.chute && !p.onBus;
+    if (free || (was === 'dog' && !dog.passenger.exiting)) {
+      const lift = towerLift();
+      if (lift) {
+        teleportTo(lift.x, lift.z, lift.heading, 0, lift.floor);
+        showNotice(lift.notice, 2);
+        return;
+      }
+      const keys = keyboardAt(cm.getActiveEntity().position, cm.walkIns);
+      if (keys) {
+        if (free && keys.seat) cm.sitDown(keys.seat);
+        instruments.open(keys);
+        return;
+      }
+      const slides = projectorAt(cm.getActiveEntity().position,cm.walkIns);
+      if (slides) { slides.toggle(audioSystem); return; }
+      const work = nearbyArt();
+      if (work) { artViewer.open(work); return; }
+    }
+    if (free) {
       if (dog.enter()) return;
       const hill = sledding.launchAt(p.position);
       if (hill) { toSledHill(hill); return; }
       const disc = discTeeAt(p.position.x, p.position.z);
       if (disc) { discGolf.start(disc); return; }
+      if (paintedRock.near(p.position)) { paintRock(); return; }
       const tee = teeToPlay(p);
       if (tee >= 0) { golf.start(tee); return; }
       const spot = spotToFish(p);
@@ -3340,7 +3430,9 @@ async function initApp() {
       const open = e.newState === 'open';
       if (invoker) invoker.classList.toggle('is-open', open);
       if (!open) document.querySelectorAll(`#compact-bar [popovertarget="${pop.id}"]`).forEach((b) => b.classList.remove('is-open'));
-      if (!open) return;
+      if (open) position();
+    });
+    function position() {
       // on a touch screen or in a narrow window every list opens from the one bar at the bottom, lined up under its own button
       const shown = document.getElementById('compact-bar');
       const bar = shown && getComputedStyle(shown).display !== 'none' ? shown : null;
@@ -3355,7 +3447,19 @@ async function initApp() {
       let above = pop.dataset.side === 'above';
       // The camera control moves to the top on touch screens; open toward the available space.
       if ((above ? spaceAbove : spaceBelow) < 160) above = spaceAbove > spaceBelow;
-      if (pop.id === 'calendar-popover') {
+      if (pop.id === 'teleport-popover') {
+        // The keyboard may occupy most of a landscape phone without
+        // changing the layout viewport. Use the visible part for results.
+        const view = window.visualViewport;
+        const right = Math.max(8, window.innerWidth - align.getBoundingClientRect().right);
+        pop.style.right = `${Math.min(right, Math.max(8, window.innerWidth - 314))}px`;
+        if (view && view.height + 70 < window.innerHeight) {
+          pop.style.top = `${view.offsetTop + 6}px`;
+          pop.style.bottom = 'auto';
+          pop.style.maxHeight = `${Math.max(0, view.height - 12)}px`;
+          return;
+        }
+      } else if (pop.id === 'calendar-popover') {
         pop.style.right = 'auto';
         pop.style.left = `${Math.max(8, Math.min(window.innerWidth - 344, align.getBoundingClientRect().left))}px`;
       } else if (barBtn && barBtn.id === 'cb-mode') {
@@ -3374,7 +3478,13 @@ async function initApp() {
         pop.style.top = `${r.bottom + 8}px`;
         pop.style.maxHeight = `${spaceBelow}px`;
       }
-    });
+    }
+    if (pop.id === 'teleport-popover') {
+      const reposition = () => { if (pop.matches(':popover-open')) position(); };
+      window.addEventListener('resize', reposition);
+      window.visualViewport?.addEventListener('resize', reposition);
+      window.visualViewport?.addEventListener('scroll', reposition);
+    }
   });
 
   modeButtons.forEach((btn) => {
@@ -3531,7 +3641,7 @@ async function initApp() {
   }
   // the pad, each frame: the flyover button while the card is up; Back or moving ends the flyover
   function championPad(pad) {
-    if (!pad) return;
+    if (!pad || paintedRock.active) return;
     if (championFlying) {
       if ((pad.pressed & (CHAMPION_CONTROLS.back | CHAMPION_CONTROLS.flyover)) || Math.hypot(pad.lx, pad.ly) > 0.4 || pad.rt > 0.2 || pad.lt > 0.2) endChampionFlyover();
     } else if ((championShown || viewLandmark) && (pad.pressed & CHAMPION_CONTROLS.flyover)) startChampionFlyover();
@@ -3600,7 +3710,7 @@ async function initApp() {
     if (split >= 0) {
       place = label.slice(0, split);
       streets = label.slice(split + 3);
-    } else if (placeNames.has(label) || (!label.includes(' & ') && !roadNames.has(label))) {
+    } else if (arrival?.label === label || placeNames.has(label) || (!label.includes(' & ') && !roadNames.has(label))) {
       place = label;
       streets = '';
     }
@@ -3662,9 +3772,11 @@ async function initApp() {
   // the landmark last teleported to, and where the player landed for it (the teleport buttons, below)
   let arrival = null;
   function teleportTo(x, z, heading = Math.PI, lookUp, floor = null, target = null) {
+    instruments?.close(); artViewer?.close();
     sledding.quit();
     discGolf.quit();
     arrival = null;
+    locationText = ''; // No need to wait for a corner to settle after a jump across town.
     endChampionFlyover();
     trafficSystem.onPlayerTeleport?.();
     const destination = controllerManager.teleportActiveTo(x, z, heading, floor, target);
@@ -3680,12 +3792,17 @@ async function initApp() {
   }
 
   let mapOpenedAt = null; // when the full map last opened (the frame stops drawing the city under it)
+  const tripMenu = document.getElementById('teleport-popover');
+  const destinations = readDestinations(tripMenu, walkInsPart.made.entrances());
   const mapSystem = new CityMapSystem({
+    destinations,
+    storefronts: signsPart.made.fronts,
     controllerManager,
     cameraSystem,
     trafficSystem,
     allBlocks: cityBlocks.allBlocks,
     onToggle: (open) => {
+      if (open) { instruments?.close(); artViewer?.close(); }
       mapOpenedAt = open ? performance.now() : null;
       if (open) birding?.stop();
       if (open) passport.view.hideImprint();
@@ -3701,6 +3818,18 @@ async function initApp() {
       }
     },
     onTeleport: (x, z, target) => {
+      if (target?.storefront) {
+        const front = target.storefront;
+        const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
+        const mode = footArrivalMode(current, 'storefront');
+        const lift = (touchControls.available ? 1 : .72) + (mode === 'dog' ? .24 : 0);
+        const at = visit(x + front.nx * 2.8, z + front.nz * 2.8, Math.atan2(-front.nx, -front.nz), lift, mode,
+          { storefront: true, lookAt: front });
+        if (Math.hypot(x - at.x, z - at.z) < 21) markArrival(at, front.name);
+        return at;
+      }
+      const hook = hookGame.arrive;
+      if (hook && hook.x === x && hook.z === z) return visit(x, z, Math.atan2(hookGame.frame.f.x, hookGame.frame.f.z));
       const stop = southBandemer.find(p => p.x === x && p.z === z) || tailgatePlaces(LIFE).find(p=>p.x===x && p.z===z);
       if (stop) return visit(x,z,stop.heading);
       if (controllerManager.activeMode === 'dog' || controllerManager.activeMode === 'person') {
@@ -3713,6 +3842,24 @@ async function initApp() {
       if (entrance) return visitEntrance(entrance);
       if (target?.address || target?.street) return teleportTo(x, z, target.heading ?? Math.PI, 0, null, target);
       return toFishingSpot(x,z) || teleportTo(x,z);
+    }
+  });
+  const refreshTrips = filterTeleport(tripMenu, destinations.concat(activities(LANDMARKS)), {
+    searchMap(query) {
+      mapSystem.toggleFullMap(true);
+      mapSystem.elSearchInput.value = query;
+      mapSystem.search(query);
+    },
+    shops(query) {
+      return mapSystem.findShops(query).slice(0, 6).map(({ front, distance, rank }) => {
+        const street = nearestRoads(front.x + 4 * front.nx, front.z + 4 * front.nz, 50)[0]?.road.name;
+        const detail = ['Storefront', street, (distance / 1609.344).toFixed(1) + ' mi'].filter(Boolean).join(' · ');
+        return { name: front.name, detail, exact: rank === 0, point: { x: front.x, z: front.z, storefront: front } };
+      });
+    },
+    visitPoint(point) {
+      closePopovers();
+      mapSystem.onTeleport(point.x, point.z, point);
     }
   });
   const passport = new Passport(controllerManager, mapSystem, {
@@ -3745,6 +3892,7 @@ async function initApp() {
     sledding.setOpen(open);
     document.getElementById('sled-destinations').hidden = !open;
     document.getElementById('sled-legend').hidden = !open;
+    refreshTrips();
     mapSystem.refreshPlaces();
   };
   refreshSledding();
@@ -3755,14 +3903,14 @@ async function initApp() {
 
   // Only take the car if we were actually driving when choosing this destination.
   // Settle the visitor first so parking can't displace the activity's start.
-  function visit(x, z, heading, lookUp, mode = 'person') {
+  function visit(x, z, heading, lookUp, mode = 'person', target = null) {
     const cm = controllerManager;
     const drove = cm.activeMode === 'car';
     // An explicit human-only destination (e.g. the golf course) must
     // also dismount a dog riding under the person controller.
     if (mode === 'person' && cm.dog?.companion?.activity) selectMode('dog');
     if (mode !== cm.activeMode || (mode === 'person' && cm.dog?.companion?.mode === 'person')) selectMode(mode);
-    const at = teleportTo(x, z, heading, lookUp);
+    const at = teleportTo(x, z, heading, lookUp, null, target);
     if (drove) cm.parkForVisit(at, trafficSystem, parkedLife, stillBodies());
     return at;
   }
@@ -3841,11 +3989,18 @@ async function initApp() {
 
   // the Hangouts: a shop to walk into (more-landmarks.js buildWalkIns), arrived at on foot a few steps out from its
   // door, facing it
+  // Keep the name for a quick photo, but don't carry it down the block.
+  function markArrival(at, name) {
+    const road = nearestRoads(at.x, at.z, 50)[0]?.road.name;
+    arrival = { x: at.x, z: at.z, label: road ? `${name} · ${road}` : name };
+  }
   function visitEntrance(e) {
     const d = e.door, ox = d.nx ?? d.x - e.cx, oz = d.nz ?? d.z - e.cz, len = Math.hypot(ox, oz) || 1;
     const x = e.arrive?.x ?? d.x + ox / len * 3.5, z = e.arrive?.z ?? d.z + oz / len * 3.5;
     const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
-    return visit(x, z, Math.atan2(d.x - x, d.z - z), 0, footArrivalMode(current, e.key));
+    const at = visit(x, z, Math.atan2(d.x - x, d.z - z), 0, footArrivalMode(current, e.key));
+    if (e.name && Math.hypot(x - at.x, z - at.z) < 6) markArrival(at, e.name);
+    return at;
   }
   document.querySelectorAll('[data-hangout]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3876,7 +4031,7 @@ async function initApp() {
     renderer, controllerManager, showNotice, saves: avatars,
     phoneTarget: TIER.name === 'phone' ? scenePass.renderTarget : null,
     onActive(open) {
-      if (open) birding?.stop();
+      if (open) { instruments?.close(); artViewer?.close(); birding?.stop(); }
       controllerManager.resetInput();
       controllerManager.keysSuspended = open || mapSystem.isFullMapOpen;
       touchControls.setEnabled(!controllerManager.keysSuspended);
@@ -3889,6 +4044,18 @@ async function initApp() {
       }
     }
   });
+
+  function focusOnExhibit(open) {
+    if (open) birding.stop();
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = open || avatarCreator.open || mapSystem.isFullMapOpen;
+    touchControls.setEnabled(!controllerManager.keysSuspended);
+    gamepadControls.setEnabled(!controllerManager.keysSuspended);
+    hornKey = false;
+    horn.cancel();
+  }
+  artViewer = createArtViewer(focusOnExhibit);
+  instruments = createInstruments(focusOnExhibit, audioSystem, cameraSystem);
 
   // Global keyboard shortcuts for modes (1-5), getting in and out (F), cameras (V, 6, 8, 9, 0), and HUD (H)
   window.addEventListener('keydown', (e) => {
@@ -3935,6 +4102,9 @@ async function initApp() {
         break;
       case 'KeyV':
         cycleCamera(e.shiftKey ? -1 : 1);
+        break;
+      case 'KeyJ':
+        requestPhoto();
         break;
       case 'KeyH':
         if (hudToggleBtn) hudToggleBtn.click();
@@ -3987,6 +4157,95 @@ async function initApp() {
       mapSystem.renderFullMap();
     }
   });
+
+  // Take the next rendered city frame, before WebGL gives it back to the
+  // compositor. Nothing here runs on map, avatar or video frames.
+  let shutter = false, reviewing = null;
+  function canShoot() {
+    return audioSystem.ready && !mapSystem.isFullMapOpen && !avatarCreator.open &&
+      (!controllerManager.keysSuspended || paintedRock.active) && !document.querySelector('dialog[open]:not(#rock-studio)');
+  }
+  function requestPhoto() {
+    if (!canShoot()) return;
+    closePopovers();
+    if (videoRecorder.recording || videoRecorder.starting) {
+      showNotice('Stop recording to take a photo');
+      return;
+    }
+    shutter = true;
+  }
+  for (const button of document.querySelectorAll('[data-shutter]')) button.addEventListener('click', requestPhoto);
+  function pauseForTool() {
+    cameraSystem._clearPointers();
+    gamepadControls.leaveMenu();
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = true;
+    gamepadControls.setEnabled(false);
+    touchControls.setEnabled(false);
+    hornKey = towHold.key = towHold.pad = towHold.touch = false;
+    horn.cancel();
+  }
+  function paintRock() {
+    if (paintedRock.active || reviewing || avatarCreator.open) return;
+    endChampionFlyover();
+    closePopovers();
+    birding?.stop();
+    if (cameraSystem.getActivePreset().category === 'scenic') selectCamera('chase', true);
+    paintedRock.show(controllerManager.entities.person.position);
+    const original = new Set(paintedRock.layers.history);
+    pauseForTool();
+    paintedRock.studio = openRockStudio(paintedRock, controllerManager, cameraSystem, requestPhoto, stored => {
+      paintedRock.studio = null;
+      if (paintedRock.layers.history.some(line => !original.has(line))) passport.book.stamp('art.rock', 'person', 'Painted The Rock');
+      resumeControls();
+      if (!stored) showNotice('Paint will last for this visit', 3);
+    });
+  }
+  function resumePhoto() {
+    reviewing = null;
+    resumeControls();
+  }
+  function resumeControls() {
+    controllerManager.resetInput();
+    controllerManager.keysSuspended = paintedRock.active || avatarCreator.open || mapSystem.isFullMapOpen;
+    touchControls.setEnabled(!controllerManager.keysSuspended);
+    gamepadControls.setEnabled(!controllerManager.keysSuspended);
+  }
+  function photoTitle() {
+    if (paintedRock.active) return 'The Rock';
+    if (birding?.active && (birding.sighting || birding.lunar?.dwell >= 1.4)) return birding.name.textContent;
+    const preset = cameraSystem.getActivePreset();
+    if (preset.category === 'scenic' && preset.id !== 'drone') return preset.name;
+    const { x, z } = preset.category === 'follow' ? controllerManager.getActiveEntity().position : cameraSystem.currentPos;
+    // From a car, name the drive instead of a building behind us.
+    if (controllerManager.activeMode === 'car') {
+      const near = nearestRoads(x,z,18).filter(r => r.road.name && r.dist < r.road.w / 2 + 2);
+      if (near.length) return near.slice(0,2).map(r => r.road.name).join(' & ');
+    }
+    return (arrival?.label || getLocationLabel(x, z, arrival?.id)).split(' · ')[0];
+  }
+  function finishPhoto() {
+    shutter = false;
+    if (!canShoot() || videoRecorder.recording || videoRecorder.starting) return;
+    try {
+      const name = photoTitle();
+      const photo = captureFrame(renderer.domElement);
+      if (birding?.active) birding.releaseAim();
+      pauseForTool();
+      // Fade a held engine note. The first update after review fades it
+      // back in through the normal mix, leaving the sound setting alone.
+      if (audioSystem.master) {
+        const now = audioSystem.context.currentTime;
+        audioSystem.master.gain.cancelScheduledValues(now);
+        audioSystem.master.gain.setTargetAtTime(0, now, .042);
+      }
+      reviewing = reviewPhoto(photo, name || 'Ann Arbor', LIFE, resumePhoto);
+    } catch (error) {
+      resumePhoto();
+      showNotice('Couldn’t capture this view');
+      console.warn('[photo]', error);
+    }
+  }
 
   // Initialize the UI and chase camera around the restored player, or the default taxi on a first visit.
   dog.setFamily(avatars.dog);
@@ -4277,6 +4536,12 @@ async function initApp() {
     warmScanAt = now + warmEvery;
     if (!warming && warmQueue.length) warmQueued();
   }
+  // Walk-ins can submit the real meshes before swapping out a facade.
+  // Wait a task so this frame has restored the camera and render targets.
+  async function prepareInterior(group) {
+    await nextTask();
+    await warmObject(group, false, true);
+  }
   async function warmQueued() {
     warming = true;
     let count = 0;
@@ -4406,6 +4671,11 @@ async function initApp() {
     // the recording's length
     const rawDt = frameAt ? (profAt - frameAt) / 1000 : f.dt;
     frameAt = profAt;
+    if (reviewing) {
+      gamepadControls.supply(f.pads[0]);
+      reviewing.pad(f.pads[0]?.down || 0);
+      return;
+    }
     const frameDt = Math.min(Math.max(f.dt, 0.001), 0.05);
     const dt = controllerManager.crashStep(frameDt, rawDt);
     // The studio occupies the same renderer and freezes the city in place, even mid-jump.
@@ -4449,10 +4719,13 @@ async function initApp() {
     snowBanks.plowStep(dt, controllerManager.entities.car, controllerManager.activeMode === 'car');
 
     // Update 3rd-person controllers, camera, signals, traffic & vehicle collisions, building LODs, and dynamic shadow focus
-    if (!mapSystem.isFullMapOpen) championPad(f.pads[0]);
+    if (!mapSystem.isFullMapOpen && !artViewer.active && !instruments.active) championPad(f.pads[0]);
     gamepadControls.supply(f.pads[0]);
-    birding?.check();
-    gamepadControls.update(dt);
+    if (paintedRock.active) paintedRock.studio.step(dt, f.pads[0]);
+    else {
+      birding?.check();
+      gamepadControls.update(dt);
+    }
     if (mapSystem.isFullMapOpen || dog.controlling) horn.cancel();
     else horn.update(dt, controllerManager.getActiveEntity(), hornKey || gamepadControls.hornHeld || touchControls.hornHeld);
     discGolf.update(dt);
@@ -4468,7 +4741,7 @@ async function initApp() {
     }
     controllerManager.update(dt, elapsed, cameraSystem.initialized ? cameraSystem.currentPos : null);
     const roost = animalsPart.made.cityBirds?.roostCount>0;
-    passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost, birding?.active);
+    passport.update(dt, warmedUp && !mapSystem.isFullMapOpen && !championFlying, spin, roost, birding?.active || paintedRock.active);
     if (discGolf.active) discGolf.syncHand();
     // Smoke, rubber and tyre squeal end when the wheels go under.
     const roadTires = controllerManager.activeMode === 'car' && (controllerManager.entities.car?.immersion ?? 0) <= .05;
@@ -4523,6 +4796,7 @@ async function initApp() {
       }
     }
     cameraSystem.update(dt, elapsed);
+    if (instruments.active) instruments.aim(dt);
     showThrowAim();
     if (discGolf.active) discGolf.view.mark(discGolf.on,cameraSystem.camera);
     if (golf.active) golf.mark(cameraSystem.camera);
@@ -4592,13 +4866,14 @@ async function initApp() {
     liveryPart.made.update(dt, elapsed, cameraSystem.currentPos,
       controllerManager.activeMode === 'person' ? controllerManager.entities.person.position : null, waterSplash, lens);
     planesPart.made.update(dt, lightingSystem.lookId);
+    paintedRock.show(cameraSystem.currentPos);
     shopRoomsPart.made.update(dt, cameraSystem.currentPos, controllerManager, trafficSystem);
     {
       const pp = controllerManager.getActiveEntity().position;
       const walkingDog = controllerManager.activeMode === 'dog' && !dog.riding;
       const companion = walkingDog ? dog.owner.human.position : dog.following ? dog.position : null;
       walkInsPart.made.update(dt, pp.x, pp.y, pp.z, controllerManager.activeMode === 'person' || walkingDog,
-        audioSystem.town.onOpen, companion);
+        audioSystem.town.onOpen, companion, prepareInterior);
     }
     shoeContacts?.update(controllerManager, trafficSystem.peds, cameraSystem.currentPos, elapsed, gatherings);
     scootersPart.made.update(dt, cameraSystem.currentPos, controllerManager.getActiveEntity(), controllerManager.activeMode, rackCue);
@@ -4718,7 +4993,8 @@ async function initApp() {
     checkTick++;
     // the full map, once faded in, covers the whole view: the city isn't drawn under it (nor culled for drawing),
     // which gives the map's own drawing the frame; the canvas keeps the last picture, and closing it draws again
-    const mapCovers = warmedUp && mapSystem.isFullMapOpen && mapOpenedAt != null && performance.now() - mapOpenedAt > 300 && !videoRecorder.recording;
+    const mapCovers = warmedUp && !videoRecorder.recording &&
+      (artViewer.active || (mapSystem.isFullMapOpen && mapOpenedAt != null && performance.now() - mapOpenedAt > 300));
     // the warm-up frame draws every chunk (below); a first frame without one culls as every later frame does
     const warmupFrame = !warmedUp && !warmStart && QUALITY.shadows;
     if (!warmupFrame && !mapCovers) {
@@ -4809,6 +5085,7 @@ async function initApp() {
       if (warmedUp) shopRoomsPart.made.reflect?.(renderer, cameraSystem.camera, lightingSystem, controllerManager, trafficSystem);
       renderPipeline.render();
       if (birding?.active) birding.checkDepth(renderer,scenePass);
+      if (shutter) finishPhoto();
     }
     gpuTime.end();
     mark('render');
@@ -4994,8 +5271,8 @@ async function initApp() {
       // The street corner of the player on the follow cameras, of the camera itself on the scenic ones
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
       updateChampion(now, where);
-      if (arrival && Math.hypot(where.x - arrival.x, where.z - arrival.z) > 25) arrival = null;
-      renderLocation(santaCon.labelAt(where) || getLocationLabel(where.x, where.z, arrival?.id), busLine());
+      if (arrival && Math.hypot(where.x - arrival.x, where.z - arrival.z) > (arrival.label ? 7 : 25)) arrival = null;
+      renderLocation(santaCon.labelAt(where) || arrival?.label || getLocationLabel(where.x, where.z, arrival?.id), busLine());
       // (no notice coming onto the Border to Border Trail: the place name up top already says so)
     }
   }
@@ -5093,10 +5370,15 @@ async function initApp() {
     dispose() {
       ++dateRequest;
       birding?.dispose();
+      artViewer.dispose();
+      instruments.dispose();
       passport.dispose();
       dog.scents.dispose();
       dog.fetch.strays?.dispose();
       dog.games.dispose();
+      paintedRock.dispose();
+      fitLocation?.disconnect?.();
+      reviewing?.close();
       avatarCreator.dispose();
       opening?.draws.dispose();
       startupPrograms?.dispose();

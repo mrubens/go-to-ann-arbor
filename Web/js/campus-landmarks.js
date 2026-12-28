@@ -6,6 +6,9 @@ import { REAL_BUILDINGS } from './building-geodata.js';
 import { polygonContains } from './building-collision.js';
 import { gameTime } from './game-clock.js';
 import { setBellTower } from './burton-bells.js';
+import { buildTowerShell } from './burton-shell.js';
+import { X as TOWER_X, Z as TOWER_Z, FLOOR as GROUND, HALF, BELFRY, EIGHT } from './burton-site.js';
+import { BAYS, DOOR as HILL_DOOR, HEAD, FLOOR, STOOP } from './hill-site.js';
 import { unionWings, LEVEL, COURT, HALL, EAST } from './union-site.js';
 
 // Lamp: three of campus's landmarks modelled by hand in place of the survey's plain blocks, on their real outlines
@@ -26,12 +29,9 @@ const LIMESTONE = [0.85, 0.81, 0.73];
 const LIMESTONE_DARK = [0.74, 0.70, 0.62];
 const BRICK_HILL = [0.55, 0.32, 0.24];
 const BRICK_UNION = [0.52, 0.27, 0.2];
-const COPPER = [0.37, 0.56, 0.49];
 const ROOF = [0.27, 0.27, 0.29];
 const LOUVER = [0.13, 0.12, 0.11];
 const DOOR = [0.2, 0.13, 0.08];
-const CLOCK = [0.94, 0.91, 0.82];
-const GOLD = [0.78, 0.62, 0.28];
 const GLASS = [0.16, 0.2, 0.26];
 
 function builder(palette = null) {
@@ -177,62 +177,14 @@ const groundOf = (ring) => {
   return g;
 };
 
-// Burton Memorial Tower: 58.5 m (192 ft) over its 12.8 m square, the bell chamber's floor at 36.6 m (120 ft)
-function burtonTower(B, site) {
-  const ring = site.ring;
-  const cx = (ring[0] + ring[2] + ring[4] + ring[6]) / 4, cz = (ring[1] + ring[3] + ring[5] + ring[7]) / 4;
-  const g = groundOf(ring) - 0.3;
-  const H = 6.4, BELL = 36.6;
-  const Y = (y) => g + y;
-  // a darker plinth, the shaft, and its four corner piers standing proud of the faces
-  B.box(cx - H - 0.25, cx + H + 0.25, g - 2, Y(1.4), cz - H - 0.25, cz + H + 0.25, LIMESTONE_DARK);
-  B.box(cx - H + 0.3, cx + H - 0.3, Y(1.4), Y(BELL), cz - H + 0.3, cz + H - 0.3, LIMESTONE);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1])
-    B.box(cx + sx * H, cx + sx * (H - 2.6), Y(1.4), Y(BELL + 1.2), cz + sz * H, cz + sz * (H - 2.6), LIMESTONE);
-  for (let side = 0; side < 4; side++) {
-    // three slit windows a floor up the middle of each face, between fluted piers, under limestone spandrels
-    for (let f = 0; f < 8; f++) {
-      const y0 = 4 + f * 3.4;
-      for (const u of [-1.7, 0, 1.7]) B.faceBox(cx, cz, H - 0.3, side, u - 0.35, u + 0.35, Y(y0), Y(y0 + 2.5), 0.02, 0.05, GLASS, B.glass);
-    }
-    for (const u of [-2.55, -0.85, 0.85, 2.55]) B.faceBox(cx, cz, H - 0.3, side, u - 0.16, u + 0.16, Y(3.4), Y(31), 0, 0.16, LIMESTONE_DARK);
-    // the door on the north face, under a stone hood
-    if (side === 0) {
-      B.faceBox(cx, cz, H - 0.3, side, -1.3, 1.3, Y(0), Y(3.6), 0.4, 0.46, DOOR);
-      B.faceBox(cx, cz, H - 0.3, side, -1.9, 1.9, Y(3.6), Y(4.2), 0, 0.8, LIMESTONE_DARK);
-    }
-    // the clock: a cream dial on a stone panel, its ring and hours in gold; its hands turn with the time the game shows
-    // (burtonHands)
-    B.faceBox(cx, cz, H - 0.3, side, -2.6, 2.6, Y(31.2), Y(36.2), 0, 0.12, LIMESTONE_DARK);
-    B.faceDisc(cx, cz, H - 0.3, side, 0, Y(33.7), 2.15, 0.14, GOLD);
-    B.faceDisc(cx, cz, H - 0.3, side, 0, Y(33.7), 1.95, 0.16, CLOCK);
-    for (let h = 0; h < 12; h++) {
-      const a = (h / 12) * Math.PI * 2, r = 1.68;
-      B.faceDisc(cx, cz, H - 0.3, side, Math.cos(a) * r, Y(33.7) + Math.sin(a) * r, h % 3 ? 0.07 : 0.13, 0.18, LOUVER, B.stone, 6);
-    }
-    const [nx, nz] = SIDES[side];
-    DIALS.push({ x: cx + nx * (H - 0.3), y: Y(33.7), z: cz + nz * (H - 0.3), nx, nz });
-  }
-  // a cornice, then the bell chamber, set back, with three tall louvered openings a face
-  B.box(cx - H - 0.15, cx + H + 0.15, Y(BELL), Y(BELL + 1.2), cz - H - 0.15, cz + H + 0.15, LIMESTONE_DARK);
-  const BH = 5.7, TOP = BELL + 12;
-  B.box(cx - BH, cx + BH, Y(BELL + 1.2), Y(TOP), cz - BH, cz + BH, LIMESTONE);
-  for (let side = 0; side < 4; side++) {
-    for (const u of [-2.6, 0, 2.6]) {
-      B.faceArch(cx, cz, BH, side, u, Y(BELL + 2.4), Y(TOP - 1.2), 1.5, 0.01, LOUVER, B.stone);
-      for (let k = 0; k < 9; k++) B.faceBox(cx, cz, BH, side, u - 0.72, u + 0.72, Y(BELL + 2.8 + k * 0.85), Y(BELL + 2.95 + k * 0.85), 0, 0.12, LIMESTONE_DARK);
-    }
-    for (const u of [-1.3, 1.3]) B.faceBox(cx, cz, BH, side, u - 0.22, u + 0.22, Y(BELL + 1.2), Y(TOP), 0, 0.2, LIMESTONE);
-  }
-  // stepped setbacks, then a copper roof
-  B.box(cx - BH - 0.2, cx + BH + 0.2, Y(TOP), Y(TOP + 0.8), cz - BH - 0.2, cz + BH + 0.2, LIMESTONE_DARK);
-  B.box(cx - 4.9, cx + 4.9, Y(TOP + 0.8), Y(TOP + 3), cz - 4.9, cz + 4.9, LIMESTONE);
-  B.box(cx - 4.1, cx + 4.1, Y(TOP + 3), Y(TOP + 4.8), cz - 4.1, cz + 4.1, LIMESTONE);
-  B.box(cx - 4.3, cx + 4.3, Y(TOP + 4.8), Y(TOP + 5.3), cz - 4.3, cz + 4.3, LIMESTONE_DARK);
-  B.hip(cx - 4.0, cx + 4.0, cz - 4.0, cz + 4.0, Y(TOP + 5.3), Y(58.5), COPPER);
-  // the bells hang in the chamber (burton-bells.js)
-  setBellTower({ x: cx, y: Y(BELL + 6), z: cz });
-  return { minX: cx - H - 0.3, maxX: cx + H + 0.3, minZ: cz - H - 0.3, maxZ: cz + H + 0.3, maxY: Y(58.5) };
+// The middle floors are closed. The lobby and two upper flights have
+// their own walls in burton-tower.js. Keep the hands and hour strike
+// in the city even with the distant interior unloaded.
+function burtonTower(B) {
+  buildTowerShell(B, DIALS, SIDES, LIMESTONE, LIMESTONE_DARK);
+  setBellTower({ x:TOWER_X, y:GROUND + BELFRY + 5.52, z:TOWER_Z });
+  return { minX:TOWER_X-HALF, maxX:TOWER_X+HALF, minZ:TOWER_Z-HALF, maxZ:TOWER_Z+HALF,
+    minY:GROUND+4.27, maxY:GROUND+EIGHT-.21, keepsSurvey:true };
 }
 
 // Hill Auditorium: its lobby front along North University, the hall behind it (built facing north and mirrored to face
@@ -245,12 +197,21 @@ function hillAuditorium(B, site) {
   // a stone frieze, a row of modillions and the cornice over them; a low hipped roof with two ventilators on its
   // ridge; and at the back the taller stage house, blind brick but for a few small windows, its loading door and the
   // stage door under a little stone hood
-  const hx0 = 742.6, hx1 = 795.4, hz0 = 39.2, hz1 = 81.4;
-  const hall = [hx0, hz0, hx1, hz0, hx1, hz1, hx0, hz1];
+  // After mirroring, the back wall runs from z 30.1 to 31.3,
+  // between the tower lobby and the back of the organ at 31.44.
+  const hx0 = 742.6, hx1 = 795.4, hz0 = 39.2, hz1 = 79.4;
   const hcx = (hx0 + hx1) / 2, hcz = (hz0 + hz1) / 2, hw = (hx1 - hx0) / 2, hd = (hz1 - hz0) / 2;
-  B.prism(hall, g - 2, Y(3), LIMESTONE_DARK);
-  B.prism(hall, Y(3), Y(15.5), BRICK_HILL, ROOF);
-  B.box(hx0 - 0.15, hx1 + 0.15, Y(2.8), Y(3.1), hz0 - 0.15, hz1 + 0.15, LIMESTONE);
+  // Side walls and cornices have open centres. The former full-width
+  // slabs sliced across the stage, the seats and the balcony sightline.
+  function band(over, lo, hi, colour) {
+    const a = hx0 - over, b = hx1 + over, c = hz0 - over, d = hz1 + over;
+    B.box(a, b, lo, hi, d - 1.2, d, colour);
+    for (const [x, X] of [[a, a + 1.2], [b - 1.2, b]]) B.box(x, X, lo, hi, c, d - 1.2, colour);
+    for (const [x, X] of [[a + 1.2, 752], [786.7, b - 1.2]]) B.box(x, X, lo, hi, c, c + .5, colour);
+  }
+  band(0, g - 2, Y(3), LIMESTONE_DARK);
+  band(0, Y(3), Y(15.5), BRICK_HILL);
+  band(.15, Y(2.8), Y(3.1), LIMESTONE);
   for (const side of [1, 3]) {
     // u runs along the side; the front's wings cover its first 6 m
     const u0 = side === 1 ? -hd + 6.5 : -hd + 0.5, u1 = side === 1 ? hd - 0.5 : hd - 6.5, n = 7, bay = (u1 - u0) / n;
@@ -274,20 +235,22 @@ function hillAuditorium(B, site) {
     }
   }
   // the frieze, the modillions under the cornice, the cornice
-  B.box(hx0 - 0.2, hx1 + 0.2, Y(15.2), Y(16.1), hz0 - 0.2, hz1 + 0.2, LIMESTONE);
+  band(.2, Y(15.2), Y(16.1), LIMESTONE);
   for (const side of [1, 2, 3]) {
     const half = side === 2 ? hd : hw, len = side === 2 ? hw : hd;
     for (let u = -len + 0.4; u < len - 0.3; u += 0.8) B.faceBox(hcx, hcz, half, side, u - 0.12, u + 0.12, Y(16.1), Y(16.35), 0.2, 0.6, LIMESTONE_DARK);
   }
-  B.box(hx0 - 0.7, hx1 + 0.7, Y(16.35), Y(16.8), hz0 - 0.7, hz1 + 0.7, LIMESTONE);
-  B.hip(hx0 - 0.4, hx1 + 0.4, hz0 - 0.4, hz1 - 12, Y(16.8), Y(21.2), ROOF);
+  band(.7, Y(16.35), Y(16.8), LIMESTONE);
+  B.hip(hx0 - 0.4, hx1 + 0.4, hz0 - 0.4, hz1 - 10, Y(16.8), Y(21.2), ROOF);
   for (const x of [hcx - 8, hcx + 8]) {
     B.box(x - 1.3, x + 1.3, Y(19.5), Y(21.9), hz0 + 12, hz0 + 14.6, [0.35, 0.36, 0.36]);
     B.hip(x - 1.6, x + 1.6, hz0 + 11.7, hz0 + 14.9, Y(21.9), Y(22.7), ROOF);
   }
   // the stage house at the back: brick to 21 m, a stone band and coping, its own low hip
-  const sz0 = hz1 - 13, sx0 = hx0 + 2, sx1 = hx1 - 2;
-  B.box(sx0, sx1, Y(15.5), Y(21), sz0, hz1, BRICK_HILL);
+  const sz0 = hz1 - 11, sx0 = hx0 + 2, sx1 = hx1 - 2;
+  for (const [x, X] of [[sx0, sx0 + 1], [sx1 - 1, sx1]]) B.box(x, X, Y(15.5), Y(21), sz0, hz1, BRICK_HILL);
+  B.box(sx0, sx1, Y(15.5), Y(21), hz1 - 1, hz1, BRICK_HILL);
+  B.box(sx0, sx1, Y(16.8), Y(21), sz0, sz0 + .5, BRICK_HILL);
   B.box(sx0 - 0.15, sx1 + 0.15, Y(20.4), Y(21.3), sz0 - 0.15, hz1 + 0.15, LIMESTONE);
   B.hip(sx0 - 0.3, sx1 + 0.3, sz0 - 0.3, hz1 + 0.3, Y(21.3), Y(23.4), ROOF);
   // its back wall (south): a stone band at each floor, a few small windows high up, the loading door and stage door
@@ -302,9 +265,22 @@ function hillAuditorium(B, site) {
   // the lobby front: limestone base, five tall arched windows between giant pilasters, an entablature and cornice
   const fx0 = 751.8, fx1 = 786.9, fz = 27.9, fz1 = 44;
   const fcx = (fx0 + fx1) / 2, half = (fz1 - fz) / 2, fcz = (fz + fz1) / 2;
-  B.box(fx0, fx1, g - 2, Y(4.2), fz, fz1, LIMESTONE_DARK);
-  B.box(fx0, fx1, Y(4.2), Y(15), fz + 0.4, fz1, BRICK_HILL);
-  B.box(fx0 - 0.2, fx1 + 0.2, Y(15), Y(16.6), fz, fz1, LIMESTONE);
+  const lintel = FLOOR + HEAD;
+  B.box(fx0, fx1, g - 2, FLOOR - .02, fz, hz0, LIMESTONE_DARK);
+  let left = fx0;
+  for (const u of [...BAYS].sort((a,b) => a - b)) {
+    B.box(left, fcx + u - HILL_DOOR / 2, FLOOR - .02, lintel, fz, fz + .24, LIMESTONE_DARK);
+    left = fcx + u + HILL_DOOR / 2;
+  }
+  B.box(left, fx1, FLOOR - .02, lintel, fz, fz + .24, LIMESTONE_DARK);
+  B.box(fx0, fx1, lintel, Y(5.54), fz, fz + .45, LIMESTONE_DARK);
+  B.box(fx0, fx1, Y(5.54), Y(15), fz + .4, fz + .65, BRICK_HILL);
+  for (const [x, X] of [[fx0, fx0 + .35], [fx1 - .35, fx1]]) {
+    B.box(x, X, g - 2, Y(5.54), fz, hz0, LIMESTONE_DARK);
+    B.box(x, X, Y(5.54), Y(15), fz + .4, hz0, BRICK_HILL);
+    B.box(x - .2, X + .2, Y(15), Y(16.6), fz, hz0, LIMESTONE);
+  }
+  B.box(fx0 - .2, fx1 + .2, Y(15), Y(16.6), fz, fz + .6, LIMESTONE);
   B.box(fx0 - 0.5, fx1 + 0.5, Y(16.6), Y(17.3), fz - 0.4, fz1, LIMESTONE_DARK);
   B.box(fx0 + 0.6, fx1 - 0.6, Y(17.3), Y(18.6), fz + 0.4, fz1 - 0.6, LIMESTONE);
   // (faces seen from the north: u along the face runs east to west)
@@ -322,18 +298,20 @@ function hillAuditorium(B, site) {
     // mullions and a transom in each window
     B.faceBox(fcx, fcz, half, 0, u - 0.06, u + 0.06, Y(5.6), Y(13.4), -0.32, -0.28, LIMESTONE);
     B.faceBox(fcx, fcz, half, 0, u - (bay - 2.4) / 2, u + (bay - 2.4) / 2, Y(10.2), Y(10.4), -0.32, -0.28, LIMESTONE);
-    // a door under each, under a limestone lintel, up three steps
-    B.faceBox(fcx, fcz, half, 0, u - 1.1, u + 1.1, Y(0.9), Y(3.6), 0.01, 0.05, DOOR);
-    B.faceBox(fcx, fcz, half, 0, u - 1.5, u + 1.5, Y(3.6), Y(4.0), 0, 0.25, LIMESTONE);
+    B.faceBox(fcx, fcz, half, 0, u - 1.55, u + 1.55, lintel, Y(5.54), 0, .25, LIMESTONE);
+    for (const s of [-1, 1]) {
+      const edge = u + s * HILL_DOOR / 2;
+      B.faceBox(fcx, fcz, half, 0, edge, edge + s * .14, FLOOR, lintel, 0, .12, LIMESTONE);
+    }
   }
-  for (let k = 0; k < 3; k++) B.faceBox(fcx, fcz, half, 0, -W / 2 + 1, W / 2 - 1, g - 1, Y(0.3 * (3 - k)), 0, 0.5 + k * 0.45, LIMESTONE_DARK);
+  STOOP.forEach((h, i) => B.faceBox(fcx, fcz, half, 0, -W / 2 + 1, W / 2 - 1, g - 1, FLOOR + h, 0, .54 + i * .41, LIMESTONE_DARK));
   // the side wings flanking the front, a storey lower: brick on the stone base, a stone band and cornice, pairs of
   // windows on their fronts and outer sides
   for (const [x0, x1, outer] of [[hx0, fx0, 3], [fx1, hx1, 1]]) {
-    B.box(x0, x1, g - 2, Y(3), hz0 - 0.2, hz0 + 6, LIMESTONE_DARK);
-    B.box(x0, x1, Y(3), Y(12), hz0 - 0.2, hz0 + 6, BRICK_HILL);
-    B.box(x0 - 0.2, x1 + 0.2, Y(11.4), Y(12.7), hz0 - 0.4, hz0 + 6, LIMESTONE);
-    B.box(x0 - 0.1, x1 + 0.1, Y(2.8), Y(3.2), hz0 - 0.3, hz0 + 6, LIMESTONE);
+    B.box(x0, x1, g - 2, Y(3), hz0 - .2, hz0 + .2, LIMESTONE_DARK);
+    B.box(x0, x1, Y(3), Y(12), hz0 - .2, hz0 + .2, BRICK_HILL);
+    B.box(x0 - .2, x1 + .2, Y(11.4), Y(12.7), hz0 - .4, hz0 + .3, LIMESTONE);
+    B.box(x0 - .1, x1 + .1, Y(2.8), Y(3.2), hz0 - .3, hz0 + .3, LIMESTONE);
     const wcx = (x0 + x1) / 2, wcz = hz0 + 2.9, wd = 3.1, ww = (x1 - x0) / 2;
     for (const y of [4.2, 8.0]) {
       for (const du of [-1.1, 1.1]) {
@@ -348,12 +326,12 @@ function hillAuditorium(B, site) {
       }
     }
   }
-  // the hall (with the wings along its front) and the lobby front with its steps, each its own box, so the walks in
-  // front of the wings stay open; the survey's block is dropped (`replaces`) and its neighbors kept
-  const keep = { keepsSurvey: true };
+  // Preserve the survey replacement and a roof for flight. The
+  // ground-level colliders follow the walkable plan in hill-auditorium.js.
   return [
-    { minX: hx0 - 0.2, maxX: hx1 + 0.2, minZ: hz0 - 0.4, maxZ: hz1 + 0.2, maxY: Y(23.4), ...keep, replaces: surveyInside(site.ring) },
-    { minX: fx0 - 0.5, maxX: fx1 + 0.5, minZ: fz - 1.5, maxZ: fz1, maxY: Y(18.6), ...keep }
+    { minX: hx0 - .2, maxX: hx1 + .2, minZ: hz0 - .4, maxZ: hz1 + .2, minY: Y(16.8), maxY: Y(23.4),
+      keepsSurvey: true, replaces: surveyInside(site.ring) },
+    { minX: fx0 - .5, maxX: fx1 + .5, minZ: fz, maxZ: hz0, minY: Y(16.6), maxY: Y(18.6), keepsSurvey: true }
   ];
 }
 

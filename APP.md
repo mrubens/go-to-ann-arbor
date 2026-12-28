@@ -204,6 +204,15 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   to count the visit. A gold dot on Map and Passport stays until you open the book. Each completed collection has a postcard.
   The December hunt and the three seasonal outings have shortcuts to fair-weather dates on the game clock.
   Return to now restores live time.
+- **Paint The Rock.** Walk up to the boulder at Hill and Washtenaw or choose The Rock in Teleport.
+  Press F or tap the brush. Draw on the stone and drag the background to turn it in view. A and D
+  turn, 1–8 choose colors and the bracket keys change brush size. Arrow keys aim and Space paints.
+  Use Z and Y to undo and redo, C to roll on a new coat, J for a photo and F or Escape to leave.
+  On a controller use X to start, left stick to aim, A to paint and the right stick to turn. Bumpers
+  change color, D-pad up/down changes size, X undoes, Y redoes, right stick click adds a new coat,
+  View takes a photo and B finishes. Painting earns the Outdoor art stamp. The paint stays in this
+  browser or app on this device. It isn't published. See the city's [George Washington Park](https://www.a2gov.org/parks-and-recreation/parks-and-places/george-washington-park-the-rock/)
+  and [Bentley's history](https://bentley.umich.edu/about/collections-magazine/spring-2015/rock-and-role/).
 - **Birds of Ann Arbor**. On foot or afloat, face a bird and hold O. Drag or use the arrow keys to aim.
   With a controller, hold the right stick in and tilt it to aim. A tap still recenters the camera.
   On touch, tap the binoculars, drag to aim and tap the × to lower them. Keep the same animal in sight
@@ -236,6 +245,13 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
   simulated. Opening hours follow [Pioneer](https://www.michigangamedayparking.com/rules-regulations),
   [Golf & Outing](https://www.aagoc.org/parking) and
   [Michigan Athletics](https://mgoblue.com/sports/2017/6/16/michigan_football_parking_inventory).
+- **Find a place**. Type a name or activity in Teleport. Try `inside` for places you can enter, `coffee`,
+  `carillon`, `UGLi` or `Gallup fishing`. The menu follows the snow cover as the golf courses and sledding
+  hills switch over. Use ↑ and ↓ to choose a result, Enter to go and Escape to clear the search.
+  If you enter an address, choose **Search on Map**. The full map also knows the front doors of the walk-in
+  buildings and the Hook Game on Blank Slate's porch.
+  Teleport and Map also search the names on shop signs. Try `Grizzly Peak` or `Joe's Pizza`.
+  A **Storefront** result puts you outside facing the shop. If you drove, your car parks nearby.
 - **The city**: time of day from the buttons at the top, Teleport (every landmark: Main Street, the Diag, Burton Tower,
   Kerrytown, the Big House, the Arb, Gallup Park, the Cascades, Hill, the Union, UMMA, the library, Crisler, Amtrak, the Gandy Dancer, Graffiti Alley, the League, Rackham, Yost, the Farmers Market, Tower Plaza, Huron High, Ann Arbor Airport (outside the city, its apron by the FBO); and places in the outer neighborhoods, not modelled landmarks, their buildings the city's survey: Briarwood, Pioneer High, Arbor Hills, Buhr Park, County Farm Park, Leslie Park, Skyline High, Veterans Memorial Park), M the full map (the city limits dashed) (true north up), H hides the HUD, N sound, and the reset button (after sound) puts the car, bike, kayak, helicopter and walker back at their starts (`resetGame` in `main.js`).
 - **A controller** works too (`gamepad-controls.js`): left stick move or steer, right stick look, RT and LT gas and
@@ -369,9 +385,12 @@ the city's inventory, traffic and people; Michigan Stadium ("the Big House") mod
     leaves the foundation below floor 0 plain; `buildings.js` lifts their colliders, details and billboards with them) and landmarks under their lot
     (`groundUnder`), and the facade shader counts storeys from there (the `ground` attribute of `createFacadeBoxes` and
     `createBuildingFootprints`).
-    The cutting is the slowest part of a start, so it's done once and saved: the height maths and the cut itself are
-    plain functions in `ground-core.js`, run on several cores by `drape-worker.js` (each long triangle halved to 200 m
-    first, so the one road quad over the town is shared out too); the draped layers, already in 800 m tiles, are saved
+    The published game shares up to four workers (two on a phone) across the first cuts of streets, yards,
+    parks and road markings. Each keeps a copy of the survey until the last marking goes down. The game
+    releases those workers before compiling shaders. A single worker handles new tiles during play. Run
+    `node Assets/Tools/check-ground-reuse.mjs light` to check a return trip with the same terrain.
+    The workers in `drape-worker.js` use `ground-core.js` to cut triangles along the terrain. Long triangles
+    are halved to 200 m first so several cores can work on a single large road. The game saves the results
     in IndexedDB (a database per city part, `ground-layers-<part>`), keyed by a fingerprint of the heights, river,
     bridges, the cutting code and each layer's own geometry, and read back on later starts. setOnTerrain answers a
     promise when it has layers to cut; main.js awaits it in the grid and street-details parts. Under the city the
@@ -892,6 +911,10 @@ More from the generator, each in `GEO`:
     at Washtenaw Dairy for the bell and cooler. Listen for the scoop at the case the server is
     working on. At Argus, listen for the doors, the espresso machine as the barista reaches
     for the lever, and the rustle of a paper bag at checkout.
+  - Hill, Rackham, the museums and libraries have a quiet room tone. In campus gathering
+    spaces, voices occasionally rise above it while the building is open.
+  - Car doors play a latch as the door swings out and a thump as it shuts. Parked drivers
+    use the same cues. The synthesized close covers a missing or still-loading recording.
   - Dogs' tags jingle as they set off, their nails tap on hard paths and they catch their
     breath after a run. G slips the leash in dog mode. Listen for the clasp on reattachment.
     On dry fall days, shoes and paws crunch the leaves under trees. Racket and bat sounds
@@ -908,6 +931,13 @@ More from the generator, each in `GEO`:
     include equal padding at both ends, with matching audio at the loop seam. The decoder
     trims to the length in `LOOPS` or the take count times the slot length in `PACKS`.
     The mix clears local loops on mute and teleport.
+    Keep originals privately until the downloads are verified. On a Mac with a new Python install,
+    if the downloader reports a missing issuer, check the same interpreter with
+    `python3 -I -c "import ssl; print(ssl.create_default_context().cert_store_stats())"`.
+    If there are no trusted roots, use the installer’s Install Certificates.command or point
+    `SSL_CERT_FILE` at the Mac’s `/etc/ssl/cert.pem` for that process. Keep HTTPS verification on.
+    After committing sound changes, `node Assets/Tools/check-city-sounds.mjs --release` uses Git and
+    FFmpeg to check that each file matches the commit and that every take decodes and has signal.
   - To check these behaviors, run `node Assets/Tools/check-city-sounds.mjs`,
     `node Assets/Tools/check-neighborhood-sounds.mjs`, `node Assets/Tools/check-town-sounds.mjs`
     and `node Assets/Tools/check-bandemer.mjs`.
@@ -1144,14 +1174,60 @@ Rivian R1S (from the SUV) and R1T (from the pickup) join them: oval corner headl
   and the blind stage house toward Ingalls Mall, as the real one stands. The Union is in high
   detail with `wallKit`: leaded Tudor-arched windows in stone frames, oriels, buttresses, battlements, the octagonal-
   turreted tower and the State Street frontispiece with its portal. Their colliders follow the buildings, each
-  dropping the survey's blocks it stands for (`replaces`) and keeping its neighbors: Hill's hall (with the wings along
-  its front) and its lobby front with the steps are two boxes, so the walks in front of the wings stay open; the
-  Union's follows its outline in 4 m strips (`strips`), roof at the battlements and the tower to its top, and its
-  survey block's south wing, which the model doesn't draw, is cut back to that wing (`reshapes`).
+  dropping the survey blocks they stand for (`replaces`) and keeping their neighbors. The Union's collider follows
+  its outline in 4 m strips (`strips`), roof at the battlements and tower to its top. Its survey block is cut back
+  to the south wing (`reshapes`).
+- Hill Auditorium opens onto North University through five pairs of doors. Walk through the lobby to the main
+  floor, take either side staircase to the mezzanine and balcony, or follow the aisles to the stairs up to the
+  stage. Use F beside an empty aisle seat or lobby bench to sit. The room is an interpretation
+  with fewer rows and wider aisles for walking. See the [U-M drawings](https://smtd.umich.edu/wp-content/uploads/2022/06/HillAuditorium.18x24.pdf),
+  [lobby plans](https://smtd.umich.edu/wp-content/uploads/2022/06/HillLobbies.pdf), [UMS seating chart](https://ums.org/wp-content/uploads/2016/01/ums-hill-auditorium-seatmap.pdf)
+  and [restoration photographs](https://albertkahn.com/portfolio/hill-auditorium-university-of-michigan).
+  `hill-site.js` supplies the same curved rows and stairs to collision and rendering. `hill-auditorium.js`
+  prepares the room as you approach on foot. The hall and the instanced chairs in `hill-hall.js` share one
+  sheet of finishes (`hill-art.js`). They are released when you leave. Run `node Assets/Tools/check-hill.mjs`.
+- To play the grand piano, search for “piano” in Teleport or the map. At Hill, follow the center aisle
+  to the stage, take the steps on your left, then press F at the bench or tap Play piano. The keys on
+  stage move as you play. Tap or drag across them, or use A S D F G H J K for the white keys and the
+  letters on the black keys for sharps. Use ← and → to reach all 88 keys. Hold Space to sustain or
+  Shift to play softly. Tap either pedal to latch it. On a controller, choose a key with the stick or
+  D-pad, hold A to play, change octaves with the bumpers, press Y to sustain or D-pad down for soft.
+  Leave with Esc, B or the close button. Press F again or walk to get up.
+  `piano-keys.js` supplies the same key positions to the stage mesh and touch targets. The five
+  isolated strikes in `piano.mp3` load near the bench. `piano-sound.js` tunes them by measured pitch
+  and can synthesize a note locally if the file isn't ready. Run `node Assets/Tools/check-piano.mjs`.
+- At UMMA, enter through the glass doors from State Street or campus, or climb the steps of Alumni
+  Memorial Hall. Both wings stay open for exploration year round. Stand near a work and face it to see
+  **View art**. Use F or the touch prompt, zoom with the wheel, pinch or + and −, drag to pan, and
+  press Esc or F to return. Drag the ceramics at their original zoom to turn them. With a controller
+  use the interaction button, sticks and triggers. The long view over Ann Arbor and the campus in
+  1907 is upstairs. The [café](https://umma.umich.edu/umma-cafe/) serves coffee downstairs from
+  8 a.m. on weekdays and 11 a.m. on weekends until 5 p.m. Ann Arbor time.
+  The game has its own exhibition and floor plan. See the [museum notes](Assets/Tools/campus-buildings.md#university-of-michigan-museum-of-art)
+  and the [image credits](Web/assets/umma/sources.json). Run `node Assets/Tools/check-umma.mjs`.
+- At Rackham, climb the steps on Washington Street. Take either staircase up to the reading room
+  overlooking Ingalls Mall or go through the blue doors into the auditorium. Use F under the
+  projector at the middle entrance or beside the lectern on stage to start or stop the slide show.
+  Sit at the end of a row to watch. The six trees in the show can all be found around town.
+  See the [building notes](Assets/Tools/campus-buildings.md#rackham) and run
+  `node Assets/Tools/check-rackham.mjs`.
+- At the Michigan League on Ingalls Mall, turn left at the information desk for the lounge.
+  The fire burns in cold weather. Go straight on to the gallery for the garden doors and the route
+  between Washington and North University. At the stairs, climb to the ballroom or continue south
+  to Maizie's on the ground floor. Use F or the touch prompt at the espresso counter for coffee,
+  then again to take a sip. The game has people here from 7 a.m. to 11 p.m. and serves coffee until
+  6 p.m. Doors to the public rooms stay open all night. See the [building notes](Assets/Tools/campus-buildings.md#michigan-league)
+  and run `node Assets/Tools/check-league.mjs`.
+- Enter Burton Memorial Tower from Ingalls Mall or the north door. Use F at the elevator to travel to floor 8.
+  Climb the two flights to the belfry, walk around the bells and press F in the playing cabin. Ring individual
+  bells with A through K and the raised row of keys above them. Hold Shift for a softer strike, switch octaves
+  with the arrows, or tap and slide on the wooden handles. A controller uses left/right, A, the shoulder buttons
+  and B to leave. The bell sound follows the city sound switch. The keyboard uses the same two buffers as the clock.
+  See [the tower notes](Assets/Tools/campus-buildings.md#burton-memorial-tower) and run `node Assets/Tools/check-burton.mjs`.
 - Burton Tower keeps time. Its four clocks' hands are one instanced mesh of 8 quads (`burtonHands` in
   campus-landmarks.js, kept out of the merges), turned at most once a second as drawn by the time the game shows
   (game-clock.js `gameTime`: Ann Arbor's real time, America/Detroit, under Now; a preset stands still at its own hour:
-  Midday 12:00, Golden Hour 7:30, Blue Hour 8:40, Night 11:00; lighting.js `applyPreset` sets which). Its bells
+  Midday 12:00, Golden Hour 7:30, Blue Hour 8:40, Night 11:00; lighting.js `applyPreset` sets which). Its automatic chimes
   (burton-bells.js) ring under Now only, as the music school says the Baird Carillon does: the Westminster Quarters on
   five heavy bells (in E-flat: G, F, E-flat, B-flat) each quarter hour from 9:15 a.m. to 9 p.m., the 12-ton bourdon
   (E-flat, an octave under) striking the hours. Each bell is synthesized (hum, prime, minor-third tierce, quint,
@@ -1177,6 +1253,15 @@ Rivian R1S (from the SUV) and R1T (from the pickup) join them: oval corner headl
   the streets to the middle of the best one (`bestRoad`: whole word, then major, then shortest), an address to the house.
 
 - PFAS foam: river-pfas.js reads Michigan EGLE's Huron River PFAS sampling (nearest site to town, Barton Pond) at start; PFOS against the 12 ppt state limit sets waterDisturb.pfas (0-1), which the water shader (tsl-materials.js pfasFoam) turns into drifting off-white foam rafts, thicker in the cascades. Offline it uses the last known reading.
+- **Photos.** Press J or choose Take a photo from the camera menu. There's a shutter in clean view and
+  in the binoculars. The city pauses on a frame with no controls, labels or lens mask. Save it as is
+  or crop it to a square, 4:5 or 16:9. Drag or use the arrows to move the crop. Postcard adds an editable
+  title and a Burton Tower postmark with the in-game date. Identified birds get their species name.
+  On a controller, select the shutter in the toolbar with View and A. X switches formats, Y changes
+  the crop, the D-pad reframes, A saves and B closes. On a small screen, switch to clean view first.
+  The browser downloads a JPEG. The Mac app uses Pictures → Go To Ann Arbor and the iOS app asks
+  to add the photo to Photos. Share appears where the system accepts file sharing. Nothing is uploaded
+  automatically. Finish any video recording before taking a still.
 - Recording: the top bar's Record button (before sound; main.js makes it if the page predates it) records the 3D view and the city's sound with MediaRecorder (recorder.js), sent a second at a time to Native.swift (`videoStart`/`videoChunk`/`videoEnd`), which writes it to ~/Movies/Go To Ann Arbor and shows it in Finder; without the app it downloads.
 - The helicopter wears an air-ambulance pattern (royal blue over a maize belly and nose, a maize side swoosh with pinstripes, blue/maize fin) with no words or logos (helicopter.js).
 - Getting in (F) prefers the vehicle you face (`facing` in `enterOrExit`). Road-work dirt piles are tall, steep cones (`PILE` in road-work.js, climb limit 1.0) to jump off. Each closed block shows an orange road-work diamond on the minimap and full map (`workSites`, `drawWorkSign` in city-map.js).

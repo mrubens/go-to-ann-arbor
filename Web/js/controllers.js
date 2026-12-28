@@ -1,3 +1,4 @@
+import { approachShop } from './storefront-search.js';
 import { playerRunabout } from './runabout.js';
 import { boatEye } from './boat-seat.js';
 import { turnLights } from './car-signals.js';
@@ -25,6 +26,7 @@ import {
   inTown,
   freewayAt,
   isTypingInField,
+  nearestRoads,
   blockAt,
   streetZ
 } from './city-config.js';
@@ -1236,6 +1238,11 @@ class ThirdPersonControllerManager {
       // below its floor to reach it with the normal step allowance.
       // Test the body and handler at the same level we will restore.
       const entrance = !heli && this.walkIns?.entranceAt?.(p.x, p.z);
+      // Some storefronts have no raised pavement between the glass
+      // and the painted parking strip. Stay out of moving lanes,
+      // including on the fallback search if the frontage is blocked.
+      if (arrival?.storefront && (entrance || (!this.isPointOnSidewalk(p.x, p.z)
+        && nearestRoads(p.x, p.z, 22).some(r => r.dist < r.road.w / 2 - .2)))) return false;
       if (entrance && !onPaws && this.activeMode !== 'person') return false;
       const ramp = !heli && this.parking?.firstRamp?.(p.x, p.z);
       let level = entrance ? Math.max(atY, entrance.door.y) : atY;
@@ -1250,7 +1257,7 @@ class ThirdPersonControllerManager {
       const baseY = heli ? altitude : this.getGroundHeight(p.x, p.z, onPaws ? 'person' : this.activeMode, level);
       // A street can cross open water on a bridge. Keep searches dry
       // while leaving free taps on open water available to swimmers.
-      if ((arrival?.address || arrival?.street) && !heli) {
+      if ((arrival?.address || arrival?.street || arrival?.storefront) && !heli) {
         const together = onPaws || (this.activeMode === 'person' && this.dog?.following);
         const clearance = initial.car ? Math.hypot(initial.hx, initial.hz + Math.abs(initial.centerZ))
           : together ? 2.1 : Math.max(initial.radius, body[entity.type][0]);
@@ -1281,6 +1288,26 @@ class ThirdPersonControllerManager {
       if (onPaws) return entity.owner.landing(p, p.heading ?? heading);
       return true;
     };
+    if (arrival?.storefront && lookAt) {
+      // At a dog's eye level a car parked right behind us would
+      // push the lens all the way to the glass. Check the first
+      // three metres of the over-the-shoulder view before settling.
+      const lens = onPaws && (p => {
+        const s = Math.sin(p.heading), c = Math.cos(p.heading), side = entity.owner.side * 1.2;
+        // landing() may have had to put the handler on the same
+        // side of the leash as the camera to avoid a parked car.
+        const dx = entity.owner.goal.x - p.x, dz = entity.owner.goal.z - p.z;
+        if (dx*s + dz*c < 0 && (dx*c - dz*s)*side > 0) return false;
+        return this.dogSight(p, { x: p.x - 3*s + c*side, y: p.y + 1.2, z: p.z - 3*c - s*side }, false) > .9;
+      });
+      const near = approachShop(lookAt, (px, pz, sidewalk) => {
+        if (sidewalk && !this.isPointOnSidewalk(px, pz)) return null;
+        const p = clampPoint(px, pz);
+        if (!p || p.x !== px || p.z !== pz) return null;
+        return clear(p) ? p : null;
+      }, this.nearColliders(lookAt.x, lookAt.z, 12, false), lens);
+      if (near) return near;
+    }
     const origin = clampPoint(x, z);
     if (clear(origin)) return origin;
     // If traffic occupies the pin, try along the street first. Going
@@ -3057,6 +3084,7 @@ class ThirdPersonControllerManager {
       // the curb to the finished floor lifted the player 22 cm indoors.
       return Math.max(baseY, this.picnicHeight(x, z, feet), this.walkIns?.top(x, z, feet) ?? -Infinity,
         visual ? this.tennisTop?.(x, z, deck) ?? -Infinity : -Infinity,
+        this.creameryPorch?.porchTop(x, z) ?? -Infinity,
         this.agilityTop?.(x, z) ?? -Infinity,
         this.pavilionTop?.(x, z, deck) ?? -Infinity,
         this.railways?.trackTop(x, z, feet) ?? -Infinity,
@@ -4281,7 +4309,7 @@ class ThirdPersonControllerManager {
         p.crowd.end();
         placeEarbuds(p.earbuds, p.rig, !observing && this.earbuds && !helmet?.visible && this.activeMode === 'person');
         const thrown = this.entities.cyclist?._thrown && this.entities.cyclist.helmet?.visible;
-        placeAccessories(p.avatar, p.rig, !(this.viewInside && this.activeMode === 'person'), !helmet?.visible && !thrown);
+        placeAccessories(p.avatar, p.rig, !observing && !(this.viewInside && this.activeMode === 'person'), !helmet?.visible && !thrown);
         if (p.cap) { p.cap.removeFromParent(); p.cap = null; }
         if (!this._capsGone) { this._capsGone = true; for (const c of this.scene.children.filter((o) => o.name.startsWith('PlayerCap'))) c.removeFromParent(); }
       } else if (!p.onBus && !p._charHidden && !this.dog?.companion?.transit) {
@@ -5272,6 +5300,7 @@ class ThirdPersonControllerManager {
     o.hand[0] = 0.16; o.hand[1] = h + 0.13; o.hand[2] = 0.3;
     o.footOffsets = st.footOffsets;
     o.foot[0] = 0.13; o.foot[1] = 0.07; o.foot[2] = Math.min(0.5, 0.2 + h * 0.62);
+    st.seat?.fitPose?.(o, this.entities.person.rig?.s ?? 1);
     return o;
   }
 
@@ -6009,8 +6038,10 @@ class ThirdPersonControllerManager {
     return roof;
   }
   // What the player on foot stands on at (x, z): the ground (getGroundHeight), or the roof they came down on
-  personFloor(x, z, visual = false) {
-    let y = this.getGroundHeight(x, z, 'person', undefined, visual);
+  personFloor(x, z, visual = false, feet) {
+    // Paws and shoes can share a roof while standing on different
+    // treads. Search for the nearest step under this particular walker.
+    let y = this.getGroundHeight(x, z, 'person', feet, visual);
     if (BANKS.length) y += bankLift(x, z); // (up and over a sledding hill's snow bank)
     if (this._personStanding?.size) for (const k of this._personStanding) y = Math.max(y, roofHeightAt(k, x, z));
     const step = this.entities.person.footing;

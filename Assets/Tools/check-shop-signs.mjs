@@ -16,6 +16,7 @@ const { facadeSeed } = await import('../../Web/js/facade-data.js');
 const { setShopTypes, beginShopBays, shopBays, signPlace, setShopAwnings, setShopOutlines } = await import('../../Web/js/shop-types.js');
 const { signSites } = await import('../../Web/js/shop-mounts.js');
 const { buildShopSigns } = await import('../../Web/js/shop-signs.js');
+const { findStorefronts } = await import('../../Web/js/storefront-search.js');
 const { TIER } = await import('../../Web/js/device-tier.js');
 
 // The same bricks, lit windows and unnamed doors even if a new shop
@@ -132,6 +133,15 @@ const ctx = document.createElement('canvas').getContext('2d');
 ctx.measureText = text => ({ width: text.length * 62, actualBoundingBoxAscent: 72, actualBoundingBoxDescent: 16 });
 const shop = buildShopSigns(group, uniform(.5), bands);
 assert.equal(shop.count, signs.length);
+assert(shop.fronts.length > 850);
+const search = text => findStorefronts(text, shop.fronts, { x: 0, z: 0 });
+const brew = search('Grizzly Peak');
+assert.equal(brew.length, 1);
+assert.equal(brew[0].front.x, breweries[0].mount.x);
+assert.equal(brew[0].front.z, breweries[0].mount.z);
+for (const f of shop.fronts) {
+  assert(search(f.name).some(hit => hit.front === f && hit.rank === 0), f.name);
+}
 assert.equal(group.children.length, 2);
 shop.attachHomes(made);
 shop.attachHomes(made);

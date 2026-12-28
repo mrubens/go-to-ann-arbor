@@ -66,7 +66,7 @@ const ctx = { state:'running', currentTime:10 };
 const mix = Object.assign(Object.create(CityAudioSystem.prototype), {
   enabled:true, ready:true, context:ctx, collisionSequence:0, events:[], releasing:[],
   emit(kind, at, opts) {
-    this.events.push({ kind, start:ctx.currentTime, priority:opts.priority });
+    this.events.push({ kind, start:ctx.currentTime, priority:opts.priority, clip:opts.clip });
   }
 });
 const bird = { x:3, y:.1, z:1 };
@@ -81,6 +81,23 @@ mix.cue('chirp',bird);
 mix.cue('door',bird);
 assert.equal(mix.events.length,4);
 assert(mix.events.at(-1).priority);
+
+// The preload may finish in the middle of an entry. Never play a
+// delayed handle, and preserve the synthesized close when offline.
+mix.events = [];
+let loaded = false;
+mix.resources = { samples: { take(name, action) {
+  assert.equal(name, 'carDoor');
+  return loaded ? action : null;
+} } };
+for (const state of ['loading','ready','muted']) {
+  loaded = state !== 'loading';
+  mix.enabled = state !== 'muted';
+  mix.carDoor(bird, 'open');
+  mix.carDoor(bird, 'shut');
+}
+assert.deepEqual(mix.events.map(e=>[e.kind,e.clip]), [['door',undefined],['local','open'],['local','shut']]);
+mix.enabled = true;
 
 // A signal changing phase or a crash taking the last slot needs
 // the slot immediately. The old emitter must last through release.
