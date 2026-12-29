@@ -3591,6 +3591,7 @@ class ThirdPersonControllerManager {
     // as the muscle car's does on a dry road (`loose`); a bike's wheels only slide a little wider
     const slick = keep(1 - road.snow * (c.bike ? 0.4 : 1));
     W.slick = 1 - slick;
+    W.ice = road.ice;
     W.loose = c.bike ? D.loose : Math.max(D.loose || 0, 0.7 * W.slick);
     return W;
   }
@@ -5678,9 +5679,13 @@ class ThirdPersonControllerManager {
     const step = dt / steps;
     const steerResponse = 1 - Math.exp(-D.steer * step);
     const yawResponse = 1 - Math.exp(-(D.yaw || 11) * step);
-    // A motorbike tracks its front wheel much more closely than a drifting car. Still limit
-    // the force to the available grip so an impact or a slick patch can move it sideways.
-    const tireResponse = 1 - Math.exp(-(plantedBike ? 18 : 4) * (1 - 0.65 * (D.slick || 0)) * step);
+    // Let a car's path catch up to its nose promptly. Keep the slower
+    // response for slides, trailers and heavy equipment.
+    const roadCar = !c.bike && !c.machine && !c.special && !c.rig && !D.ice;
+    const slick = D.slick || 0;
+    const tireRate = 1 - 0.65 * slick;
+    const contact = roadCar ? (1 - handbrakeInput) * tireRate : 0;
+    const tireResponse = 1 - Math.exp(-(plantedBike ? 18 : 4 + 6 * contact) * tireRate * step);
     let lockedNow = 0;
     // what's near is gathered once for every step, as far as the car can go this frame at any heading (a copy: other
     // lookups reuse nearColliders' list)
@@ -5727,18 +5732,28 @@ class ThirdPersonControllerManager {
       const tireAcceleration = acceleration + D.drag * forward * Math.abs(forward);
       // (the supercar's downforce: more grip the faster it goes, a half more by about 135 mph)
       const downforce = D.aero ? 1 + D.aero * Math.min(1, (forward / 60) ** 2) : 1;
-      const G = D.grip * downforce;
+      // Build extra cornering force as the car settles into a sustained
+      // turn. Signed lateral acceleration keeps taps and countersteering
+      // gentle. Raise the wheel and tire limits together so the path follows.
+      const v = Math.abs(forward);
+      const bend = contact && steerInput ? contact * (1 - slick)
+        * THREE.MathUtils.smoothstep(v, 6, 22)
+        * THREE.MathUtils.smoothstep(c.angularVel * forward * steerInput, 2, 11) : 0;
+      const cornerScale = downforce * (1 + 0.32 * bend);
+      const G = D.grip * cornerScale;
       // Anti-lock brakes and traction control: hard braking or launching never takes more than 70% of the grip,
       // so the realistic brakes and pull still leave the tires enough to steer
       const used = Math.min(Math.abs(tireAcceleration), 0.7 * G);
       const grip = air ? 0 : Math.sqrt(G ** 2 - used ** 2);
-      // A handbrake slide preserves steering while reducing lateral grip; fade it out at low speed.
-      const handbrake = Math.max(locked, !plantedBike && forward * throttle < 0 ? Math.abs(throttle) * Math.min(1, Math.abs(forward) / 5) : 0);
+      // The service brake already uses grip above. Only the handbrake
+      // should break a car's rear tires loose when slowing for a corner.
+      const brakeSlide = !roadCar && !plantedBike && forward * throttle < 0
+        ? Math.abs(throttle) * Math.min(1, v / 5) : 0;
+      const handbrake = Math.max(locked, brakeSlide);
       // The back tires let go: the muscle car's under heavy throttle in a bend (`loose`), any car's still spinning off a
       // burnout, and the nitrous opened in a drift trims what they have (about 15%), so the slide runs on
-      const v = Math.abs(forward);
       // (going forward, and fading out from about 65 to 110 mph)
-      const t0 = 0.6 - 0.3 * (D.slick || 0);
+      const t0 = 0.6 - 0.3 * slick;
       const power = D.loose && throttle > t0 && !locked && forward > 0
         ? D.loose * Math.min(1, (throttle - t0) / 0.4) * Math.min(1, Math.abs(steerInput) / 0.6) * Math.min(1, Math.max(0, (v - 4) / 6)) * Math.min(1, Math.max(0, 1 - (v - 30) / 20)) : 0;
       const nosDrift = nos?.on && (c.skid || 0) > 0.2 ? 0.15 * nos.on : 0;
@@ -5749,7 +5764,7 @@ class ThirdPersonControllerManager {
       const steeringGrip = air ? 0 : (grip + (G - grip) * handbrake) * (1 + 0.8 * locked);
 
       // Full lock at parking speeds, progressively less steering at road speeds (and more again with the downforce)
-      const turn = D.wheelbase * (plantedBike ? Math.min(D.cornering, Math.max(2, v) * D.maxYaw) : D.cornering) * downforce;
+      const turn = D.wheelbase * (plantedBike ? Math.min(D.cornering, Math.max(2, v) * D.maxYaw) : D.cornering) * cornerScale;
       const maxSteer = Math.atan(turn / Math.max(speed * speed, turn / Math.tan(D.lock || 0.60)));
       c.steerAngle += (steerInput * maxSteer - c.steerAngle) * steerResponse;
       // (the loose tail swings the car round the way it's steered, never harder back the other way: caught with
