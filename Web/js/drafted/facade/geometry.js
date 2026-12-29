@@ -2,7 +2,7 @@
 // triangles in. Plan coordinates are (x, z): x right along the front, z back from the street; heights are y.
 
 export const lerp = (a, b, t) => a + (b - a) * t;
-const area = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
+export const area = (p) => p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2;
 /** Corners in one consistent order (front edge left to right), without repeats. */
 export function tidy(p) { const q = p.filter((a, i) => { const b = p[(i + 1) % p.length]; return Math.hypot(a[0] - b[0], a[1] - b[1]) > 1e-4; }); return area(q) < 0 ? q.reverse() : q; }
 /** The part of polygon `p` where a*x + b*z + c >= 0. */
@@ -51,13 +51,16 @@ export function triangles(p) {
   return out;
 }
 
-/** The corners of a `profile=`, as [metres from its start, height], with the points of its sagging parts filled in. `read` turns a measurement into metres or { pct }. */
+/**
+ * The corners of a `profile=`, as [metres from its start, height], with the points of its curved parts filled in: a `~` before a point
+ * makes the roof sag to it, a `^` makes it bulge. `read` turns a measurement into metres or { pct }.
+ */
 export function profilePoints(text, read, W) {
   const pts = [];
-  for (const part of text.replace(/~/g, ',~').split(',').filter(Boolean)) {
-    const sag = part[0] === '~', [p, h] = part.replace('~', '').split(':'), t = read(p), pos = t && t.pct !== undefined ? t.pct * W : t, y = read(h ?? ''); if (!Number.isFinite(pos) || !Number.isFinite(y)) throw new Error(`cannot read the profile at ${part}`);
+  for (const part of text.replace(/[~^]/g, ',$&').split(',').filter(Boolean)) {
+    const sag = part[0] === '~' || part[0] === '^', bulge = part[0] === '^', [p, h] = part.replace(/[~^]/, '').split(':'), t = read(p), pos = t && t.pct !== undefined ? t.pct * W : t, y = read(h ?? ''); if (!Number.isFinite(pos) || !Number.isFinite(y)) throw new Error(`cannot read the profile at ${part}`);
     const last = pts.at(-1);
-    if (sag && last) { const fall = y < last[1], c = fall ? [last[0] + (pos - last[0]) * 0.42, last[1] + (y - last[1]) * 0.72] : [last[0] + (pos - last[0]) * 0.58, last[1] + (y - last[1]) * 0.28]; for (let i = 1; i < 6; i++) { const q = i / 6, k = (m) => (1 - q) ** 2 * last[m] + 2 * q * (1 - q) * c[m] + q * q * [pos, y][m]; pts.push(Object.assign([k(0), k(1)], { between: true })); } }
+    if (sag && last) { const fall = (y < last[1]) !== bulge, c = fall ? [last[0] + (pos - last[0]) * 0.42, last[1] + (y - last[1]) * 0.72] : [last[0] + (pos - last[0]) * 0.58, last[1] + (y - last[1]) * 0.28]; for (let i = 1; i < 6; i++) { const q = i / 6, k = (m) => (1 - q) ** 2 * last[m] + 2 * q * (1 - q) * c[m] + q * q * [pos, y][m]; pts.push(Object.assign([k(0), k(1)], { between: true })); } }
     pts.push([pos, y]);
   }
   if (pts.length < 2) throw new Error('a profile needs two points or more'); return pts;
@@ -69,7 +72,7 @@ export function profileRoof(points, cross) {
   const seg = (t) => { let i = 0; while (i < n - 2 && t > pts[i + 1][0]) i++; return i; }, slope = (i) => (pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]);
   const along = (t) => { const i = seg(t); return pts[i][1] + slope(i) * (t - pts[i][0]); };
   return {
-    height: (x, z) => along(k ? z : x), top: Math.max(...pts.map((p) => p[1])),
+    height: (x, z) => along(k ? z : x), top: Math.max(...pts.map((p) => p[1])), form: { along: k ? [0, 1] : [1, 0], section: pts.map((p) => [p[0], p[1]]) },
     pieces: (poly) => pts.slice(0, -1).map((_, i) => { let q = poly; if (i) q = clip(q, k ? 0 : 1, k ? 1 : 0, -pts[i][0]); if (i < n - 2 && q.length) q = clip(q, k ? 0 : -1, k ? -1 : 0, pts[i + 1][0]); return { poly: q, height: (x, z) => pts[i][1] + slope(i) * ((k ? z : x) - pts[i][0]) }; }).filter((q) => q.poly.length),
     breaks: (a, b) => pts.slice(1, -1).map((p) => (p[0] - a[k]) / (b[k] - a[k])).filter((t) => t > 1e-4 && t < 1 - 1e-4)
   };
@@ -78,7 +81,7 @@ export function profileRoof(points, cross) {
 export function planeRoof(P, top) {
   const at = (p, x, z) => p[0] * x + p[1] * z + p[2];
   return {
-    height: (x, z) => Math.min(...P.map((p) => at(p, x, z))), top,
+    height: (x, z) => Math.min(...P.map((p) => at(p, x, z))), top, form: { slopes: P.map((p) => [...p]) },
     pieces: (poly) => P.map((p) => { let q = poly; for (const o of P) if (o !== p && q.length) q = clip(q, o[0] - p[0], o[1] - p[1], o[2] - p[2]); return { poly: q, height: (x, z) => at(p, x, z) }; }).filter((q) => q.poly.length),
     breaks: (a, b) => P.flatMap((p, i) => P.slice(i + 1).map((o) => { const f = (q) => at(p, q[0], q[1]) - at(o, q[0], q[1]), u = f(a), v = f(b); return u / (u - v); })).filter((t) => t > 1e-4 && t < 1 - 1e-4)
   };
@@ -106,14 +109,68 @@ export function clippedGable([x0, z0, x1, z1], cross, eave, peak, cut) {
   const [a0, a1, b0, b1] = cross === 'x' ? [x0, x1, z0, z1] : [z0, z1, x0, x1], s = (peak - eave) / ((a1 - a0) / 2), e = Math.max(eave, peak - cut), put = (k, c) => (cross === 'x' ? [k, 0, c] : [0, k, c]), end = (k, c) => (cross === 'x' ? [0, k, c] : [k, 0, c]);
   return planeRoof([put(s, eave - s * a0), put(-s, eave + s * a1), end(s, e - s * b0), end(-s, e + s * b1)], peak);
 }
-export const flatRoof = (h) => ({ height: () => h, top: h, pieces: (poly) => [{ poly, height: () => h }], breaks: () => [] });
+export const flatRoof = (h) => ({ height: () => h, top: h, form: { level: h }, pieces: (poly) => [{ poly, height: () => h }], breaks: () => [] });
+/**
+ * A turn about a point of the plan, `deg` degrees clockwise seen from above. `to` takes a place as it is written to where it stands once turned, and
+ * `back` takes it back; `dir` and `undir` do the same for a direction. Quarter turns are exact.
+ */
+export function spin(deg, [ox, oz]) {
+  const q = ((deg % 360) + 360) % 360, r = q * Math.PI / 180, [c, s] = q % 90 ? [Math.cos(r), Math.sin(r)] : [[1, 0], [0, 1], [-1, 0], [0, -1]][q / 90];
+  return { deg, about: [ox, oz], to: ([x, z]) => [ox + (x - ox) * c + (z - oz) * s, oz - (x - ox) * s + (z - oz) * c], back: ([x, z]) => [ox + (x - ox) * c - (z - oz) * s, oz + (x - ox) * s + (z - oz) * c], dir: ([x, z]) => [x * c + z * s, z * c - x * s], undir: ([x, z]) => [x * c - z * s, x * s + z * c] };
+}
+/**
+ * A roof that was reckoned over a plan as it is written, for that plan turned by `T` (a spin): the same roof over where the plan stands now. `own` is the roof as it was.
+ * (The height of a roof of faces is reckoned from the faces as they stand turned, so that its form gives the same height to the last digit.)
+ */
+export function turnedRoof(R, T) {
+  if (!T) return R; const at = (f) => (x, z) => f(...T.back([x, z])), F = R.form, o = T.about, d = F.along && T.dir(F.along), shift = d ? (d[0] - F.along[0]) * o[0] + (d[1] - F.along[1]) * o[1] : 0;
+  const plane = ([a, b, c]) => { const [A, B] = T.dir([a, b]); return [A, B, c + (a - A) * o[0] + (b - B) * o[1]]; }, up = ([x, y, z]) => { const [X, Z] = T.to([x, z]); return [X, y, Z]; };
+  const form = F.slopes ? { slopes: F.slopes.map(plane) } : F.faces ? { faces: F.faces.map((f) => ({ plan: f.plan.map(T.to), plane: plane(f.plane), ...(f.reach ? { reach: f.reach.map(T.to) } : {}) })) } : d ? { along: d, section: F.section.map(([t, h]) => [t + shift, h]) } : F;
+  const stepped = R.along ? { along: (a, b) => R.along(T.back(a), T.back(b)), beyond: R.beyond.map((w) => ({ edge: w.edge, points: w.points.map(up) })) } : {}; // (a roof that can step: the top of a wall under it, and the pieces of its gable walls that go on above a lower roof)
+  return { ...R, ...stepped, own: R, height: F.faces ? heightOver(form) : at(R.height), sill: R.sill && at(R.sill), form, pieces: (poly) => R.pieces(poly.map(T.back)).map((p) => ({ poly: p.poly.map(T.to), height: at(p.height) })), breaks: (a, b) => R.breaks(T.back(a), T.back(b)) };
+}
+/**
+ * The height of a roof over a place in the plan, from what a roof is as plain numbers (its `form`, which survives JSON): one `level`; or `slopes`,
+ * planes [a, b, c] of which the lowest counts, y = a*x + b*z + c; or a `section`, points [place, height] along the direction `along` = [x, z],
+ * the place of a point of the plan being x * along[0] + z * along[1], straight between the points and carried on past the first and the last;
+ * or `faces`, each a flat piece { plan, plane, reach }: over its `plan` (corners [x, z]; together the plans cover the outline once) the roof is
+ * its `plane` [a, b, c], and so it is over its `reach`, the same piece with the overhang, where it has one. Beyond them all the nearest face
+ * runs on, and of two as near the lower.
+ */
+export function heightOver(form) {
+  if (form.level !== undefined) return () => form.level; if (form.slopes) return (x, z) => Math.min(...form.slopes.map((p) => p[0] * x + p[1] * z + p[2]));
+  if (form.faces) {
+    const box = (p) => p.reduce((b, q) => [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])], [Infinity, Infinity, -Infinity, -Infinity]), F = form.faces.map((f) => ({ plan: f.plan, box: box(f.plan), reach: f.reach || null, far: f.reach ? box(f.reach) : null, p: f.plane }));
+    const on = (f, x, z) => f.p[0] * x + f.p[1] * z + f.p[2], under = (p, b, x, z) => x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inside(p, x, z);
+    const off = (p, x, z) => { let d = Infinity; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], ex = b[0] - a[0], ez = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1))); d = Math.min(d, Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t)); } return d; };
+    return (x, z) => {
+      for (const f of F) if (under(f.plan, f.box, x, z)) return on(f, x, z);
+      for (const f of F) if (f.reach && under(f.reach, f.far, x, z)) return on(f, x, z);
+      let near = Infinity, y = NaN; for (const f of F) { const d = off(f.reach || f.plan, x, z); if (d < near - 1e-9) { near = d; y = on(f, x, z); } else if (d < near + 1e-9) y = Math.min(y, on(f, x, z)); }
+      return y;
+    };
+  }
+  const p = form.section, [ax, az] = form.along, n = p.length; return (x, z) => { const t = x * ax + z * az; let i = 0; while (i < n - 2 && t > p[i + 1][0]) i++; return p[i][1] + (p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]) * (t - p[i][0]); };
+}
 
 /** Collects triangles by surface: one surface is one kind of material in one color, so a building is about ten draws. */
 export class Mesh {
   constructor() { this.surfaces = new Map(); this.triangles = 0; }
+  /** Where the mesh stands now, so that a thing that turns out not to be drawable can be taken out again whole. */
+  mark() { return { triangles: this.triangles, sizes: new Map([...this.surfaces].map(([k, s]) => [k, s.position.length])) }; }
+  /** Takes out everything added since `m`, and says whether all of it was finite. */
+  back(m, keep = false) {
+    let sound = true;
+    for (const [k, s] of this.surfaces) { const n = m.sizes.get(k) || 0; for (let i = n; i < s.position.length && sound; i++) sound = Number.isFinite(s.position[i]); if (keep) continue; if (!m.sizes.has(k)) this.surfaces.delete(k); else { s.position.length = n; s.normal.length = n; s.uv.length = n / 3 * 2; s.runs = s.runs.filter((r) => r.at * 9 < n); } }
+    if (!keep) this.triangles = m.triangles; return sound;
+  }
+  /** How many triangles a surface holds by now. */
+  count(surface) { const s = this.surfaces.get([surface.kind, surface.color, surface.joint, surface.mix].join()); return s ? s.position.length / 9 : 0; }
+  /** Marks a run on a surface: things alike that follow each other among its triangles, `count` of them from triangle `at` on, one every `stride` triangles. */
+  run(surface, r) { const s = this.surfaces.get([surface.kind, surface.color, surface.joint, surface.mix].join()); if (s) s.runs.push(r); }
   /** A flat polygon by its corners in space, with the metres across it as texture coordinates, facing `out`. */
   face(surface, corners, uv, out) {
-    const key = [surface.kind, surface.color, surface.joint, surface.mix].join(); let s = this.surfaces.get(key); if (!s) this.surfaces.set(key, s = { ...surface, position: [], normal: [], uv: [] });
+    const key = [surface.kind, surface.color, surface.joint, surface.mix].join(); let s = this.surfaces.get(key); if (!s) this.surfaces.set(key, s = { ...surface, position: [], normal: [], uv: [], runs: [] });
     for (const t of triangles(uv)) {
       let [a, b, c] = t; const A = corners[a], B = corners[b], C = corners[c], u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
       let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...n); if (l < 1e-9) continue; n = n.map((q) => q / l);

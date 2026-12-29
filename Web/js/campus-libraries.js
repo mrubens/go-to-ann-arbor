@@ -248,6 +248,8 @@ export function buildLibraries(B, T, group, api) {
   shapiroRooms(r, study);
   r.finish({
     arrive: { x: DIAG.x, z: 326.5 },
+    // Each end is a separate destination. The glass bridge belongs to neither.
+    buildingAt: x => x <= 883 ? 'Hatcher' : x >= 902 ? 'Shapiro' : null,
     otherEntrances: [{ key: 'Shapiro', name: 'Shapiro Library', door: shapiroDoor, arrive: { x: UGLI.x, z: 399.5 } }],
     awnings: [
       [823.5, 338.64, 853.5, 372, F],

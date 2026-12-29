@@ -9,7 +9,7 @@ export function doorLeaves(site, width, head, floor, trim = [0.36, 0.39, 0.41], 
     const end = width / 2 - 0.012;
     return {
       e,
-      opening: { x, z, halfWidth: width / 2 },
+      opening: { x, z, halfWidth: width / 2, height: head, canopy: site.canopy },
       silent: s > 0,
       u0: 0,
       u1: end,

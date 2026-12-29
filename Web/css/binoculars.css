@@ -50,6 +50,7 @@
 }
 .reading-house .field-ring { opacity:.45; }
 .reading-house .field-time { visibility:hidden; }
+.reading-house .field-caption span { color:#ffe596; }
 .reading-house .field-caption strong {
   font-size:clamp(20px,3.15vmin,34px);
   letter-spacing:-.025em;

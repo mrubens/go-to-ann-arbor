@@ -414,8 +414,8 @@ function signs(group) {
   west(677.31, 472, 12.029, 10.3, 0.62, hall);
   west(678.74, 472, 5.09, 4.52, 5.74, banner);
   for (const z of [467.76, 476.24]) west(678.48, z, 5.48, 0.728, 5.3, year);
-  for (const { x, z, nx } of entries.slice(0, 2)) {
-    west(x + nx * 2.079, z, 3.156, 5.15, 0.484, name, nx);
+  for (const { x, z, nx, canopy } of entries.slice(0, 2)) {
+    west(x + nx * canopy.depth, z, canopy.bottom, canopy.width, canopy.height, name, nx);
     west(x + nx * 0.206, z - 8.86, 1.37, 3.28, 1.47, entrance, nx);
   }
   const material = new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 1 });

@@ -5,6 +5,8 @@
 export const FLOOR = 40.48,
   HALL = 0.68,
   UPPER = 6.28;
+// The sign on the projecting canopy is visible from either plaza.
+const canopy = { depth: 2.079, bottom: 3.156, height: .484, width: 5.15 };
 export const entries = [
   {
     key: 'UMMA',
@@ -15,6 +17,7 @@ export const entries = [
     nz: 0,
     width: 2.68,
     head: 2.8,
+    canopy,
     y: 0,
     arrive: { x: 686, z: 445 }
   },
@@ -27,6 +30,7 @@ export const entries = [
     nz: 0,
     width: 2.68,
     head: 2.8,
+    canopy,
     y: 0,
     arrive: { x: 721.25, z: 445 }
   },

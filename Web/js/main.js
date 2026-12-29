@@ -104,6 +104,7 @@ import { fetchWeather, createPrecipitation, FAIR } from './weather.js';
 import { calendarTime, setCalendarTime, transitClock, worldNow } from './game-clock.js';
 import { calendarWeather } from './calendar-weather.js';
 import { Passport } from './passport.js';
+import { OpenDoors } from './open-doors.js';
 import { artworkFor, createArtViewer } from './art-viewer.js';
 import { Binoculars } from './binoculars.js';
 import { liftAt } from './burton-site.js';
@@ -592,7 +593,7 @@ async function initApp() {
   // the town's public restrooms and portable toilets, where the map has them (restrooms.js)
   const restroomsPart = await live.keep('restrooms', () => cityPart((g) => buildRestrooms(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/restrooms.js', 'js/allmendinger-shelter.js', 'data/restrooms.json'] });
   // houses drafted from street photos by Open Facades, each in place of the survey's block where it really stands (drafted-houses.js)
-  const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted-facades.js', 'js/drafted/facade/compile.js', 'js/drafted/facade/parse.js', 'js/drafted/facade/geometry.js', 'js/drafted/facade/look.js', 'js/drafted-steps.js', 'js/drafted-joinery.js', 'js/drafted-door.js', 'js/drafted-glass.js', 'js/house-glass.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
+  const draftedPart = await live.keep('draftedHouses', () => cityPart((g) => buildDraftedHouses(g), { cull: setupSceneCulling, still: true }), { inputs: [heights], from: ['js/drafted-houses.js', 'js/drafted-facades.js', 'js/drafted/facade/compile.js', 'js/drafted/facade/parse.js', 'js/drafted/facade/geometry.js', 'js/drafted/facade/skeleton.js', 'js/drafted/facade/look.js', 'js/drafted-steps.js', 'js/drafted-joinery.js', 'js/drafted-door.js', 'js/drafted-glass.js', 'js/house-glass.js', 'js/drafted/spec-render.js', 'js/drafted/generator.js', 'js/drafted-yards.js', 'data/drafted-houses.json'] });
   const landmarkColliders = [...landmarks.made.colliders, ...parkingPart.made.colliders, ...bandShellPart.made.colliders, ...restroomsPart.made.colliders, ...draftedPart.made.colliders];
   markInit('landmarks');
   await showLoadingStage('Generating building footprints and facades...');
@@ -1124,7 +1125,7 @@ async function initApp() {
   // the shops walked into on foot (more-landmarks.js: Washtenaw Dairy, the farm stop on W Liberty): their doors, and
   // their furniture in full only near the player
   const walkInsPart = live.keep('walkIns', () => cityPart((g) => buildWalkIns(g, landmarks.made.walkIns, landmarks.made.covered)), { inputs: [landmarks], from: ['js/more-landmarks.js', 'js/counter-staff.js', 'js/dairy-service.js', 'js/dairy-cone.js',
-    'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/coffee-order.js', 'js/argus-market.js', 'js/market-bag.js',
+    'js/campus-arrivals.js', 'js/indoor-walk.js', 'js/shop-visits.js', 'js/shop-aisle.js', 'js/coffee-service.js', 'js/coffee-order.js', 'js/argus-market.js', 'js/market-bag.js',
     'js/dairy-dog.js', 'js/dairy-checkout.js', 'js/seat-departure.js', 'js/takeaway.js'] });
   // the rental scooters where they really stand (scooters.js)
   const scootersPart = live.keep('scooters', () => cityPart((g) => createScooters(g, paved, walkInsPart.made.footprints)), { inputs: [heights, walkInsPart],
@@ -1932,7 +1933,10 @@ async function initApp() {
   let hudChosen = false;
   // (once the eye's button works: run once below, where it's wired up, and again whenever a touch screen turns up)
   const cleanViewOnTouch = () => {
-    if (touchControls.available && !hudChosen && hudToggleBtn && !document.body.classList.contains('hud-minimized')) hudToggleBtn.click();
+    if (touchControls.available && !hudChosen && hudToggleBtn && !document.body.classList.contains('hud-minimized')) {
+      hudToggleBtn.click();
+      document.body.classList.add('touch-arrivals');
+    }
   };
   touchControls.onAvailabilityChange = () => {
     placeModeIndicator();
@@ -3691,10 +3695,12 @@ async function initApp() {
   // A new place or corner shows once it has held for a moment (0.7 s), so passing a side street or the edge of a
   // park doesn't flick the signs back and forth; the first label, a teleport's arrival and the bus lines show at once
   let locationPending = null, locationPendingAt = 0;
-  function renderLocation(label, bus = null) {
-    const key = bus ? `${label}\n${bus.place || ''}\n${(bus.lines || []).join('\n')}` : label;
+  function renderLocation(label, bus = null, site = null) {
+    const key = site ? site.id + '\n' + label : bus ? `${label}\n${bus.place || ''}\n${(bus.lines || []).join('\n')}` : label;
     if (!elLocation || key === locationText) { locationPending = null; return; }
-    if (locationText && !bus && !arrival) {
+    // Lower the invitation as soon as we cross the threshold.
+    const leavingDoor = !site && elLocation.firstElementChild?.classList.contains('location-entrance');
+    if (locationText && !bus && !arrival && !leavingDoor) {
       const now = performance.now();
       if (key !== locationPending) { locationPending = key; locationPendingAt = now; return; }
       if (now - locationPendingAt < 700) return;
@@ -3714,6 +3720,7 @@ async function initApp() {
       place = label;
       streets = '';
     }
+    if (site) place = site.name;
     if (bus?.place) place = bus.place;
     const nodes = [];
     // a landmark (a building, park, mural, sculpture or champion tree) can be flown round: "T to view" beside its name
@@ -3722,7 +3729,7 @@ async function initApp() {
       const at = controllerManager.getActiveEntity()?.position || cameraSystem.currentPos;
       let best = Infinity;
       for (const l of LANDMARKS) {
-        if (l.name !== place && l.short !== place) continue;
+        if (site ? l.id !== site.id : l.name !== place && l.short !== place) continue;
         const d = (l.x - at.x) ** 2 + (l.z - at.z) ** 2;
         if (d < best) { best = d; viewLandmark = l; }
       }
@@ -3732,7 +3739,16 @@ async function initApp() {
       el.className = 'location-place' + (place === shownPlace ? ' kept' : '');
       el.textContent = place;
       if (viewLandmark) { el.appendChild(elViewHint); drawViewHint(); }
-      nodes.push(el);
+      if (site) {
+        const card = document.createElement('div');
+        card.className = 'location-entrance';
+        card.innerHTML = '<svg class="icon" role="img" aria-label="Walk inside"><use href="#i-open-door"/></svg>';
+        const detail = document.createElement('div');
+        detail.className = 'entrance-detail';
+        detail.textContent = site.detail;
+        card.append(el, detail);
+        nodes.push(card);
+      } else nodes.push(el);
     }
     for (const line of bus?.lines || []) {
       const el = document.createElement('div');
@@ -3794,8 +3810,9 @@ async function initApp() {
   let mapOpenedAt = null; // when the full map last opened (the frame stops drawing the city under it)
   const tripMenu = document.getElementById('teleport-popover');
   const destinations = readDestinations(tripMenu, walkInsPart.made.entrances());
+  const openDoors = new OpenDoors(walkInsPart.made, groundHeight);
   const mapSystem = new CityMapSystem({
-    destinations,
+    destinations, openDoors,
     storefronts: signsPart.made.fronts,
     controllerManager,
     cameraSystem,
@@ -3814,10 +3831,21 @@ async function initApp() {
       gamepadControls.setEnabled(!open);
       const mapHint = document.getElementById('fullmap-hover-info');
       if (open && touchControls.available && mapHint) {
-        mapHint.textContent = 'Tap to teleport · Drag to pan · Use + / − to zoom';
+        mapHint.textContent = 'Tap to visit · Drag to pan · + / − to zoom';
       }
     },
     onTeleport: (x, z, target) => {
+      if (target?.door) {
+        const { site, door } = target;
+        const entrance = walkInsPart.made.entrances().find(e => e.door === door);
+        if (entrance) return visitEntrance(entrance);
+        // Face the selected gate. A driver can continue straight onto
+        // the ice or court, walkers and dogs can go through any door.
+        const gate = site.key === 'Yost' || site.key === 'Crisler';
+        if (gate && controllerManager.activeMode === 'car')
+          return teleportTo(x + door.nx * 10, z + door.nz * 10, Math.atan2(-door.nx, -door.nz), 0);
+        return visitEntrance({ key: site.key, name: site.name, door, arrive: door.arrive });
+      }
       if (target?.storefront) {
         const front = target.storefront;
         const current = dog.companion?.mode === 'person' ? dog.exitMode : controllerManager.activeMode;
@@ -4015,6 +4043,7 @@ async function initApp() {
 
   if (hudToggleBtn) {
     hudToggleBtn.addEventListener('click', () => {
+      document.body.classList.remove('touch-arrivals');
       document.body.classList.toggle('hud-minimized');
       const isMin = document.body.classList.contains('hud-minimized');
       hudToggleBtn.setAttribute('aria-pressed', String(isMin));
@@ -5272,7 +5301,11 @@ async function initApp() {
       const where = cameraSystem.getActivePreset().category === 'follow' ? activeEnt.position : cameraSystem.currentPos;
       updateChampion(now, where);
       if (arrival && Math.hypot(where.x - arrival.x, where.z - arrival.z) > (arrival.label ? 7 : 25)) arrival = null;
-      renderLocation(santaCon.labelAt(where) || arrival?.label || getLocationLabel(where.x, where.z, arrival?.id), busLine());
+      const bus = busLine(), event = santaCon.labelAt(where);
+      const walking = mode === 'person' ? !activeEnt.onBus : mode === 'dog' && !dog.riding;
+      const site = walking && where === activeEnt.position && !event && !bus && !championFlying
+        ? openDoors.nearby(where, activeEnt.heading) : null;
+      renderLocation(event || arrival?.label || getLocationLabel(where.x, where.z, arrival?.id), bus, site);
       // (no notice coming onto the Border to Border Trail: the place name up top already says so)
     }
   }
@@ -5321,7 +5354,10 @@ async function initApp() {
     if (state.time && (state.time !== 'now' || !state.calendar)) selectTime(state.time);
     if (state.camera) selectCamera(state.camera, true);
     if (Number.isFinite(state.zoom)) cameraSystem.zoomMultiplier = state.zoom;
-    if (typeof state.hudHidden === 'boolean') hudChosen = true;
+    if (typeof state.hudHidden === 'boolean') {
+      hudChosen = true;
+      document.body.classList.remove('touch-arrivals');
+    }
     if (typeof state.hudHidden === 'boolean' && hudToggleBtn && state.hudHidden !== document.body.classList.contains('hud-minimized')) hudToggleBtn.click();
     if (state.map === true) mapSystem.toggleFullMap(true);
     if (state.discGolf) discGolf.resume(state.discGolf);

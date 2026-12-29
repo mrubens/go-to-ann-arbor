@@ -1,13 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { groundHeight } from './terrain.js';
+import { cityGround, drawOver, drapeGeometry, groundHeight } from './terrain.js';
+import { cutToGround } from './ground-core.js';
 import { LIFT } from './ground-lifts.js';
 import { squareYards } from './yards.js';
+import { area, tidy, triangles } from './drafted/facade/geometry.js';
 
 // The drafted houses' yards (drafted-houses.js `yard`, from Open Facades, in the game's frame), drawn the game's way:
 // fences post by post in their style and the mulch of planting beds, in the colors seen in the photos, two instanced
 // draws for the lot (boxes and chain link). Shrubs, hedges and the beds' plants are drawn with the trees' own leaves
 // (yardLeaves, drawn by trees.js createShrubs from street-details.js) and the trees go to the city's tree field
-// (yardTreeSites). Walks, driveways and lawns are left to the map's own.
+// (yardTreeSites). The city already has ordinary walks, drives and lawns. Draw a draft's own shape where it gives
+// us an outline or a separate turn, and keep that detail on the same terrain triangles as the lawn.
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const col = new THREE.Color();
@@ -57,8 +60,90 @@ function insideRing(ring, x, z) {
   return inside;
 }
 
+// An exported plan already lies in game metres. Its rectangle is only a fallback. For a turned rectangle, rot
+// already includes the house's turn. Its w axis is the model's +X, and its d axis runs back from the front.
+function yardPlan(it, rot) {
+  if (Array.isArray(it.plan) && it.plan.length >= 3 &&
+      it.plan.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
+    const ring = tidy(it.plan);
+    if (ring.length >= 3 && area(ring) > .0001) return ring;
+  }
+  if (!['drive', 'walk', 'lawn'].includes(it.kind) || Math.abs(rot - (it.houseRot ?? 0)) < .0001) return null;
+  const c = Math.cos(rot), s = Math.sin(rot);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) =>
+    [it.x + (a * it.w * c + b * it.d * s) / 2, it.z + (b * it.d * c - a * it.w * s) / 2]);
+}
+
+// Plant in rows parallel to the longest edge. Split a row at every notch, so a path cut into a bed stays clear.
+// Each band ends at a corner or after about a metre. Narrow wedges still get a row.
+function plantPlan(ring, it, n, hedges, blobs, ground) {
+  let longest = 0, yaw = 0;
+  ring.forEach(([x, z], i) => {
+    const [u, v] = ring[(i + 1) % ring.length], length = Math.hypot(u - x, v - z);
+    if (length > longest) { longest = length; yaw = Math.atan2(u - x, v - z); }
+  });
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  const rows = ring.map(([x, z]) => [x * s + z * c, x * c - z * s]);
+  const edges = [...new Set(rows.map(p => p[1]))].sort((a, b) => a - b);
+  const bed = it.kind === 'bed', hedge = it.kind === 'hedge';
+  for (let i = 1; i < edges.length; i++) {
+    const span = edges[i] - edges[i - 1];
+    if (span < .01) continue;
+    const count = Math.ceil(span / 1.2), w = span / count;
+    for (let j = 0; j < count; j++) {
+      const v = edges[i - 1] + (j + .5) * w, cuts = [];
+      rows.forEach(([x, z], k) => {
+        const [a, b] = rows[(k + 1) % rows.length];
+        if ((z > v) !== (b > v)) cuts.push(x + (a - x) * (v - z) / (b - z));
+      });
+      cuts.sort((a, b) => a - b);
+      for (let k = 1; k < cuts.length; k += 2) {
+        const length = cuts[k] - cuts[k - 1], pieces = Math.ceil(length / (hedge ? 1.3 : 1.1));
+        for (let p = 0; p < pieces; p++) {
+          const len = length / pieces, u = cuts[k - 1] + (p + .5) * len;
+          const x = u * s + v * c, z = u * c - v * s;
+          const color = bed ? vary(p % 3 ? '#4f6a38' : '#6b7d3a', n + p, .15) : vary(it.color, n);
+          (hedge ? hedges : blobs).push({ x, z, yaw, y: ground(x, z) - (bed ? .02 : .05),
+            w: bed ? w * .75 : w, len: bed ? len * .8 : len, h: bed ? .55 : it.h || (hedge ? 1.2 : 1), color: color.clone() });
+        }
+      }
+    }
+  }
+}
+
+const patchLift = { lawn: LIFT.lawn + .002, drive: LIFT.paving + .005, walk: LIFT.paving + .01, bed: LIFT.lawn + .06 };
+function drawPlans(group, patches) {
+  if (!patches.length) return;
+  const pos = [], colors = [];
+  for (const { ring, it } of patches) {
+    const tint = new THREE.Color(it.color);
+    for (const [a, b, c] of triangles(ring)) {
+      for (const i of [a, c, b]) { // counterclockwise in x,z faces down in Three
+        pos.push(ring[i][0], patchLift[it.kind], ring[i][1]);
+        colors.push(tint.r, tint.g, tint.b);
+      }
+    }
+  }
+  if (!pos.length) return;
+  const core = cityGround()?.core;
+  const attrs = [{ name: 'position', itemSize: 3, array: new Float32Array(pos) },
+    { name: 'color', itemSize: 3, array: new Float32Array(colors) }];
+  const geometry = new THREE.BufferGeometry();
+  for (const a of core ? cutToGround(core, { attrs, count: pos.length / 3 }).attrs : attrs)
+    geometry.setAttribute(a.name, new THREE.BufferAttribute(a.array, a.itemSize));
+  const g = core ? geometry : drapeGeometry(geometry, .01);
+  g.computeVertexNormals();
+  // Use the same depth offset as the city's paving so its walk cannot cut across a higher drafted one.
+  const mesh = new THREE.Mesh(g, drawOver(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1 })));
+  mesh.name = 'DraftedYardPlans';
+  mesh.userData.terrain = 'set';
+  mesh.userData.cullDistance = 500;
+  mesh.receiveShadow = true;
+  group.add(mesh);
+}
+
 function collect(yard) {
-  const boxes = [], hedges = [], blobs = [], links = [], panels = [];
+  const boxes = [], hedges = [], blobs = [], links = [], panels = [], patches = [];
   // a box `w` across, `h` high and `len` long, standing at (x, y, z), its length along `yaw` (`panel`: the fence panel
   // it's part of, which goes over as one)
   const box = (list, x, y, z, yaw, w, h, len, color, seed, panel = null) => list.push({ x, y, z, yaw, w, h, len, color: vary(color, seed).clone(), panel });
@@ -108,12 +193,18 @@ function collect(yard) {
       return;
     }
     if (!(it.x != null && it.z != null && it.w && it.d)) return;
-    const yaw = (it.rot || 0) + Math.PI / 2; // the rectangle's w lies along the draft's x: our boxes run their length along z
+    const rot = it.rot ?? it.houseRot ?? 0, ring = yardPlan(it, rot);
+    if (ring) {
+      if (Object.hasOwn(patchLift, it.kind)) patches.push({ ring, it });
+      if (it.kind === 'hedge' || it.kind === 'bed' || it.kind === 'shrub') plantPlan(ring, it, n, hedges, blobs, ground);
+      return;
+    }
+    const yaw = rot + Math.PI / 2; // the rectangle's w lies along the draft's x: our boxes run their length along z
     const y = ground(it.x, it.z);
     if (it.kind === 'hedge') {
       // it runs along its longer side, whichever of w and d the draft gave that to
       const long = Math.max(it.w, it.d), thick = Math.min(it.w, it.d);
-      const run = it.d > it.w ? (it.rot || 0) : yaw, along = [Math.sin(run), Math.cos(run)];
+      const run = it.d > it.w ? rot : yaw, along = [Math.sin(run), Math.cos(run)];
       let cx = it.x, cz = it.z;
       // one drafted inside its own house belongs beside it: slid across its run to the nearest place clear of the
       // house and of the map's driveways
@@ -157,11 +248,12 @@ function collect(yard) {
     }
   });
 
-  return { boxes, hedges, blobs, links, panels };
+  return { boxes, hedges, blobs, links, panels, patches };
 }
 
 function buildDraftedYard(group, yard) {
-  const { boxes, links, panels } = collect(yard);
+  const { boxes, links, panels, patches } = collect(yard);
+  drawPlans(group, patches);
   const place = (geo, mat, list, name, shadow) => {
     if (!list.length) return null;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);

@@ -1,10 +1,13 @@
-// Run with node Assets/Tools/check-drafted-facades.mjs. The houses of data/drafted-houses.json that come as a .facade
+// Run with node Assets/Tools/check-drafted-facades.mjs [full|light|slow|phone]. The houses that come as a .facade
 // text: each compiles, on flat ground and on a slope, to sound geometry; its panes carry what the lit windows want; its
 // solid parts are boxes under roofs that follow the drawn ones; and all of them together cost one draw a block of the
 // city for everything solid.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import './offline-scene.mjs';
+import { checkTier } from './offline-scene.mjs';
+const tier = checkTier();
+location.search = '?season=12-15&tier=' + tier;
+const full = tier === 'full' || tier === 'light';
 const THREE = await import('three/webgpu');
 const { facadeHouse, facadeSkin, under } = await import('../../Web/js/drafted-facades.js');
 const { compile } = await import('../../Web/js/drafted/facade/compile.js');
@@ -12,17 +15,21 @@ const { draftEntries } = await import('../../Web/js/drafted-steps.js');
 const { loadTerrain, groundHeight } = await import('../../Web/js/terrain.js');
 const { buildDraftedHouses, standsAt } = await import('../../Web/js/drafted-houses.js');
 
+const { ThirdPersonControllerManager } = await import('../../Web/js/controllers.js');
+globalThis.__menorahWatch?.unref();
+
 const all = JSON.parse(readFileSync(new URL('../../Web/data/drafted-houses.json', import.meta.url))).buildings;
 const houses = all.filter((h) => h.facade);
 assert(houses.length, 'there are houses in the .facade format');
+assert.equal(new Set(all.map(h => h.id)).size, all.length, 'one draft per building');
 const finite = (g, name) => assert(Object.values(g.attributes).every((a) => a.array.every(Number.isFinite)), name);
 
-const skin = facadeSkin(true);
-let panes = 0, doors = 0, triangles = 0, roofs = 0, off = 0;
+const skin = facadeSkin(full);
+let panes = 0, doors = 0, triangles = 0, roofs = 0, landings = 0;
 for (const h of houses) {
   const name = h.address || h.id;
   for (const ground of [() => 0, (x, z) => -.08 * z - .03 * x]) {
-    const outline = [], { model, plan, parts, solid } = facadeHouse(h, ground, skin, { outline });
+    const outline = [], { model, plan, parts, solid } = facadeHouse(h, ground, skin, { outline, full });
     const meshes = model.children.filter((o) => o.isMesh);
     for (const o of meshes) finite(o.geometry, name);
     const [walls] = meshes.filter((o) => o.userData.facade), [glass] = meshes.filter((o) => o.userData.sash);
@@ -44,21 +51,12 @@ for (const h of houses) {
     const entries = draftEntries(plan, 0, h.rot, (x, z) => [x, z]);
     assert(entries.every((e) => Object.values(e).every((v) => typeof v !== 'number' || Number.isFinite(v))), `${name}'s steps and porches`);
   }
-  // The roofs a bird or a helicopter lands on, against the drawn ones
-  const built = compile(h.facade, { yard: false }), { parts } = facadeHouse(h, () => 0, skin, {});
+  const built = compile(h.facade);
+  assert.deepEqual(built.problems, [], name);
+  assert.deepEqual(built.center, h.center, name + ' uses the same origin for rendering and collisions');
+  assert.equal(built.plants.length, h.yard.length, name + ' has all its yard pieces');
   doors += built.openings.filter((o) => o.kind === 'door').length;
-  for (const p of parts) {
-    const R = p.roof(0, (x, z) => [x, z], 1, 0), own = built.parts.find((q) => !q.open && Math.abs(q.top - p.top) < 1e-9 && under([q.plan], p.x + p.w / 2, p.z + p.d / 2));
-    if (!own) continue;
-    for (const [fx, fz] of [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
-      const x = p.x + p.w * fx, z = p.z + p.d * fz, a = Math.abs((x - R.cx) * R.ax + (z - R.cz) * R.az), b = (x - R.cx) * R.bx + (z - R.cz) * R.bz, k = Math.max(0, 1 - Math.abs(b) / R.hb);
-      const y = R.type === 'flat' ? R.top : R.type === 'hip' ? R.top + R.rh * Math.max(0, Math.min(k, (R.ha - a) / R.hb)) : R.type === 'shed' ? R.top + R.rh * Math.max(0, Math.min(1, (R.high * b / R.hb + 1) / 2)) : R.type === 'gambrel' ? R.top + R.rh * (k < .5 ? 1.4 * k : .4 + .6 * k) : R.top + R.rh * k;
-      roofs++;
-      if (Math.abs(y - own.height(x, z)) > 1.2) off++;
-    }
-  }
 }
-assert(off / roofs < .1, `${off} of ${roofs} places on the roofs are over 1.2 m off`);
 const layers = skin.seal();
 assert(layers < 200, `${layers} pictures`);
 
@@ -80,7 +78,36 @@ const walls = group.children.filter((o) => o.name === 'DraftedHouses' && o.geome
 const cells = new Set(houses.map((h) => `${Math.floor(h.x / 320)},${Math.floor(h.z / 320)}`));
 assert(walls.length <= cells.size, `${walls.length} draws for the walls of ${cells.size} blocks`);
 assert.equal(new Set(walls.map((o) => o.material)).size, 1);
-const shown = new Set(colliders.map((c) => c.draftedHome));
+const shown = new Set(colliders.filter(c => c.replaces).map(c => c.draftedHome.draftId));
 assert(colliders.every((c) => c.maxY > c.minY && [c.minX, c.maxX, c.minZ, c.maxZ].every(Number.isFinite)));
-const good = houses.filter((h) => h.grade >= 60), used = good.filter((h) => [...shown].some((s) => h.x > s.minX - 4 && h.x < s.maxX + 4 && h.z > s.minZ - 4 && h.z < s.maxZ + 4));
-console.log(`${houses.length} .facade houses: ${good.length} good enough to show, ${used.length} standing; ${Math.round(triangles / houses.length)} triangles a house, ${Math.round(panes)} panes, ${doors} doors, ${layers} pictures, ${walls.length} draws for all their walls; ${off} of ${roofs} places on the roofs over 1.2 m off`);
+const good = houses.filter((h) => h.grade >= 60), used = good.filter(h => shown.has(h.id));
+assert.deepEqual(good.filter(h => !shown.has(h.id)).map(h => h.id), [], 'missing .facade houses on ' + tier);
+// Compare each roof in the live collision data with its own source line. Two cross gables can overlap
+// and have the very same peak. Check each part separately so a higher roof cannot hide an error below.
+const cm = Object.create(ThirdPersonControllerManager.prototype);
+for (const h of used) {
+  const { y, grade, toGame } = standsAt(h);
+  const built = compile(h.facade, { yard: false, ground: grade });
+  const { parts } = facadeHouse(h, grade, skin, { full });
+  const boxes = colliders.filter(c => c.draftedHome?.draftId === h.id);
+  assert.equal(boxes.length, parts.length, h.id);
+  for (const [i, p] of parts.entries()) {
+    const own = built.parts.find(q => q.line === p.line && !q.open);
+    const box = boxes[i], name = (h.address || h.id) + ' line ' + p.line;
+    assert(own, name);
+    cm.nearColliders = () => [box];
+    for (const [fx, fz] of [[.5, .5], [.2, .5], [.8, .5], [.5, .2], [.5, .8]]) {
+      const x = p.x + p.w * fx, z = p.z + p.d * fz;
+      if (!under([own.plan], x, z)) continue;
+      const [wx, wz] = toGame(x, z), expected = y + own.height(x, z);
+      assert(Math.abs(box.roofs[0].heightAt(wx, wz) - expected) < .01, name + ' roof shape');
+      roofs++;
+      if (box.maxY - box.minY < 2.2) continue; // below the game's threshold for a solid building
+      const actual = cm.personRoof(wx, wz, box.maxY + 1);
+      assert(Math.abs(actual - expected) < .01, name + ` landing at ${x}, ${z} was ${actual}, expected ${expected}`);
+      landings++;
+    }
+  }
+}
+assert(landings > 0);
+console.log(`${houses.length} .facade houses: ${good.length} good enough to show, ${used.length} standing; ${Math.round(triangles / houses.length)} triangles a house, ${Math.round(panes)} panes, ${doors} doors, ${layers} pictures, ${walls.length} draws for all their walls; ${roofs} roof heights and ${landings} landings within 1 cm`);

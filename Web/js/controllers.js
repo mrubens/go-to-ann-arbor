@@ -466,6 +466,10 @@ function roofHeightAt(c, x, z, lensY = Infinity) {
         // At eye level the passage between those walls is open.
         if (c.keepsSurvey && c.polygon && !polygonContains(c.polygon, x, z)) continue;
       }
+      if (R.heightAt) { // a compiled .facade roof, including asymmetric profiles
+        y = Math.max(y, R.heightAt(x, z));
+        continue;
+      }
       const k = Math.max(0, 1 - ab / R.hb);
       const h = R.type === 'flat' ? R.top + 0.35
         : R.type === 'cone' ? R.top + R.rh * Math.max(0, 1 - Math.hypot(a, b) / R.hb)

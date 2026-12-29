@@ -23,9 +23,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 //
 // Each house also comes with its yard as attributes in the game's frame (`yard`: trees with their trunk position,
 // height, crown width and leaves; fences from one end to the other with a style; shrubs, hedges, beds, walks,
-// driveways and lawns as turned rectangles). The renderer is not asked to draw those: drafted-yards.js draws the
-// fences and beds here, street-details.js the shrubs and hedges with the trees' leaves, and the trees are returned as `yard` for street-details.js to plant with the
-// city's own (trees.js), so they look like the rest of the city.
+// driveways and lawns as turned rectangles or world-space outlines). drafted-yards.js draws the fences and ground
+// patches here. street-details.js plants the shrubs, hedges and trees with the city's own leaves.
 
 // A drafted house is used only where it is good enough to be an improvement: Jev graded it at least MIN_GRADE against
 // the photos (0 to 100; a `facade` is graded by eye, 1 to 5, times 20), and its footprint covers much the same ground as the survey's block (so a house-sized draft
@@ -218,7 +217,7 @@ export async function buildDraftedHouses(group) {
     entries.push(...draftEntries(plan, y, h.rot, toGame));
     // The yard is the game's to draw. A hedge takes its house's
     // outline along, to be kept out of it (drafted-yards.js).
-    for (const item of h.yard || []) yard.push({ ...item, house: h.id, ...(item.kind === 'hedge' && h.ring ? { ring: h.ring } : {}) });
+    for (const item of h.yard || []) yard.push({ ...item, house: h.id, houseRot: h.rot, ...(item.kind === 'hedge' ? { ring: h.ring } : {}) });
     model.position.set(h.x, y, h.z); model.rotation.y = h.rot;
     if (h.spec && y - minG > .05) { // (a .facade house reaches down to the ground by itself)
       for (const m of h.spec.masses) {
@@ -236,7 +235,7 @@ export async function buildDraftedHouses(group) {
     const edges = new Float32Array(outline.length * 3);
     const v = new THREE.Vector3();
     outline.forEach((p, i) => v.copy(p).applyMatrix4(model.matrixWorld).toArray(edges, i * 3));
-    const home = { minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, edges,
+    const home = { draftId: h.id, minX: b.minX, maxX: b.maxX, minZ: b.minZ, maxZ: b.maxZ, edges,
       houseNumber: parseInt(number || h.address, 10) || 0,
       polygon: b.polygons.find(p => p.outer?.length && polygonContains(p, cx, cz)) };
     parts.forEach((m, i) => {

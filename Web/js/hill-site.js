@@ -7,7 +7,9 @@ export const CENTRE = 769.35,
 export const BAYS = [0, -6.22, 6.22, -12.44, 12.44],
   DOOR = 2.4,
   HEAD = 2.72;
-export const STOOP = [0, -0.19, -0.38, -0.57];
+// The low end of the plaza falls another 53 cm on the coarser
+// terrain. Carry the last two treads into the higher paving uphill.
+export const STOOP = [0, -0.19, -0.38, -0.57, -0.76, -0.95];
 export const MAIN = 0,
   MEZZ = 5.7,
   BALCONY = 11.1,

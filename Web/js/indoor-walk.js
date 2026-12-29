@@ -1,4 +1,4 @@
-// A level route in both directions. The same moving location is used
+// A route in both directions. The same moving location is used
 // for rendering the guest and for player/companion collision.
 const floor = (spot) => spot.y;
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -15,7 +15,7 @@ function room(x, y, z, spot, ux, uz) {
   return Math.max(0, along - Math.sqrt(0.89 ** 2 - side * side));
 }
 
-export function stroll(spot, delay, stops, look) {
+export function stroll(spot, delay, stops, look, surface = floor, pace = .76) {
   let i = 0,
     delta = 1,
     waiting = delay,
@@ -40,8 +40,8 @@ export function stroll(spot, delay, stops, look) {
       // Bring the feet around before taking off. PersonRig advances
       // the stride from actual displacement and plants the support foot.
       const turn = angle(spot.yaw - rig.yaw);
-      const pace = Math.max(0, Math.cos(turn)) * (0.76 + phase * 0.31);
-      speed = Math.min(pace, speed + dt * 1.48, Math.sqrt(3.1 * free));
+      const stride = Math.max(0, Math.cos(turn)) * (pace + phase * 0.31);
+      speed = Math.min(stride, speed + dt * 1.48, Math.sqrt(3.1 * free));
       const step = Math.min(free, speed * dt);
       spot.x += ux * step;
       spot.z += uz * step;
@@ -55,6 +55,7 @@ export function stroll(spot, delay, stops, look) {
       elapsed += dt;
       look(rig, phase, elapsed, spot, next, dt);
     }
-    rig.update(dt, spot.x, spot.z, spot.yaw, floor, spot);
+    spot.y = surface(spot, spot.x, spot.z);
+    rig.update(dt, spot.x, spot.z, spot.yaw, surface, spot);
   };
 }

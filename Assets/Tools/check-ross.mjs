@@ -170,6 +170,8 @@ for (const fps of [25, 60, 120])
   }
 // Start with closed doors. At a sprint they must clear the shoulder view
 // before we cross, including at the lowest supported simulation rate.
+// Use the quiet hours so an arriving student can't open the doors.
+setStreetLife('midnight');
 for (const { x, z, nx, nz } of [TAPPAN, MALL]) {
   for (const fps of [25, 60, 120]) {
     const dt = 1 / fps;
@@ -193,7 +195,6 @@ for (const { x, z, nx, nz } of [TAPPAN, MALL]) {
     }
   }
 }
-setStreetLife('midnight');
 tick(871, 767);
 assert(!busy().length);
 

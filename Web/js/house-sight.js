@@ -103,11 +103,26 @@ export function houseEdges(home) {
   return lines;
 }
 
+// Trace the two jambs and lintel at the real height of each opening.
+// Include the full row of arches, leaving far-side and recessed doors
+// to the same depth test as the rest of the street.
+export function doorEdges(site, eye) {
+  const edges=[];
+  for (const {x,y,z,nx,nz,height,halfWidth} of site.doors) {
+    if ((eye.x-x)*nx+(eye.z-z)*nz<=0) continue;
+    const jamb=(side,h)=>[x+nx*.08+side*nz*halfWidth,y+h,z+nz*.08-side*nx*halfWidth];
+    const l=jamb(-1,height),r=jamb(1,height);
+    edges.push(...jamb(-1,.05),...l,...l,...r,...r,...jamb(1,.05));
+  }
+  return edges;
+}
+
 // Browsers draw line primitives one device pixel wide, which disappears
 // on a high-density screen. The eye stays put while panning. Build one
 // narrow, depth-tested ribbon per edge at a constant visual angle.
 function outlineGeometry(home,eye) {
-  const points=houseEdges(home), positions=[], uvs=[], indices=[];
+  const points=home.doors ? doorEdges(home,eye) : houseEdges(home);
+  const positions=[], uvs=[], indices=[];
   const a=new THREE.Vector3(), b=a.clone(), side=a.clone(), fromEye=a.clone();
   for (let i=0;i<points.length;i+=6) {
     a.fromArray(points,i);
@@ -119,7 +134,7 @@ function outlineGeometry(home,eye) {
       // shifting the outline across the wall when the camera turns.
       const d=p.distanceTo(eye);
       p.lerp(eye,Math.min(.05,.16/d));
-      const w=.00073*d;
+      const w=(home.doors ? .0011 : .00073)*d;
       uvs.push(-1,0,1,0);
       for (const s of [-w,w]) positions.push(p.x+s*side.x,p.y+s*side.y,p.z+s*side.z);
     }
@@ -133,7 +148,9 @@ function outlineGeometry(home,eye) {
 }
 
 export class HouseSight {
-  constructor(scene,root,caption) {
+  constructor(scene,root,caption,openDoors,note) {
+    this.openDoors=openDoors;
+    this.note=note;
     this.scene=scene;
     this.root=root;
     this.caption=caption;
@@ -146,6 +163,7 @@ export class HouseSight {
     if (this.shown) {
       this.root.classList.remove('reading-house');
       this.caption.textContent='';
+      if (this.target?.doors) this.note.textContent='';
       this.lines.visible=false;
     }
     this.shown=false;
@@ -168,13 +186,15 @@ export class HouseSight {
       const c=firstSurface(cm,eye,direction,this.point);
       // A nearby overhang can graze the ray while the reticle is on
       // the far side of the street. Don't identify it at arm's length.
-      const home=eye.distanceToSquared(this.point)<9 ? null : c?.draftedHome || (c?.houseNumber ? c : null);
+      const home=eye.distanceToSquared(this.point)<9 ? null :
+        this.openDoors?.sight(eye,direction,this.point,c) || c?.draftedHome || (c?.houseNumber ? c : null);
       if (home!==this.target) this.clear();
       this.next=age+.08;
       if (!home || !this.target && manual) return;
       if (!this.target) {
         this.target=home;
-        this.book ??= loadAddressBook().then(book=>{ this.addresses=book; });
+        if (home.doors) this.labels.set(home,home.name);
+        else this.book ??= loadAddressBook().then(book=>{ this.addresses=book; });
       }
       if (glass.noDepth) {
         const surface=this.point.clone().addScaledVector(direction,-.51);
@@ -185,7 +205,7 @@ export class HouseSight {
     const home=this.target;
     if (!home || !this.visible) return;
     this.dwell+=Math.min(dt,.1);
-    if (this.dwell<.36 || !this.addresses) return;
+    if (this.dwell<.36 || !home.doors && !this.addresses) return;
     if (!this.labels.has(home)) this.labels.set(home,addressOf(home,this.addresses,cm));
     const address=this.labels.get(home);
     if (!address) return;
@@ -197,12 +217,12 @@ export class HouseSight {
     const home=this.target;
     if (this.labels.get(home)==='') return;
     const visit=glass.obscured;
-    probe.checkPoint(renderer,home,this.point,1.8,visible=>{
+    probe.checkPoint(renderer,home,this.point,home.doors ? 1 : 1.8,visible=>{
       if (visit!==glass.obscured || home!==this.target) return;
       if (visible==null) glass.noDepth=true;
       else if (!visible) this.hide();
       else this.visible=true;
-    });
+    },null,!!home.doors);
   }
 
   show(home,address,eye) {
@@ -224,6 +244,7 @@ export class HouseSight {
     this.lines.visible=true;
     this.shown=true;
     this.caption.textContent=address;
+    if (home.doors) this.note.textContent=home.detail;
     this.root.classList.add('reading-house');
   }
 

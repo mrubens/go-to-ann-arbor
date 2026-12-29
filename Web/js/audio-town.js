@@ -43,6 +43,7 @@ export class TownSounds {
     this.nextScrape = 0;
     this.nextAxle = 0;
     this.nextBell = 0;
+    this.checkKey = null;
     this.pet = null;
     this.yard = null;
     this.playUntil = 0;
@@ -116,11 +117,38 @@ export class TownSounds {
     return leafCover(this, sole, surface);
   }
 
+  // A couple of isolated key checks through the nearest door. Reuse
+  // the grand's two middle A samples. Let the natural decay carry into
+  // the lobby but never start a sound from an empty bench inside.
+  hillSteps(hall) {
+    const { cm } = this.city;
+    const door = hall.openNow && (cm.activeMode === 'person' || cm.activeMode === 'dog') &&
+      this.nearest(hall.doors, 16);
+    const outside = p => (p.x - door.x) * door.nx + (p.z - door.z) * door.nz >= 0;
+    if (!door || !outside(this.p) || !outside(cm.getActiveEntity().position) ||
+        Math.abs(this.p.y - door.y) > 6 || this.audio.acoustics?.space === 'shop') {
+      this.checkKey = null;
+      return;
+    }
+    const clips = this.samples.get('piano')?.piano;
+    if (!clips || this.audio.jumping) return;
+    if (!this.due.has('tuning')) this.checkKey = null;
+    const second = this.checkKey !== null;
+    if (!this.time('tuning', second ? 11 : .87, second ? 19 : 1.52, .46, 1.13)) return;
+    const key = second ? this.checkKey : Math.random() < .5 ? 2 : 3;
+    this.checkKey = second ? null : key;
+    this.audio.emit('local', { id: 'tuning', x: door.x, y: door.y + 1.54, z: door.z, roomMixed: true }, {
+      clip: clips[key], rate: 1, reach: [5, 18],
+      intensity: (second ? .084 : .116) * (1 + .42 * door.t)
+    });
+  }
+
   shops() {
     const shops = this.city.cm?.walkIns, dairy = shops?.dairy, argus = shops?.argus;
     if (shops?.studyHalls) for (const hall of shops.studyHalls) {
       if (!hall.near) continue;
       this.samples.get('shopdoor');
+      if (hall.sp.key === 'Hill') this.hillSteps(hall);
       const cafe = hall.sp.coffeeBar;
       if (cafe && hall.openNow && Math.hypot(this.p.x-cafe.x,this.p.z-cafe.rail)<14) {
         this.samples.get('espresso');
@@ -130,8 +158,8 @@ export class TownSounds {
       if (this.audio.acoustics?.space === 'shop' &&
           shops.roomAt(this.p.x, this.p.y, this.p.z)?.shop === hall) {
         this.loop('roomTone', null, .021, 1, 1, 6200, 1, .43);
-        // Decode the keyboard as you approach the stage. Other visits
-        // to the building and views from outside need no piano samples.
+        // Coming straight to the stage (for instance on a reload)
+        // also prepares the keyboard, even after hours.
         const instrument = hall.sp.instrument;
         if (instrument?.name === 'piano' && this.distance(instrument.seat) < 8) this.samples.get('piano');
         if (!hall.openNow || quietHalls.has(hall.sp.key)) continue;

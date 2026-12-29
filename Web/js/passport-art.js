@@ -30,6 +30,153 @@ export const plates = `
       <path d="M20 92H302M36 96H182M215 96H294M255 100H279M82 100H126" stroke-width="1"/>
       <path fill="currentColor" stroke="none" d="M5 92Q13 87 19 90Q23 82 31 88Q39 77 47 85Q51 82 55 88Q59 75 68 80Q79 80 81 90Q111 77 115 87Q118 70 132 79Q143 78 145 87Q151 80 160 85L168 93H4ZM189 93Q194 83 199 85Q206 77 212 84Q221 80 223 87Q231 78 239 79Q246 68 256 85Q264 81 269 87Q273 81 278 86Q292 74 298 87Q306 84 317 93Z"/>
     </g>
+    <!-- Open doors -->
+    <g id="pp-in-union">
+      <path d="M23 54L69 35L115 54M25 57H113M31 58V84M107 58V84M24 85H114M37 89H101"/>
+      <path d="M28 54L69 47L110 54M69 35V56M50 43L41 56M88 43L97 56M35 65H103M40 58V84M98 58V84M48 58V83M90 58V83" stroke-width="1.5"/>
+      <path d="M43 98L52 94H86L95 98M28 98L45 86M110 98L93 86" stroke-width="1.4"/>
+      <path d="M57 85H81V91H57Z" fill="url(#pp-lines)"/>
+      <path d="M50 60H63L69 69L75 60H88V66H85V78H88V84H72V78H75V70L69 79L63 70V78H66V84H50V78H53V66H50Z" fill="currentColor" stroke="var(--paper)" stroke-width="1.5"/>
+    </g>
+    <g id="pp-in-umma">
+      <path d="M69 38L55 47H83ZM26 47H112V94H26Z" fill="url(#pp-lines)"/>
+      <path d="M30 51H108V90H30Z" fill="var(--paper)"/>
+      <path d="M35 56H103V85H35ZM26 47L35 56M112 47L103 56M26 94L35 85M112 94L103 85"/>
+      <circle cx="82" cy="65" r="5" fill="currentColor"/>
+      <path d="M36 76Q49 63 68 75T102 69V84H36Z" fill="url(#pp-lines)"/>
+      <path d="M36 79Q60 91 76 78Q87 72 102 78V84H36Z" fill="currentColor"/>
+      <path d="M45 70V65M48 70L54 59L59 71M49 67H58M54 60V72M41 98H97" stroke-width="1.5"/>
+    </g>
+    <g id="pp-in-angell">
+      <path d="M35 98H103M29 94H47M92 94H109M68 64L44 97M68 64L91 97M68 64V96" stroke-width="3"/>
+      <path d="M55 82H81L68 89Z" fill="currentColor"/>
+      <g transform="rotate(-25 68 57)">
+        <path d="M26 54H44V60H26ZM44 51H67V63H44Z" fill="url(#pp-lines)"/>
+        <path d="M63 49H102V65H63Z" fill="var(--paper)"/>
+        <path d="M68 50V64M97 50V64M28 52V62M59 52V62M74 54H91" stroke-width="2.6"/>
+        <path d="M99 47H104V67H99Z" fill="currentColor"/>
+      </g>
+      <circle cx="68" cy="66" r="4" fill="var(--paper)"/>
+      <path d="M48 38V50M42 44H54M32 51V57M29 54H35M98 61V71M93 66H103M108 76V81M105 78H111"/>
+    </g>
+    <g id="pp-in-hatcher">
+      <path d="M27 93H111M36 98H100M66 51H72V82L80 87V91H58V87L66 82Z" fill="currentColor"/>
+      <path d="M64 44V40H74V44M45 54Q45 44 54 44H84Q93 44 93 54V59H45Z" fill="url(#pp-lines)" stroke-width="2.8"/>
+      <path d="M40 51H45M93 51H98M52 60V69M85 60V66M55 63L48 73M62 63L59 69M76 63L80 69" stroke-width="1.5"/>
+      <path d="M64 83Q48 77 32 81L28 70Q45 65 64 76M74 83Q90 77 106 81L110 70Q93 65 74 76" fill="var(--paper)"/>
+      <path d="M32 75Q49 70 62 79M106 75Q89 70 76 79M32 85Q50 81 58 85M106 85Q88 81 80 85M35 90H52M86 90H103" stroke-width="1.6"/>
+    </g>
+    <g id="pp-in-shapiro">
+      <path d="M25 90V43H46V91M92 91V38H113V90M21 91H117" fill="url(#pp-lines)"/>
+      <path d="M37 51H101V73H37Z" fill="var(--paper)"/>
+      <path d="M32 50H106M32 74H106M37 68H101M46 52V68M58 52V68M69 52V68M80 52V68M92 52V68" stroke-width="2.7"/>
+      <path d="M49 62L54 57M61 64L66 59M83 62L88 57M27 96H54M84 96H111M52 79H86M55 83H82M58 87H78" stroke-width="1.4"/>
+      <path d="M23 42H48M90 37H115" stroke-width="3.2"/>
+    </g>
+    <g id="pp-in-law">
+      <path d="M30 95V68Q30 54 44 48Q56 54 56 68V95M82 95V68Q82 54 96 48Q110 54 110 68V95" fill="url(#pp-lines)"/>
+      <path d="M25 95H114M36 99H102M44 95V65Q44 47 69 34Q94 47 94 65V95Z" fill="var(--paper)" stroke-width="2.8"/>
+      <path d="M50 94V66Q50 50 69 41Q88 50 88 66V94M51 79H87M51 85H87M69 94V71Q69 65 60 60Q51 65 51 71M69 70Q69 65 78 60Q87 65 87 71M60 60V94M78 60V94"/>
+      <circle cx="69" cy="54" r="6"/>
+      <path d="M69 47L73 54L69 61L65 54Z" fill="currentColor"/>
+    </g>
+    <g id="pp-in-hill">
+      <path d="M23 95H57M66 95H114M29 99H96" stroke-width="1.4"/>
+      <path d="M37 69L95 38L100 40L47 69Z" fill="currentColor"/>
+      <path d="M86 47L93 67M41 62H52V69H41" stroke-width="3"/>
+      <path d="M34 67H98C104 67 110 70 110 75L102 79H34Z" fill="currentColor"/>
+      <path d="M33 72H55V77H33Z" fill="var(--paper)" stroke="none"/>
+      <path d="M36 72V75M40 72V75M46 72V75M50 72V75" stroke-width="1.6"/>
+      <path d="M47 79H52L50 93H47ZM93 79H99L97 93H94ZM70 79H74L72 87H68ZM17 82H36V85H17ZM21 85V94M32 85V94" fill="currentColor"/>
+      <path d="M38 49V39L49 36V46M38 42L49 39"/>
+      <g fill="currentColor"><ellipse cx="35" cy="49" rx="3" ry="2"/><ellipse cx="46" cy="46" rx="3" ry="2"/></g>
+    </g>
+    <g id="pp-in-burton">
+      <path d="M28 44H110M28 49H110M33 51V91M105 51V91M28 95H110M46 99H92"/>
+      <path d="M65 51V43Q69 38 73 43V51M41 85Q52 80 52 66C52 44 86 44 86 66Q86 80 97 85Z" fill="url(#pp-lines)" stroke-width="2.8"/>
+      <path d="M59 68Q59 57 68 56M58 73L56 77" stroke="var(--paper)" stroke-width="4"/>
+      <path d="M59 68Q59 57 68 56M58 73L56 77M47 80H91"/>
+      <path d="M41 85H97V88H41ZM64 88A5 5 0 0 0 74 88" fill="currentColor"/>
+      <path d="M44 61Q38 66 42 73M96 62Q101 66 97 73M26 70Q21 64 26 57M112 70Q117 64 112 57"/>
+    </g>
+    <g id="pp-in-league">
+      <path d="M23 52H115L111 57H27ZM29 58H109V94H29Z" fill="url(#pp-lines)"/>
+      <path d="M41 94V63H97V94Z" fill="var(--paper)" stroke-width="3"/>
+      <path d="M24 94H114V98H24ZM54 87L83 91M54 91L83 87" fill="currentColor" stroke-width="3"/>
+      <path d="M55 84Q49 79 57 70Q57 77 63 77Q70 69 66 60Q78 67 74 78Q81 77 81 70Q91 81 81 86L70 85Z" fill="currentColor"/>
+      <path d="M63 86Q68 80 69 77Q74 82 73 86" fill="var(--paper)" stroke="none"/>
+      <path d="M57 35H81V51H57ZM60 39H78V47H60ZM40 52V44M98 52V44M37 51H43M95 51H101"/>
+      <path d="M40 42L41 39M98 42L97 39" stroke-width="3"/>
+    </g>
+    <g id="pp-in-rackham">
+      <path d="M71 42H106V81H71ZM68 39H109M69 84H109M88 85V94M76 97L88 93L100 97"/>
+      <path d="M76 75V70L84 57L90 68L94 64L102 75Z" fill="url(#pp-lines)"/>
+      <circle cx="96" cy="53" r="4" fill="currentColor"/>
+      <path d="M57 63L67 46M57 67L67 77M57 65L66 60" stroke-dasharray="2 3" stroke-width="1.4"/>
+      <path d="M24 61H50V76H24ZM50 64L57 62V72L50 70Z" fill="currentColor"/>
+      <circle cx="33" cy="54" r="8" fill="var(--paper)"/><circle cx="47" cy="51" r="6" fill="var(--paper)"/>
+      <path d="M32 54H34M46 51H48M29 80H47M37 80L25 97M39 80L51 97M38 80V94" stroke-width="2.7"/>
+    </g>
+    <g id="pp-in-museum">
+      <path d="M22 94H116M33 98H103M46 61V94M84 61V94" stroke-width="1.5"/>
+      <path d="M27 64C29 45 56 44 82 53L85 60C63 51 45 54 27 64Z" fill="currentColor"/>
+      <path d="M29 59L24 71M33 65L30 74L35 82L32 91H39L41 79L43 72L49 59M74 56L72 73L75 85L73 91H81L80 78L83 68L86 59" stroke-width="2.8" fill="var(--paper)"/>
+      <path d="M45 58Q43 72 52 75M51 56Q48 72 58 76M57 55Q53 73 64 76M63 55Q59 72 69 74M69 56Q66 65 71 69M39 61L42 68M45 78L48 89H53M85 72L89 90H94"/>
+      <path d="M81 58Q78 44 91 43C102 42 104 53 102 61L98 69L89 65L87 59Z" fill="url(#pp-lines)" stroke-width="2.5"/>
+      <circle cx="94" cy="54" r="2.7" fill="currentColor"/>
+      <path d="M95 62Q110 81 117 57Q117 86 99 74Q92 70 90 65ZM89 65Q98 84 111 79Q94 89 86 66" fill="var(--paper)"/>
+    </g>
+    <g id="pp-in-ross">
+      <path d="M25 50L67 34L113 49M25 50H113M33 51V94M105 50V94M22 95H116M32 99H106M43 50V90M95 50V90"/>
+      <path d="M27 55H111M30 68H107M30 71H107M29 82H108M50 41L41 49M67 35V50M84 40L94 49M42 46L99 44M23 88H115" stroke-width="1.4"/>
+      <path d="M67 62L65 87H73L71 62Z" fill="currentColor"/>
+      <path d="M49 70Q40 61 52 57Q51 46 64 48Q72 38 79 51Q94 51 89 63Q94 74 75 72Q70 79 60 72Q52 76 49 70Z" fill="var(--paper)"/>
+      <path d="M52 63Q51 58 60 58Q59 53 65 53M78 58Q82 56 84 61M56 66L69 74L80 65M69 72V57M63 60L69 65L74 60"/>
+      <path d="M50 85H88L84 94H54Z" fill="url(#pp-lines)"/>
+    </g>
+    <g id="pp-in-liberty">
+      <path d="M23 93H114M31 98H104M64 36Q59 40 64 43T64 50M77 35Q73 38 77 41T77 47" stroke-width="1.7"/>
+      <path d="M47 61L53 93H85L91 61Z" fill="var(--paper)"/>
+      <path d="M46 54H92L96 61H42ZM49 57H89" fill="url(#pp-lines)"/>
+      <path d="M47 69H91L88 85H50Z" fill="currentColor"/>
+      <path d="M68 82Q55 71 66 74Q76 77 68 82M68 82Q67 71 77 72Q77 81 68 82" fill="var(--paper)" stroke="none"/>
+      <path d="M35 88Q30 76 35 66Q30 59 28 62Q26 67 35 69M34 76Q45 61 43 72Q40 77 34 76M33 82Q21 73 25 81Q27 85 34 85M101 87L108 71M104 80Q91 68 101 69Q106 72 104 80M105 82Q116 72 115 78Q114 84 105 82"/>
+    </g>
+    <g id="pp-in-dairy">
+      <path d="M50 63L68 99L85 63Z" fill="url(#pp-lines)" stroke-width="2.8"/>
+      <path d="M58 77L72 65M62 86L82 68M65 92L75 82M51 74H84" stroke-width="1.5"/>
+      <path d="M47 60Q44 47 57 46Q61 34 74 40Q84 36 88 46Q97 51 91 61C99 72 85 73 82 67Q74 74 69 68Q57 75 54 67Q41 73 47 60Z" fill="var(--paper)" stroke-width="3"/>
+      <path d="M51 55Q54 48 62 51M66 44Q69 42 73 45M71 52L77 51M85 54L87 57M56 61L59 59M69 62L66 60M46 85L37 90M91 84L101 89M41 76H29M96 76H108"/>
+      <path d="M53 69V76Q56 80 58 76V69M81 68V79Q84 83 86 79V70" fill="var(--paper)"/>
+    </g>
+    <g id="pp-in-nickels">
+      <path d="M26 94V57C26 32 112 32 112 57V94ZM26 57H112M41 57Q41 45 69 45T97 57M55 57Q55 51 69 51T83 57"/>
+      <path d="M26 57L56 70H82L112 57M69 39V57M36 46L57 57M102 46L81 57M28 94L56 81H82L110 94M55 94L65 81M83 94L73 81M37 90H101M48 85H90M39 98H99" stroke-width="1.6"/>
+      <path d="M32 60V91M44 65V86M54 70V81M84 70V81M94 65V86M106 60V91M62 81V74Q69 64 76 74V81" stroke-width="3"/>
+      <path d="M69 58V63M65 64H73L71 69H67Z" fill="currentColor"/>
+    </g>
+    <g id="pp-in-amtrak">
+      <path d="M32 98L54 86H84L106 98M44 98L58 87M80 87L94 98M46 94H92M56 90H82M31 85H107M21 56H36M102 56H117M30 56V80M108 56V80"/>
+      <path d="M43 80V53Q44 39 69 39Q94 39 95 53V80L89 87H49Z" fill="var(--paper)" stroke-width="3"/>
+      <path d="M50 52H88V65H50ZM43 76H95V80H43Z" fill="currentColor"/>
+      <path d="M69 51V66M55 60L59 56M60 62L66 56" stroke="var(--paper)"/>
+      <circle cx="69" cy="46" r="2.6" fill="currentColor"/><circle cx="54" cy="71" r="2.5"/><circle cx="84" cy="71" r="2.5"/>
+      <path d="M28 62L19 65M110 62L119 65M27 71L21 75M111 71L117 75M62 83H76"/>
+    </g>
+    <g id="pp-in-yost">
+      <path d="M34 42H60L65 63L78 72Q85 76 97 76Q108 76 110 85H34Q31 78 36 70Z" fill="url(#pp-lines)" stroke-width="2.6"/>
+      <path d="M35 49H61L67 66L88 78H66L50 69L36 68Z" fill="currentColor"/>
+      <path d="M54 55L62 53M56 61L65 59M59 66L68 64M63 71L73 68M69 75L78 72" stroke="var(--paper)"/>
+      <path d="M37 86H54V91H37ZM80 86H96V91H80Z" fill="currentColor"/>
+      <path d="M26 93Q68 99 107 93L114 89" stroke-width="3.5"/>
+      <path d="M77 46H99L96 58H80ZM80 58L79 65M96 58L97 65M85 47V58M91 47V58M80 52H97M24 66H31M19 72H29M23 78H28M28 99H55" stroke-width="1.4"/>
+    </g>
+    <g id="pp-in-crisler">
+      <path d="M32 67V42H106V67M38 68V48H101V68M49 66V55H89V66M43 69H95M45 73H93" stroke-width="2.8"/>
+      <path d="M48 74L56 96H82L90 74M48 74L71 96L87 78M90 74L68 96L51 78M56 74L79 96M82 74L59 96M65 74L85 90M73 74L53 90" stroke-width="1.7"/>
+      <circle cx="69" cy="53" r="17" fill="var(--paper)" stroke-width="2.8"/>
+      <path d="M57 41L81 65M54 60L84 46M69 36Q63 49 52 52M69 70Q74 56 86 55M32 79L42 82M106 79L96 82M40 93L47 88M98 93L91 88"/>
+    </g>
     <g id="pp-roundabout">
       <use href="#pp-pine" transform="translate(24 85) scale(.87 1.15)"/><use href="#pp-pine" transform="translate(36 85) scale(.55 .83)"/>
       <use href="#pp-pine" transform="translate(114 85) scale(.85 1.36)"/><use href="#pp-pine" transform="translate(103 85) scale(.64 1.04)"/>

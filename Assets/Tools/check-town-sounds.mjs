@@ -248,6 +248,54 @@ audio.acoustics.space = null;
 tick();
 assert(!voices.study && !voices.roomTone, 'Study hall audible outside');
 
+// From the plaza, only the closest open hall can be heard. Do not
+// request the bank for a ride past, or queue missed strikes on decode.
+const getSample = samples.get;
+const player = { x:882, y:1, z:769 };
+const entry = { x:882, y:1, z:765, nx:0, nz:1, t:0 };
+hall.doors = [{ ...entry, x:876 }, entry];
+city.cm.activeMode = 'car';
+city.cm.getActiveEntity = () => ({ position:player });
+requests.delete('piano');
+go(882,771);
+tick();
+assert(!requests.has('piano'));
+city.cm.activeMode = 'person';
+tick();
+assert(requests.has('piano'));
+assert.deepEqual(tick(6), []);
+const keys = [0,1,2,3,4];
+samples.get = name => name === 'piano' ? { piano:keys } : getSample(name);
+assert.deepEqual(tick(), []);
+const [first] = tick(1.2);
+assert.equal(first.name, 'tuning');
+assert.equal(first.at.x, entry.x);
+assert.equal(first.at.z, entry.z);
+assert([2,3].includes(first.clip));
+assert(first.intensity < .17);
+assert.equal(tick(1.6)[0].clip, first.clip);
+assert.deepEqual(tick(8), []);
+player.z = 762; // Chase camera is still on the steps.
+assert.deepEqual(tick(20), []);
+assert(!town.due.has('tuning'));
+player.z = 769;
+hall.openNow = false;
+assert.deepEqual(tick(6), []);
+assert.deepEqual(tick(6), []);
+hall.openNow = true;
+city.cm.activeMode = 'dog';
+tick();
+assert.equal(tick(1.3)[0].name, 'tuning');
+go(882,785);
+tick();
+assert(!town.due.has('tuning'));
+go(882,770);
+assert.deepEqual(tick(), []);
+assert.equal(tick(1.2)[0].intensity, first.intensity);
+samples.get = getSample;
+delete city.cm.getActiveEntity;
+delete city.cm.activeMode;
+
 go(counter.x,counter.z);
 audio.acoustics.space = 'arcade';
 city.cm.walkIns = {arcade:{doors:[counter]}};

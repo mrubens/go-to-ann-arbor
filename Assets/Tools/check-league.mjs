@@ -65,7 +65,9 @@ for (const p of [
 ]) {
   tick(...at(p));
   const drawn = ['Near', 'Middle', 'Far'].reduce((n, name) => n + group.getObjectByName('WalkInPeople' + name).count, 0);
-  assert.equal(drawn, sp.people.filter((p) => p.here).length, 'An invisible person still blocks the hall');
+  const { walkers } = walk.roomAt(...at([7, 1])).shop;
+  assert.equal(walkers.length, 1);
+  assert.equal(drawn, [...sp.people, ...walkers].filter((p) => p.here).length, 'An invisible person still blocks the hall');
 }
 // Hold the corridors empty for the geometry pass. We exercise the
 // collisions with the moving occupants separately below.
@@ -259,7 +261,7 @@ for (const [hour, active] of [
 // Follow a full round trip, including each turn off the main corridor.
 // Check the live position used by rendering and by the person's collider.
 const lobby = at([7, 1]);
-const guests = walk.roomAt(...lobby).shop.folk.filter((p) => p.spot.stroll);
+const guests = walk.roomAt(...lobby).shop.folk.filter((p) => p.spot.stroll && !p.spot.entrance);
 assert.equal(guests.length, 4);
 for (const g of guests) g.path = { x: g.spot.x, z: g.spot.z, travel: 0, stride: 0 };
 for (let i = 0; i < 1810; i++) {

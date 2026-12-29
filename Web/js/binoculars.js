@@ -64,7 +64,7 @@ export class Binoculars {
     this.name=root.querySelector('strong');
     this.note=root.querySelector('span');
     if (moon) this.lunar=new MoonSight(moon);
-    if (scene) this.houses=new HouseSight(scene,root,this.name);
+    if (scene) this.houses=new HouseSight(scene,root,this.name,passport.openDoors,this.note);
     this.ring=root.querySelector('.field-time');
     this.exit=root.querySelector('.field-close');
     this.page=root.querySelector('.field-page');

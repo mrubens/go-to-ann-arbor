@@ -168,10 +168,17 @@ function panes(s, h, doors) {
 // A part's roof in the shape houses.js gives its own (controllers.js roofHeightAt): `a` along the ridge, `b` across it
 function roofOf(part, [x0, z0, x1, z1], y, toGame, ux, uz) {
   const w = x1 - x0, d = z1 - z0, midX = (x0 + x1) / 2, midZ = (z0 + z1) / 2, X = [ux, uz], Z = [uz, -ux];
-  const { eave, top, type } = part, rise = Math.max(0, top - eave);
+  const { eave, top, type, height } = part, rise = Math.max(0, top - eave);
   const make = (x, z, alongX, ha, hb, kind, high = 0) => {
     const [cx, cz] = toGame(x, z), a = alongX ? X : Z, b = alongX ? Z : X;
-    return { cx, cz, ax: a[0], az: a[1], bx: b[0], bz: b[1], ha, hb, top: y + eave, rh: rise, type: kind, high };
+    // Keep the ridge for perches. For landings, follow the actual slopes and valleys on either side of it.
+    function heightAt(wx, wz) {
+      const dx = wx - cx, dz = wz - cz;
+      const sx = Math.max(x0, Math.min(x1, x + dx * ux + dz * uz));
+      const sz = Math.max(z0, Math.min(z1, z + dx * uz - dz * ux));
+      return y + height(sx, sz);
+    }
+    return { cx, cz, ax: a[0], az: a[1], bx: b[0], bz: b[1], ha, hb, top: y + eave, rh: rise, type: kind, high, heightAt };
   };
   if (type === 'flat' || rise < .05) return make(midX, midZ, true, w / 2, d / 2, 'flat');
   if (type === 'hip') return w >= d ? make(midX, midZ, true, w / 2, d / 2, 'hip') : make(midX, midZ, false, d / 2, w / 2, 'hip');
@@ -269,7 +276,7 @@ function trace(built, outline) {
  * @param {(x:number, z:number) => number} ground  the yard's height at a place in the plan, from the house's own zero
  * @param {object} skin     facadeSkin()'s, shared by all the houses
  * @returns {{model: THREE.Group, plan: object, parts: object[], number: string|null}}  plan: what draftEntries reads;
- *   parts: the solid rectangles { x, z, w, d, base, top, roof(y, toGame, ux, uz) }; solid, porches: outlines
+ *   parts: the solid rectangles { line, x, z, w, d, base, top, roof(y, toGame, ux, uz) }; solid, porches: outlines
  */
 export function facadeHouse(h, ground, skin, { full = true, outline = null } = {}) {
   const built = compile(h.facade, { yard: false, detail: full ? 'full' : 'low', ground, lamps: false });
@@ -301,7 +308,7 @@ export function facadeHouse(h, ground, skin, { full = true, outline = null } = {
   for (const p of built.parts) {
     if (p.open) continue;
     const all = around(p.plan);
-    for (const [x0, z0, x1, z1] of rectangles(p.plan)) if (x1 - x0 > .05 && z1 - z0 > .05) parts.push({ x: x0, z: z0, w: x1 - x0, d: z1 - z0, base: p.base, top: p.top, roof: (...at) => roofOf(p, all, ...at) });
+    for (const [x0, z0, x1, z1] of rectangles(p.plan)) if (x1 - x0 > .05 && z1 - z0 > .05) parts.push({ line: p.line, x: x0, z: z0, w: x1 - x0, d: z1 - z0, base: p.base, top: p.top, roof: (...at) => roofOf(p, all, ...at) });
   }
   return { model, plan: { parts: built.floors.map((f) => ({ ...f, stair: false })), flights }, parts,
     solid: built.parts.filter((p) => !p.open && p.base < 1.5).map((p) => p.plan), porches: built.parts.filter((p) => p.open && p.kind === 'porch').map((p) => p.plan), number: built.number };

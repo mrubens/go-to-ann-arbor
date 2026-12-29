@@ -794,7 +794,49 @@ body.hud-minimized .icon-show {
   animation: rise-in 0.4s var(--ease-out) both;
 }
 
-/* The next buses from the stop the player stands at: a plain line each under the place's name */
+.location-entrance {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 3px 10px;
+  background: var(--glass, rgba(20, 23, 30, .84));
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px #0003;
+  padding: 9px 12px;
+  animation: sign-fade .3s var(--ease-out) both;
+}
+.location-entrance .icon {
+  grid-row: 1 / 3;
+  width: 21px;
+  height: 21px;
+  color: var(--taxi);
+}
+.location-entrance .location-place { animation: none; text-shadow: none; }
+.entrance-detail { font-size: 13px; font-weight: 500; color: #fff; }
+@media (max-width: 600px), (max-height: 510px) {
+  .location-entrance { padding: 7px 9px; gap: 2px 7px; }
+  .location-entrance .location-place { font-size: 10px; letter-spacing: .065em; max-width: calc(100vw - 82px); }
+  .entrance-detail { font-size: 12px; }
+  .location-entrance ~ .location-signs { display: none; }
+}
+
+/* Touch starts with the HUD folded. Let just the invitation appear
+   for a few seconds until the player chooses their own HUD setting. */
+body.touch-arrivals.hud-minimized .hud-top-left:has(.location-entrance) {
+  top: max(var(--edge), env(safe-area-inset-top));
+  transform: none;
+  opacity: 1;
+}
+.touch-arrivals .location-entrance { animation: doorway-hint 6s ease both; }
+.touch-arrivals .location-entrance :is(.location-view, kbd),
+.touch-arrivals .location-entrance ~ .location-signs { display: none; }
+@keyframes doorway-hint {
+  0%, 100% { opacity: 0; }
+  6%, 90% { opacity: 1; }
+}
+
+/* The next buses from the stop the player stands at */
 .location-bus {
   max-width: 480px;
   margin-top: -3px;
@@ -1361,7 +1403,11 @@ body[data-mode='car']:not(.pedaling) #hud-stamina { display: none; }
   padding: 9px 20px 9px 11px;
 }
 
+.fullmap-title > div { min-width: 0; }
+
 .fullmap-title h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 14.5px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -1509,6 +1555,7 @@ body[data-mode='car']:not(.pedaling) #hud-stamina { display: none; }
 
 #sled-legend[hidden] { display: none; }
 .legend-item .icon { width: 17px; height: 17px; border-radius: 50%; padding: 2px; color: #fff; stroke-width: 2.5; }
+.legend-item .door-swatch { background: #12161c; color: #ffda58; }
 .hike-swatch { background: #1f7a4d; fill: white; }
 .sled-swatch { background: #14668e; }
 
@@ -1555,9 +1602,12 @@ body[data-mode='car']:not(.pedaling) #hud-stamina { display: none; }
   .legend-counts { display: none; }
 }
 
-@media (min-width: 1361px) and (max-width: 1530px) {
+@media (min-width: 1361px) {
+  /* Share the space between the overview in the left corner and the key. */
+  .fullmap-footer { left: calc(50% - 135px); max-width: min(560px, calc(100% - 980px)); }
+}
+@media (min-width: 1361px) and (max-width: 1650px) {
   .fullmap-legend { gap: 9px; padding: 10px; }
-  .fullmap-footer { max-width: calc(100% - 920px); }
 }
 
 @media (max-width: 1360px) {

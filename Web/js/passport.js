@@ -12,6 +12,7 @@ import { townPages } from './passport-town.js';
 import { PassportSeasons } from './passport-season.js';
 import { Delivery } from './passport-gifts.js';
 import { birdPage } from './passport-birds.js';
+import { InteriorVisits } from './open-doors.js';
 
 export class Passport {
   constructor(cm, map, {scene,dog,discGolf,fishing,streetFurniture,replay,audioSystem,avatars}) {
@@ -24,7 +25,8 @@ export class Passport {
     const walks = [makeBoxes(streetFurniture?.libraries || []),treeTown];
     const seasons = this.seasons = new PassportSeasons();
     const pages=[parks,firsts,jumps,...walks,fish,...townPages,...seasons.pages];
-    pages.push(birdPage);
+    this.openDoors = map.openDoors;
+    pages.push(birdPage, this.openDoors.page);
     this.library = new AvatarPassports(pages,avatars,{
       load, save, today:()=>isoDay(detroitParts(gameMoment()))
     }, book=>{
@@ -32,6 +34,7 @@ export class Passport {
       importFish(book,fish,load);
     });
     const book = this.book = this.library.book;
+    this.interiors = new InteriorVisits(this.openDoors, book);
     this.parks = new ParkVisits(book);
     this.jumps = new PassportJumps(book,this.parks);
     this.walks = new FieldVisits(book,[...walks,...townPages,...seasons.pages]);
@@ -67,6 +70,7 @@ export class Passport {
     this.seasons.refresh(LIFE,roost);
     if (!playing || p!==this.player || cm.visitSerial!==this.serial || date!==this.date) {
       this.parks.reset();
+      this.interiors.reset();
       this.outings.reset();
       this.jumps.reset();
       this.walks.reset();
@@ -80,6 +84,7 @@ export class Passport {
       this.jumps.update(dt,cm);
       this.walks.update(dt,cm);
       this.parks.update(dt,cm);
+      this.interiors.update(dt,cm);
     }
     this.delivery.update(this.seasons.december);
     this.book.flush();

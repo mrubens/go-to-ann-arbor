@@ -304,7 +304,7 @@ tick(west, F, rail - 0.7);
 // Survey all the moving visitors. A person can enter a gallery, stop to
 // look at a painting, or leave the trailing dog right across their path.
 {
-  const folk = walk.roomAt(west, F, rail - 0.7).shop.folk.filter((p) => p.spot.stroll);
+  const folk = walk.roomAt(west, F, rail - 0.7).shop.folk.filter((p) => p.spot.stroll && !p.spot.entrance);
   assert.equal(folk.length, 5);
   const observers = folk.map(({ spot }) => ({ x: spot.x, z: spot.z, range: 0, travel: 0, gaze: 0 }));
   for (let i = 0; i < 720; i++) {

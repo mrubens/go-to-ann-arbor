@@ -32,6 +32,8 @@ import { DairyService } from './dairy-service.js';
 import { CoffeeOrder } from './coffee-order.js';
 import { coffeeService } from './coffee-service.js';
 import { shopVisits } from './shop-visits.js';
+import { campusArrivals, holdsDoor } from './campus-arrivals.js';
+import { liftCup, paperCup } from './takeaway.js';
 import { furnishDairy } from './dairy-interior.js';
 import { prepareDairyArt } from './dairy-art.js';
 import { localReflections, shopGlass } from './street-reflections.js';
@@ -3288,7 +3290,7 @@ function argusLiberty(B, T) {
     decks: [{ ring: shop, top: FL }, { ring: gh, top: FL }, { ring: [-308.5, 71.5, -301, 71.5, -301, 81.5, -308.5, 81.5], top: FL }],
     doors: [
       { e: F, u0: 3.55, u1: 4.55, y0: FL, d: -0.2, leaf: (B, T) => shopKit(B, T).door(F, 3.55, 4.55, FL, FL + 2.2, AR_RED, { lights: [1, 1], panel: 0.6, knob: [0.7, 0.7, 0.68], part: 'leaf' }) },
-      { e: GW, u0: GD[0], u1: GD[1], y0: FL, d: -0.1, leaf: ghDoor }
+      { e: GW, u0: GD[0], u1: GD[1], y0: FL, d: -0.1, leaf: ghDoor, arrive: { x: -309.95, z: 65.25 } }
     ]
   });
   // the places to sit: the bench (facing the street through the glass), the bistro chairs across the table, the
@@ -3691,6 +3693,11 @@ function buildWalkIns(group, specs = [], covered = []) {
     return g;
   };
   const drop = (g) => { g.removeFromParent(); g.traverse((o) => o.geometry?.dispose()); };
+  let street, access;
+  // The top of a raised sidewalk and the bare terrain can be 22 cm
+  // apart. Use the same support as the player on the way to the steps.
+  const visitorFloor = (x, z, y) => access?.getGroundHeight?.(x, z, 'person', y, true) ??
+    Math.max(groundHeight(x, z), top(x, z, y));
   const shops = specs.map((sp) => {
     const far = built((B, T, g) => sp.furnish(B, T, false, g), 'WalkInFar' + sp.key);
     group.add(far);
@@ -3708,9 +3715,9 @@ function buildWalkIns(group, specs = [], covered = []) {
       // Paired leaves share a clear opening for the camera. Animate both
       // from the same centre and only play the opening sound once.
       const centre = d.opening;
-      return { pivot, sign, t: 0, halfWidth: centre?.halfWidth ?? w / 2, silent: d.silent,
+      return { pivot, sign, t: 0, arrive: d.arrive, halfWidth: centre?.halfWidth ?? w / 2, silent: d.silent,
         x: centre?.x ?? hx + e.tx * w / 2, z: centre?.z ?? hz + e.tz * w / 2,
-        y: d.y0, nx: e.nx, nz: e.nz };
+        y: d.y0, nx: e.nx, nz: e.nz, height: centre?.height ?? 2.16, canopy: centre?.canopy };
     });
     let cx = 0, cz = 0, n = 0;
     for (const r of sp.rooms) for (let i = 0; i < r.ring.length; i += 2) { cx += r.ring[i]; cz += r.ring[i + 1]; n++; }
@@ -3721,7 +3728,12 @@ function buildWalkIns(group, specs = [], covered = []) {
     let reach = NEAR_IN;
     for (const { ring } of sp.rooms) for (let i = 0; i < ring.length; i += 2)
       reach = Math.max(reach, Math.hypot(ring[i] - cx, ring[i + 1] - cz) + 7);
-    return { sp, far, near: null, doors, cx, cz, reach };
+    const walkers = campusArrivals(sp, doors, visitorFloor);
+    // Visitors still have solid bodies when walking beyond the
+    // entrance. Include the far end of each walk in the broad phase.
+    for (const { landing } of walkers) reach = Math.max(reach, Math.hypot(landing.x - cx, landing.z - cz) + 3);
+    const spots = [...(sp.people || []), ...walkers];
+    return { sp, far, near: null, doors, cx, cz, reach, walkers, spots };
   });
   log(`[walk-in shops] ${shops.map((s) => s.sp.name).join(', ')}`);
 
@@ -3731,7 +3743,7 @@ function buildWalkIns(group, specs = [], covered = []) {
   // All the people in a large hall can land in the same detail
   // level. Two open buildings can also share this batch. Reserving a
   // pose per guest keeps cups and colliders from outliving the drawing.
-  const capacity = specs.reduce((n, sp) => n + (sp.people?.length || 0), 0);
+  const capacity = shops.reduce((n, s) => n + s.spots.length, 0);
   const crowd = new PersonCrowd(Math.max(1, capacity), { farDistance: 22, castShadow: false, weather: LIFE, contacts: true });
   const uPeopleLight = uniform(new THREE.Color(1, 0.93, 0.84));
   for (const m of crowd.meshes) {
@@ -3753,6 +3765,14 @@ function buildWalkIns(group, specs = [], covered = []) {
   const _hand = new THREE.Vector3();
   const heldOf = (p) => {
     if (p.held !== undefined) return p.held;
+    if (p.spot.coffee) {
+      const cup = new THREE.Mesh(paperCup(true), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: .81 }));
+      cup.name = 'Union takeaway';
+      cup.material.userData.snow = 0;
+      cup.matrixAutoUpdate = false;
+      group.add(cup);
+      return (p.held = cup);
+    }
     const parts = HELD[p.spot.hold];
     if (!parts) return (p.held = null);
     const g = new THREE.Group();
@@ -3763,12 +3783,11 @@ function buildWalkIns(group, specs = [], covered = []) {
   };
   const hash1 = (n) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
   let clock = 0;
-  const peopleOf = (s) => s.folk || (s.folk = (s.sp.people || []).map((sp, i) => {
+  const peopleOf = (s) => s.folk || (s.folk = s.spots.map((sp, i) => {
     const seed = hash1(s.cx * 0.37 + i * 13.7), female = hash1(seed * 9.1) < 0.5, hair = hash1(seed * 3.3);
     return { spot: sp, phase: hash1(seed * 5.5), rig: new PersonRig({ seed: seed * 977 + 0.13, female, scale: sp.roam ? 1.045 : (female ? 0.91 : 0.97) + hash1(seed * 4.4) * 0.09,
       girth: 0.9 + hash1(seed * 6.6) * 0.22, hair: female ? (hair < 0.68 ? 1 : 0.3 + hair * 0.25) : hair < 0.08 ? 1 : hair * 0.35 }) };
   }));
-  let street, access;
   function setShopWalks(walks, cm) {
     if (street && street !== walks) for (const s of shops) {
       s.visits?.close();
@@ -3784,7 +3803,8 @@ function buildWalkIns(group, specs = [], covered = []) {
       const open = Boolean(s.near && s.sp.open?.(LIFE));
       s.openNow = open;
       if (!open) s.visits?.close();
-      for (const sp of s.sp.people || []) sp.here = open && !sp.moving && !sp.seat?.taken && (!s.sp.present || s.sp.present(sp, LIFE));
+      for (const sp of s.spots) sp.here = open && !sp.moving && !sp.seat?.taken &&
+        (!sp.entrance || LIFE.hour >= 7 && LIFE.hour < 22) && (!s.sp.present || s.sp.present(sp, LIFE));
       if (s.folk) for (const p of s.folk) if (p.held) p.held.visible = p.spot.here;
       if (s.order) {
         if (s.order.bar.barista.here) s.brewer ??= coffeeService(group,s.order);
@@ -3805,6 +3825,14 @@ function buildWalkIns(group, specs = [], covered = []) {
         }
         if (sp.stroll) {
           sp.stroll(p, dt, x, y, z, companion);
+          if (sp.coffee) {
+            const cup = heldOf(p), t = sp.sipTime;
+            const ease = THREE.MathUtils.smoothstep;
+            const sip = ease(t, 1.1, 2.05) * (1 - ease(t, 3, 3.95));
+            const tilt = ease(t, 2, 2.48) * (1 - ease(t, 2.7, 3.1));
+            liftCup(p.rig, sip, tilt, clock, false, cup.matrix);
+            cup.updateMatrixWorld(true);
+          }
           crowd.add(p.rig, Math.hypot(sp.x - x, sp.z - z));
           continue;
         }
@@ -3912,7 +3940,8 @@ function buildWalkIns(group, specs = [], covered = []) {
           Math.hypot(companion.x - dr.x, companion.z - dr.z) < DOOR_REACH;
         const near = trailing || onFoot && Math.abs(y - dr.y) < 2 && (Math.hypot(dx, dz) < DOOR_REACH ||
           lookAhead && Math.abs(vx * dr.nx + vz * dr.nz) > 4 &&
-            Math.hypot(dx + vx * lookAhead, dz + vz * lookAhead) < DOOR_REACH) || s.visits?.opens(dr);
+            Math.hypot(dx + vx * lookAhead, dz + vz * lookAhead) < DOOR_REACH) || s.visits?.opens(dr) ||
+          s.near && holdsDoor(s.walkers, dr);
         const t = Math.max(0, Math.min(1, dr.t + (near ? dt * 2.4 : -dt * 1.4)));
         if (t === dr.t) continue;
         if (!dr.silent && dr.t < .18 && t >= .18) onOpen?.(s.sp.key, dr);
@@ -4041,11 +4070,17 @@ function buildWalkIns(group, specs = [], covered = []) {
   // each shop's first door and the middle of its rooms, for the Teleport list's Hangouts (main.js)
   // Only a room at an entrance's level occupies the ground below it.
   // The public path under the Hatcher–Shapiro bridge stays open.
-  const entries = [], groundRooms = [];
+  const entries = [], groundRooms = [], publicDoors = [];
   for (const { sp, doors, cx, cz } of shops) {
     const doorsHere = [sp, ...(sp.otherEntrances ?? [])].map(({ key, name, arrive, door = 0 }) =>
       ({ key, name, arrive, door: doors[door], cx, cz }));
     entries.push(...doorsHere);
+    // Several openings can share one teleport destination. Count paired
+    // leaves once and leave the roof terrace off the street map.
+    for (const door of doors) {
+      if (door.silent || door.y - groundHeight(door.x, door.z) > 4) continue;
+      publicDoors.push({ key: sp.buildingAt ? sp.buildingAt(door.x) : sp.key, door });
+    }
     const levels = doorsHere.filter(e => e.door).sort((a, b) => a.door.y - b.door.y);
     // A sloped hall can start below all of the doors. A tap on it
     // or its closed wings still belongs at the main entrance.
@@ -4064,6 +4099,9 @@ function buildWalkIns(group, specs = [], covered = []) {
   const entrances = () => entries;
   const entranceAt = (x, z) => groundRooms.find(r => inRing(r.ring, x, z))?.entrance;
   const footprints = groundRooms.map(r => r.ring);
+  // Include elevated rooms and the libraries' glass bridge in the
+  // atlas, keeping clicks on the ground tied to their own entrance.
+  const rooms = shops.flatMap(({ sp }) => sp.rooms.map(r => r.ring));
   // Bring the chase camera in over the shoulder on the walk up to an
   // entrance. While the open doorway is between the eye and the player
   // it can follow them through, provided the line fits between the jambs.
@@ -4109,7 +4147,7 @@ function buildWalkIns(group, specs = [], covered = []) {
     return true;
   }
   const passage = covered.find(r => r.arcade);
-  const arcade = passage && { ...passage.arcade, floor: passage.floor, ceil: passage.ceil };
+  const arcade = passage && { ...passage.arcade, ring: passage.ring, floor: passage.floor, ceil: passage.ceil };
   const dairy = shops.find(s => s.sp.key === 'Dairy');
   const argus = shops.find(s => s.sp.key === 'Liberty');
   const studyHalls = shops.filter(s => s.sp.studyHall);
@@ -4120,7 +4158,7 @@ function buildWalkIns(group, specs = [], covered = []) {
     s.order = new CoffeeOrder(group, s);
     orders.push(s.order);
   }
-  return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, entranceAt, footprints, arcade, dairy, argus, studyHalls,
+  return { update, setShopWalks, top, stairAt, roomAt, peopleContact, keepIndoors, followDoor, shelters, entrances, entranceAt, publicDoors, footprints, rooms, arcade, dairy, argus, studyHalls,
     // A purchase stays with the player after leaving the shop.
     get counter() {
       for (const o of orders) if (o.waiting || o.carrying || o.focus) return o;

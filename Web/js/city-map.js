@@ -16,6 +16,7 @@ import {
   TELEPORT_LOCATIONS
 } from './city-config.js';
 import { findStorefronts } from './storefront-search.js';
+import { withDoors, sideDoors, doorAt, drawDoor, drawEntryArrow } from './door-pins.js';
 import { rankSearch, bestRoad, searchPlaces, landingPin, streetTarget } from './map-search.js';
 import { YOST, CRISLER } from './arena-sites.js';
 import { rinkLength, rinkWidth, rinkCorner } from './hockey-rink.js';
@@ -884,7 +885,7 @@ class CityMapSystem {
   // Lamp: the game's code ran again and this map goes with that run (main.js).
   release() { systems.delete(this); }
 
-  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], destinations = [], storefronts = [], onTeleport, onToggle }) {
+  constructor({ controllerManager, cameraSystem, trafficSystem, allBlocks = [], destinations = [], openDoors, storefronts = [], onTeleport, onToggle }) {
     systems.add(this);
     this.controllerManager = controllerManager;
     this.cameraSystem = cameraSystem;
@@ -892,6 +893,16 @@ class CityMapSystem {
     this.allBlocks = allBlocks;
     this.onTeleport = onTeleport;
     this.destinations = destinations;
+    this.openDoors = openDoors;
+    this.landmarkPins = withDoors(LANDMARKS, openDoors);
+    this.entrancePins = [];
+    // Custom-built halls have no generic building on the map. Give
+    // their doors the same footprint the player can enter in the city.
+    this.interiorPlan = new Path2D();
+    if (openDoors) {
+      for (const ring of openDoors.walk.rooms) addRing(this.interiorPlan, ring);
+      if (openDoors.walk.arcade) addRing(this.interiorPlan, openDoors.walk.arcade.ring);
+    }
     this.storefronts = storefronts;
     this.onToggle = onToggle;
 
@@ -1079,7 +1090,9 @@ class CityMapSystem {
         if (mx >= 0 && mx <= rect.width && my >= 0 && my <= rect.height) {
           const wPos = this.screenToWorld(mx, my, rect.width, rect.height);
           if (this.elHoverInfo) {
-            this.elHoverInfo.textContent = `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
+            const site = doorAt(this.entrancePins, wPos, this.viewZoom)?.site;
+            this.elHoverInfo.textContent = site ? `${site.name} · ${site.detail} · Click to visit`
+              : `${getLocationLabel(wPos.x, wPos.z)} · Click to teleport here · Right-click to set a route`;
             delete this.elHoverInfo.dataset.place;
           }
         }
@@ -1225,6 +1238,7 @@ class CityMapSystem {
   }
 
   refreshPlaces() {
+    this.landmarkPins = withDoors(LANDMARKS, this.openDoors);
     this.placeList = null;
     this.miniCache = this.fullStaticView = null;
     this.fullStaticKey = '';
@@ -1268,15 +1282,22 @@ class CityMapSystem {
     }
   }
 
+  mapLabel(point) {
+    const site = doorAt(this.entrancePins, point, this.viewZoom)?.site;
+    return site ? site.name + ' · ' + site.detail : getLocationLabel(point.x, point.z);
+  }
+
   // Teleports to a point on the full map, clearing any GPS route (you're there)
   teleportAt(mx, my, w, h) {
     const point = this.screenToWorld(mx, my, w, h);
     const found = this.searchBest;
     const onTrip = (found?.storefront || (found?.key && this.destinations.some(d => d.key === found.key && d.entrance)))
       && Math.hypot(found.x - point.x, found.z - point.z) < Math.min(6, 9 / this.viewZoom);
-    const spot = onTrip ? found : landingPin(LANDMARKS, point, 12 / this.viewZoom) || this.clampToTown(point);
+    const spot = doorAt(this.entrancePins, point, this.viewZoom) ||
+      (onTrip ? found : landingPin(LANDMARKS, point, 12 / this.viewZoom) || this.clampToTown(point));
     const launch = spot.key && this.destinations.find(d => d.key === spot.key)?.button;
     this.waypoint = null;
+    if (spot.door) this.toggleFullMap(false);
     if (launch) launch.click();
     else this.onTeleport?.(spot.x, spot.z, spot);
     this.renderFullMap();
@@ -1353,7 +1374,7 @@ class CityMapSystem {
     }
     if (changed) this.queueFullMap();
     const at = this.screenToWorld(c.x, c.y, w, h);
-    this.cursorPlace = getLocationLabel(at.x, at.z);
+    this.cursorPlace = this.mapLabel(at);
     this.drawCursorHint();
   }
 
@@ -1406,8 +1427,10 @@ class CityMapSystem {
 
   // Frame a clue without taking a trip, clearing a route or replacing
   // the player's search. The guide mark only lives on this map.
-  showPassportPlace({x, z, name, place}) {
-    this.passportTarget = {x,z,name:place || name};
+  showPassportPlace({id, x, z, name, place}) {
+    // The name of a doorway is already printed beside its pin.
+    const site = id?.startsWith('inside.') && this.openDoors?.byLandmark.get(id.slice(7));
+    this.passportTarget = {x, z, name:place || name, site};
     this.viewCenterX = x;
     this.viewCenterZ = z;
     this.viewZoom = Math.max(this.viewZoom, 1.6);
@@ -1416,7 +1439,7 @@ class CityMapSystem {
       this.cursor.x = w/2;
       this.cursor.y = h/2;
       if (this.elCursor) this.elCursor.style.transform = `translate(${w/2}px, ${h/2}px)`;
-      this.cursorPlace = getLocationLabel(x,z);
+      this.cursorPlace = site ? site.name + ' · ' + site.detail : getLocationLabel(x,z);
       this.drawCursorHint(true);
     }
     this.renderFullMap();
@@ -1438,6 +1461,11 @@ class CityMapSystem {
       this.fullStaticView = null;
     }
     this.showCursor(false);
+    // Clear the old hover before onToggle supplies touch instructions.
+    if (this.isFullMapOpen && this.elHoverInfo) {
+      this.elHoverInfo.textContent = this.hoverDefault;
+      delete this.elHoverInfo.dataset.place;
+    }
     if (this.onToggle) this.onToggle(this.isFullMapOpen);
     if (!this.modal) return;
     this.modal.classList.toggle('hidden', !this.isFullMapOpen);
@@ -1460,9 +1488,6 @@ class CityMapSystem {
         if (this.elCursor) this.elCursor.style.transform = `translate(${this.cursor.x}px, ${this.cursor.y}px)`;
         this.cursorPlace = getLocationLabel(this.viewCenterX, this.viewCenterZ);
         this.drawCursorHint(true);
-      } else if (this.elHoverInfo) {
-        this.elHoverInfo.textContent = this.hoverDefault;
-        delete this.elHoverInfo.dataset.place;
       }
       this.renderFullMap();
     }
@@ -1615,7 +1640,14 @@ class CityMapSystem {
       ctx.strokeStyle = MAP.landmarkEdge;
       ctx.lineWidth = px(Math.max(0.9, Math.min(1.6, 1.4 * s)));
       ctx.stroke(L.landmarks);
-      if (s >= .3) drawArenas(ctx, v);
+      if (s >= .3) {
+        ctx.fillStyle = '#37383a';
+        ctx.fill(this.interiorPlan);
+        ctx.strokeStyle = 'rgba(247, 209, 118, .24)';
+        ctx.lineWidth = px(.8);
+        ctx.stroke(this.interiorPlan);
+        drawArenas(ctx, v);
+      }
     }
 
     // 7. Main streets as lines at low zoom
@@ -1908,10 +1940,15 @@ class CityMapSystem {
     }
 
     // Landmark blips
-    for (const lm of LANDMARKS) {
+    for (const lm of this.landmarkPins) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
       if (Math.abs(lx) < w * 0.48 && Math.abs(ly) < h * 0.48) {
+        if (lm.site) {
+          if (scale < .18) drawDot(ctx, lx, ly, '#ffda58', 2.6);
+          else drawDoor(ctx, lx, ly, 6);
+          continue;
+        }
         if (lm.art === 'tree') { drawTreeSign(ctx, lx, ly, 5); continue; }
         if (lm.art === 'golf') { drawGolfSign(ctx, lx, ly, 6); continue; }
         if (lm.art === 'fish') { drawFishSign(ctx, lx, ly, 5); continue; }
@@ -2010,7 +2047,7 @@ class CityMapSystem {
 
     // Ground layers, names & landmark pins: re-rendered only when the view, the search or the buildings change
     const fp = footprintLayers(this.allBlocks);
-    const rest = `${this.fullCanvas.width}|${this.fullCanvas.height}|${this.searchHighlight}|${fp ? fp.version : 0}`;
+    const rest = `${this.fullCanvas.width}|${this.fullCanvas.height}|${this.searchHighlight}|${this.passportTarget?.site?.id || ''}|${fp ? fp.version : 0}`;
     const key = `${v.cx}|${v.cz}|${v.s}|${rest}`;
     if (!this.fullStatic) this.fullStatic = document.createElement('canvas');
     // While the view is being panned or zoomed, the layers already drawn are moved and scaled to it (they're a
@@ -2072,12 +2109,14 @@ class CityMapSystem {
       ctx.arc(0,0,16,0,2*Math.PI);
       ctx.strokeStyle = '#173b3d'; ctx.lineWidth = 5; ctx.stroke();
       ctx.strokeStyle = '#fff2bd'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.font = 'bold 13px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fff2bd';
-      ctx.strokeStyle = '#173b3d'; ctx.lineJoin = 'round'; ctx.lineWidth = 5;
-      ctx.strokeText(target.name,0,-24,250);
-      ctx.fillText(target.name,0,-24,250);
+      if (!target.site) {
+        ctx.font = 'bold 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#fff2bd';
+        ctx.strokeStyle = '#173b3d'; ctx.lineJoin = 'round'; ctx.lineWidth = 5;
+        ctx.strokeText(target.name,0,-24,250);
+        ctx.fillText(target.name,0,-24,250);
+      }
       ctx.restore();
     }
 
@@ -2228,29 +2267,54 @@ class CityMapSystem {
     const pins = [];
     // the big landmarks first, then the murals and sculptures, whose names show only once zoomed in
     // (the champion trees' badges show at every zoom, their names only zoomed in)
-    const ordered = [...LANDMARKS.filter((l) => !l.art), ...LANDMARKS.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'hook' || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark'))];
-    // Reserve the matched name first. A few doors (Argus and the
-    // Dairy) are not permanent map pins. Show them while searching.
+    const ordered = [...this.landmarkPins.filter((l) => !l.art), ...this.landmarkPins.filter((l) => l.art && (s >= 0.6 || l.art === 'tree' || l.art === 'golf' || l.art === 'fish' || l.art === 'hook' || l.art === 'hike' || l.art === 'sled' || l.art === 'dogpark'))];
+    // A search knows the centre of a building. Reserve the name
+    // and search ring at its entrance, even when that's a block away.
     const hit = this.searchBest;
     const ik = iconScale(s);
     if (hit?.name) {
-      const index = ordered.findIndex(p => p.x === hit.x && p.z === hit.z);
+      const index = ordered.findIndex(p => (p.site && p.id === hit.key) || (p.x === hit.x && p.z === hit.z));
       ordered.unshift(index < 0 ? { x: hit.x, z: hit.z, short: hit.name } : ordered.splice(index, 1)[0]);
+    }
+    this.entrancePins.length = 0;
+    const arrows = [];
+    for (const lm of ordered) {
+      if (!lm.site) continue;
+      for (const p of sideDoors(lm, s)) {
+        const x = toX(p.x), y = toY(p.z);
+        if (Math.abs(x) > w * .48 || Math.abs(y) > h * .48) continue;
+        placed.push([x - 5, y - 5, x + 5, y + 5]);
+        arrows.push(p);
+        this.entrancePins.push(p);
+      }
     }
     for (const lm of ordered) {
       const lx = toX(lm.x);
       const ly = toY(lm.z);
       if (Math.abs(lx) > w * 0.48 || Math.abs(ly) > h * 0.48) continue;
       const labelW = this.textWidth(ctx, lm.short) + 6;
-      const matched = hit?.name && hit.x === lm.x && hit.z === lm.z;
+      const matched = hit?.name && lm === ordered[0];
+      if (lm.site) this.entrancePins.push(lm);
       const outdoor = lm.art === 'sled' || lm.art === 'hike' || lm.art === 'dogpark';
-      const pad = matched ? Math.ceil(10 * ik) + 3 : outdoor ? 10 : 6;
-      const box = [lx + pad, ly - 8, lx + pad + 2 + labelW, ly + 7];
+      const door = lm.site && s >= DOTS_UNDER;
+      const pad = door && lm.site === this.passportTarget?.site ? 20 :
+        matched ? Math.ceil(10 * ik) + 3 : outdoor ? 10 : door ? Math.ceil(8.5 * ik) : 6;
+      let box = [lx + pad, ly - 8, lx + pad + 2 + labelW, ly + 7];
+      // A row of arches can fill the space to the right. Centre the
+      // name above or below the row instead of dropping it.
+      if (door && overlaps(placed, box)) {
+        const left = lx - labelW / 2 - 1;
+        for (const top of [ly - pad - 17, ly + pad + 2]) {
+          box = [left, top, left + 2 + labelW, top + 15];
+          if (!overlaps(placed, box)) break;
+        }
+      }
       // Name the outdoor activities as the player zooms in.
       const showLabel = (matched || s >= 0.6 || !lm.art || lm.art === 'golf' || (outdoor && s >= DOTS_UNDER)) && !overlaps(placed, box);
       placed.push([lx - pad, ly - pad, lx + pad, ly + pad]);
       if (showLabel) placed.push(box);
-      pins.push({ lm, lx, ly, showLabel, matched, tx: lx + (matched || outdoor ? pad + 2 : 3 + 6 * ik) });
+      const tx = matched || outdoor || door ? box[0] + 2 : lx + 3 + 6 * ik;
+      pins.push({ lm, lx, ly, showLabel, matched, tx, ty: box[1] + 12 });
     }
 
     // 4. Borough, waterway & neighbourhood watermark titles (wherever they fit), letter-spaced like a printed atlas
@@ -2356,7 +2420,7 @@ class CityMapSystem {
 
     ctx.font = `700 11px ${FONT}`;
     ctx.textAlign = 'left';
-    for (const { lm, lx, ly, showLabel, matched, tx } of pins) {
+    for (const { lm, lx, ly, showLabel, matched, tx, ty } of pins) {
       const r = (lm.art ? 0.7 : 1) * ik;
       if (matched) {
         ctx.beginPath();
@@ -2365,7 +2429,11 @@ class CityMapSystem {
         ctx.lineWidth = 2;
         ctx.stroke();
       }
-      if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
+      if (lm.site) {
+        if (s < DOTS_UNDER) drawDot(ctx, lx, ly, '#ffda58', 3);
+        else drawDoor(ctx, lx, ly, 8 * ik);
+      }
+      else if (lm.art === 'golf') drawGolfSign(ctx, lx, ly, 8 * ik); // at every zoom
       else if (lm.art === 'fish') drawFishSign(ctx, lx, ly, 7 * ik); // at every zoom, named once zoomed in
       else if (lm.art === 'hook') drawHookSign(ctx, lx, ly, 7 * ik); // the same
       else if (lm.art === 'sled') drawSledSign(ctx, lx, ly, Math.max(7.5, 9 * ik));
@@ -2386,11 +2454,13 @@ class CityMapSystem {
       if (showLabel) {
         ctx.lineWidth = 3;
         ctx.strokeStyle = MAP.halo;
-        ctx.strokeText(lm.short, tx, ly + 4);
+        ctx.strokeText(lm.short, tx, ty);
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(lm.short, tx, ly + 4);
+        ctx.fillText(lm.short, tx, ty);
       }
     }
+
+    for (const p of arrows) drawEntryArrow(ctx, toX(p.x), toY(p.z), p.door);
 
     // 6. Scale bar (true metres); the true-north compass sits with the map controls (index.html)
     this.drawScaleBar(ctx, v);
@@ -2404,8 +2474,11 @@ class CityMapSystem {
     const len = step * v.s;
     // beside the whole-city inset where that sits in the bottom left corner (wide windows), not under it
     const o = this.overviewBox(v);
-    const x0 = -v.w * 0.5 + (o && o.y + o.h > v.h - 40 ? o.x + o.w + 16 : 24);
-    const y0 = v.h * 0.5 - 26;
+    const beside = o && o.y + o.h > v.h - 40;
+    const x0 = -v.w * 0.5 + (beside ? o.x + o.w + 16 : 24);
+    // Leave the full line of entrance details legible between the
+    // inset and the legend, including on smaller laptop screens.
+    const y0 = v.h * 0.5 - (beside && v.w < 1530 ? 79 : 26);
     const label = step >= 1000 ? `${step / 1000} km` : `${step} m`;
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';

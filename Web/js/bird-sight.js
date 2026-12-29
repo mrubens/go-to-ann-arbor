@@ -29,7 +29,7 @@ export function sightProbe(camera, scenePass) {
     check(renderer,b,done) {
       this.checkPoint(renderer,b,animalCenter(b,v),animalSize(b),done);
     },
-    checkPoint(renderer,b,point,size,done,sky=null) {
+    checkPoint(renderer,b,point,size,done,sky=null,opening=false) {
       const now=performance.now();
       // A swipe can cross the next bird before the previous bird's
       // regular check would come due. Still allow only one read in flight.
@@ -64,6 +64,9 @@ export function sightProbe(camera, scenePass) {
         // Require actual pixels at the animal's depth, not just sky
         // behind the branches. A solid obstruction fails both tests.
         if (sky) done(uncovered>=40,data[2]/255);
+        // Looking into an open door, the pixels can be metres
+        // behind its threshold. Check only for cover in front.
+        else if (opening) done(uncovered>=36);
         else done(found>=5 || (found>=2 && uncovered>=20));
       },()=>{ if (!disposed) done(null); }).finally(()=>{
         pending=false;
