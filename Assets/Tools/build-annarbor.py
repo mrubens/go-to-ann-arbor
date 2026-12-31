@@ -1067,7 +1067,12 @@ def tidy(p):
         except shapely.errors.GEOSException:
             p = p.buffer(0).difference(unary_union([bld_geoms[k].buffer(0) for k in hits]).buffer(0))
     return p
-kept = [tidy(p) for i, p in enumerate(drive_parts) if i in joined or p.area > 150 or len(garage_tree.query(p, predicate='intersects'))]
+kept, skipped = [], []
+for i, p in enumerate(drive_parts):
+    if i in joined or p.area > 150 or len(garage_tree.query(p, predicate='intersects')):
+        kept.append(tidy(p))
+    else:
+        skipped.append(p)
 print(f'{len(kept)} of {len(drive_parts)} paved pieces kept')
 
 
@@ -1962,6 +1967,87 @@ try:
 except FileNotFoundError:
     pass
 print(f'{len(streetlights) // 4} streetlights')
+
+
+# --- Residential drives mapped all the way to the street --------------------------------------------------------------
+# A strip of paving along the curb can join a whole driveway to the street in the source polygon.
+# At zero distance join_end has no direction. Recover only previously discarded pieces, measuring
+# each mouth at the back of the sidewalk so the strip along the street stays out of the yard.
+def curb_drives(p, block, inner, fixtures):
+    for mouth in parts_of_line(shapely.line_merge(p.intersection(inner.boundary))):
+        w = mouth.length
+        if not 2.6 <= w <= 7.2:
+            continue
+        mid = mouth.interpolate(0.5, normalized=True)
+        curb = nearest_points(mid, block.exterior)[1]
+        d = curb.distance(mid)
+        if abs(d - SIDEWALK) > 0.1:
+            continue
+        ux, uz = (curb.x - mid.x) / d, (curb.y - mid.y) / d
+
+        def lane(width, start, end):
+            h = width / 2
+            return Polygon([(curb.x - ux * back - uz * side, curb.y - uz * back + ux * side)
+                            for back, side in [(start, -h), (start, h), (end, h), (end, -h)]])
+
+        # Some edges are seams between lawn blocks. Check the road and require a car-wide strip
+        # of continuous city paving across the walk and at least 3 m farther into the lot.
+        path = lane(2.2, 0.8, d + 3)
+        if not road_union.covers(lane(w, -2, -1)) or not p.covers(path):
+            continue
+        apron = lane(w, 0.25, d + 0.2)  # the game slopes the last 25 cm down to the road
+        if not block.covers(apron) or apron.intersection(p).area < 0.85 * apron.area:
+            continue
+        if any(abs(block.exterior.distance(Point(v)) - 0.25) > 0.1 for v in list(apron.exterior.coords)[:2]):
+            continue  # around a corner
+        if len(cut_tree.query(curb, predicate='dwithin', distance=w / 2 + 1.6)):
+            continue
+
+        # Keep the connected paving behind the walk, trimming hairline fringes along house walls.
+        pad = p.intersection(inner).buffer(-0.35, join_style=2).buffer(0.35, join_style=2)
+        pad = next((g for g in parts(pad) if g.intersects(apron)), None)
+        if pad is None or not any(buildings[j]['kind'] == 1 and buildings[j]['height'] <= 14
+                                  for j in bld_tree.query(pad, predicate='dwithin', distance=1.0)):
+            continue
+        drive = pad.union(apron)
+        # Where two drives meet, close seams narrower than two grid cells before clipping.
+        # Give the old edge a centimetre of clearance so rounding doesn't double the paving.
+        adjoining = [drawn[j] for j in drawn_tree.query(drive, predicate='intersects')]
+        if adjoining:
+            neighbour = unary_union(adjoining)
+            edge = neighbour.intersection(drive.buffer(0.2, join_style=2))
+            drive = drive.union(edge).buffer(0.1, join_style=2).buffer(-0.1, join_style=2)
+            adjoining = [neighbour.buffer(0.01, join_style=2)]
+        obstacles = adjoining + [bld_geoms[j] for j in bld_tree.query(drive)]
+        # Check the shape at the same 10 cm precision written to the tile, including the ramp.
+        drive = set_precision(drive.difference(unary_union(obstacles)), 0.1)
+        if drive.geom_type != 'Polygon' or not drive.covers(lane(2.2, 0.4, d + 3)):
+            continue
+        if len(fixtures.query(drive, predicate='dwithin', distance=0.15)):
+            continue
+        yield drive, [r1(curb.x), r1(curb.y), round(ux, 3), round(uz, 3), r1(w)]
+
+
+# Wait for the mapped trees and lamps. Appending here also preserves all existing yard IDs.
+furniture = os.path.join(OUT_DATA, 'street-furniture.json')
+hydrants = json.load(open(furniture))['hydrants'] if os.path.exists(furniture) else []
+fixtures = shapely.STRtree([Point(x / 2, z / 2) for x, z in street_trees] +
+                           [Point(x, z) for x, z in zip(streetlights[::4], streetlights[1::4])] +
+                           [Point(x, z) for x, z in zip(hydrants[::2], hydrants[1::2])])
+restored = []
+for p in skipped:
+    for k in block_tree.query(p):
+        q = block_polys[k]
+        if not blocks[k][6] or q.area <= 400 or q.geom_type != 'Polygon' or q.exterior.distance(p) >= 0.8:
+            continue
+        for pad, cut in curb_drives(p, q, behind_walk(k), fixtures):
+            if any(pad.intersects(other) for other in restored):
+                continue
+            driveway_looks[len(driveways)] = 3  # concrete across the walk
+            driveways.append(written(pad))
+            curb_cuts.append(cut)
+            restored.append(pad)
+print(f'{len(restored)} residential drives recovered at the curb')
 
 # --- Traffic controls: OpenStreetMap's traffic lights, stop signs, yield signs and crossings (nodes, via Overpass,
 # sig/osm_signals.json). GEO.controls = { signals: flat [x, z], stops: flat [x, z, kind (0 stop, 1 all-way, 2 yield)],

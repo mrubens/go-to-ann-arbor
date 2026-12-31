@@ -16,7 +16,7 @@ import {
   TELEPORT_LOCATIONS
 } from './city-config.js';
 import { findStorefronts } from './storefront-search.js';
-import { withDoors, sideDoors, doorAt, drawDoor, drawEntryArrow } from './door-pins.js';
+import { DOTS_UNDER, withDoors, sideDoors, doorAt, drawDoor, drawEntryArrow } from './door-pins.js';
 import { rankSearch, bestRoad, searchPlaces, landingPin, streetTarget } from './map-search.js';
 import { YOST, CRISLER } from './arena-sites.js';
 import { rinkLength, rinkWidth, rinkCorner } from './hockey-rink.js';
@@ -459,8 +459,6 @@ class MapView {
 // Lamp: how big the big map's markers are drawn at a zoom (s pixels a metre): full size zoomed in to the streets,
 // down to a little over half zoomed out over the town, so they don't crowd it
 const iconScale = (s) => Math.max(0.55, Math.min(1, 0.5 + s * 0.8));
-// At city scale keep the activity icons and reduce ordinary landmarks to coloured dots.
-const DOTS_UNDER = 0.22;
 // Keep the loading drives legible on the radar. Only paint the
 // lines of play at a zoom where you can actually see them.
 function drawArenas(ctx, v) {
@@ -1042,6 +1040,9 @@ class CityMapSystem {
     });
 
     if (this.fullCanvas) {
+      // A focusable canvas keeps touch browsers from redirecting taps on
+      // nearby markers to the search input. Leave it out of the tab order.
+      this.fullCanvas.tabIndex = -1;
       this.fullCanvas.style.touchAction = 'none';
       this.fullCanvas.addEventListener('pointerdown', (e) => {
         // a Control-click is a right-click on a Mac: it sets a route (contextmenu below), never a teleport

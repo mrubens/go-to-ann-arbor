@@ -51,6 +51,17 @@ for (const pin of main) {
 }
 for (const pin of pins) assert.equal(doorAt(pins, pin, 3), pin);
 assert(!doorAt(pins, {x:0,z:0}, .2));
+// Hover and click in CSS pixels. At the initial zoom, three pixels
+// from Hill's centre is still on the door, but over 13 metres away.
+const { x, z } = main.find(p => p.id === 'hill');
+const hill = { x, z };
+for (const [scale, edge] of [[.08, 4.2], [.22, 5.7], [.65, 8.5], [3, 10]]) {
+  const offset = px => ({ x: hill.x + px / scale, z: hill.z });
+  assert.equal(doorAt([hill], offset(edge), scale), hill, 'door edge at zoom ' + scale);
+  assert.equal(doorAt([hill], offset(12), scale), undefined, 'outside the icon');
+  const adjacent = offset(edge + 1);
+  assert.equal(doorAt([hill, adjacent], offset(edge), scale), adjacent, 'nearest entrance wins');
+}
 
 let data;
 const storage = {load:() => data, save:(_, state) => { data = state; }, today:() => '2026-10-02'};

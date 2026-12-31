@@ -1,3 +1,6 @@
+// Below street detail the full map draws small dots instead of doors.
+export const DOTS_UNDER = .22;
+
 // The name sits beside the main entrance. Keep each satellite entrance
 // anchored to its sill as the map moves, including rotated storefronts.
 export function withDoors(landmarks, guide) {
@@ -25,9 +28,10 @@ export function sideDoors(pin, scale) {
 }
 
 export function doorAt(pins, point, scale) {
-  // Give the markers a little leeway on touch, without taking over
-  // a whole street when zoomed out. The closest visible marker wins.
-  let best, radius = Math.min(7, 11 / scale);
+  // Cover the painted marker including its rim at every zoom. At
+  // street level keep the extra leeway for tapping nearby entrances.
+  const pixels = scale < DOTS_UNDER ? 4.5 : Math.min(11, Math.max(9, 7 * scale));
+  let best, radius = pixels / scale;
   for (const p of pins) {
     const dist = Math.hypot(p.x - point.x, p.z - point.z);
     if (dist < radius) { best = p; radius = dist; }
